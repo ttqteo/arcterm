@@ -1,10 +1,13 @@
 // chat-unread-turns: unread turns read one by one in Chat (docs/superpowers/specs/2026-11-26-unread-read-progress-design.md,
 // frontend/app/view/agents/unreadturns.ts, chatunread.ts). One fixture Claude agent over a real tab, whose transcript (a
-// temp file) holds six turns with replies taller than the view: three you asked, then three a finished background task
-// started (what ends while you are away). With 3 unread, opening it in Chat lands on the fourth turn under a "3 new
-// turns" rule; scrolling the fourth's last line into view drops the count to 2, scrolling to the end to 0, the rule
-// keeping its 3. Opened again with nothing unread there is no rule. In Terminal the count clears at once. With more
-// unread than the turns since your last question, Chat opens at that question, never above what you sent.
+// temp file) holds six turns with replies taller than the view: STARTS says what started each (a question of yours, a
+// finished background task's wake, a message another agent sent). With 3 unread, opening it in Chat lands on the fourth
+// turn under a "3 new turns" rule; scrolling the fourth's last line into view drops the count to 2, scrolling to the end
+// to 0, the rule keeping its 3. Opened again with nothing unread there is no rule. In Terminal the count clears at once.
+// With more unread than the turns since your last question, Chat opens at that question, never above what you sent.
+// The turns are the ones chatTurns finds (unreadturns.ts): wakes that follow each other are one turn there, so a wake
+// is never next to another, or the fixture would hold fewer turns than STARTS lists (writeFixture checks it). A message
+// another agent sent starts a turn of its own, and unlike a question of yours does not bound the turns since your last.
 // The count is set on the page's unread atom while the agent is off screen. Nothing runs and nothing is written into
 // ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor, polishNap).
@@ -17,9 +20,14 @@ import * as AC from "./agent-page-fixtures.mjs";
 const NAME = "chat-unread-turns";
 const AGENT_NAME = "unread turns";
 const SESSION = "unread";
-const TURNS = 6;
+// what started each turn, oldest first: "ask" a message you typed, "wake" a finished background task's notification,
+// "sent" a message another agent sent with `wsh agents send` (a card, not your bubble)
+const STARTS = ["ask", "ask", "ask", "wake", "sent", "wake"];
+const TURNS = STARTS.length;
 const UNREAD = 3;
-const ASKED = 3; // the turns you started; the later ones a background task did
+const LAST_ASK = STARTS.lastIndexOf("ask") + 1; // the number of the turn of your last question
+const SINCE = TURNS - LAST_ASK + 1; // the turns since it, its own included: the most the rule can cover
+const FIRST_UNREAD = TURNS - UNREAD + 1; // the number of the first of the UNREAD turns, a wake: its text is what the rule sits over
 const PARAGRAPHS = 40; // per reply: taller than the view, so a turn's end needs a scroll
 const WAIT_MS = 15_000;
 
@@ -50,14 +58,41 @@ const seen = (id) => `(async () => {
     };
 })()`;
 
+// what a `wsh agents send` message looks like in the transcript (claude/arc-view-mod/testdata/agent-message.txt): Chat reads
+// it as a "sent" card from the cockpit, never your bubble
+const sentText = (t) =>
+    `[Message from agent "design lead" (tab tab-1234), sent with wsh agents send. Not typed by the user. Its sender reads your reply with wsh agents read, so answer here and do not send one back.]\nPart ${t} is ready for your review.`;
+
+// the fixture holds as many turns as STARTS lists, and the numbers the steps use point at what they say
+function checkStarts() {
+    for (let i = 1; i < STARTS.length; i++) {
+        if (STARTS[i] === "wake" && STARTS[i - 1] === "wake") {
+            throw new Error(`STARTS has two wakes in a row at turns ${i} and ${i + 1}: Chat counts them as one turn`);
+        }
+    }
+    if (LAST_ASK < 1) {
+        throw new Error("STARTS holds no question of yours");
+    }
+    if (UNREAD > SINCE) {
+        throw new Error(`UNREAD ${UNREAD} is more than the ${SINCE} turns since your last question: the rule would count ${SINCE}`);
+    }
+    if (STARTS[FIRST_UNREAD - 1] !== "wake") {
+        throw new Error(`turn ${FIRST_UNREAD}, the first unread, must be a wake: the steps read the rule's text over it`);
+    }
+}
+
 function writeFixture(dir) {
+    checkStarts();
     const lines = [];
     for (let t = 1; t <= TURNS; t++) {
         const at = { cwd: dir, ts: new Date(Date.now() - (TURNS - t + 1) * 60_000).toISOString() };
+        const start = STARTS[t - 1];
         lines.push(
-            t <= ASKED
+            start === "ask"
                 ? AC.userText(`Question ${t}: walk me through part ${t}.`, at)
-                : AC.taskNotification({ taskId: `task${t}`, toolUseId: `toolu_${t}`, summary: `Part ${t} is built`, ...at })
+                : start === "sent"
+                  ? AC.userText(sentText(t), at)
+                  : AC.taskNotification({ taskId: `task${t}`, toolUseId: `toolu_${t}`, summary: `Part ${t} is built`, ...at })
         );
         const body = Array.from({ length: PARAGRAPHS }, (_, p) => `Turn ${t}, point ${p + 1}: one line of the reply.`);
         lines.push(AC.assistantText([...body, `End of turn ${t}.`].join("\n\n"), at));
@@ -143,13 +178,13 @@ export default function (kit) {
                     const s = await h.ev(seen(id));
                     await h.shot("cdp-shots/chat-unread-turns-1-open.png");
                     rec(
-                        `${name}: Chat opens with the "${UNREAD} new turns" rule at the top of the view, just below the pinned prompt's band, over turn ${TURNS - UNREAD + 1}; the count stays ${UNREAD} (its long reply's end is below)`,
+                        `${name}: Chat opens with the "${UNREAD} new turns" rule at the top of the view, just below the pinned prompt's band, over turn ${FIRST_UNREAD}; the count stays ${UNREAD} (its long reply's end is below)`,
                         s.rule === UNREAD &&
                             s.label === `${UNREAD} new turns` &&
                             s.ruleTop != null &&
                             s.ruleTop >= (s.bandBottom ?? 0) &&
                             s.ruleTop <= (s.bandBottom ?? 0) + 40 &&
-                            s.after.includes(`Part ${TURNS - UNREAD + 1}`) &&
+                            s.after.includes(`Part ${FIRST_UNREAD}`) &&
                             s.count === UNREAD &&
                             !s.atEnd,
                         s
@@ -162,7 +197,7 @@ export default function (kit) {
                         const layer = ${layerOf(id)};
                         const scroller = layer.querySelector("[data-chat-scroller]");
                         const items = [...layer.querySelectorAll("[data-chat-conversation] > [data-chat-item]")];
-                        const q = items.findIndex((el) => el.textContent.includes("Part ${TURNS - UNREAD + 1} is built"));
+                        const q = items.findIndex((el) => el.textContent.includes("Part ${FIRST_UNREAD} is built"));
                         const reply = items[q + 1];
                         const content = scroller.querySelector(":scope > [data-chat-scroll-content]");
                         const viewBottom = scroller.getBoundingClientRect().bottom - parseFloat(getComputedStyle(content).paddingBottom);
@@ -174,7 +209,7 @@ export default function (kit) {
                     const s = await h.ev(seen(id));
                     await h.shot("cdp-shots/chat-unread-turns-2-one-read.png");
                     rec(
-                        `${name}: scrolling turn ${TURNS - UNREAD + 1}'s last line into view drops the count to ${UNREAD - 1}, on the sidebar row too; the rule keeps its ${UNREAD}`,
+                        `${name}: scrolling turn ${FIRST_UNREAD}'s last line into view drops the count to ${UNREAD - 1}, on the sidebar row too; the rule keeps its ${UNREAD}`,
                         dropped && s.count === UNREAD - 1 && (s.row === UNREAD - 1 || s.row === 0) && s.rule === UNREAD,
                         s
                     );
@@ -206,14 +241,14 @@ export default function (kit) {
 
                 await run("6. never above your last message", async (name) => {
                     await openWith(h, id, TURNS, "chat");
-                    const since = TURNS - ASKED + 1; // your last question's turn and every one after it
-                    await until(`s.rule === ${since}`);
+                    // your last question's turn and every one after it (SINCE): the most the rule can cover
+                    await until(`s.rule === ${SINCE}`);
                     await polishNap(400);
                     const s = await h.ev(seen(id));
                     await h.shot("cdp-shots/chat-unread-turns-6-your-last.png");
                     rec(
-                        `${name}: with ${TURNS} unread, Chat opens at Question ${ASKED}, the last you asked, under a "${since} new turns" rule, not at Question 1`,
-                        s.rule === since && s.label === `${since} new turns` && s.after.startsWith(`Question ${ASKED}`) && !s.atEnd,
+                        `${name}: with ${TURNS} unread, Chat opens at Question ${LAST_ASK}, the last you asked, under a "${SINCE} new turns" rule, not at Question 1`,
+                        s.rule === SINCE && s.label === `${SINCE} new turns` && s.after.startsWith(`Question ${LAST_ASK}`) && !s.atEnd,
                         s
                     );
                 });

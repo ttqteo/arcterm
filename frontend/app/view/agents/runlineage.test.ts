@@ -367,6 +367,13 @@ describe("run facts", () => {
         expect(runProgress({ tasks } as TaskGroup)).toEqual({ done: 2, total: 3 });
         expect(runProgress(undefined)).toEqual({ done: 0, total: 0 });
     });
+
+    it("counts only done tasks of a cancelled run, whose cancel skipped the ones not started", () => {
+        const dag = (...states: string[]) =>
+            ({ status: "cancelled", tasks: states.map((state) => ({ state })) }) as TaskGroup;
+        expect(runProgress(dag("skipped", "skipped", "skipped"))).toEqual({ done: 0, total: 3 });
+        expect(runProgress(dag("done", "cancelled", "skipped"))).toEqual({ done: 1, total: 3 });
+    });
 });
 
 describe("ended workers", () => {

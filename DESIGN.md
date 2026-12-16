@@ -403,7 +403,13 @@ on-demand case, and reuse an existing header control before adding a region.
   The context and tokens rows are the breakdown's toggle, a chevron at the
   tokens row's end; the breakdown is the one part that folds. Then Needs
   you, the counted sections that hold something, and Run/Task. The rail has
-  no footer. Each figure shows once.
+  no footer. Each figure shows once: while Overview is open the agent header
+  drops its model and context. In a window that would leave Chat under 700px
+  beside it (`railNarrow` in `railnarrow.ts`) the rail starts folded and keeps
+  an open or folded choice of its own.
+- **Warnings over Chat's box** — one row. Two at once share it: the one every
+  turn pays for (context) stands, with a +1 that opens the other
+  (`chatwarnings.ts`).
 - **Surfaces** — absolutely stacked (`absolute inset-0`) under a
   `relative min-w-0 flex-1` shell; each surface is `flex flex-col bg-background`.
   The Agent surface stays mounted-but-hidden across nav switches so its xterm

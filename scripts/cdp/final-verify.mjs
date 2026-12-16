@@ -2,7 +2,8 @@
 // that tree, runs verify.mjs against it, and copies the shots and contact sheet into ARC_FINAL_OUT, with a
 // shots.json manifest at its top. On windows the app is the Tauri dev app (CDP through WebView2); elsewhere it is
 // `task dev:browser`, the cockpit in headless Chrome (scripts/cdp/browser-app.mjs), since macOS's WKWebView answers no
-// CDP. ARC_FINAL_BROWSER (1 or 0) picks one by hand.
+// CDP. ARC_FINAL_BROWSER (1 or 0) picks one by hand. The Tauri app's window opens off screen (finalAppEnv);
+// ARC_FINAL_SHOW_WINDOW=1 puts it on a screen.
 // A dev app from the main checkout is usually running, so this one shares nothing it uses: its own CDP and Vite
 // ports, WebView2 profile, store, cargo target dir and dist/bin, and it installs no global agent hooks or skills.
 // Exit 0 passes, verify.mjs's nonzero code fails, and EXIT_UNVERIFIED with the reason as the last stdout line means
@@ -12,6 +13,9 @@
 // verify.mjs it runs reports the scenarios under the same run id (ARC_VERIFY_RUNID, ARC_VERIFY_COMMAND).
 //
 //   ARC_FINAL_OUT=<dir> node scripts/cdp/final-verify.mjs [scenario...]   (no ARC_FINAL_OUT: a new temp dir)
+//
+// In a fix round the engine sets ARC_FINAL_PREV to the round before's shots.json: the scenarios that failed there run
+// first, and the rest only when those pass (failedLastRound).
 //
 // ARC_FINAL_DEV_CMD (default `task dev:final` with the port override, `task dev` without go mod tidy and generate, or
 // `task dev:browser`), ARC_FINAL_BOOT_MS (default 10 min, a cold cargo
@@ -29,12 +33,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { pickMainTarget } from "./attach.mjs";
 import { devRoots, killTree, startWatchdog, stopDevTree } from "./devtree.mjs";
-import { EXIT_UNVERIFIED, makeRunReporter, unknownScenarios } from "./report.mjs";
-export { EXIT_UNVERIFIED, killTree };
+import { MIN_DRAW_FPS } from "./drawrate.mjs";
+import { SHOTS_DIR, clearRunShots, copyRunShots, finalManifest, freshShots, publishShots, writeFinalManifest } from "./finalshots.mjs";
+import { EXIT_NOT_DRAWING, EXIT_UNVERIFIED, failedScenarios, makeRunReporter, unknownScenarios } from "./report.mjs";
+// verify.mjs writes its shots, contact sheet and shots.json under SHOTS_DIR, relative to the tree it runs in
+export { EXIT_UNVERIFIED, copyRunShots, finalManifest, killTree, writeFinalManifest };
 
 const DEFAULT_PORT = 9230;
 const PORT_SCAN = 100;
@@ -64,8 +72,6 @@ const STORE_DROP_RETRY_MS = 500;
 function slotPath(name, slot, base = FINAL_BASE) {
     return join(base, slot ? `${name}-${slot}` : name);
 }
-// where verify.mjs writes its shots, contact sheet and shots.json, relative to the tree it runs in
-const SHOTS_DIR = "cdp-shots";
 // with the 10 min boot and the verify run, a stage that waited this long still ends inside the engine's 30 min
 // FinalTimeout (pkg/orchestrate/final.go)
 const DEFAULT_LOCK_WAIT_MS = 600_000;
@@ -255,10 +261,12 @@ export async function inUse(port) {
     return hits.some(Boolean);
 }
 
+// the app answers once its main page is listed, the page verify.mjs attaches to. CDP answers a moment before WebView2
+// lists that page, and verify.mjs attaching in that moment threw "no arcterm page" (run e690b339's Final round 2)
 async function answers(port) {
     try {
-        const res = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
-        return res.ok;
+        const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+        return res.ok && pickMainTarget(await res.json()) !== undefined;
     } catch {
         return false;
     }
@@ -310,6 +318,32 @@ export function linkTree(link, root) {
     }
 }
 
+// The Final app's webview arguments. Windows tells WebView2 that a covered window needs no drawing, and Chromium then
+// draws about one frame a second: Page.captureScreenshot waits for a frame and hit attach.mjs's 120 s limit on each shot
+// (2026-12-16, two Finals behind the person's arcterm, one minimized). The occlusion flags keep it drawing. A
+// --disable-features of our own replaces wry's default list (pagevisible.rs browser_args), so that list is carried here.
+export function finalWebviewArgs(port) {
+    return [
+        `--remote-debugging-port=${port}`,
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion",
+        "--disable-backgrounding-occluded-windows",
+    ].join(" ");
+}
+
+// The Tauri Final app's environment. Its window opens off screen (src-tauri/src/offscreen.rs): on a screen it covered
+// the person's work, blank while its page loaded (2026-12-16). ARC_FINAL_SHOW_WINDOW=1 puts it on a screen, to watch a
+// run by hand.
+export function finalAppEnv({ port, profile, target, env = process.env }) {
+    return {
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: finalWebviewArgs(port),
+        // read by src-tauri/src/pagevisible.rs: the page stays shown while its window is minimized
+        ARC_KEEP_PAGE_SHOWN: "1",
+        ARC_WINDOW_OFFSCREEN: env.ARC_FINAL_SHOW_WINDOW === "1" ? "0" : "1",
+        WEBVIEW2_USER_DATA_FOLDER: profile,
+        CARGO_TARGET_DIR: target,
+    };
+}
+
 // merged over src-tauri/tauri.conf.json by `cargo tauri dev --config`, which pins vite to 5174. viteCwd keeps vite in
 // the tree's own path when the dev command runs through the link: vite reads its modules at their real paths, which
 // sit outside a root reached through a link
@@ -333,66 +367,46 @@ async function waitForCdp(port, dev, bootMs) {
     return false;
 }
 
-// verify.mjs's manifest lists files relative to cdp-shots/; the engine reads them relative to ARC_FINAL_OUT, where
-// the copied dir keeps its name
-export function finalManifest(manifest) {
-    return manifest.map((entry) => ({ ...entry, files: entry.files.map((f) => `${SHOTS_DIR}/${f}`) }));
-}
-
-// writes nothing when verify.mjs never wrote its manifest: the engine then lists the pngs itself. A manifest that
-// cannot be read is reported and left out the same way, so it never replaces verify's result
-// Copies this run's shots into <out>/cdp-shots: the files its shots.json names, the contact sheet and the manifest. The
-// whole folder went before, so shots an earlier hand run left in the tree reached the Final's out dir beside this run's
-// and its verifier could take a stale one for this run's. With no manifest to go by, the folder is copied whole.
-export function copyRunShots(shotsDir, out) {
-    const dest = join(out, SHOTS_DIR);
-    let manifest = null;
-    try {
-        manifest = JSON.parse(readFileSync(join(shotsDir, "shots.json"), "utf8"));
-    } catch {
-        manifest = null;
-    }
-    if (!Array.isArray(manifest)) {
-        cpSync(shotsDir, dest, { recursive: true });
-        return;
-    }
-    const files = new Set(["index.html", "shots.json"]);
-    for (const entry of manifest) for (const f of entry.files ?? []) files.add(f);
-    for (const f of files) {
-        const src = join(shotsDir, f);
-        if (!existsSync(src)) continue;
-        mkdirSync(dirname(join(dest, f)), { recursive: true });
-        cpSync(src, join(dest, f));
-    }
-}
-
-export function writeFinalManifest(shotsDir, out) {
-    const src = join(shotsDir, "shots.json");
-    if (!existsSync(src)) return;
-    try {
-        const manifest = JSON.parse(readFileSync(src, "utf8"));
-        writeFileSync(join(out, "shots.json"), JSON.stringify(finalManifest(manifest), null, 2));
-    } catch (e) {
-        console.log(`could not write ${join(out, "shots.json")} from ${src}: ${e.message}`);
-    }
-}
-
 // The environment verify.mjs runs in: the dev app's CDP port, and the store it was started on (ARC_DEV_DATA_DIR, the one
 // the app itself gets below), so a scenario that reads the app's own files (sidecar-orbit reads <store>/data/waveapp.log)
 // reads this app's and never the person's own dev app's, which a process-wide ARC_DEV_DATA_DIR would otherwise name or leave unset.
 // runId and command are this Final's run (ARC_VERIFY_RUNID, ARC_VERIFY_COMMAND, read by report.mjs's makeRunReporter): verify.mjs
-// reports under them, so the two report one run and the command shown for a rerun is Final's, not verify.mjs's
-export function verifyEnv(port, store, runId, command, env = process.env) {
-    return { ...env, CDP_PORT: String(port), ARC_DEV_DATA_DIR: store, ARC_VERIFY_RUNID: runId, ARC_VERIFY_COMMAND: command };
+// reports under them, so the two report one run and the command shown for a rerun is Final's, not verify.mjs's.
+// out is ARC_FINAL_OUT, as ARC_VERIFY_OUT: verify.mjs copies its shots and manifest there after each scenario, so a Final
+// the engine kills at its time limit still shows how far it got
+export function verifyEnv(port, store, runId, command, out, env = process.env) {
+    return {
+        ...env,
+        CDP_PORT: String(port),
+        ARC_DEV_DATA_DIR: store,
+        ARC_VERIFY_RUNID: runId,
+        ARC_VERIFY_COMMAND: command,
+        ARC_VERIFY_OUT: out,
+    };
 }
 
-function runVerify(port, scenarios, store, runId, command) {
+// The scenarios of this Final (names) that failed in the round before, whose shots.json the engine names in
+// ARC_FINAL_PREV. verify.mjs runs them first and stops when one fails again (ARC_VERIFY_FIRST): a fix round that did not
+// fix them learns so in a minute, not after every scenario. None with no round before or a manifest it cannot read.
+export function failedLastRound(prevManifest, names) {
+    if (!prevManifest) return [];
+    let manifest;
+    try {
+        manifest = JSON.parse(readFileSync(prevManifest, "utf8"));
+    } catch {
+        return [];
+    }
+    const failed = new Set(failedScenarios(manifest));
+    return names.filter((n) => failed.has(n));
+}
+
+function runVerify(port, scenarios, store, runId, command, out, first) {
     const script = fileURLToPath(new URL("./verify.mjs", import.meta.url));
     return new Promise((resolve) => {
         // node 20 (what a Mac often has) has no global WebSocket without the flag, which attach.mjs needs; later nodes take it
         const child = spawn(process.execPath, ["--experimental-websocket", script, ...scenarios], {
             stdio: "inherit",
-            env: verifyEnv(port, store, runId, command),
+            env: { ...verifyEnv(port, store, runId, command, out), ARC_VERIFY_FIRST: first.join(",") },
         });
         child.on("exit", (code) => resolve(code ?? 1));
         child.on("error", () => resolve(1));
@@ -468,11 +482,7 @@ async function main() {
             // a round for the 30 days the engine keeps that dir
             const profile = join(store, "webview2-profile");
         mkdirSync(profile, { recursive: true });
-        devEnv = {
-            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
-            WEBVIEW2_USER_DATA_FOLDER: profile,
-            CARGO_TARGET_DIR: slotPath("target", slot),
-        };
+        devEnv = finalAppEnv({ port, profile, target: slotPath("target", slot) });
     }
     // the dev app's output goes to a file so the last stdout line stays ours for the engine to read
     const logPath = join(out, "dev-app.log");
@@ -536,19 +546,32 @@ async function main() {
                     ? `dev app did not answer on :${port}`
                     : `dev app exited with code ${dev.exitCode} before answering on :${port}`) + (said ? `: ${said}` : "");
         } else {
-            code = await runVerify(port, scenarios, store, runId, command);
+            clearRunShots(SHOTS_DIR);
+            // a second back, for a file system that stamps times coarsely; the folder was emptied just above
+            const verifyStart = Date.now() - 1000;
+            const first = failedLastRound(process.env.ARC_FINAL_PREV, scenarios.length ? scenarios : SCENARIOS.map((s) => s.name));
+            code = await runVerify(port, scenarios, store, runId, command, out, first);
+            const fresh = freshShots(SHOTS_DIR, verifyStart);
             // its reason line is printed already, but the store cleanup below may print after it; say it again last
             if (code === EXIT_UNVERIFIED) reason = `the dev app's code on :${vitePort} did not start, so no scenario ran`;
+            if (code === EXIT_NOT_DRAWING) {
+                // verify.mjs reported its run already, the scenarios it reached included: an end of ours would replace them
+                runReporter = null;
+                reason = `the Final app's page stopped drawing (under ${MIN_DRAW_FPS} frames a second: its window covered or minimized?), so the scenarios left were not run`;
+            }
             if (mode === "browser" && code === 0) {
                 const hostOnly = hostOnlyScenarios(SCENARIOS, scenarios);
                 if (hostOnly.length) {
                     reason = `${hostOnly.join(", ")} need the Tauri host, which the browser app on ${process.platform} has not: run them on Windows`;
                 }
             }
-            if (existsSync(SHOTS_DIR)) {
-                copyRunShots(SHOTS_DIR, out);
-                writeFinalManifest(SHOTS_DIR, out);
+            if (!fresh && code !== 0 && !reason) {
+                // verify.mjs ended before it wrote a manifest (it threw on attach, say): it judged no scenario, so this
+                // is no failure a fix round could fix, and what the folder held is not this run's
+                reason = `verify.mjs ended (exit ${code}) before it ran a scenario; its error is above`;
+                code = EXIT_UNVERIFIED;
             }
+            if (fresh) publishShots(SHOTS_DIR, out);
         }
     } finally {
         stop();

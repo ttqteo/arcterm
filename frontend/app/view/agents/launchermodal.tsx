@@ -303,7 +303,8 @@ function AccountPicker({
     const setOpen = (v: boolean) => globalStore.set(launcherAccountMenuAtom, v);
     return (
         <div
-            className="relative min-w-0"
+            // a title row short of room takes it from the account before the project (the crumbs shrink at 1)
+            className="relative min-w-0 max-w-[260px] shrink-[3]"
             onBlur={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
                     setOpen(false);
@@ -316,10 +317,10 @@ function AccountPicker({
                 data-launcher-footer="account"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                title="Run this agent on another Claude account"
+                title={`${label}\nRun this agent on another Claude account`}
                 onClick={() => setOpen(!open)}
                 className={cn(
-                    "flex max-w-[260px] cursor-pointer items-center gap-1 rounded-[6px] px-1.5 py-[3px] text-[12px]",
+                    "flex max-w-full cursor-pointer items-center gap-1 rounded-[6px] px-1.5 py-[3px] text-[12px]",
                     open ? "bg-accentbg text-accent-soft" : "text-muted hover:bg-surface-hover hover:text-primary"
                 )}
             >
@@ -1522,7 +1523,9 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                     className="flex min-h-0 flex-1 flex-col outline-none"
                 >
                     <div className="flex shrink-0 items-center gap-[10px] py-[11px] pl-[18px] pr-3">
-                        <h2 className="m-0 text-[15px] font-semibold text-primary">{launcherTitle(kind)}</h2>
+                        <h2 className="m-0 shrink-0 whitespace-nowrap text-[15px] font-semibold text-primary">
+                            {launcherTitle(kind)}
+                        </h2>
                         {stepShown ? (
                             // the step hides the agent chips and the projects: what they hold stays in view, and a
                             // click goes back to change it
@@ -1545,16 +1548,20 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                     type="button"
                                     tabIndex={-1}
                                     data-launcher-crumb="project"
-                                    title={`${where?.path ?? ""}\nChange the project (←)`.trim()}
+                                    title={`${project?.name ?? ""}\n${where?.path ?? ""}\nChange the project (←)`.trim()}
                                     onClick={() => leaveStep("project")}
-                                    className={cn(CRUMB, "min-w-0")}
+                                    className={cn(CRUMB, "min-w-0 shrink")}
                                 >
                                     <span className="truncate">{project?.name ?? ""}</span>
                                 </button>
                             </div>
                         ) : null}
-                        {restored ? (
-                            <span data-launcher-restored className="flex items-center gap-1.5 text-[11.5px] text-muted">
+                        {/* the step needs the room for its crumbs; Back brings the line again */}
+                        {restored && !stepShown ? (
+                            <span
+                                data-launcher-restored
+                                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11.5px] text-muted"
+                            >
                                 · draft restored
                                 <button
                                     type="button"
@@ -1577,7 +1584,11 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                 open={accountMenuShown}
                             />
                         ) : claudeLaunch && !footer.blocked && footer.lead ? (
-                            <span data-launcher-footer="account" className="truncate text-[12px] text-muted">
+                            <span
+                                data-launcher-footer="account"
+                                title={footer.lead}
+                                className="min-w-0 shrink-[3] truncate text-[12px] text-muted"
+                            >
                                 {footer.lead}
                             </span>
                         ) : null}
@@ -1586,6 +1597,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                 current={modelPick}
                                 effort={effortPick}
                                 chord={altKey("m")}
+                                chordDrawn={!stepShown}
                                 open={modelMenuShown}
                             />
                         ) : null}
@@ -1595,7 +1607,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                             aria-label="Close"
                             title="Close (Esc)"
                             onClick={close}
-                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[7px] text-muted hover:bg-surface-hover hover:text-primary"
+                            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-muted hover:bg-surface-hover hover:text-primary"
                         >
                             <X size={15} strokeWidth={2} />
                         </button>
@@ -1905,7 +1917,9 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                     className={route(stepShown)}
                                 >
                                     Resume…
-                                    <span className="font-mono text-[10px] text-ink-faint">{altKey("r")}</span>
+                                    {stepShown ? null : (
+                                        <span className="font-mono text-[10px] text-ink-faint">{altKey("r")}</span>
+                                    )}
                                 </button>
                             ) : agentRow != null ? (
                                 <button
@@ -1932,12 +1946,13 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                         data-start-row={r.id}
                                         role="radio"
                                         aria-checked={r.id === selectedRow}
-                                        title={r.desc != null ? `${r.name}: ${r.desc}` : r.name}
+                                        title={`${r.desc != null ? `${r.name}: ${r.desc}` : r.name}${r.key ? ` (${altKey(r.key)})` : ""}`}
                                         onClick={() => pickRow(r)}
                                         className={route(r.id === selectedRow)}
                                     >
                                         {r.name}
-                                        {r.key ? (
+                                        {/* the step's Back button takes the room of the keys; the titles still name them */}
+                                        {r.key && !stepShown ? (
                                             <span className="font-mono text-[10px] text-ink-faint">
                                                 {altKey(r.key)}
                                             </span>
@@ -1976,7 +1991,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                 data-launcher-back
                                 title={`Back to a new session (${formatChordString("Alt:ArrowLeft")}, or ← from the sessions)`}
                                 onClick={() => leaveStep("project")}
-                                className="pl-[11px]"
+                                className="shrink-0 whitespace-nowrap pl-[11px]"
                             >
                                 <ChevronLeft size={14} strokeWidth={2.2} className="-mr-0.5" />
                                 Back
@@ -1996,7 +2011,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                             }
                             disabled={primaryDisabled}
                             onClick={launch}
-                            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-300"
+                            className="shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-300"
                         >
                             {isRun
                                 ? startLabel(when, primaryLabel(kind, runtime, resume != null, tool?.name))

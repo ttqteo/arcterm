@@ -229,7 +229,9 @@ func removeWorktreeDir(ctx context.Context, projectPath, wt string) error {
 		return fmt.Errorf("removing worktree: %w", err)
 	}
 	clearTreeUnlocked(ctx, wt)
-	if _, err := gitLocked(ctx, projectPath, "worktree", "remove", "--force", wt); err != nil {
+	// twice: the engine never locks a tree, so a lock is git's own "initializing" from an add cut off mid-checkout (its
+	// deadline killed git), and one --force refuses a locked tree; such trees were never removed and piled up
+	if _, err := gitLocked(ctx, projectPath, "worktree", "remove", "--force", "--force", wt); err != nil {
 		// On Windows the dir can remain locked by an idle child shell or by
 		// junctioned node_modules/src-tauri/target/dist/bin. Git unregisters the
 		// worktree before it deletes the tree, so a still-registered worktree is

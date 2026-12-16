@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { findPageByUrl, pickMainTarget, waitFor } from "./attach.mjs";
+import {
+    NoMainPageError,
+    SHOT_TIMEOUT_ERROR,
+    commandTimeoutMessage,
+    commandTimeoutMs,
+    findPageByUrl,
+    pickMainTarget,
+    waitFor,
+    waitForTarget,
+} from "./attach.mjs";
 
 // an ev that answers from a script of results, one per call; an Error entry throws like a destroyed context
 const scripted = (answers) => {
@@ -91,6 +100,75 @@ describe("findPageByUrl", () => {
     });
 });
 
+// a target list that answers from a script, one list per call (the last repeats): a dev app whose CDP answers before
+// its main page has loaded the dev url lists no page for a while, as round 2's Final found
+const scriptedList = (lists) => {
+    let calls = 0;
+    const list = async () => {
+        const l = lists[Math.min(calls++, lists.length - 1)];
+        if (l instanceof Error) throw l;
+        return l;
+    };
+    return { list, calls: () => calls };
+};
+
+describe("waitForTarget", () => {
+    it("returns the page that is listed on a later poll", async () => {
+        const s = scriptedList([[], [SIDECAR], [SIDECAR, MAIN]]);
+        const r = await waitForTarget(s.list, pickMainTarget, { waitMs: 1000, pollMs: 1 });
+        expect(r.target).toBe(MAIN);
+        expect(s.calls()).toBe(3);
+    });
+
+    it("returns none once waitMs has passed, after more than one poll, and says how long it waited", async () => {
+        const s = scriptedList([[SIDECAR]]);
+        const r = await waitForTarget(s.list, pickMainTarget, { waitMs: 40, pollMs: 5 });
+        expect(r.target).toBeUndefined();
+        expect(r.waitedMs).toBeGreaterThanOrEqual(40);
+        expect(s.calls()).toBeGreaterThan(1);
+    });
+
+    it("lists once, and does not wait, with a waitMs of 0 (the default)", async () => {
+        const none = scriptedList([[SIDECAR]]);
+        expect((await waitForTarget(none.list, pickMainTarget)).target).toBeUndefined();
+        expect(none.calls()).toBe(1);
+        const there = scriptedList([[MAIN]]);
+        expect((await waitForTarget(there.list, pickMainTarget, { waitMs: 0 })).target).toBe(MAIN);
+        expect(there.calls()).toBe(1);
+    });
+
+    it("answers at once when the page is already listed, however long it may wait", async () => {
+        const s = scriptedList([[MAIN]]);
+        expect((await waitForTarget(s.list, pickMainTarget, { waitMs: 600_000, pollMs: 500 })).target).toBe(MAIN);
+        expect(s.calls()).toBe(1);
+    });
+
+    it("throws at once when the list cannot be read: CDP down is not a page that is not listed yet", async () => {
+        const down = new Error("cannot reach CDP on :9230 (ECONNREFUSED)");
+        const s = scriptedList([down, [MAIN]]);
+        await expect(waitForTarget(s.list, pickMainTarget, { waitMs: 600_000, pollMs: 1 })).rejects.toBe(down);
+        expect(s.calls()).toBe(1);
+    });
+
+    it("takes the picker the caller gives it, as attachByUrl does", async () => {
+        const s = scriptedList([[MAIN], [MAIN, SIDECAR]]);
+        const r = await waitForTarget(s.list, (ts) => findPageByUrl(ts, /sidecar\.html/), { waitMs: 1000, pollMs: 1 });
+        expect(r.target).toBe(SIDECAR);
+    });
+});
+
+describe("NoMainPageError", () => {
+    it("says how long it waited when it waited, and keeps today's message when it did not", () => {
+        const waited = new NoMainPageError(9230, 600_400);
+        expect(waited.message).toContain("no arcterm page on :9230 after 600s");
+        expect(waited.waitedMs).toBe(600_400);
+        expect(waited).toBeInstanceOf(Error);
+        const once = new NoMainPageError(9222, 0);
+        expect(once.message).toContain("no arcterm page on :9222 (only a local page counts)");
+        expect(once.message).not.toContain("after");
+    });
+});
+
 describe("waitFor", () => {
     it("keeps polling through a reload's destroyed context until the expression holds", async () => {
         const s = scripted([new Error("Execution context was destroyed"), false, true]);
@@ -108,5 +186,20 @@ describe("waitFor", () => {
         const s = scripted([true]);
         expect(await waitFor(s.ev, "x", 0)).toBe(true);
         expect(s.calls()).toBe(1);
+    });
+});
+
+// a page that is not drawing answers no screenshot: run 0b3a8217 round 2 waited 120 s on each, until the Final ran out of time
+describe("commandTimeoutMs", () => {
+    it("gives a screenshot far less time than a command that may await an RPC", () => {
+        expect(commandTimeoutMs("Page.captureScreenshot")).toBe(30_000);
+        expect(commandTimeoutMs("Runtime.evaluate")).toBe(120_000);
+    });
+
+    it("says a screenshot that timed out got no frame, in words verify.mjs looks for", () => {
+        const msg = commandTimeoutMessage("Page.captureScreenshot", 30_000);
+        expect(msg.startsWith(SHOT_TIMEOUT_ERROR)).toBe(true);
+        expect(msg).toContain("covered or minimized");
+        expect(commandTimeoutMessage("Runtime.evaluate", 5)).toBe("CDP Runtime.evaluate timed out after 5ms");
     });
 });

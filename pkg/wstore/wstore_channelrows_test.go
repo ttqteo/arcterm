@@ -258,6 +258,34 @@ func TestGetChannelRunChanges(t *testing.T) {
 	}
 }
 
+// A channel's first load reads through the shared objects, not a fresh decode of every row: arcterm's channel held
+// 4,752 runs (47 MB) on 2026-12-16, and decoding them all took 1.5 s each time the Brief opened a run sheet.
+func TestGetChannelRunChangesReadsSharedRuns(t *testing.T) {
+	ctx := context.Background()
+	ch, err := CreateChannel(ctx, "run-changes-shared", "/p")
+	if err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	for i, id := range []string{"chs-a", "chs-b"} {
+		if err := AppendRun(ctx, ch.OID, waveobj.Run{ID: id, Goal: id, Status: "planning", CreatedTs: int64(10 * (i + 1))}); err != nil {
+			t.Fatalf("append %s: %v", id, err)
+		}
+	}
+	held, err := GetChannelRunsShared(ctx, ch.OID)
+	if err != nil || len(held) != 2 {
+		t.Fatalf("GetChannelRunsShared: %d runs, err=%v", len(held), err)
+	}
+	_, runs, err := GetChannelRunChanges(ctx, ch.OID, nil)
+	if err != nil || len(runs) != 2 {
+		t.Fatalf("GetChannelRunChanges: %d runs, err=%v", len(runs), err)
+	}
+	for i := range runs {
+		if runs[i] != held[i] {
+			t.Fatalf("run %s was decoded again, not the shared object", runs[i].ID)
+		}
+	}
+}
+
 // The Shared readers hand back the object they already hold while a row's version is unchanged, and a
 // fresh decode once it moves: the first is what makes a poll cheap, the second what keeps it correct.
 func TestSharedReadersDecodeOnlyChangedRows(t *testing.T) {

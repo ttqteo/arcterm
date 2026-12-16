@@ -65,7 +65,7 @@ export function usePlanDonuts(model: AgentsViewModel): ReturnType<typeof planDon
     return planDonuts(agents, saved, activeKey, identity, now);
 }
 
-interface MeterItem {
+export interface MeterItem {
     key: string;
     provider: string;
     // the provider's first window shown, which carries its logo
@@ -79,8 +79,8 @@ interface MeterItem {
     tip: string;
 }
 
-// Every window worth a bar, each provider's 5-hour one first, with the tokens for the tooltips loaded as windows reset.
-function useMeterItems(model: AgentsViewModel): MeterItem[] {
+/** Every window worth a bar, each provider's 5-hour one first, with the tokens for the tooltips loaded as windows reset. */
+export function useMeterItems(model: AgentsViewModel): MeterItem[] {
     const windowTokens = useAtomValue(windowTokensAtom);
     const now = useAtomValue(model.nowAtom);
     const donuts = usePlanDonuts(model);
@@ -94,7 +94,8 @@ function useMeterItems(model: AgentsViewModel): MeterItem[] {
     return meterItems(donuts, windowTokens, now);
 }
 
-export function HeaderUsage({ model }: { model: AgentsViewModel }) {
+// className: the app bar hides it below its breakpoint, where compactalertchip.tsx stands in (app-bar.tsx WIDE_ONLY)
+export function HeaderUsage({ model, className }: { model: AgentsViewModel; className?: string }) {
     const items = useMeterItems(model);
     const cap = useWorkerCapacity();
     // what Arc and its agents use, where the Resource Manager reads it (Windows): the chip warns when Arc is busy
@@ -114,7 +115,10 @@ export function HeaderUsage({ model }: { model: AgentsViewModel }) {
                     e.currentTarget
                 )
             }
-            className="flex h-[26px] shrink-0 cursor-pointer items-center gap-2.5 rounded border border-edge-mid bg-transparent px-2.5 hover:border-edge-strong hover:bg-surface-raised"
+            className={cn(
+                "flex h-[26px] shrink-0 cursor-pointer items-center gap-2.5 rounded border border-edge-mid bg-transparent px-2.5 hover:border-edge-strong hover:bg-surface-raised",
+                className
+            )}
         >
             {cap != null ? <WorkerCapacityChip cap={cap} busy={arc.busy} arc={arc.ready ? arc : null} /> : null}
             {cap != null && items.length > 0 ? <span className="h-3.5 w-px bg-edge-mid" /> : null}
@@ -231,9 +235,7 @@ function UsageMeters({ items }: { items: MeterItem[] }) {
                             />
                         ) : null}
                         <span className="text-[10.5px] text-muted">{m.short}</span>
-                        {/* below 1200px the bars and the countdown go (the tooltip keeps both): at 1000px they pushed
-                            the window's close button off the bar */}
-                        <span data-usage-bar className="relative max-[1199px]:hidden">
+                        <span data-usage-bar className="relative">
                             <Meter pct={m.pct} fill={LEVEL_BAR[lvl]} height={5} radius={3} className="w-11" />
                             {m.elapsed != null ? (
                                 <span
@@ -247,7 +249,7 @@ function UsageMeters({ items }: { items: MeterItem[] }) {
                             {Math.round(m.pct)}%
                         </span>
                         {m.countdown != null ? (
-                            <span className="whitespace-nowrap text-[10.5px] tabular-nums text-muted max-[1199px]:hidden">
+                            <span className="whitespace-nowrap text-[10.5px] tabular-nums text-muted">
                                 {m.countdown}
                             </span>
                         ) : null}

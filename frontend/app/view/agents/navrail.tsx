@@ -9,7 +9,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { useBindingKeys } from "@/app/store/keybindings/store";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import {
     AppWindow,
     BookText,
@@ -40,11 +40,12 @@ import { ensureMemoryFeed, memoryToReviewAtom } from "./memorystore";
 import { CORE_ITEMS, TOOL_ITEMS } from "./navitems";
 import { navRailLabelsAtom } from "./navrailstore";
 import { navRailNarrow } from "./navrailwidth";
-import { railDot, railItemTitle, railPins } from "./railapps";
-import { appSurfaceIdAtom, moveRailPin, railPinsAtom, setRailPinned } from "./railappsstore";
+import { openPinnedApp, openPinnedAppFull, useShownPinnedApp } from "./railappopen";
+import { railDot, railItemTitle, railPins, type RailDot } from "./railapps";
+import { moveRailPin, railPinsAtom, setRailPinned } from "./railappsstore";
 import { openRailIconPicker, RailAppIcon, RailIconPicker } from "./railiconpicker";
 import { serviceMenuItems } from "./servicemenu";
-import { ensureServicesFeed, servicesAtom, setServiceHidden } from "./servicesstore";
+import { ensureServicesFeed, servicesAtom } from "./servicesstore";
 import { focusSubagentAtom } from "./subagentsstore";
 import { surfaceChordDigit } from "./surfaceorder";
 import { PanelWeb } from "./themedecorview";
@@ -78,10 +79,20 @@ function subscribeResize(onChange: () => void): () => void {
 // rather than a request, so it takes the unread blue
 const BADGE_FILL: Partial<Record<SurfaceKey, string>> = { agent: "bg-unread" };
 
+// a pinned app's dot (railapps.ts railDot): the server green while its page is live, as ServerMark's glyph; a ring of it
+// for one arcterm did not start
+const DOT_FILL: Record<RailDot, string> = {
+    live: "bg-success",
+    external: "border-[1.5px] border-success bg-surface",
+    starting: "bg-success",
+    error: "bg-error",
+    warning: "bg-warning",
+};
+
 // One pinned app. It reads the 1s clock itself (the title says how long a crash has lasted), so the tick re-renders the
-// three pins, not the whole rail. A click opens it on the app surface, which counts as opening it again: a service the
-// person hid from the Agent tree comes back there. Its menu is Unpin, Change icon… and Move, then the service's own
-// (servicemenu.tsx). Its icon is the one the person picked (railiconpicker.tsx), the window icon by default.
+// three pins, not the whole rail. A click opens it in the details rail beside the agent's Chat, or full size on the app
+// surface when no rail can hold it (railappopen.ts). Its menu is Unpin, Change icon… and Move, then Open full size and the
+// service's own (servicemenu.tsx). Its icon is the one the person picked (railiconpicker.tsx), the window icon by default.
 function RailAppItem({
     model,
     s,
@@ -98,8 +109,6 @@ function RailAppItem({
     isActive: boolean;
 }) {
     const now = useAtomValue(model.nowAtom);
-    const setAppId = useSetAtom(appSurfaceIdAtom);
-    const setActive = useSetAtom(model.surfaceAtom);
     const dot = railDot(s);
     const menu = (e: React.MouseEvent) => {
         ContextMenuModel.getInstance().showContextMenu(
@@ -113,6 +122,7 @@ function RailAppItem({
                     click: () => moveRailPin(s.id, 1),
                 },
                 { type: "separator" },
+                { label: "Open full size", click: () => openPinnedAppFull(model, s.id) },
                 ...serviceMenuItems(model, s, "rail"),
             ],
             e
@@ -122,11 +132,7 @@ function RailAppItem({
         <button
             type="button"
             data-nav-app={s.id}
-            onClick={() => {
-                setServiceHidden(s.id, false);
-                setAppId(s.id);
-                setActive("app");
-            }}
+            onClick={() => openPinnedApp(model, s.id)}
             onContextMenu={menu}
             aria-label={s.name}
             title={railItemTitle(s, now)}
@@ -148,8 +154,9 @@ function RailAppItem({
                     <span
                         data-nav-app-dot={dot}
                         className={cn(
-                            "absolute -right-1 -top-1 h-2 w-2 rounded-full ring-2 ring-surface",
-                            dot === "error" ? "bg-error" : "bg-warning"
+                            "absolute -right-1 -top-1 h-2 w-2 rounded-full ring-2 ring-surface transition-colors duration-200",
+                            DOT_FILL[dot],
+                            dot === "starting" && "pulse-dot"
                         )}
                     />
                 ) : null}
@@ -210,7 +217,7 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
     const services = useAtomValue(servicesAtom);
     const pinIds = useAtomValue(railPinsAtom);
     const pinned = services == null ? [] : railPins(pinIds, services);
-    const appId = useAtomValue(appSurfaceIdAtom);
+    const shownApp = useShownPinnedApp(model);
     const translateOpen = useAtomValue(translateOpenAtom);
     const translateKeys = useBindingKeys("translate");
     const noteKeys = useBindingKeys("new-note");
@@ -317,7 +324,7 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
                             at={at}
                             count={pinned.length}
                             narrow={narrow}
-                            isActive={active === "app" && appId === s.id}
+                            isActive={shownApp === s.id}
                         />
                     ))}
                 </>

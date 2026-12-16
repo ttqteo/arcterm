@@ -10,13 +10,16 @@
 // See docs/superpowers/specs/2026-11-18-chat-suggest-card-design.md (section 2).
 
 import { pushToast } from "@/app/cockpit/notificationstore";
+import { springReveal } from "@/app/element/motiontokens";
 import { PopoverReveal } from "@/app/element/popoverreveal";
+import { usePartMotion } from "@/app/element/springbatch";
 import { globalStore } from "@/app/store/jotaiStore";
 import * as WOS from "@/app/store/wos";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
 import { TriangleAlert } from "lucide-react";
-import { useEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import {
@@ -31,6 +34,7 @@ import {
     type SnoozeChoice,
     type SnoozeMap,
 } from "./chatlimitstrip";
+import { contextWarningAtom, limitRowShows, setLimitWarning, warningsOpenAtom } from "./chatwarnings";
 import {
     defaultAccountName,
     launchAccountChoices,
@@ -217,6 +221,22 @@ function errorText(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
 }
 
+// The row opening and folding in height. It clips only while it moves: Snooze's menu opens out of it, upward.
+function StripReveal({ children }: { children: ReactNode }) {
+    const part = usePartMotion(springReveal);
+    const [moving, setMoving] = useState(false);
+    return (
+        <motion.div
+            {...part}
+            onAnimationStart={() => setMoving(true)}
+            onAnimationComplete={() => setMoving(false)}
+            className={cn(moving && "overflow-hidden")}
+        >
+            {children}
+        </motion.div>
+    );
+}
+
 function ClaudeLimitStrip({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
     const realSaved = useAtomValue(savedRateLimitsAtom);
     const realIdentity = useAtomValue(claudeIdentityAtom);
@@ -276,8 +296,19 @@ function ClaudeLimitStrip({ model, agent }: { model: AgentsViewModel; agent: Age
         return () => clearInterval(id);
     }, []);
 
-    if (strip == null) {
-        return null;
+    // the context line under it holds this row behind its +1 (chatwarnings.ts); told before the paint, so the two rows
+    // never show together for a frame
+    const words = strip != null ? stripText(strip) : null;
+    useLayoutEffect(() => {
+        setLimitWarning(agent.id, words);
+        return () => setLimitWarning(agent.id, null);
+    }, [agent.id, words]);
+    const context = useAtomValue(contextWarningAtom).has(agent.id);
+    const open = useAtomValue(warningsOpenAtom).has(agent.id);
+
+    if (strip == null || !limitRowShows({ limit: true, context, open })) {
+        // the same root as below, left empty, so the row folds away rather than vanish
+        return <AnimatePresence initial={false} />;
     }
 
     const choices = launchAccountChoices(identity);
@@ -336,37 +367,41 @@ function ClaudeLimitStrip({ model, agent }: { model: AgentsViewModel; agent: Age
 
     const text = stripText(strip);
     return (
-        <div
-            role="status"
-            data-chat-limit-strip={agent.id}
-            data-chat-limit-window={strip.window}
-            className="flex w-full min-w-0 items-center gap-2 px-1 pb-1.5 text-[12px] leading-[18px]"
-        >
-            <TriangleAlert size={13} aria-hidden className="flex-none text-warning" />
-            <span className="min-w-0 flex-1 truncate" title={ownLabel != null ? `${text} · ${ownLabel}` : text}>
-                <span data-chat-limit-text className="text-warning-soft">
-                    {text}
-                </span>
-                {ownLabel != null ? (
-                    <span className="text-muted">
-                        {" · "}
-                        <span data-chat-limit-account>{ownLabel}</span>
-                    </span>
-                ) : null}
-            </span>
-            {target != null && candidate != null ? (
-                <button
-                    type="button"
-                    data-chat-limit-switch
-                    disabled={busy}
-                    onClick={onSwitch}
-                    className={cn(BUTTON, "text-primary")}
+        <AnimatePresence initial={false}>
+            <StripReveal key="limit">
+                <div
+                    role="status"
+                    data-chat-limit-strip={agent.id}
+                    data-chat-limit-window={strip.window}
+                    className="flex w-full min-w-0 items-center gap-2 px-1 pb-1.5 text-[12px] leading-[18px]"
                 >
-                    Switch to {target.label}
-                </button>
-            ) : null}
-            <SnoozeMenu onPick={(c) => snooze(key, nextSnooze(c, Date.now()))} />
-        </div>
+                    <TriangleAlert size={13} aria-hidden className="flex-none text-warning" />
+                    <span className="min-w-0 flex-1 truncate" title={ownLabel != null ? `${text} · ${ownLabel}` : text}>
+                        <span data-chat-limit-text className="text-warning-soft">
+                            {text}
+                        </span>
+                        {ownLabel != null ? (
+                            <span className="text-muted">
+                                {" · "}
+                                <span data-chat-limit-account>{ownLabel}</span>
+                            </span>
+                        ) : null}
+                    </span>
+                    {target != null && candidate != null ? (
+                        <button
+                            type="button"
+                            data-chat-limit-switch
+                            disabled={busy}
+                            onClick={onSwitch}
+                            className={cn(BUTTON, "text-primary")}
+                        >
+                            Switch to {target.label}
+                        </button>
+                    ) : null}
+                    <SnoozeMenu onPick={(c) => snooze(key, nextSnooze(c, Date.now()))} />
+                </div>
+            </StripReveal>
+        </AnimatePresence>
     );
 }
 

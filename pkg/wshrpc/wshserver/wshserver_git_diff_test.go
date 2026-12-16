@@ -123,6 +123,32 @@ func TestGitChangesCommandCountsOnlyAnswersTheListAlone(t *testing.T) {
 	}
 }
 
+// The rail offers the Branch view from a base-only read: the same base and merge base as the full branch read, with no
+// list, so a branch off an old base costs no status or numstat while the session's list shows.
+func TestGitChangesCommandBaseOnlyAnswersWhereTheBranchLeft(t *testing.T) {
+	dir, base, _, _ := diffTestRepo(t)
+	gitIn(t, dir, "checkout", "-q", "-b", "feat/x")
+	writeInRepo(t, dir, "d.txt", "four\n")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "on the branch")
+	ws := &WshServer{}
+	ctx := context.Background()
+	full, err := ws.GitChangesCommand(ctx, wshrpc.CommandGitChangesData{Cwd: dir, BranchBase: true})
+	if err != nil || full.BaseBranch != "main" || !strings.Contains(full.StatusZ, "d.txt") {
+		t.Fatalf("full branch read = %+v, %v; want main as the base and d.txt listed", full, err)
+	}
+	only, err := ws.GitChangesCommand(ctx, wshrpc.CommandGitChangesData{Cwd: dir, BranchBase: true, BaseOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !only.IsRepo || only.Branch != "feat/x" || only.BaseBranch != "main" || only.Ref != full.Ref || only.Ref == base {
+		t.Errorf("base-only read = %+v, want feat/x off main at %s", only, full.Ref)
+	}
+	if only.StatusZ != "" || only.Numstat != "" {
+		t.Errorf("base-only read listed changes: StatusZ %q Numstat %q", only.StatusZ, only.Numstat)
+	}
+}
+
 func TestGitChangesCommandPassesNumstatErrorThrough(t *testing.T) {
 	dir, _, _, _ := diffTestRepo(t)
 	// the committed blob of the edited file goes missing: status still lists it, `diff --numstat` cannot

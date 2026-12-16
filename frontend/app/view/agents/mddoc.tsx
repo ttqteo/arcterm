@@ -33,13 +33,13 @@ import { openFileInPanel, openRefInCode, railMdModeAtom } from "./agentrailstore
 import { quotePath, type FileRef } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
-import { chatFocusReadSizeAtom, DOC_READER_PREFIX, docFocusReadOnAtom, setDocFocusReadOn } from "./chatfocusreadstore";
-import { FOCUS_LINE_CLASS, FOCUS_LINE_TITLE, useFocusRead } from "./chatfocusreadview";
+import { DOC_READER_PREFIX, docFocusReadOnAtom, setDocFocusReadOn } from "./chatfocusreadstore";
+import { useFocusRead } from "./chatfocusreadview";
 import { hasChatBox } from "./chatinsert";
 import { quoteFileInChat } from "./chatquote";
 import { OUTLINE_SELECTOR, OutlineRail } from "./docoutlineview";
 import { toggleTaskInFile } from "./filetabload";
-import { FocusReadPill } from "./focusreadpill";
+import { FocusReadBand, FocusReadPill } from "./focusreadpill";
 import { CardSlot, MdDocContext, type MdDocCtx } from "./mdcommentcards";
 import {
     blockForLine,
@@ -141,10 +141,9 @@ export function MdDoc({
     const contentRef = useRef<HTMLDivElement>(null);
     // Focus read over this document: its reader is this panel's view of this file, so two tabs of one file stay apart
     const focusRead = useAtomValue(docFocusReadOnAtom);
-    const focusReadSize = useAtomValue(chatFocusReadSizeAtom);
     const focusTickRef = useRef<HTMLDivElement>(null);
     const readerId = `${DOC_READER_PREFIX}${owner}:${fileRef.abs}`;
-    useFocusRead(readerId, scrollRef, focusTickRef, focusRead, false, focusReadSize, false, "doc");
+    useFocusRead(readerId, scrollRef, focusTickRef, focusRead, false, false, "doc");
     const fileLines = useMemo(() => text.split(/\r?\n/), [text]);
     // the stamped blocks in document order, from MdDocCore (it keeps them current as the rendered DOM changes)
     const [els, setEls] = useState<Element[]>([]);
@@ -564,16 +563,7 @@ export function MdDoc({
                     offTitle={(keys) => `Focus read: read this document one block at a time (${keys})`}
                     className="right-2.5 top-2"
                 />
-                {focusRead ? (
-                    <div
-                        ref={focusTickRef}
-                        data-chat-focus-line
-                        aria-hidden
-                        title={FOCUS_LINE_TITLE}
-                        style={{ display: "none" }}
-                        className={FOCUS_LINE_CLASS}
-                    />
-                ) : null}
+                {focusRead ? <FocusReadBand bandRef={focusTickRef} /> : null}
             </MdDocCore>
         </MdDocContext.Provider>
     );

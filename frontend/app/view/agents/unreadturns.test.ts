@@ -10,6 +10,7 @@ import {
     returnsToKeptPlace,
     scrollsDown,
     sinceYourLast,
+    type TurnAt,
     turnsFromItem,
     turnsRead,
     unreadRuleLabel,
@@ -155,6 +156,26 @@ describe("sinceYourLast", () => {
         const items = [you("y1"), agent("a1"), command("b1", "! ls"), agent("a2")];
         expect(sinceYourLast(items, chatTurns(items)).map((t) => t.start)).toEqual(["y1"]);
     });
+
+    // chat-unread-unfocused step C: the two turns that end while the agent is off screen are your question and the wake
+    // of a finished task after its reply. Both are unread, and the rule opens over the question
+    it("keeps your question and the wake after its reply: both turns, the rule over the question", () => {
+        const items = [you("q10"), agent("a10"), notification("n1"), agent("a11")];
+        const since = sinceYourLast(items, chatTurns(items));
+        expect(since).toEqual([
+            { start: "q10", end: "a10" },
+            { start: "n1", end: "a11" },
+        ]);
+        expect(unreadTurns(since, 2).map((t) => t.start)).toEqual(["q10", "n1"]);
+    });
+
+    // the window as it was left, before those two turns were read, ends at the turn before: only one turn is found, so a
+    // rule fixed on it counts 1 and stands over the turn already read. Chat waits for the read instead (catchingUp)
+    it("finds one turn on the window as it was left, which is why the rule waits for the read", () => {
+        const items = [you("q9"), agent("a9")];
+        const since = sinceYourLast(items, chatTurns(items));
+        expect(unreadTurns(since, 2).map((t) => t.start)).toEqual(["q9"]);
+    });
 });
 
 describe("turnsRead", () => {
@@ -238,23 +259,41 @@ describe("scrollsDown", () => {
 });
 
 describe("returnsToKeptPlace", () => {
-    const turn = { uuid: "u1", back: 0 };
+    const anchored = (key: number, uuid = "u1", back = 0): TurnAt => ({ key, anchor: { uuid, back } });
 
     it("goes back to the kept place on the turn Chat already opened at", () => {
-        expect(returnsToKeptPlace(turn, { uuid: "u1", back: 0 }, true)).toBe(true);
+        expect(returnsToKeptPlace(anchored(7), anchored(7), true)).toBe(true);
     });
 
-    it("jumps when the first unread turn is another one", () => {
-        expect(returnsToKeptPlace(turn, { uuid: "u2", back: 0 }, true)).toBe(false);
-        expect(returnsToKeptPlace(turn, { uuid: "u1", back: 1 }, true)).toBe(false);
+    it("names the turn by its key when its records carry no uuid (Pi, Codex, OpenCode, Agy, an older Claude)", () => {
+        expect(returnsToKeptPlace({ key: 7 }, { key: 7 }, true)).toBe(true);
+        expect(returnsToKeptPlace({ key: 7 }, { key: 9 }, true)).toBe(false);
+    });
+
+    it("trusts the anchors over the keys when both turns have one: the window read again from another line", () => {
+        // the same record, a key that counts from another first line
+        expect(returnsToKeptPlace(anchored(7), anchored(41), true)).toBe(true);
+        // another record at the same key
+        expect(returnsToKeptPlace(anchored(7, "u1"), anchored(7, "u2"), true)).toBe(false);
+        expect(returnsToKeptPlace(anchored(7, "u1", 0), anchored(7, "u1", 1), true)).toBe(false);
+    });
+
+    it("falls back to the keys when only one of the turns has an anchor", () => {
+        expect(returnsToKeptPlace(anchored(7), { key: 7 }, true)).toBe(true);
+        expect(returnsToKeptPlace({ key: 7 }, anchored(7), true)).toBe(true);
+        expect(returnsToKeptPlace(anchored(7), { key: 9 }, true)).toBe(false);
+        expect(returnsToKeptPlace({ key: 7 }, anchored(9), true)).toBe(false);
     });
 
     it("jumps when Chat never opened at an unread turn, or none was found", () => {
-        expect(returnsToKeptPlace(undefined, turn, true)).toBe(false);
-        expect(returnsToKeptPlace(turn, undefined, true)).toBe(false);
+        expect(returnsToKeptPlace(undefined, anchored(7), true)).toBe(false);
+        expect(returnsToKeptPlace(anchored(7), undefined, true)).toBe(false);
+        expect(returnsToKeptPlace({ key: 7 }, undefined, true)).toBe(false);
+        expect(returnsToKeptPlace(undefined, { key: 7 }, true)).toBe(false);
     });
 
     it("jumps when the reader left no place", () => {
-        expect(returnsToKeptPlace(turn, turn, false)).toBe(false);
+        expect(returnsToKeptPlace(anchored(7), anchored(7), false)).toBe(false);
+        expect(returnsToKeptPlace({ key: 7 }, { key: 7 }, false)).toBe(false);
     });
 });

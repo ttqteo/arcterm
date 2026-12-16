@@ -98,6 +98,16 @@ const setHeaderButtons = (h, value) =>
         return true;`
     );
 
+// the details rail open or folded; gives what it was
+const setRail = (h, on) =>
+    pageEval(
+        h,
+        `const { railVisibleAtom } = await mod("app/view/agents/railstore.ts");
+        const prev = globalStore.get(railVisibleAtom);
+        globalStore.set(railVisibleAtom, ${JSON.stringify(on)});
+        return prev;`
+    );
+
 const focused = (h) => pageEval(h, `return globalStore.get(agentsModel().focusIdAtom);`);
 
 const HEADER = `document.querySelector("[data-agent-header]")`;
@@ -175,6 +185,8 @@ export default function (kit) {
                 const ctx = { cwd: mkdtempSync(join(tmpdir(), "verify-agent-header-")), runIds: [], effortOids: [] };
                 try {
                     await h.goto("agent");
+                    // the header leaves its model and context to the rail while its Overview is open (agentheader.tsx)
+                    ctx.prevRail = await setRail(h, false);
                     const bootTab = String(await h.ev("window.TabRpcClient.routeId")).replace(/^tab:/, "");
                     const wslist = await h.rpc("workspacelist", null);
                     ctx.workspaceId = (wslist.find((w) => (w.workspacedata?.tabids ?? []).includes(bootTab)) ?? wslist[0]).workspacedata.oid;
@@ -444,11 +456,11 @@ export default function (kit) {
 
                 // 8. Close the finished runs (docs/superpowers/specs/2026-11-29-bulk-close-runs-design.md): a third run the
                 // plain session started, cancelled (finished, so the chip neither counts nor lists it), with a working
-                // session still open in it. The plain session's run menu offers "Archive the finished run"; with that
+                // session still open in it. The plain session's run menu offers "Close the finished run"; with that
                 // session working it asks first, naming it, and Escape cancels (the fixture's tabs are not real, so
                 // nothing is closed); with no open session left in the run the entry is gone.
                 const LOGS = { id: "fx-hdr-logs", name: "logs worker", project: "mit-thesis", task: "Tidy the logs", state: "working", agent: "claude", model: "sonnet 4.5", activeMs: 60_000, blockId: "fx-blk-hdr-logs", previousInfo: [] };
-                const ENTRY = "Archive the finished run";
+                const ENTRY = "Close the finished run";
                 // the menu is built as it opens, from runs that load and change status in the background: reopen until it reads right
                 const menuUntil = async (want) => {
                     const deadline = Date.now() + WAIT_MS;
@@ -480,14 +492,14 @@ export default function (kit) {
                     el?.click();
                     return !!el;
                 })()`);
-                const asked = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, WAIT_MS);
+                const asked = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, WAIT_MS);
                 const dialog = await h.ev(`(() => {
-                    const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Archive runs"));
+                    const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Close runs"));
                     return d ? { text: d.textContent.replace(/\\s+/g, " ").trim(), buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) } : null;
                 })()`);
                 await shot(h, "8-close-finished-runs-confirm");
                 await closeMenu(h);
-                const cancelled = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Archive runs"))`, WAIT_MS);
+                const cancelled = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, WAIT_MS);
                 await setRoster(h, ctx.roster);
                 const after = await menuUntil((t) => !t.includes(ENTRY));
                 await closeMenu(h);
@@ -514,6 +526,7 @@ export default function (kit) {
                         failures.push(`${what}: ${e?.message ?? e}`);
                     }
                 };
+                if (ctx.prevRail !== undefined) await attempt("restore the rail", () => setRail(h, ctx.prevRail));
                 await attempt("restore the header width", () => narrowTo(h, null));
                 await attempt("restore the header buttons", () => setHeaderButtons(h, null));
                 await attempt("drop the fixture roster", () => setRoster(h, null));

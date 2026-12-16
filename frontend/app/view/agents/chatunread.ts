@@ -12,6 +12,7 @@ import { useAtomValue } from "jotai";
 import { useEffect, useMemo, type RefObject } from "react";
 import { isNearBottom } from "./agentsviewmodel";
 import type { ChatItem } from "./chatmodel";
+import { shownRowBottom } from "./chatrows";
 import { scrollParent } from "./pinnedpromptbar";
 import { readTurns, releaseUnreadHold, unreadHoldAtom, unreadMarkedAtom } from "./unreadagentsstore";
 import {
@@ -148,10 +149,11 @@ export function useUnreadReading(
             // the view ends where the dock's padding starts: the box floats over what is under it
             const pad = dockPadding(scroller);
             const viewBottom = scroller.getBoundingClientRect().bottom - pad;
-            const endBottom = (key: string): number | null =>
-                root
-                    .querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`)
-                    ?.getBoundingClientRect().bottom ?? null;
+            // a row folded away is measured as the row above it that is drawn (shownRowBottom)
+            const endBottom = (key: string): number | null => {
+                const row = root.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`);
+                return row != null ? shownRowBottom(row) : null;
+            };
             const atEnd = isNearBottom(scroller);
             const read = turnsRead(found, endBottom, viewBottom, atEnd);
             const next = countAfterRead(count, found.length, read);

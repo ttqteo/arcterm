@@ -18,10 +18,17 @@ export const projectsAtom = atom((get) => get(atoms.fullConfigAtom)?.projects ??
 // is the source; a folder an agent happens to run in, or a leftover channel, is not a project until it is
 // registered. wavesrv gives every registered project a channel (SyncProjectChannels), so `channel` is
 // absent only until the channel snapshot catches up with a project registered moments ago.
+// A–Z with case ignored, so "lingua" sits beside "Lingua" and not after every capital
+const byText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
+
+// `label` and `group` are the switcher's display fields (SetProjectDisplayCommand), present only when set: the name
+// stays the project's key everywhere else.
 export interface ProjectRow {
     name: string;
     path: string;
     channel?: Channel;
+    label?: string;
+    group?: string;
 }
 
 export function buildProjectList(
@@ -30,8 +37,32 @@ export function buildProjectList(
 ): ProjectRow[] {
     return Object.entries(registry ?? {})
         .filter(([, v]) => v?.path)
-        .map(([name, v]) => ({ name, path: v.path, channel: resolveTargetChannel(channels ?? [], v.path) }))
+        .map(([name, v]) => {
+            const row: ProjectRow = { name, path: v.path, channel: resolveTargetChannel(channels ?? [], v.path) };
+            if (v.label) {
+                row.label = v.label;
+            }
+            if (v.group) {
+                row.group = v.group;
+            }
+            return row;
+        })
         .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// The name a project is shown by: its label, else its key. "all" and unregistered names show as they are.
+export function projectDisplayName(rows: ProjectRow[], name: string): string {
+    return rows.find((r) => r.name === name)?.label || name;
+}
+
+// The groups in use, A–Z, for the edit form's suggestions.
+export function knownGroups(rows: ProjectRow[]): string[] {
+    return [...new Set(rows.map((r) => r.group).filter((g): g is string => !!g))].sort(byText);
+}
+
+// Sets a project's label and group together; "" clears one.
+export async function setProjectDisplay(name: string, label: string, group: string): Promise<void> {
+    await RpcApi.SetProjectDisplayCommand(TabRpcClient, { name, label, group });
 }
 
 export const projectListAtom = atom((get) => buildProjectList(get(projectsAtom), get(channelsAtom)));
@@ -41,8 +72,11 @@ export function rowsWithChannel(rows: ProjectRow[]): (ProjectRow & { channel: Ch
     return rows.filter((r): r is ProjectRow & { channel: Channel } => r.channel != null);
 }
 
+// `label` is what the row shows (the key when no label is set); `group` is "" for an ungrouped project.
 export interface SwitcherProject {
     name: string;
+    label: string;
+    group: string;
     askingCount: number;
     agentCount: number;
 }
@@ -55,9 +89,38 @@ export function switcherProjects(
     const counts = new Map(live.map((p) => [p.name, p]));
     return rows.map((r) => ({
         name: r.name,
+        label: r.label || r.name,
+        group: r.group ?? "",
         askingCount: counts.get(r.name)?.askingCount ?? 0,
         agentCount: counts.get(r.name)?.agentCount ?? 0,
     }));
+}
+
+// One block of the switcher: a group heading with its projects, or (group "") one ungrouped project.
+export interface SwitcherSection {
+    group: string;
+    projects: SwitcherProject[];
+}
+
+// Files the rows under their groups. Groups and ungrouped projects share one A–Z order (a group sorts by its name, a
+// project by its label), and a group's projects are A–Z by label inside it.
+export function groupSwitcherProjects(projects: SwitcherProject[]): SwitcherSection[] {
+    const groups = new Map<string, SwitcherProject[]>();
+    const sections: SwitcherSection[] = [];
+    for (const p of projects) {
+        if (!p.group) {
+            sections.push({ group: "", projects: [p] });
+            continue;
+        }
+        const list = groups.get(p.group) ?? [];
+        list.push(p);
+        groups.set(p.group, list);
+    }
+    for (const [group, list] of groups) {
+        sections.push({ group, projects: list.sort((a, b) => byText(a.label, b.label)) });
+    }
+    const key = (s: SwitcherSection) => s.group || s.projects[0].label;
+    return sections.sort((a, b) => byText(key(a), key(b)));
 }
 
 // A registration happened here, and wavesrv made the project's channel before answering; refresh the

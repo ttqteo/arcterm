@@ -285,6 +285,34 @@ func TestAFinalCommandThatHangsTimesOut(t *testing.T) {
 	}
 }
 
+// run 0b3a8217's round 2 Final timed out with no result for any scenario, though half of them had run: verify.mjs saves
+// its manifest as it goes, and the stage says how far it got from it
+func TestATimedOutFinalSaysHowFarItGot(t *testing.T) {
+	orig := finalCommandTimeout
+	finalCommandTimeout = time.Second
+	restoreAfterStages(t, func() { finalCommandTimeout = orig })
+	shots := []waveobj.FinalShot{
+		{Name: "board", Files: []string{"cdp-shots/board.png"}, Steps: []waveobj.FinalShotStep{{Step: "open", State: "pass"}}},
+		{Name: "save-later", Steps: []waveobj.FinalShotStep{{Step: finalRunningStep, State: "fail", Detail: "the run was stopped"}}},
+		{Name: "launcher", Steps: []waveobj.FinalShotStep{{Step: finalNotReachedStep, State: "skip"}}},
+	}
+	data, err := json.Marshal(shots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := finalFixture(t, passVerify, "", `printf '%s' '`+string(data)+`' > "$ARC_FINAL_OUT/shots.json"; sleep 30`)
+
+	g := runFinal(t, f)
+
+	want := "Before it was stopped, the Final finished 1 of 3 scenarios: 1 passed. It was running save-later. Not reached: launcher."
+	if g.Final.State != FinalState_Failed || !strings.Contains(g.Final.Detail, "timed out") || !strings.Contains(g.Final.Detail, want) {
+		t.Fatalf("a timed-out Final says how far it got, got %s:\n%s", g.Final.State, g.Final.Detail)
+	}
+	if !strings.Contains(g.Final.Detail, "- save-later: "+finalRunningStep) {
+		t.Fatalf("the scenario it was running is named as failing, got:\n%s", g.Final.Detail)
+	}
+}
+
 func TestFinalWithOnlyAPassingVerifyPasses(t *testing.T) {
 	lead := newFakeLead(t)
 	f := finalFixture(t, passVerify, "", "")
@@ -631,13 +659,55 @@ func TestFinalCommandGetsAFreshOutDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	exit, tail, err := runFinalCommand(context.Background(), t.TempDir(), `test -d "$ARC_FINAL_OUT" && echo "$ARC_FINAL_OUT"`, out, time.Minute, nil)
+	exit, tail, err := runFinalCommand(context.Background(), t.TempDir(), `test -d "$ARC_FINAL_OUT" && echo "$ARC_FINAL_OUT"`, out, nil, time.Minute, nil)
 
 	if err != nil || exit != 0 || tail != out {
 		t.Fatalf("ARC_FINAL_OUT is set to an existing directory, got exit %d tail %q err %v", exit, tail, err)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Fatalf("an earlier attempt's output is cleared, stat err %v", err)
+	}
+}
+
+func TestFinalCommandGetsTheEnvBesideItsOutDir(t *testing.T) {
+	out := filepath.ToSlash(filepath.Join(t.TempDir(), "arc-final", "2"))
+	exit, tail, err := runFinalCommand(context.Background(), t.TempDir(), `echo "$ARC_FINAL_PREV"`, out, []string{"ARC_FINAL_PREV=/rounds/1/shots.json"}, time.Minute, nil)
+	if err != nil || exit != 0 || tail != "/rounds/1/shots.json" {
+		t.Fatalf("the command sees ARC_FINAL_PREV, got exit %d tail %q err %v", exit, tail, err)
+	}
+}
+
+// a fix round's Final runs first what failed in the round before (run e690b339 reran all 55 steps for one)
+func TestPrevFinalManifestIsTheLatestEarlierRoundsManifest(t *testing.T) {
+	root := t.TempDir()
+	outDir := func(r int) string { return filepath.Join(root, fmt.Sprint(r)) }
+	write := func(r int) string {
+		if err := os.MkdirAll(outDir(r), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(outDir(r), shotsManifestName)
+		if err := os.WriteFile(p, []byte("[]"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.ToSlash(p)
+	}
+	if got := prevFinalManifest(outDir, 1); got != "" {
+		t.Fatalf("the first round has no round before, got %q", got)
+	}
+	first := write(1)
+	if got := prevFinalManifest(outDir, 2); got != first {
+		t.Fatalf("round 2 gets round 1's manifest, got %q want %q", got, first)
+	}
+	// round 2 failed its Check and ran no Final: round 3 goes back to round 1's
+	if err := os.MkdirAll(outDir(2), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := prevFinalManifest(outDir, 3); got != first {
+		t.Fatalf("a round with no manifest is passed over, got %q want %q", got, first)
+	}
+	second := write(2)
+	if got := prevFinalManifest(outDir, 3); got != second {
+		t.Fatalf("the latest round before wins, got %q want %q", got, second)
 	}
 }
 

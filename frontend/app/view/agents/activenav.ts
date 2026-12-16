@@ -65,6 +65,7 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
     // on the tree's minute clock, so the blocks are cut as the tree cuts them
     const now = Math.floor(globalStore.get(model.structuralNowAtom) / 60_000) * 60_000;
     const mode = globalStore.get(treeModeAtom);
+    const keptAgents = agentsKept(focusId, globalStore.get(unreadAgentsAtom));
     const rows = sidebarRows(
         {
             tree,
@@ -95,6 +96,9 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
             boardNames: new Map((boardList ?? []).map((b) => [`${b.project}/${b.id}`, b.name])),
             roster: [...agents, ...terminals],
             ...treeServiceInput(globalStore.get(servicesAtom) ?? [], focusId, globalStore.get(hiddenServicesAtom)),
+            // what a folded folder keeps drawn, so its kept agents keep their digits
+            keptAgents,
+            focusId,
         },
         {
             mode,
@@ -120,6 +124,5 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
         return rows;
     }
     const kept = boardsKept(globalStore.get(stageShownAtom(model)), globalStore.get(boardUnreadAtom));
-    const keptAgents = agentsKept(focusId, globalStore.get(unreadAgentsAtom));
     return foldBlocks(rows, globalStore.get(collapsedBlocksAtom), keptAgents, kept, focusId);
 }

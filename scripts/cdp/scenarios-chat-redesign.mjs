@@ -141,6 +141,10 @@ const inputOf = (id) => `${layerOf(id)}?.querySelector("[data-chat-input]")`;
 const SEEN = `((el) => { if (!el) return false; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) > 0.05; })`;
 const FLAT = `((el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim())`;
 const lastFold = (id) => `[...(${layerOf(id)}?.querySelectorAll("[data-chat-work]") ?? [])].pop()?.querySelector("[data-fold]")`;
+// A finished turn is one "Worked for" line over its answer (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md): its
+// stretches are inside it, out of sight until the line is pressed. The last turn's line, and whether the last stretch is drawn
+const lastTurnLine = (id) => `[...(${layerOf(id)}?.querySelectorAll("[data-chat-turn-fold]") ?? [])].pop()`;
+const lastStretchShown = (id) => `(() => { const w = [...(${layerOf(id)}?.querySelectorAll("[data-chat-work]") ?? [])].pop(); return !!w && w.getClientRects().length > 0; })()`;
 // The composer's geometry (chat-compact-composer/Main.dc.html): the box and its layout (row or grown), `+`, the well,
 // Send and Stop in it, the model, mode and context on the line under it, and the chips (actions or replies) over it
 const composerGeo = (id) => `(() => {
@@ -736,11 +740,22 @@ export default function (kit) {
                     const layer = ${layerOf(A)};
                     return { fold: ${FLAT}(${lastFold(A)}), sentence: ${lastFold(A)}?.querySelector("[data-fold-sentence]")?.textContent.trim() ?? "", counts: ${lastFold(A)}?.querySelector("[data-fold-counts]")?.textContent.trim() ?? null, steps: layer?.querySelectorAll("[data-chat-step]").length ?? 0, reply: (layer?.textContent ?? "").includes("What changed") };
                 })()`);
+                // the turn is over, so it is one "Worked for" line over its reply, the stretch inside it out of sight
+                const turn = await h.ev(`(() => { const l = ${lastTurnLine(A)}; return { lines: ${layerOf(A)}?.querySelectorAll("[data-chat-turn-fold]").length ?? 0, expanded: l?.getAttribute("aria-expanded") ?? null, text: ${FLAT}(l), inWork: l?.closest("[data-chat-work]") != null, shown: ${lastStretchShown(A)} }; })()`);
+                await shot(h, "8-turn-folded");
+                // pressed, it draws the stretch, whose own line is the one read above
+                await h.ev(`${lastTurnLine(A)}?.click()`);
+                const turnOpen = await polishWaitFor(h, lastStretchShown(A), SHORT_MS);
+                await polishNap(500);
                 await shot(h, "8-steps-folded");
+                // folded again, so the steps below see the conversation as before
+                await h.ev(`${lastTurnLine(A)}?.click()`);
+                await polishWaitFor(h, `!(${lastStretchShown(A)})`, SHORT_MS);
                 rec(
-                    `${name}: with the reply landed the stretch is the [data-chat-work] [data-fold] line reading Edited 4 files, read 2 files and searched, then its +N −N lines and its time, and no [data-chat-step] is left`,
-                    folded && got.sentence === "Edited 4 files, read 2 files and searched" && /^\+\d+−\d+$/.test(got.counts ?? "") && /· \d+s$/.test(got.fold) && got.steps === 0 && got.reply,
-                    got
+                    `${name}: with the reply landed the turn is one [data-chat-turn-fold] "Worked for …" line over its reply, its stretch out of sight; pressed, the stretch is the [data-chat-work] [data-fold] line reading Edited 4 files, read 2 files and searched, then its +N −N lines and its time, and no [data-chat-step] is left`,
+                    folded && turn.lines >= 1 && turn.expanded === "false" && turn.text.startsWith("Worked") && !turn.inWork && !turn.shown && turnOpen &&
+                        got.sentence === "Edited 4 files, read 2 files and searched" && /^\+\d+−\d+$/.test(got.counts ?? "") && /· \d+s$/.test(got.fold) && got.steps === 0 && got.reply,
+                    { turn, turnOpen, ...got }
                 );
             });
 
@@ -765,8 +780,8 @@ export default function (kit) {
                 // -0.01em on a 16px root computes -0.16px, the band's edge: the epsilon keeps float rounding from failing it
                 const EPS = 1e-6;
                 rec(
-                    `${name}: prose computes 14px with line-height 22.4-23.1px, a reply heading 15px weight 600, [data-chat-conversation] letter-spacing -0.14px (±0.02), a user bubble radius 16px`,
-                    got.para?.size === "14px" && line >= 22.4 && line <= 23.1 && got.heading?.size === "15px" && Number(got.heading?.weight) === 600 &&
+                    `${name}: prose computes 14px with line-height 20.7-21.3px (1.5), a reply heading 15px weight 600, [data-chat-conversation] letter-spacing -0.14px (±0.02), a user bubble radius 16px`,
+                    got.para?.size === "14px" && line >= 20.7 && line <= 21.3 && got.heading?.size === "15px" && Number(got.heading?.weight) === 600 &&
                         Math.abs(spacing + 0.14) <= 0.02 + EPS && got.bubble?.radius === "16px",
                     got
                 );
@@ -900,6 +915,45 @@ export default function (kit) {
                 );
             });
 
+            // 14a. the ✓ row opens into the question as it was asked: the file's history holds question 1, so the row is a
+            // toggle; open, it shows the question and every option with the picked one ticked; a second click folds it
+            await run("14a. answered row opens", async (name) => {
+                const ROW = `${layerOf(A)}?.querySelector('[data-chat-bscard-answered][data-chat-bscard-n="1"]')`;
+                const ASKED = `${layerOf(A)}?.querySelector("[data-chat-bscard-asked]")`;
+                const toggle = await h.ev(`(() => {
+                    const r = ${ROW};
+                    if (r?.tagName !== "BUTTON") return r ? "not a button" : "no row";
+                    r.click();
+                    return r.getAttribute("aria-expanded");
+                })()`);
+                const opened = await polishWaitFor(h, `!!${ASKED}`, SHORT_MS);
+                await polishNap(500);
+                const asked = await h.ev(`(() => {
+                    const flat = ${FLAT};
+                    const el = ${ASKED};
+                    return {
+                        expanded: ${ROW}?.getAttribute("aria-expanded") ?? null,
+                        text: flat(el),
+                        picked: [...(el?.querySelectorAll("li[data-picked]") ?? [])].map(flat),
+                        others: (el?.querySelectorAll("li:not([data-picked])") ?? []).length,
+                    };
+                })()`);
+                await shot(h, "14a-answered-row-open");
+                await h.ev(`${ROW}?.click()`);
+                const folded = await polishWaitFor(h, `!${ASKED}`, SHORT_MS);
+                rec(
+                    `${name}: the question 1 row is a button; open ([aria-expanded=true]) it shows [data-chat-bscard-asked] with the question and all ${OPTIONS.length} options, ${JSON.stringify(OPTIONS[0].label)} ticked; a second click folds it`,
+                    opened &&
+                        asked.expanded === "true" &&
+                        asked.text.includes(Q1.text) &&
+                        asked.picked.length === 1 &&
+                        asked.picked[0].includes(OPTIONS[0].label) &&
+                        asked.others === OPTIONS.length - 1 &&
+                        folded,
+                    { toggle, opened, asked, folded }
+                );
+            });
+
             await run("14b. brainstorm card builder check", async (name) => {
                 // the builder check: no open question, the check is a card of its own in Chat (chat-brainstorm-review reads it
                 // in full); the one-line pointer to the Brainstorm tab is gone
@@ -928,7 +982,7 @@ export default function (kit) {
                         const flat = ${FLAT};
                         return [...(${layerOf(A)}?.querySelectorAll("[data-chat-bscard-answered]") ?? [])].map((r) => ({
                             text: flat(r),
-                            label: flat(r.lastElementChild),
+                            label: flat(r.querySelector("[data-chat-bscard-trailing]")),
                         }));
                     })()`);
                 // step 14 left an answer to question 1 on record; a file written since, asking 1, brings the card back
@@ -1439,6 +1493,11 @@ export default function (kit) {
                 const lastWork = `[...(${layerOf(A)}?.querySelectorAll("[data-chat-work]") ?? [])].pop()`;
                 const lines = `[...(${lastWork}?.querySelectorAll("[data-chat-step]") ?? [])]`;
                 const folded = await polishWaitFor(h, `(${lastFold(A)}?.querySelector("[data-fold-sentence]")?.textContent.trim() ?? "") === "Ran 2 commands"`, WAIT_MS);
+                // the turn is over, so its stretch is inside its "Worked for" line: pressed, the turn draws it
+                const turnShut = await h.ev(`${lastTurnLine(A)}?.getAttribute("aria-expanded") ?? null`);
+                await h.ev(`${lastTurnLine(A)}?.click()`);
+                const turnOpen = await polishWaitFor(h, lastStretchShown(A), SHORT_MS);
+                await polishNap(450);
                 await h.ev(`${lastFold(A)}?.click()`);
                 const opened = await polishWaitFor(h, `${lines}.length === 2`, SHORT_MS);
                 await polishNap(450);
@@ -1460,13 +1519,13 @@ export default function (kit) {
                 })()`);
                 await shot(h, "21-described-command");
                 rec(
-                    `${name}: the stretch folds into Ran 2 commands; opened, npm test is its command's first line alone (no verb), the described call reads Confirmed the server is no longer running with no Ran and no command chip, and opening it shows curl -s localhost:5174/health`,
-                    folded && opened && detail &&
+                    `${name}: the stretch folds into Ran 2 commands (inside the finished turn's "Worked for" line, which draws it once pressed); opened, npm test is its command's first line alone (no verb), the described call reads Confirmed the server is no longer running with no Ran and no command chip, and opening it shows curl -s localhost:5174/health`,
+                    folded && turnShut === "false" && turnOpen && opened && detail &&
                         got.plain.text === "npm test" && got.plain.command === "npm test" &&
                         got.described.description === "Confirmed the server is no longer running" &&
                         got.described.command == null && !got.described.text.startsWith("Ran") &&
                         got.described.panel.includes("curl -s localhost:5174/health"),
-                    { folded, opened, detail, got }
+                    { folded, turnShut, turnOpen, opened, detail, got }
                 );
             });
 

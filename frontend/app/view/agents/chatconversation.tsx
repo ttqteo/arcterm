@@ -101,10 +101,10 @@ import {
     type ShellResult,
 } from "./agentsviewmodel";
 import { plainText } from "./ansitext";
-import { procExited, talkInRail } from "./brainstormmodel";
+import { answeredRowsByNumber, procExited, talkInRail, type HistoryRow } from "./brainstormmodel";
 import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { ChatAgentAnswerCard, ChatAgentSendCard, SentMarkdown } from "./chatagentsendcard";
-import { arrivalFrom, tailArrivals } from "./chatarrival";
+import { arrivalFrom, drawnStill, tailArrivals } from "./chatarrival";
 import { ChatAskCard } from "./chataskcard";
 import { boardsDrawn, nameKey, newestBoardCards, wordsOf } from "./chatboard";
 import { ChatBoardCard, ChatBoardChip } from "./chatboardcard";
@@ -131,6 +131,9 @@ import { ChatDocReviewCard, ChatDocReviewDone } from "./chatdocreviewcard";
 import { earlierAction, readerScrolls } from "./chatearlier";
 import { ChatFileCards } from "./chatfilecards";
 import { splitAttachments } from "./chatfiles";
+import { foldStateOf, foldStoreKey, foldTurns, foldsDrawn, withoutLifted, type Fold } from "./chatfold";
+import { foldFrom, foldSpan, type FoldFrom } from "./chatfoldmotion";
+import { openFold as openTurnFold, toggleFold as toggleTurnFold, useOpenFolds } from "./chatfoldstore";
 import { canForkInChat, forkPointOfProse, forkPointOfYou, type ForkPoint } from "./chatfork";
 import { forkFromChat } from "./chatforkaction";
 import { ChatHandoffCard, ChatHandoffDone } from "./chathandoffcard";
@@ -139,13 +142,12 @@ import { openMessageCard, useMessageCards } from "./chatinitiativestore";
 import { sameChatItem, samePart } from "./chatitemeq";
 import { judgeKeysByItem } from "./chatjudge";
 import { ChatJudgeLine } from "./chatjudgeline";
-import { judgeReplyParts } from "./chatjudgereply";
+import { judgeReplyParts, lastReplyOf } from "./chatjudgereply";
 import { linkAt } from "./chatlink";
 import { liveTexts, withLiveReply, type LiveReply } from "./chatlive";
 import { withLostBash, type LostBash } from "./chatlostbash";
 import {
     CHAT_EARLIER_TURNS,
-    CHAT_RENDER_STEP,
     agentWentOn,
     chatItems,
     earlierTurnStart,
@@ -163,6 +165,7 @@ import { ChatPlanReview } from "./chatplanreview";
 import {
     centreRange,
     clearQuoteSource,
+    closedFoldAt,
     flagMissing,
     openFold,
     paintQuoteSource,
@@ -172,6 +175,7 @@ import {
 } from "./chatquotejump";
 import { ChatQuoteMenu } from "./chatquotemenu";
 import { findQuoteSource } from "./chatquotesource";
+import { rowDrawn, shownRowBottom } from "./chatrows";
 import { ChatRunCard } from "./chatruncard";
 import {
     itemTimes,
@@ -185,7 +189,7 @@ import { minuteNow, sentAgo, sentAtTitle, subscribeMinute } from "./chatsentago"
 import { withMarks } from "./chatskim";
 import { useSkimFold } from "./chatskimstore";
 import { placeStepLists, stepsPartKey, type AgentNow } from "./chatsteplist";
-import { ChatStepsHost, StepsPart } from "./chatsteplistview";
+import { ChatStepsHost, StepList, StepsPart } from "./chatsteplistview";
 import { foreignPathGuesses, turnFileAbs, turnFileDiff, turnFiles } from "./chatsteps";
 import { ChatSteps, useAgentSubagents } from "./chatstepsview";
 import { recentPrompts, writesVietnamese } from "./chatsuggest";
@@ -195,6 +199,17 @@ import { ChatTurnFiles } from "./chatturnfiles";
 import { useUnreadChatTurns, useUnreadReading, type ChatUnread } from "./chatunread";
 import { VERDICT_TOPIC, verdictMode, type VerdictMode } from "./chatverdict";
 import { ChatVerdictCard } from "./chatverdictcard";
+import {
+    drawnCount,
+    entryKey,
+    itemAtEntry,
+    itemHolding,
+    keyIndex,
+    openWindow,
+    stableKey,
+    startsAtEntry,
+    windowOnItems,
+} from "./chatwindow";
 import { CommandBadge } from "./commandbadge";
 import { CommandOutput, ShellCommand } from "./commandtext";
 import { CouncilText } from "./councilchat";
@@ -229,44 +244,26 @@ import {
     keepTranscriptPlace,
     layoutPerScreenPx,
     transcriptPlace,
-    type PlaceAnchor,
 } from "./transcriptplace";
 import { markTurnsUnread, noteUnreadOpenedAt, takeUnreadOpen, unreadOpenedAt } from "./unreadagentsstore";
 import { chatTurns, returnsToKeptPlace, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
+import { WorkedLine } from "./workedline";
 
 /** A sent card shows this many of its lines until it is opened. */
 const SENT_FOLD_LINES = 3;
 
-// The agent's prose: 14px on a 1.65 line, and its headings 15px at weight 600 (the Markdown sheet sets them at 1em; its rules
-// are outside Tailwind's layers, which win over a plain utility, so the size and the line are `!`)
-const PROSE = [
+// The agent's prose: 14px on a 1.65 line (1.5 packed Vietnamese's stacked marks against the line above;
+// tailwindsetup.css sets its paragraphs 10px apart), and its headings 15px at weight 600 (the Markdown sheet sets them at 1em; its rules
+// are outside Tailwind's layers, which win over a plain utility, so the size and the line are `!`). The rail's side chat
+// draws its answers with it too (railaskpane.tsx)
+export const CHAT_PROSE = [
     "text-[14px] leading-[1.65] text-ink-hi",
     "[&_h1]:text-[15px]! [&_h2]:text-[15px]! [&_h3]:text-[15px]! [&_h4]:text-[15px]!",
     "[&_h1]:font-semibold! [&_h2]:font-semibold! [&_h3]:font-semibold! [&_h4]:font-semibold!",
     "[&_h1]:leading-[1.4]! [&_h2]:leading-[1.4]! [&_h3]:leading-[1.4]! [&_h4]:leading-[1.4]!",
 ].join(" ");
-
-// the entry index an item's key starts with ("agent:12" → 12): the key transcriptplace.ts keeps a place under, the same
-// number CompactTranscript keeps for the item starting at that entry, so a place survives the switch between the two
-function keyIndex(key: string): number {
-    return Number(key.slice(key.indexOf(":") + 1));
-}
-
-// The index of the last item starting at or before the entry at `entry`, -1 when none does. The link to a side chat
-// (chatbtwlink.ts) starts at no entry of the transcript: it is passed over, and never the item that holds one.
-function itemHolding(items: readonly ChatItem[], entry: number): number {
-    let at = -1;
-    for (let i = 0; i < items.length; i++) {
-        if (isBtwLink(items[i])) {
-            continue;
-        }
-        if (!(keyIndex(items[i].key) <= entry)) {
-            break;
-        }
-        at = i;
-    }
-    return at;
-}
+// the same one step down the ink ramp (DESIGN.md's contrast steps), for the replies of a folded turn that was opened
+const PROSE_MUTED = CHAT_PROSE.replace("text-ink-hi", "text-secondary");
 
 // The /btw chats whose links Chat draws. A chat changes with every step of its answer and its link only when it starts, so
 // the array it had stands while the links are the same: the conversation is not rebuilt for each step of an answer.
@@ -511,13 +508,20 @@ function JudgeReplyHost({ model, agent, children }: { model: AgentsViewModel; ag
 // its verdict and marked sentences, then Show more.
 // memo: a reply still being written redraws its group on each tick, and the stored replies above it in the group have
 // not changed
-const ProseText = memo(function ProseText({ text }: { text: string }) {
+// `muted`: a reply of a folded turn the person opened (chatfold.ts), a step down the ink ramp so the answer under it leads
+const ProseText = memo(function ProseText({ text, muted }: { text: string; muted?: boolean }) {
     const { marks, fold, open, toggle } = useSkimFold(text);
     const full = useMemo(() => withMarks(text, marks), [text, marks]);
     const folded = fold != null && !open;
     return (
         <>
-            <CouncilText text={folded ? fold.short : full} className={PROSE} refs commands sections />
+            <CouncilText
+                text={folded ? fold.short : full}
+                className={muted ? PROSE_MUTED : CHAT_PROSE}
+                refs
+                commands
+                sections
+            />
             {fold != null ? (
                 <button
                     type="button"
@@ -541,7 +545,7 @@ function LiveProseText({ text }: { text: string }) {
         const { clean, marks } = parseMarks(text);
         return withMarks(clean, marks);
     }, [text]);
-    return <CouncilText text={full} className={PROSE} refs commands sections />;
+    return <CouncilText text={full} className={CHAT_PROSE} refs commands sections />;
 }
 
 // the context menu of one bubble: Copy text and Copy conversation, with `initiative` (the text an initiative card opens
@@ -1002,6 +1006,96 @@ function SentCard({ item, model }: { item: Extract<ChatItem, { kind: "sent" }>; 
 const ITEM_GAP = 16;
 const PART_GAP = 8;
 
+// the temporary inline styles a member's motion writes, all taken off when it ends
+const MOTION_STYLES = ["height", "margin-top", "opacity", "overflow"];
+
+/** A member of a folded turn (the part wrapper or row Arriving draws) in motion. */
+interface FoldRun {
+    // the motion ended, by itself or because it was stopped: the member is at rest, so a press starts from rest and not
+    // from where this run left off
+    over: boolean;
+    // takes the motion off at once and leaves the member as it is (the next one decides its display)
+    stop: () => void;
+}
+
+// Where the member is now, mid-motion (foldFrom reads it only while the run is still going)
+function readFoldFrom(el: HTMLElement): FoldFrom {
+    const style = getComputedStyle(el);
+    const opacity = Number(style.opacity);
+    const margin = parseFloat(style.marginTop);
+    return {
+        height: el.getBoundingClientRect().height,
+        opacity: Number.isFinite(opacity) ? opacity : 1,
+        margin: Number.isFinite(margin) ? margin : 0,
+    };
+}
+
+// One member of a folded turn closing (`shut`) or opening, on the same spring and micro ease as a row arriving (Arriving):
+// its height, its gap (a negative margin) and its opacity, then display: none once it is closed. Returns the run, or null
+// when the member was drawn at once: it is outside the view (a turn of a hundred tool lines folding would run three
+// motions on each of them), or it has no height. `from` is where an earlier run was cut short, and it goes on from there.
+// A tall member moves only over its last ARRIVAL_CAP_PX, as one arriving does, and the rest is there, or gone, at once: it
+// opens from its rest height (arrivalFrom) and closes from at most ARRIVAL_CAP_PX down to nothing (chatfoldmotion.ts), as
+// reviewlistview.tsx's FoldBody does, so it never ends a closing at a height that leaves a blank gap until display: none.
+function moveFold(el: HTMLElement, shut: boolean, gap: number, from: FoldFrom | null): FoldRun | null {
+    // drawn while it moves, and measured as it is when open
+    el.style.display = "";
+    const box = el.getBoundingClientRect();
+    const full = box.height;
+    if (full <= 0 || box.bottom <= 0 || box.top >= window.innerHeight) {
+        el.style.display = shut ? "none" : "";
+        return null;
+    }
+    const { height, margin, opacity } = foldSpan({ shut, full, gap, from });
+    el.style.overflow = "hidden";
+    el.style.height = `${height[0]}px`;
+    el.style.marginTop = `${margin[0]}px`;
+    el.style.opacity = String(opacity[0]);
+    const runs = [
+        trackRun(animateStyle(el, "height", height[0], height[1], MOTION.spring)),
+        trackRun(animateStyle(el, "margin-top", margin[0], margin[1], MOTION.spring)),
+        trackRun(
+            animateStyle(
+                el,
+                "opacity",
+                opacity[0],
+                opacity[1],
+                { duration: MOTION.durMicro, ease: MOTION.easeFluid },
+                ""
+            )
+        ),
+    ];
+    const clear = () => {
+        for (const prop of MOTION_STYLES) {
+            el.style.removeProperty(prop);
+        }
+    };
+    const run: FoldRun = {
+        over: false,
+        stop: () => {
+            for (const r of runs) {
+                r.stop();
+            }
+            if (!run.over) {
+                run.over = true;
+                clear();
+            }
+        },
+    };
+    // all three are over before the styles go: a spring still running would write its value back after them
+    const end = () => {
+        if (!run.over) {
+            run.over = true;
+            if (shut) {
+                el.style.display = "none";
+            }
+            clear();
+        }
+    };
+    void Promise.all(runs.map((r) => r.finished)).then(end, end);
+    return run;
+}
+
 // A row of the conversation, or a part of an agent's reply. `arrive`: it landed just now at the tail, so it opens its height
 // 0 -> its own on the spring (MOTION.spring, as springReveal) and fades in on the micro ease; otherwise it is drawn at once. A
 // tall one opens only over its last ARRIVAL_CAP_PX. It is a plain div, never a motion component: a conversation holds
@@ -1010,12 +1104,21 @@ const PART_GAP = 8;
 // animation runs imperatively from there: its height is read before the first paint, the styles that close it are set in
 // the same layout effect (so no frame shows it open), and all of them are removed when it ends, with the clip, so a copy
 // button hanging under a bubble or a focus ring is never cut at rest. `arrive` is false under reduced motion (the caller).
+// A member of a folded turn (chatfold.ts) is the same element whether its fold is closed or open, so a turn ending or a
+// fold opening never remounts the reply or the tool line in it (the spec's decision 10): `fold` is its fold's key
+// (data-chat-folded), and `shut` says the fold is closed. A shut member is display: none, written here and nowhere else
+// (never a style prop, which would cut the closing motion short): at mount at once; when `shut` changes, on the same spring
+// as an arrival (moveFold) while `glide`, else at once. A member inside a row that is itself folded away passes no `shut`:
+// the row hides it, and one motion measures its height whole.
 function Arriving({
     arrive,
     gap,
     itemKey,
     className,
     attrs,
+    fold,
+    shut = false,
+    glide = false,
     children,
 }: {
     arrive: boolean;
@@ -1024,10 +1127,50 @@ function Arriving({
     className?: string;
     // data attributes of the row: the marker of the judge round's bar it carries (pairBarAttrs)
     attrs?: Record<string, string>;
+    // the key of the fold this member belongs to (chatfold.ts Fold.key), whether it is closed or open
+    fold?: string;
+    shut?: boolean;
+    // a change of `shut` runs on the spring (no motion while a kept window catches up, or under reduced motion)
+    glide?: boolean;
     children: ReactNode;
 }) {
     const ref = useRef<HTMLDivElement>(null);
     const arrivedAtMount = useRef(arrive);
+    // what the element's display says now (null before it mounted) and the motion running on it
+    const drawnShut = useRef<boolean | null>(null);
+    const foldRun = useRef<FoldRun | null>(null);
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (el == null) {
+            return;
+        }
+        const was = drawnShut.current;
+        drawnShut.current = shut;
+        if (was == null || was === shut) {
+            if (shut) {
+                el.style.display = "none";
+            }
+            return;
+        }
+        // a press that cuts a motion short takes it from where it got to; a motion that ended by itself left the member at
+        // rest, so the press starts from there (foldFrom reads the element only while the run is still going)
+        const moving = foldRun.current;
+        const from = foldFrom(moving, () => readFoldFrom(el));
+        moving?.stop();
+        foldRun.current = null;
+        if (!glide || pageHidden()) {
+            el.style.display = shut ? "none" : "";
+            return;
+        }
+        foldRun.current = moveFold(el, shut, gap, from);
+    }, [shut]);
+    useLayoutEffect(
+        () => () => {
+            foldRun.current?.stop();
+            foldRun.current = null;
+        },
+        []
+    );
     useLayoutEffect(() => {
         const el = ref.current;
         // a row that arrives while the window is hidden is drawn whole: no frame would run its spring (pagehidden.ts)
@@ -1071,13 +1214,14 @@ function Arriving({
         };
     }, [gap]);
     return (
-        <div ref={ref} data-chat-item={itemKey} className={className} {...attrs}>
+        <div ref={ref} data-chat-item={itemKey} data-chat-folded={fold} className={className} {...attrs}>
             {children}
         </div>
     );
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
+const NO_ITEMS: readonly ChatItem[] = [];
 const NO_LIVE_REPLY: Atom<LiveReply | null> = atom<LiveReply | null>(null);
 const NO_LOST: readonly LostBash[] = [];
 const NO_ANSWERS: ReadonlyMap<string, PairedAnswer> = new Map();
@@ -1118,8 +1262,9 @@ export interface ChatBrainstorm {
 }
 
 // the one string a paired row is drawn from, for the item's kept element to be compared by: its kind and everything the
-// row of that kind shows (a run's ✓ row shows its run-ended message, when one came: `ended`)
-function answerKey(a: PairedAnswer | undefined, ended?: RunEnded): string {
+// row of that kind shows (a run's ✓ row shows its run-ended message, when one came: `ended`; a question's ✓ row the
+// question it opens into: `asked`)
+function answerKey(a: PairedAnswer | undefined, ended?: RunEnded, asked?: HistoryRow): string {
     return a == null
         ? ""
         : [
@@ -1134,11 +1279,12 @@ function answerKey(a: PairedAnswer | undefined, ended?: RunEnded): string {
               a.runId,
               a.typed,
               ended?.text,
+              asked != null ? JSON.stringify(asked) : "",
           ].join("\n");
 }
 
 // the row a message that Arc sent draws in place of its bubble, by what the line was (a hidden line never gets here)
-function PairedRow({ answer, ended }: { answer: PairedAnswer; ended?: RunEnded }) {
+function PairedRow({ answer, ended, asked }: { answer: PairedAnswer; ended?: RunEnded; asked?: HistoryRow }) {
     switch (answer.kind) {
         case "answer":
             return (
@@ -1147,6 +1293,7 @@ function PairedRow({ answer, ended }: { answer: PairedAnswer; ended?: RunEnded }
                     part={answer.part}
                     text={answeredText(answer.text)}
                     typed={answer.typed}
+                    asked={asked}
                 />
             );
         case "builder-answer":
@@ -1186,6 +1333,11 @@ interface DrawnItem {
     // the boards this item's card is the newest of (chatboard.ts newestBoardCards), as their name keys in one string, ""
     // for none: only that card offers Undo, so a later turn drawing on the board draws this item again
     boards: string;
+    // what the item draws of its turn's folds (chatfold.ts foldStateOf): which of its parts and whole row are folded,
+    // whether each fold is open, the line it carries, and whether its turn is the one under way, as one string, "" for none
+    turnFolds: string;
+    // for the item that ends a turn: the turn's earlier agent items, which its files, boards and canvas peek are read from
+    others: readonly ChatItem[];
     element: ReactNode;
 }
 
@@ -1200,8 +1352,13 @@ interface DrawnPart {
     element: ReactNode;
 }
 
-// the folds the person pressed inside one item: the keys of `opened` that are its own (`<item key>#<part>…`, drawPart's)
-// with their choice, as one string
+// whether two lists of items are the same, each by what it draws (sameChatItem)
+function sameItems(a: readonly ChatItem[], b: readonly ChatItem[]): boolean {
+    return a === b || (a.length === b.length && a.every((item, i) => sameChatItem(item, b[i])));
+}
+
+// the folds the person pressed inside one item: the keys of `opened` that are its own (`<item key>#<part>…`, drawPart's,
+// each under its stableKey) with their choice, as one string. `itemKey` is the item's stableKey
 function openedFor(opened: ReadonlyMap<string, boolean>, itemKey: string): string {
     const prefix = `${itemKey}#`;
     let out = "";
@@ -1212,6 +1369,9 @@ function openedFor(opened: ReadonlyMap<string, boolean>, itemKey: string): strin
     }
     return out;
 }
+
+// how many frames a quote jump waits for the fold it opened to draw its passage
+const QUOTE_FOLD_FRAMES = 20;
 
 // where a chunk's work begins: the message that moved the agent to it (the Initiative tab's Work on this) carries the
 // chunk, and the rule across the column says which one the turns below are for
@@ -1442,16 +1602,9 @@ export function ChatConversation({
     // folded; a round the person folded under its ⚖ line hides the rows its bar covers
     const newestCard = useMemo(() => newestReplyCard(items), [items]);
     // The newest Chat card of each board (chatboard.ts newestBoardCards): only it offers Undo, as every card of a board reads
-    // the same talk and Undo takes the board's latest drawn turn. `newestBoards` is by board, `boardsByItem` the same by the
-    // item whose card it is (the board keys, one string, in the item's keep: DrawnItem.boards)
+    // the same talk and Undo takes the board's latest drawn turn. `newestBoards` is by board, the item that drew on it last;
+    // the card itself is drawn under the end of that item's turn (`boardsByItem`, below)
     const newestBoards = useMemo(() => newestBoardCards(items), [items]);
-    const boardsByItem = useMemo(() => {
-        const byItem = new Map<string, string>();
-        for (const [board, itemKey] of newestBoards) {
-            byItem.set(itemKey, `${byItem.get(itemKey) ?? ""}${board}\n`);
-        }
-        return byItem;
-    }, [newestBoards]);
     const foldedRounds = useFoldedRounds();
     const roundFold = useMemo(
         () =>
@@ -1512,6 +1665,14 @@ export function ChatConversation({
         const verdicts = pairAnswers(records, answerMessages(stored), VERDICT_TOPIC);
         return verdicts.size === 0 ? brainstormed : new Map([...brainstormed, ...verdicts]);
     }, [stored, sentAnswers, sentTopic, records, verdictRecords]);
+    // each answered question of the brainstorm the rows pair with, by number, for its ✓ row to open into. Only while the
+    // open brainstorm is that topic's: a closed one, or another topic's, leaves the rows flat. The file as last read (not
+    // shownBrainstormFile, a new object each render): an answer opens once the agent has written it into the history
+    const askedFile = brainstorm?.state != null && brainstorm.state.topic === sentTopic ? brainstorm.state.file : null;
+    const askedRows = useMemo(
+        () => (askedFile != null ? answeredRowsByNumber(askedFile) : new Map<number, HistoryRow>()),
+        [askedFile]
+    );
     // An agent that exited draws every card static (no ticks, no buttons, no amber dot); without an agent there is
     // nothing to answer to, so the same.
     const procExit = useAtomValue(getProcExitAtom(agent?.blockId ?? ""));
@@ -1570,6 +1731,41 @@ export function ChatConversation({
     // to be found draws nothing (and no empty slot in the column)
     const drawsRunCard = (slot: RunCardSlot): boolean =>
         slot.runId != null || ("entryId" in slot && queue.some((e) => e.id === slot.entryId));
+    // The folds of the finished turns (chatfold.ts): the work and the replies between the tool calls of each turn that is
+    // over fold into one "Worked for …" line, and only its answer shows under it; the turn under way (`active`) folds
+    // nothing. A card that waits on or reports to the person stays outside a fold and splits the turn, but only where it
+    // draws one (the spec's decision 4): an ask, a handoff or a Doc review the dock holds (a live agent's), and a run
+    // whose card is not drawn, fold with the rest. Every agent item belongs to a turn (`endOf`): the files, boards and
+    // canvas peek of a turn hang under its last item.
+    const allFolds = useMemo(
+        () =>
+            foldTurns(items, {
+                live: !!active,
+                placed: stepLists,
+                staysOut: (part) => {
+                    switch (part.kind) {
+                        case "verdict":
+                            return true;
+                        case "handoff":
+                        case "docreview":
+                            return exited || part.question.picked.length > 0 || !!part.question.typed?.trim();
+                        case "ask":
+                            return part.ended || exited;
+                        case "runstart": {
+                            // as drawsRunCard reads it, from the `queue` this memo lists
+                            const slot = placed.byAnchor.get(part.key);
+                            return (
+                                slot != null &&
+                                (slot.runId != null || ("entryId" in slot && queue.some((e) => e.id === slot.entryId)))
+                            );
+                        }
+                        default:
+                            return false;
+                    }
+                },
+            }),
+        [items, active, stepLists, placed, queue, exited]
+    );
     // The councils this conversation started, found as the runs are: by the `wsh council start` call whose output names
     // them (chatcouncil.ts), so a council the person started from this agent has no card here. Each is read through
     // `useChatCouncils` (loaded once, current on `council:changed`). One still going is a card at the end of the
@@ -1686,66 +1882,33 @@ export function ChatConversation({
         }
         return placeTrailingRuns(placed.trailing, endedMessages, { endOf, times: itemTimes(stored) });
     }, [placed, endedMessages, convRuns, stored]);
-    // How many of the last items are drawn. Entries arriving at the end are drawn on top of it, so the first drawn item
-    // stays put while the agent works; of the entries the caller put in front (onLoadEarlier), CHAT_EARLIER_TURNS turns
-    // are drawn once asked for. `exact` once the reader chose how far up it is drawn (Show earlier, or a mount drawing
-    // back to where they drew it, `reach` while that item is above the lines read): from then on the window is no longer
-    // at least CHAT_RENDER_STEP items, so a step draws its turns and no more
+    // How many of the last items are drawn (chatwindow.ts holds the rules). Entries arriving at the end are drawn on top
+    // of it, so the first drawn item stays put while the agent works; of the entries the caller put in front
+    // (onLoadEarlier: `keyOffset` moves), CHAT_EARLIER_TURNS turns are drawn once asked for. `exact` once the reader
+    // chose how far up it is drawn (Show earlier, or a mount drawing back to where they drew it, `reach` while that item
+    // is above the lines read): from then on the window is no longer at least CHAT_RENDER_STEP items, so a step draws
+    // its turns and no more
     const isTurn = (item: ChatItem) =>
         item.kind === "you" && !("command" in item) && !answers.has(item.key) && !endedMessages.has(item.key);
-    const [win, setWin] = useState(() => {
-        const base = {
-            shown: CHAT_RENDER_STEP,
-            len: items.length,
-            head: entries[0],
-            asked: false,
-            exact: false,
-            reach: undefined as PlaceAnchor | undefined,
-        };
-        const kept = placeId != null ? drawnFrom(placeId) : undefined;
-        if (kept == null) {
-            return base;
-        }
-        const entry = anchorIndex(entries, kept);
-        return entry < 0
-            ? { ...base, reach: kept }
-            : { ...base, shown: items.length - Math.max(0, itemHolding(items, entry)), exact: true };
-    });
-    if (win.len !== items.length || win.head !== entries[0]) {
-        const drawn = Math.min(win.shown, win.len);
-        // the first load (nothing drawn before) starts at a step, like a mount with the entries already there
-        let shown =
-            win.len === 0
-                ? CHAT_RENDER_STEP
-                : win.head === entries[0]
-                  ? drawn + Math.max(0, items.length - win.len)
-                  : win.asked
-                    ? items.length - (earlierTurnStart(items, items.length - drawn, CHAT_EARLIER_TURNS, isTurn) ?? 0)
-                    : drawn;
-        let { exact, reach } = win;
-        const entry = reach != null ? anchorIndex(entries, reach) : -1;
-        if (entry >= 0) {
-            shown = Math.max(shown, items.length - Math.max(0, itemHolding(items, entry)));
-            exact = true;
-            reach = undefined;
-        }
-        // an ask outlasts entries arriving at the end while its lines are read (a working agent writes every few seconds)
-        const asked = win.asked && win.head === entries[0];
-        setWin({ shown, len: items.length, head: entries[0], asked, exact, reach });
-    }
-    const windowed = shownItems(
-        items,
-        win.exact ? win.shown : Math.max(win.shown, Math.min(CHAT_RENDER_STEP, items.length))
+    const [win, setWin] = useState(() =>
+        openWindow(items, entries, keyOffset, placeId != null ? drawnFrom(placeId) : undefined)
     );
+    const fitted = windowOnItems(win, items, entries, keyOffset, isTurn);
+    if (fitted !== win) {
+        setWin(fitted);
+    }
+    const windowed = shownItems(items, drawnCount(win, items.length));
     const hidden = items.length - windowed.length;
     // a folded judge round's rows are not drawn: what they would pin, list or open goes with them
     const visible = roundFold.hidden.size === 0 ? windowed : windowed.filter((item) => !roundFold.hidden.has(item.key));
     // The rule over the first unread turn, fixed the first time the conversation holds its items after the agent came on
     // screen with unread turns (not while a kept window still reads what was written meanwhile: those are the newest
-    // turns), and gone once it leaves. `key` is the item it stands over, "" when no turn was found to stand over
+    // turns), and gone once it leaves. `entry` names the item it stands over as the window names an entry (entryKey, at the
+    // keyOffset of the render that fixes the rule), null when no turn was found to stand over. Not its raw key: the reach
+    // for the unread turns reads earlier lines in front, which renumbers every key, and no item would carry the key again
     const unreadOpen = unread?.open ?? null;
     const unreadChatTurns = useUnreadChatTurns(items, unread?.agentId);
-    const [rule, setRule] = useState<{ seq: number; key: string; n: number; of: number } | null>(null);
+    const [rule, setRule] = useState<{ seq: number; entry: number | null; n: number; of: number } | null>(null);
     // more turns unread than the lines read so far hold (the first read is the transcript's last few hundred lines):
     // the rule waits while earlier lines are read
     const unreadShort =
@@ -1766,7 +1929,12 @@ export function ChatConversation({
         }
     } else if (rule?.seq !== unreadOpen.seq && items.length > 0 && !catchingUp && !unreadShort) {
         const first = unreadTurns(unreadChatTurns, unreadOpen.count);
-        setRule({ seq: unreadOpen.seq, key: first[0]?.start ?? "", n: first.length, of: unreadOpen.count });
+        setRule({
+            seq: unreadOpen.seq,
+            entry: first[0] != null ? entryKey(first[0].start, keyOffset) : null,
+            n: first.length,
+            of: unreadOpen.count,
+        });
     }
     // the open the conversation jumped for: the turns are read only once it has (useUnreadReading's `armed`)
     const [jumpedSeq, setJumpedSeq] = useState<number | null>(null);
@@ -1787,13 +1955,17 @@ export function ChatConversation({
     // the run-ended message a paired `brainstorm: run` line's ✓ row carries
     const endedOf = (answer: PairedAnswer | undefined): RunEnded | undefined =>
         answer?.kind === "run" && answer.runId != null ? endedByRun.get(answer.runId) : undefined;
+    // the question a paired answer's ✓ row opens into
+    const askedOf = (answer: PairedAnswer | undefined): HistoryRow | undefined =>
+        answer?.kind === "answer" ? askedRows.get(answer.n) : undefined;
     const hiddenLine = (item: ChatItem): boolean => {
         const answer = pairedOf(item);
         return (answer != null && pairedHidden(answer, doneRuns)) || endedMessages.has(item.key);
     };
     const drawnVisible = visible.filter((item) => !hiddenLine(item));
-    // what the last commit drew, to tell what is new now: a row appended at the tail, or a part landing in a row that was
-    // already there, opens on the spring (Arriving); a row the first load, Show earlier or a restored place draws does not.
+    // what the last commit drew (its rows' raw keys, and the keyOffset those name entries at), to tell what is new now: a
+    // row appended at the tail, or a part landing in a row that was already there, opens on the spring (Arriving); a row the
+    // first load, Show earlier or a restored place draws does not, nor any row in a render where keyOffset moved (`still`).
     // Your own message is drawn at once too: its pending twin (chatpane.tsx) stood in the tail until it landed, and a twin
     // swapped for a row that opens from nothing would dip. Under reduced motion nothing opens.
     const reduceMotion = useReducedMotion();
@@ -1805,35 +1977,107 @@ export function ChatConversation({
         animate: { marginTop: 0, transition: rowSpring },
         exit: { marginTop: -ITEM_GAP, transition: rowSpring },
     };
-    const lastDrawn = useRef<{ items: string[]; parts: Set<string>; judges: Set<string>; marks: Set<string> }>({
+    const lastDrawn = useRef<{
+        items: string[];
+        // the keyOffset of the render the items were drawn in: their raw keys name entries as of it (chatarrival.ts)
+        offset: number;
+        parts: Set<string>;
+        judges: Set<string>;
+        marks: Set<string>;
+        folds: Set<string>;
+    }>({
         items: [],
+        offset: keyOffset,
         parts: new Set(),
         judges: new Set(),
         marks: new Set(),
+        folds: new Set(),
     });
     // nothing opens while a kept window catches up, nor in the render where it stops: the caught-up rows and the end of
-    // catching up can land in one batched render
+    // catching up can land in one batched render. Nor in a render where keyOffset moved since the last: the load in front
+    // renumbered every raw key, and whole turns loaded there realign them, so the last rows would read as arrivals
     const wasCatchingUp = useRef(false);
-    const still = reduceMotion || !!catchingUp || wasCatchingUp.current;
+    const still = drawnStill({
+        reduceMotion: !!reduceMotion,
+        catchingUp: !!catchingUp,
+        wasCatchingUp: wasCatchingUp.current,
+        keyOffset,
+        drawnAtOffset: lastDrawn.current.offset,
+    });
     useLayoutEffect(() => {
         wasCatchingUp.current = !!catchingUp;
     });
     const visibleKeys = visible.map((item) => item.key);
     const arrived = still ? NO_KEYS : tailArrivals(lastDrawn.current.items, visibleKeys);
     const drawnBefore = new Set(lastDrawn.current.items);
+    // The folds whose line is drawn. A window that starts inside a turn (its first items are drawn, the one carrying the
+    // line is not), or a folded judge round over that item, leaves a fold's parts nothing to open them by: they draw as
+    // they were. The person's opened folds are kept per conversation (chatfoldstore.ts), by the turn's entry index less
+    // the window's offset, so an open turn stays open while the window loads earlier lines
+    const chatFolds = foldsDrawn(allFolds, visible);
+    const foldScope = agent?.id ?? placeId ?? "";
+    const openFolds = useOpenFolds(foldScope);
+    // nothing opened (the usual) is one set that every render shares
+    const openKeys = useMemo(
+        () =>
+            openFolds.size === 0
+                ? NO_KEYS
+                : new Set(chatFolds.folds.filter((f) => openFolds.has(foldStoreKey(f, keyOffset))).map((f) => f.key)),
+        [chatFolds, openFolds, keyOffset]
+    );
+    const isOpen = (fold: Fold): boolean => openKeys.has(fold.key);
+    // the step lists a fold draws above its line are cut out of the prose they sit in (the spec's decision 7); the
+    // conversation's own lists while no fold lifts one
+    const liftedLists = useMemo(() => withoutLifted(stepLists, chatFolds), [stepLists, chatFolds]);
+    // a turn's earlier agent items, by the item that ends it: its files, boards and canvas peek are read from all of them
+    const othersOf = useMemo(() => {
+        const byEnd = new Map<string, ChatItem[]>();
+        for (const item of items) {
+            const end = item.kind === "agent" ? allFolds.endOf.get(item.key) : undefined;
+            if (end != null && end !== item.key) {
+                byEnd.set(end, [...(byEnd.get(end) ?? []), item]);
+            }
+        }
+        return byEnd;
+    }, [items, allFolds]);
+    // the board cards, one string of board keys per item that draws them (DrawnItem.boards): a board's newest card is under
+    // the end of the turn of the item that drew on it last
+    const boardsByItem = useMemo(() => {
+        const byItem = new Map<string, string>();
+        for (const [board, itemKey] of newestBoards) {
+            const end = allFolds.endOf.get(itemKey) ?? itemKey;
+            byItem.set(end, `${byItem.get(end) ?? ""}${board}\n`);
+        }
+        return byItem;
+    }, [newestBoards, allFolds]);
     useLayoutEffect(() => {
         lastDrawn.current = {
             items: visibleKeys,
+            offset: keyOffset,
             parts: new Set(
                 visible.flatMap((item) => (item.kind === "agent" ? item.parts.map((_, p) => `${item.key}#${p}`) : []))
             ),
             judges: new Set(visible.flatMap((item) => judgeKeys.get(item.key) ?? [])),
             // the rounds whose line was drawn: a round's line opens on the spring the first time it is
             marks: new Set(visible.flatMap((item) => (marks.lines.get(item.key) ?? []).map((line) => line.pairId))),
+            // the folds whose line was drawn: a line opens on the spring the first time it is (a turn ending in view). Read
+            // from the lines of the items drawn, not from every fold of the conversation
+            folds: new Set(
+                visible.flatMap((item) =>
+                    item.kind === "agent"
+                        ? item.parts.flatMap((_, p) => {
+                              const fold = chatFolds.lineAt.get(stepsPartKey(item.key, p));
+                              return fold != null ? [fold.key] : [];
+                          })
+                        : []
+                )
+            ),
         };
     });
-    // a fold is kept by its item's key and its part's place in the item, so it stays with its item as entries arrive. The
-    // value is the person's own choice (true opened, false folded); a stretch they never touched is open while it grows
+    // a fold is kept by its item's key and its part's place in the item, so it stays with its item as entries arrive; the key
+    // is the item's stableKey (its entry index less keyOffset), so it stays with its item when entries are put in front too
+    // (a raw key moves with every one, and a window loaded from a prompt gives it to another entry). The value is the
+    // person's own choice (true opened, false folded); a stretch they never touched is open while it grows
     const [opened, setOpened] = useState<Map<string, boolean>>(new Map());
     const rootRef = useRef<HTMLDivElement>(null);
     // the prompt of the turn at the top of the view stays pinned there, its bubble in view or not, the end of the
@@ -1877,22 +2121,30 @@ export function ChatConversation({
               );
           })()
         : undefined;
-    // the scroll before "Show earlier" drew items in front, and the item that was first then
-    const heightBeforeGrow = useRef<{ top: number; height: number; first: string | undefined } | null>(null);
+    // the scroll before "Show earlier" drew items in front, and the entry that was first then (entryKey: its index less
+    // keyOffset, which names it across the load; the raw key of an item drawn from a prompt is "you:0" before and after)
+    const heightBeforeGrow = useRef<{ top: number; height: number; first: number | undefined } | null>(null);
     const placedFor = useRef<string | undefined>(undefined); // the placeId whose kept place was looked up
     const live = useRef(drawnVisible);
     live.current = drawnVisible;
     const offsetRef = useRef(keyOffset);
     offsetRef.current = keyOffset;
 
-    // `shown` is what the stretch drew when it was pressed (its default included), so the press flips what the person sees
+    // `shown` is what the stretch drew when it was pressed (its default included), so the press flips what the person sees.
+    // `key` is the part's raw key, kept under its stableKey at the keyOffset of now (offsetRef: an element React kept from an
+    // earlier render holds that render's `toggle`, but its raw key is its item's now, which the keyOffset since then names)
     const toggle = (key: string, shown: boolean) =>
-        setOpened((prev) => new Map(prev).set(key, !shown));
+        setOpened((prev) => new Map(prev).set(stableKey(key, offsetRef.current), !shown));
+
+    // the entry the first visible item starts at, by its name across loads in front; a link to a side chat and a lost `!`
+    // start at none
+    const firstVisible = visible.find((it) => startsAtEntry(it.key))?.key;
+    const firstEntry = firstVisible != null ? entryKey(firstVisible, keyOffset) : undefined;
 
     const showEarlier = () => {
         const scroller = scrollParent(rootRef.current);
         heightBeforeGrow.current = scroller
-            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: visible[0]?.key }
+            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: firstEntry }
             : null;
         // the turns are counted above the first item drawn; fewer loaded there, earlier lines are read first
         const start = earlierTurnStart(items, hidden, CHAT_EARLIER_TURNS, isTurn);
@@ -1907,26 +2159,28 @@ export function ChatConversation({
     };
 
     // items drawn in front push what the reader is looking at down by their height: scroll by it, so it stays put. Only
-    // once the first drawn item changed, so entries arriving at the end after a load that gave nothing move nothing
+    // once the first drawn entry changed, so entries arriving at the end after a load that gave nothing move nothing
     const firstKey = visible[0]?.key;
     useLayoutEffect(() => {
         const before = heightBeforeGrow.current;
         const scroller = scrollParent(rootRef.current);
-        if (before == null || scroller == null || before.first === firstKey) {
+        if (before == null || scroller == null || before.first === firstEntry) {
             return;
         }
         heightBeforeGrow.current = null;
         scroller.scrollTop = before.top + (scroller.scrollHeight - before.height);
-    }, [firstKey]);
+    }, [firstEntry]);
 
     // How far up the reader drew it, which a mount again draws back to (transcriptplace.ts drawnFrom): kept only once
-    // they chose it, so a Chat they never drew further up opens on its default part
-    const drawnFirst = windowed.find((it) => !isBtwLink(it))?.key;
+    // they chose it, so a Chat they never drew further up opens on its default part. The effect runs when the first drawn
+    // entry changes, named across loads in front (entryKey): a window loaded from a prompt starts at "you:0" every time
+    const drawnFirst = windowed.find((it) => startsAtEntry(it.key))?.key;
+    const drawnEntry = drawnFirst != null ? entryKey(drawnFirst, keyOffset) : undefined;
     useEffect(() => {
         if (placeId != null && win.exact && win.reach == null && drawnFirst != null) {
             keepDrawnFrom(placeId, anchorOf(entries, keyIndex(drawnFirst)));
         }
-    }, [placeId, win.exact, win.reach, drawnFirst]);
+    }, [placeId, win.exact, win.reach, drawnEntry]);
     // Drawing back to it while its item is above the lines read: earlier lines are read (after the fill that follows the
     // first read) until it is in, and the scroll is noted at each commit meanwhile, so what is in view stays put when the
     // items are drawn in front of it (the effect above). With the start reached and the item not found (the file was
@@ -1937,7 +2191,7 @@ export function ChatConversation({
         }
         const scroller = scrollParent(rootRef.current);
         heightBeforeGrow.current = scroller
-            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: firstKey }
+            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: firstEntry }
             : null;
     });
     useEffect(() => {
@@ -2084,25 +2338,30 @@ export function ChatConversation({
             return;
         }
         placedFor.current = placeId;
-        // the last drawn item starting at or before the kept entry: a line that draws nothing has no element to scroll to. Its
-        // place among the drawn items counts the links to side chats before it, which are rows of their own
+        // the last drawn item starting at or before the kept entry (as itemHolding finds it: one that starts at no entry, a
+        // link to a side chat or a lost `!`, is passed over): a line that draws nothing has no element to scroll to. Its
+        // place among the drawn items counts those before it, which are rows of their own
         let drawnAt = -1;
         drawnVisible.forEach((it, n) => {
-            if (!isBtwLink(it) && keyIndex(it.key) <= place.key) {
+            if (startsAtEntry(it.key) && keyIndex(it.key) <= place.key) {
                 drawnAt = n;
             }
         });
-        const el =
-            drawnAt >= 0
-                ? rootRef.current?.querySelectorAll<HTMLElement>(":scope > [data-chat-item]")[drawnAt]
-                : undefined;
+        const rows = rootRef.current?.querySelectorAll<HTMLElement>(":scope > [data-chat-item]");
+        // a place kept on a row that a folded turn hides now (the turn finished while the reader was away) goes to the
+        // nearest row above it that is drawn, at its top: the reader's offset was into a row that has no box
+        let shownAt = drawnAt;
+        while (rows != null && shownAt > 0 && rows[shownAt] != null && !rowDrawn(rows[shownAt])) {
+            shownAt--;
+        }
+        const el = drawnAt >= 0 ? rows?.[shownAt] : undefined;
         const scroller = scrollParent(rootRef.current);
         if (el != null && scroller != null) {
             // a window still scaling in draws the distance shorter than it is laid out (layoutPerScreenPx)
             const box = scroller.getBoundingClientRect();
             scroller.scrollTop +=
                 (el.getBoundingClientRect().top - box.top) * layoutPerScreenPx(scroller.offsetHeight, box.height) +
-                place.offset;
+                (shownAt === drawnAt ? place.offset : 0);
             // a diagnostic: Chat opened above its end on a turn the reader did not leave it on, now and then (2026-12-08)
             getApi().sendLog(
                 `[chat-place] ${placeId}: restored to item ${drawnAt + 1} of ${drawnVisible.length} (entry ${place.key}, ${anchored == null ? `by key ${kept.key}+${keyOffset}` : "by anchor"}), top ${Math.round(scroller.scrollTop)} of ${scroller.scrollHeight}px`
@@ -2128,8 +2387,14 @@ export function ChatConversation({
             );
             return;
         }
-        const at = rule.key === "" ? -1 : items.findIndex((it) => it.key === rule.key);
-        const first = at >= 0 ? anchorOf(entries, keyIndex(rule.key)) : undefined;
+        const ruleEntry = rule.entry;
+        const at = ruleEntry == null ? -1 : itemAtEntry(items, ruleEntry, keyOffset);
+        // the turn's first entry, named as the kept place names one: by its record's anchor where it has one, and by its
+        // key (less the window's offset) otherwise, as a transcript with no record ids has none
+        const first =
+            ruleEntry != null && at >= 0
+                ? { key: ruleEntry, anchor: anchorOf(entries, keyIndex(items[at].key)) }
+                : undefined;
         // back on the turn it already went to, which the reader left part read: the kept place restores them (the
         // effect above runs once the open is taken), where they were, not at the turn's start again
         if (
@@ -2173,16 +2438,19 @@ export function ChatConversation({
                 layoutPerScreenPx(scroller.offsetHeight, box.height) -
             UNREAD_JUMP_MARGIN;
         root.dispatchEvent(new Event(RELEASE_TAIL_EVENT, { bubbles: true }));
-    }, [sized, rule, jumpedSeq, items, visible.length, placeId, unreadOpen]);
+    }, [sized, rule, jumpedSeq, items, visible.length, placeId, unreadOpen, keyOffset]);
     useUnreadReading(rootRef, items, unread, unreadOpen == null || (rule != null && jumpedSeq === rule.seq));
 
     // A click on a quote in your bubble goes to the turn it came from (chatquotesource.ts): the window draws back to it if
     // it left it out, then its passage is scrolled to the middle and painted (chatquotejump.ts). A quote whose source is
-    // not above it (gone with the history not loaded, or reworded) says so under itself. `seq` tells two clicks on the
-    // same quote apart.
+    // not above it (gone with the history not loaded, or reworded) says so under itself. `key` is the source's stableKey (its
+    // entry index less keyOffset: a load in front between the click and the jump renumbers every raw key, and the same raw
+    // key then names another entry), found again among the items by theirs. `seq` tells two clicks on the same quote apart.
     const [quoteJump, setQuoteJump] = useState<{ key: string; probe: string; seq: number } | null>(null);
     const quoteDone = useRef(0);
     const quoteFrame = useRef(0);
+    // the jump opened a fold (it is drawing it open at once, with no spring: the passage is centred where it will stay)
+    const quoteOpensFold = useRef(false);
     const onQuoteClick = (e: React.MouseEvent) => {
         const quote = quoteAt(e.target);
         // a drag that selected text in the quote ends in a click too: it is for Reply, not a jump
@@ -2196,7 +2464,8 @@ export function ChatConversation({
             flagMissing(quote);
             return;
         }
-        setQuoteJump((j) => ({ key: items[found.index].key, probe: found.probe, seq: (j?.seq ?? 0) + 1 }));
+        const source = stableKey(items[found.index].key, keyOffset);
+        setQuoteJump((j) => ({ key: source, probe: found.probe, seq: (j?.seq ?? 0) + 1 }));
     };
     useLayoutEffect(() => {
         const root = rootRef.current;
@@ -2204,7 +2473,7 @@ export function ChatConversation({
         if (quoteJump == null || quoteDone.current === quoteJump.seq || root == null || scroller == null) {
             return;
         }
-        const at = items.findIndex((it) => it.key === quoteJump.key);
+        const at = items.findIndex((it) => stableKey(it.key, keyOffset) === quoteJump.key);
         const need = items.length - at;
         // the window's count, not what a folded round leaves of it: the source itself was never in a folded round
         if (at >= 0 && need > windowed.length) {
@@ -2212,12 +2481,17 @@ export function ChatConversation({
             return;
         }
         quoteDone.current = quoteJump.seq;
-        const el = root.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(quoteJump.key)}"]`);
+        // the row is drawn under its item's raw key, which is not the stable one it was found by
+        const el =
+            at >= 0
+                ? root.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(items[at].key)}"]`)
+                : null;
         if (el == null) {
             return;
         }
         // a fold that hides the passage is opened, and the passage looked for again once the turn has grown
         let opens = 0;
+        let waits = 0;
         const go = () => {
             quoteFrame.current = 0;
             const range = rangeOfProbe(el, quoteJump.probe);
@@ -2231,11 +2505,31 @@ export function ChatConversation({
                 scrollToTurn(root, el, !reduceMotion);
                 return;
             }
+            // The passage is in a member of a folded turn that is closed (it has no box to scroll to): the fold opens, and
+            // stays open as a press would leave it (the spec's decision 15), and the passage is looked for again on the
+            // next frame, once the turn has drawn it. It opens at once: the passage is centred where it will stay, not
+            // where a spring has got to.
+            const closed = closedFoldAt(range);
+            if (closed != null) {
+                const fold = chatFolds.folds.find((f) => f.key === closed);
+                if (fold == null || waits >= QUOTE_FOLD_FRAMES) {
+                    quoteOpensFold.current = false;
+                    return;
+                }
+                if (waits === 0) {
+                    quoteOpensFold.current = true;
+                    openTurnFold(foldScope, foldStoreKey(fold, offsetRef.current));
+                }
+                waits++;
+                quoteFrame.current = requestAnimationFrame(go);
+                return;
+            }
+            quoteOpensFold.current = false;
             centreRange(root, scroller, range, !reduceMotion);
             paintQuoteSource(range, scroller);
         };
         go();
-    }, [quoteJump, items, windowed.length, reduceMotion]);
+    }, [quoteJump, items, windowed.length, reduceMotion, keyOffset]);
     useEffect(
         () => () => {
             cancelAnimationFrame(quoteFrame.current);
@@ -2265,11 +2559,14 @@ export function ChatConversation({
             const drawn = root.querySelectorAll<HTMLElement>(":scope > [data-chat-item]");
             const box = scroller.getBoundingClientRect();
             const viewTop = box.top;
-            const below = firstItemBelow(drawn.length, (i) => drawn[i].getBoundingClientRect().bottom, viewTop);
-            // a link to a side chat holds no entry to keep a place by: the item before it is kept, and the offset reaches
-            // down from that one's top over the rows between
+            // a row a closed fold hides has no box: its bottom is the one of the nearest row above it that is drawn
+            // (shownRowBottom), so the bottoms stay in order for the search
+            const below = firstItemBelow(drawn.length, (i) => shownRowBottom(drawn[i]), viewTop);
+            // a link to a side chat or a lost `!` holds no entry to keep a place by (its key has no index): the item before
+            // it is kept, and the offset reaches down from that one's top over the rows between. A row a closed fold hides
+            // holds none either: the place is kept on the row above it that is drawn
             let at = below;
-            while (at >= 0 && at < drawn.length && isBtwLink(live.current[at])) {
+            while (at >= 0 && at < drawn.length && (!startsAtEntry(live.current[at].key) || !rowDrawn(drawn[at]))) {
                 at--;
             }
             const item = live.current[at];
@@ -2476,8 +2773,9 @@ export function ChatConversation({
                 }
             }
         });
-        // the card of the turn's files: its folders read against the cwd, its rows open (the rail, the Diff) only with an agent
-        if (item.parts.some((part) => part.kind === "work")) {
+        // the line of the turn's files, which hangs under the item that ends the turn (its work may be in an earlier item):
+        // its folders read against the cwd, its rows open (the rail, the Diff) only with an agent
+        if (chatFolds.turns.has(item.key) || item.parts.some((part) => part.kind === "work")) {
             out.push(`files:${cwd ?? ""}:${canOpenDiff}`);
         }
         return out.length === 0
@@ -2499,7 +2797,9 @@ export function ChatConversation({
         part: AgentPart,
         p: number,
         last: boolean,
-        ctx: ItemCtx
+        ctx: ItemCtx,
+        // a reply of a folded turn that was opened: a step down the ink ramp
+        muted: boolean
     ): ReactNode => {
         const key = `${item.key}#${p}`;
         switch (part.kind) {
@@ -2540,27 +2840,32 @@ export function ChatConversation({
                     >
                         {inPanel(
                             <StepsPart partKey={stepsPartKey(item.key, p)}>
-                                <ProseText text={part.text} />
+                                <ProseText text={part.text} muted={muted} />
                             </StepsPart>
                         )}
-                        <BubbleCopy
-                            text={copyText}
-                            align="left"
-                            at={part.at}
-                            onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
-                            onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}
-                            judgeFrom={judgeParts.get(key)}
-                            unreadFrom={item.key}
-                            listenFrom={p === item.parts.map((q) => q.kind).lastIndexOf("prose") ? item.key : undefined}
-                        />
+                        {/* only the turn's last text has the row: the text between tool calls is not a reply of its
+                            own, and its right-click menu still copies it and forks from it */}
+                        {p === lastReplyOf(item.parts) ? (
+                            <BubbleCopy
+                                text={copyText}
+                                align="left"
+                                at={part.at}
+                                onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
+                                onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}
+                                judgeFrom={judgeParts.get(key)}
+                                unreadFrom={item.key}
+                                listenFrom={item.key}
+                            />
+                        ) : null}
                     </div>
                 );
             }
             // a stretch of tools: open while it grows, so the person sees the agent at work, and folded once the turn moves
-            // past it; a press of the person's either way holds
+            // past it; a press of the person's either way holds, under the stretch's stableKey (it holds across a load of
+            // earlier turns in front, which gives its raw key to another stretch)
             case "work": {
                 const growing = toolsLive && last && p === item.parts.length - 1;
-                const shown = opened.get(key) ?? growing;
+                const shown = opened.get(stableKey(key, keyOffset)) ?? growing;
                 return (
                     <ChatSteps
                         work={part.work}
@@ -2637,6 +2942,48 @@ export function ChatConversation({
         }
     };
 
+    // A member of a fold closes and opens on the spring, except while a kept window catches up or the reader asked for no
+    // motion (`still`), and for the fold a quote jump opens, which is centred on once it is drawn
+    const glide = !still && !quoteOpensFold.current;
+    // A fold's line, and above it the step list cut out of the replies it folds (chatfold.ts Fold.steps), which draw just
+    // before the first of the fold's parts. They arrive on the spring when their turn ends in view. Neither is part of a
+    // kept part's element: the item draws again whenever what they show changes (foldStateOf)
+    const foldLine = (fold: Fold, itemKey: string): ReactNode[] => {
+        const arrive = !still && drawnBefore.has(itemKey) && !lastDrawn.current.folds.has(fold.key);
+        const lifted = fold.steps != null ? stepLists.get(fold.steps) : null;
+        const storeKey = foldStoreKey(fold, keyOffset);
+        return [
+            ...(lifted != null
+                ? [
+                      <Arriving
+                          key={`fold-steps:${fold.key}`}
+                          gap={PART_GAP}
+                          arrive={arrive}
+                          className="min-w-0"
+                          attrs={{ "data-chat-fold-steps": fold.key }}
+                      >
+                          <StepList steps={lifted.steps} phase={lifted.phase} />
+                      </Arriving>,
+                  ]
+                : []),
+            <Arriving key={`fold:${fold.key}`} gap={PART_GAP} arrive={arrive} className="min-w-0">
+                <WorkedLine
+                    time={fold.time}
+                    edits={fold.edits}
+                    failed={fold.failed}
+                    open={isOpen(fold)}
+                    onToggle={() => toggleTurnFold(foldScope, storeKey)}
+                    attrs={{ "data-chat-turn-fold": fold.key }}
+                />
+            </Arriving>,
+        ];
+    };
+    // What an item draws of the folds, as one string for its kept element to be compared by (DrawnItem.turnFolds): the
+    // value of the folds and never their objects (chatfold.ts foldStateOf), so a render that rebuilt them with the same
+    // contents leaves every kept element as it was
+    const foldState = (item: ChatItem): string =>
+        foldStateOf(item, chatFolds, { open: isOpen, steps: stepLists, keyOffset });
+
     const drawItem = (item: ChatItem, last: boolean, ctx: ItemCtx, from: string): ReactNode => {
         switch (item.kind) {
             case "you": {
@@ -2647,7 +2994,7 @@ export function ChatConversation({
                 if (answer != null) {
                     return (
                         <div className="min-w-0 self-stretch">
-                            <PairedRow answer={answer} ended={endedOf(answer)} />
+                            <PairedRow answer={answer} ended={endedOf(answer)} asked={askedOf(answer)} />
                         </div>
                     );
                 }
@@ -2679,32 +3026,41 @@ export function ChatConversation({
                         itemKey={item.key}
                         model={model}
                         agentTabId={agent?.id ?? null}
-                        proseClass={PROSE}
+                        proseClass={CHAT_PROSE}
                         newestCard={newestCard?.key === item.key ? newestCard.index : null}
                     />
                 ) : (
                     <SentCard item={item} model={model} />
                 );
             case "agent": {
-                // a finished turn (not the live last one) ends in a card of the files its edits changed (chatturnfiles.tsx)
-                const files = active && last ? [] : turnFiles(item.parts);
-                // and one that wrote design boards, over that card, in a card of the boards (chatcanvaspeekcard.tsx),
+                // The turn this item ends (chatfold.ts): the files, boards and canvas peek of a turn hang under its last
+                // item, read from every part of the turn (an earlier item of it draws none; with a compaction in the
+                // turn, a card per item would sit inside the fold). Only the item that ends a turn has an entry.
+                const turn = chatFolds.turns.get(item.key);
+                // a finished turn (not the one under way) ends in a light line of the files its edits changed
+                // (chatturnfiles.tsx)
+                const files = turn == null || turn.live ? [] : turnFiles(turn.parts);
+                // and one that wrote design boards, over that line, in a card of the boards (chatcanvaspeekcard.tsx),
                 // where there is an agent to open them for
                 const drew = agent != null ? turnCanvas(files, cwd) : null;
                 // the boards the turn drew on with `wsh board draw`: a card each, where there is an agent whose project holds
                 // them and a cockpit to open them in (a conversation drawn without them, an ended session's, has none)
                 const boardsOf =
                     agent != null && model != null && agent.project ? { agent, model, project: agent.project } : null;
-                const boardNames = boardsOf != null ? boardsDrawn(item.parts) : [];
+                const boardNames = boardsOf != null && turn != null ? boardsDrawn(turn.parts) : [];
+                // a row that folds whole is hidden by its row's wrapper, which moves it as one
+                const rowFolded = chatFolds.byItem.has(item.key);
                 const keptParts = drawnParts.current.get(item.key);
                 const partsNow = new Map<string, DrawnPart>();
                 drawnPartsNow.set(item.key, partsNow);
                 return (
                     <div data-chat-agent className="flex min-w-0 flex-col gap-2">
                         {/* a part landing in a row that was already there opens on the spring; one of a row that arrives
-                            now, or of a row drawn at once, is part of it */}
-                        {item.parts.map((part, p) => {
+                            now, or of a row drawn at once, is part of it. The line of a fold stands before its first part */}
+                        {item.parts.flatMap((part, p) => {
                             const key = `${item.key}#${p}`;
+                            const starts = chatFolds.lineAt.get(key);
+                            const line = starts != null ? foldLine(starts, item.key) : null;
                             // a part drawn from the same things as last time keeps its element (DrawnPart): React skips
                             // it, so a part that changed, the reply being written above all, is the only one drawn
                             const keptPart = keptParts?.get(key);
@@ -2715,22 +3071,33 @@ export function ChatConversation({
                                 samePart(keptPart.part, part)
                             ) {
                                 partsNow.set(key, keptPart);
-                                return keptPart.element;
+                                return line != null ? [...line, keptPart.element] : [keptPart.element];
                             }
+                            const fold = chatFolds.byPart.get(key);
+                            const open = fold != null && isOpen(fold);
                             // a part that draws nothing (a handoff or a Doc review the dock holds, a run another call named,
                             // a council whose card is at the end) gets no wrapper, so it leaves no empty slot in the
                             // item's gap
-                            const node = drawPart(item, part, p, last, ctx);
+                            const node = drawPart(item, part, p, last, ctx, open);
                             const arrive = !still && drawnBefore.has(item.key) && !lastDrawn.current.parts.has(key);
-                            // Arriving reads `arrive` only as it mounts, so a kept element's stale one changes nothing
+                            // Arriving reads `arrive` only as it mounts, so a kept element's stale one changes nothing. A
+                            // member of a fold is the same element closed or open (its fold's key, whether it is shut)
                             const element =
                                 node == null ? null : (
-                                    <Arriving key={key} gap={PART_GAP} arrive={arrive} className="min-w-0">
+                                    <Arriving
+                                        key={key}
+                                        gap={PART_GAP}
+                                        arrive={arrive}
+                                        className="min-w-0"
+                                        fold={fold?.key}
+                                        shut={fold != null && !open && !rowFolded}
+                                        glide={glide}
+                                    >
                                         {node}
                                     </Arriving>
                                 );
                             partsNow.set(key, { part, len: item.parts.length, from, element });
-                            return element;
+                            return line != null ? [...line, element] : [element];
                         })}
                         {/* a card for each board the turn drew on, live or not: the drawer works while the call runs, and
                             the card says so. They open on the spring when the turn they close arrives */}
@@ -2747,7 +3114,10 @@ export function ChatConversation({
                                           board={board}
                                           project={boardsOf.project}
                                           model={boardsOf.model}
-                                          newest={newestBoards.get(nameKey(board)) === item.key}
+                                          // the board's newest card: the one under the end of the turn that drew on it last
+                                          newest={
+                                              chatFolds.endOf.get(newestBoards.get(nameKey(board)) ?? "") === item.key
+                                          }
                                       />
                                   </Arriving>
                               ))
@@ -2793,6 +3163,8 @@ export function ChatConversation({
     // offers Add to initiative…, which of its parts carry ⚖ Judge this reply and with what `from` (DrawnItem.judge; that
     // the agent is paired reaches the buttons through JudgeReplyContext), the brainstorm answer it stands for, if any, the
     // boards its card is the newest of (DrawnItem.boards: a later turn drawing on the board takes the Undo from this card),
+    // what it draws of the folds of finished turns (DrawnItem.turnFolds, foldStateOf) and, for the item that ends a turn,
+    // the turn's earlier items (DrawnItem.others: its files, boards and canvas peek are read from them),
     // and what its cards draw from (cardsOf, below).
     // Everything else it draws from is state of
     // its own components or read through a ref. The initiative cards the person opened from messages are rows of their
@@ -2845,9 +3217,16 @@ export function ChatConversation({
             lastAgentKey = item.key;
         }
     }
-    // the rule stands over the first unread turn's item, even one that draws nothing
-    const ruleBefore = (key: string): ReactNode[] =>
-        rule != null && rule.n > 0 && key === rule.key
+    // the rule stands over the first unread turn's item, even one that draws nothing: the item starting at its entry (not a
+    // side chat's link or a lost `!`, which start at none), found by `itemAtEntry` as the entry is named across a load in
+    // front. Of the items starting at one entry (the `!` runs a message of yours carried, over its bubble) it is the first,
+    // so the rule is drawn once
+    const ruleKey =
+        rule != null && rule.n > 0 && rule.entry != null
+            ? items[itemAtEntry(items, rule.entry, keyOffset)]?.key
+            : undefined;
+    const ruleBefore = (item: ChatItem): ReactNode[] =>
+        rule != null && ruleKey != null && item.key === ruleKey
             ? [<UnreadRule key="unread-rule" n={rule.n} vi={unread?.vi === true} />]
             : [];
     // The last item, and the one after each, as the turn before reads them: a link to a side chat (chatbtwlink.ts) stands
@@ -2857,7 +3236,7 @@ export function ChatConversation({
     const lastDrawnKey = lastItemKey(drawnVisible);
     const rows = visible.flatMap((item) => {
         if (hiddenLine(item)) {
-            return [...ruleBefore(item.key), ...endedAfter(item.key)];
+            return [...ruleBefore(item), ...endedAfter(item.key)];
         }
         const paired = pairedOf(item);
         const last = item.key === lastKey;
@@ -2867,12 +3246,15 @@ export function ChatConversation({
             lastDrawn: item.key === lastDrawnKey,
             nextIsYou: next?.kind === "you" && pairedOf(next) == null,
         };
-        const folds = openedFor(opened, item.key);
+        const folds = openedFor(opened, stableKey(item.key, keyOffset));
         const judge = judgeByItem.get(item.key) ?? "";
-        const answer = answerKey(paired, endedOf(paired));
+        const answer = answerKey(paired, endedOf(paired), askedOf(paired));
         const cards = cardsOf(item, ctx);
         const newest = newestCard?.key === item.key ? newestCard.index : -1;
         const boards = boardsByItem.get(item.key) ?? "";
+        // the folds of finished turns (chatfold.ts) it draws, and, for the item that ends a turn, the turn's earlier items
+        const turnFolds = foldState(item);
+        const others = othersOf.get(item.key) ?? NO_ITEMS;
         const kept = drawnItems.current.get(item.key);
         // everything an item's element is kept by but the item itself, as one string: what a part's element is kept by
         const from = [
@@ -2888,6 +3270,7 @@ export function ChatConversation({
             cards,
             newest,
             boards,
+            turnFolds,
         ].join("\u0001");
         const reuse =
             kept != null &&
@@ -2903,6 +3286,8 @@ export function ChatConversation({
             kept.cards === cards &&
             kept.newest === newest &&
             kept.boards === boards &&
+            kept.turnFolds === turnFolds &&
+            sameItems(kept.others, others) &&
             sameChatItem(kept.item, item);
         const drawn: DrawnItem = reuse
             ? kept
@@ -2920,6 +3305,8 @@ export function ChatConversation({
                   cards,
                   newest,
                   boards,
+                  turnFolds,
+                  others,
                   element: drawItem(item, last, ctx, from),
               };
         drawnNow.set(item.key, drawn);
@@ -2939,12 +3326,18 @@ export function ChatConversation({
         // and whether the row is in a round's session, whose band it carries the same way: the row's class, so the kept
         // element stays
         const tinted = marks.tinted.has(item.key);
+        // a row a fold hides whole (a compaction or interruption inside the turn, a /btw and its link, an agent item all of
+        // whose parts fold): the row itself closes and opens, with its fold's key on it
+        const rowFold = chatFolds.byItem.get(item.key);
         const row = (
             <Arriving
                 key={item.key}
                 itemKey={item.key}
                 gap={ITEM_GAP}
                 arrive={(item.kind !== "you" || ownArrives === true || isBtwLink(item)) && arrived.has(item.key)}
+                fold={rowFold?.key}
+                shut={rowFold != null && !isOpen(rowFold)}
+                glide={glide}
                 className={cn(
                     "flex flex-col",
                     item.kind === "you" || item.kind === "sent" ? "items-end" : undefined,
@@ -2983,7 +3376,7 @@ export function ChatConversation({
             />
         );
         return [
-            ...ruleBefore(item.key),
+            ...ruleBefore(item),
             ...(paired == null ? chatStudyBefore(study, item.key, ITEM_GAP) : []),
             row,
             ...(paired == null ? chatStudyAfter(study, item.key, ITEM_GAP, model) : []),
@@ -3020,7 +3413,7 @@ export function ChatConversation({
                         reply={reply}
                         judgeName={judgeNameOf(pairViews, reply)}
                         model={model}
-                        proseClass={PROSE}
+                        proseClass={CHAT_PROSE}
                     />
                 </div>
             )),
@@ -3060,10 +3453,7 @@ export function ChatConversation({
             onClick={onQuoteClick}
             // reads the quote under the pointer once, so the hand shows only on one that goes somewhere (quoteAt)
             onMouseOver={(e) => quoteAt(e.target)}
-            className={cn(
-                "mx-auto flex w-full max-w-read flex-col gap-4 pb-2 pt-4 leading-relaxed tracking-[-0.01em]",
-                className
-            )}
+            className={cn("mx-auto flex w-full max-w-read flex-col gap-4 pb-2 pt-4 leading-relaxed", className)}
         >
             {/* the sticky row is a flex child of a gap-4 column: -mb-4 cancels the gap its zero-height row would add. The
                 card spans the column, which Chat's scroller already keeps clear of the Focus read and Skim toggles in the
@@ -3205,7 +3595,7 @@ export function ChatConversation({
     return (
         <MarkUnreadContext.Provider value={unreadAgentId != null ? markUnread : null}>
             <ChatListenContext.Provider value={listen}>
-                <ChatStepsHost placed={stepLists}>
+                <ChatStepsHost placed={liftedLists}>
                     <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
                         {canAddInitiative ? (
                             <JudgeReplyHost model={model!} agent={agent!}>

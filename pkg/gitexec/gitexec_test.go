@@ -505,3 +505,26 @@ func (k kind) String() string {
 	}
 	return fmt.Sprintf("kind(%d)", int(k))
 }
+
+func TestOutputCappedStopsAtTheCap(t *testing.T) {
+	full, err := Command(context.Background(), "--version").Output()
+	if err != nil {
+		t.Fatalf("git --version: %v", err)
+	}
+	out, cut, err := OutputCapped(context.Background(), 5, "--version")
+	if err != nil || !cut || out != string(full[:5]) {
+		t.Fatalf("OutputCapped(5) = (%q, %v, %v), want (%q, true, nil)", out, cut, err, full[:5])
+	}
+	out, cut, err = OutputCapped(context.Background(), len(full), "--version")
+	if err != nil || cut || out != string(full) {
+		t.Fatalf("OutputCapped(len) = (%q, %v, %v), want the whole output, not cut", out, cut, err)
+	}
+}
+
+func TestOutputCappedCarriesGitsStderr(t *testing.T) {
+	_, cut, err := OutputCapped(context.Background(), 1<<20, "-C", t.TempDir(), "rev-parse", "HEAD")
+	var ee *exec.ExitError
+	if cut || !errors.As(err, &ee) || !strings.Contains(string(ee.Stderr), "not a git repository") {
+		t.Fatalf("want git's exit error with its stderr, got cut=%v err=%v", cut, err)
+	}
+}

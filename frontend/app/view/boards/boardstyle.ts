@@ -15,8 +15,9 @@ import { isFrame } from "./boarddrawings";
 
 export type DrawStyle = "clean" | "hand-drawn";
 
-/** Excalidraw's family 9 ("Liberation Sans"), which the app serves as Arimo: a plain sans with Vietnamese. boardgrid.ts
- *  lays its parts out in the same face (a test holds the two together). */
+/** Excalidraw's family 9 ("Liberation Sans"), which the app serves as Shantell Sans, the face hand-drawn text
+ *  draws in too (Nunito's files): a clean drawing differs by its shapes, not its letters.
+ *  boardgrid.ts lays its parts out in the same face (a test holds the two together). */
 export const CLEAN_FACE = 9;
 /** Excalifont, Excalidraw's own hand-drawn face and the default of a new text. */
 export const HAND_FACE = 5;
@@ -103,7 +104,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
 // the outlined shapes and the lines a style restyles, and the text
 const OUTLINED = new Set(["rectangle", "ellipse", "diamond", "arrow", "line"]);
 
-// clean text is in the clean face; hand-drawn text in Excalifont (withReadableFont then turns Vietnamese text to Nunito)
+// clean text is in the clean face; hand-drawn text in Excalifont (withReadableFont then turns it to Nunito)
 const cleanFace = (family: unknown): number => (family === CODE_FACE ? CODE_FACE : CLEAN_FACE);
 
 // what an element's customData says it is a part of: an icon (holder, strokes and caption share the holder's group) or a

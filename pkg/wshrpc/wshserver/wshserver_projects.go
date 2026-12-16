@@ -124,6 +124,31 @@ func (ws *WshServer) SetProjectClaudeAccountCommand(ctx context.Context, data ws
 	return fmt.Errorf("no claude account %q", account)
 }
 
+// SetProjectDisplayCommand sets the name the switcher shows for a project and the group it files it under. The key is
+// left alone: it is the project's identity for agents, channels and efforts.
+func (ws *WshServer) SetProjectDisplayCommand(ctx context.Context, data wshrpc.CommandSetProjectDisplayData) error {
+	name := strings.TrimSpace(data.Name)
+	if name == "" {
+		return fmt.Errorf("project name is required")
+	}
+	if _, ok := wconfig.GetWatcher().GetFullConfig().Projects[name]; !ok {
+		return fmt.Errorf("no project %q", name)
+	}
+	merge := waveobj.MetaMapType{"label": nil, "group": nil}
+	if label := strings.TrimSpace(data.Label); label != "" && label != name {
+		merge["label"] = label
+	}
+	if group := strings.TrimSpace(data.Group); group != "" {
+		merge["group"] = group
+	}
+	if err := wconfig.SetProjectConfigValue(name, merge); err != nil {
+		return err
+	}
+	// the switcher reads the config next and must find the new label there
+	wconfig.GetWatcher().Reload()
+	return nil
+}
+
 func (ws *WshServer) CreateWorktreeCommand(ctx context.Context, data wshrpc.CommandCreateWorktreeData) (wshrpc.CommandCreateWorktreeRtnData, error) {
 	wt, err := gitinfo.CreateWorktree(ctx, data.ProjectPath, data.Branch)
 	if err != nil {
@@ -163,6 +188,11 @@ func (ws *WshServer) GitChangesCommand(ctx context.Context, data wshrpc.CommandG
 			baseBranch = ""
 		}
 		ref = mb
+		if data.BaseOnly {
+			// a merge base was found, so the folder is a repository; none leaves no branch view to offer
+			branch, _ := gitinfo.CurrentBranch(ctx, data.Cwd)
+			return &wshrpc.CommandGitChangesRtnData{Branch: branch, IsRepo: mb != "", Ref: mb, BaseBranch: baseBranch}, nil
+		}
 	} else if data.SessionStartTs != 0 {
 		// the commit that was HEAD when the agent's session began; "" degrades to the live HEAD diff.
 		ref, _ = gitinfo.CommitBefore(ctx, data.Cwd, "HEAD", data.SessionStartTs)

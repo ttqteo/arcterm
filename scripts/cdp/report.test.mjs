@@ -2,11 +2,16 @@ import { describe, expect, it } from "vitest";
 import { join, resolve } from "node:path";
 import {
     LOAD_WAIT_MS,
+    NOT_REACHED_STEP,
     RENDER_WAIT_MS,
+    STOPPED_WHILE_RUNNING_STEP,
     contactSheetHtml,
     exitCode,
+    failedFirst,
+    failedScenarios,
     formatResults,
     makeRunReporter,
+    progressManifest,
     renderWait,
     shotsManifest,
     shotsUnder,
@@ -177,6 +182,50 @@ describe("shotsManifest", () => {
         expect(shotsManifest([pass], { other: ["other.png"] })).toEqual([
             { name: "s1", files: [], steps: [{ step: "a", state: "pass", detail: "d" }] },
         ]);
+    });
+});
+
+// saved before and after each scenario: a Final killed at its time limit (run 0b3a8217 round 2) is left with this
+describe("progressManifest", () => {
+    it("lists the finished scenarios, the running one as failed and the rest as not reached", () => {
+        const got = progressManifest([pass], { s1: ["s1.png"] }, { running: "s2", pending: ["s3", "s4"] });
+        expect(got.map((e) => e.name)).toEqual(["s1", "s2", "s3", "s4"]);
+        expect(got[0]).toEqual({ name: "s1", files: ["s1.png"], steps: [{ step: "a", state: "pass", detail: "d" }] });
+        expect(got[1].steps).toEqual([expect.objectContaining({ step: STOPPED_WHILE_RUNNING_STEP, state: "fail" })]);
+        expect(got[2]).toEqual({ name: "s3", files: [], steps: [{ step: NOT_REACHED_STEP, state: "skip" }] });
+    });
+
+    it("gives the not-reached scenarios the reason the run stopped on its own", () => {
+        const got = progressManifest([], {}, { pending: ["s1"], stopReason: "the page drew 1 frames a second" });
+        expect(got).toEqual([{ name: "s1", files: [], steps: [{ step: NOT_REACHED_STEP, state: "skip", detail: "the page drew 1 frames a second" }] }]);
+    });
+
+    it("is shotsManifest once nothing is running or left", () => {
+        expect(progressManifest([pass, fail], {})).toEqual(shotsManifest([pass, fail], {}));
+    });
+});
+
+describe("failedScenarios", () => {
+    it("names the scenarios with a failed step, a throw or a stop mid-run, and not the passed, skipped or unreached", () => {
+        const manifest = progressManifest([pass, fail, errored, skipped], {}, { running: "s5", pending: ["s6"] });
+        expect(failedScenarios(manifest)).toEqual(["s2", "s3", "s5"]);
+    });
+
+    it("names none for a manifest that is not a list", () => {
+        expect(failedScenarios({ steps: [] })).toEqual([]);
+        expect(failedScenarios(null)).toEqual([]);
+    });
+});
+
+describe("failedFirst", () => {
+    const scenarios = ["a", "b", "c", "d"].map((name) => ({ name }));
+
+    it("moves the named scenarios to the front and keeps each group's order", () => {
+        expect(failedFirst(scenarios, new Set(["d", "b"])).map((s) => s.name)).toEqual(["b", "d", "a", "c"]);
+    });
+
+    it("keeps the order when none is named", () => {
+        expect(failedFirst(scenarios, new Set()).map((s) => s.name)).toEqual(["a", "b", "c", "d"]);
     });
 });
 

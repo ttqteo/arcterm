@@ -22,7 +22,6 @@ import { devRosterReadyAtom } from "./devmock";
 import { agentGridAtom } from "./gridstore";
 import { sleepingRestingJudges } from "./pairmodel";
 import { usePairs, useRestingJudges } from "./pairstore";
-import type { PlaceAnchor } from "./transcriptplace";
 import {
     compactingIds,
     nestedIds,
@@ -36,6 +35,7 @@ import {
     stillShown,
     viewingIds,
 } from "./unreadagents";
+import type { TurnAt } from "./unreadturns";
 
 const UNREAD_KEY = "agent.unread";
 
@@ -165,21 +165,22 @@ export function takeUnreadOpen(agentId: string): void {
     }
 }
 
-// The first unread turn each agent's Chat last went to, by its anchor (transcriptplace.ts). Unlike the taken set it outlives
-// the agent leaving the screen: back on the same turn, Chat opens at the reader's kept place (unreadturns.ts
-// returnsToKeptPlace). Gone once the agent has nothing unread, or the person marks turns unread again.
-const openedAt = new Map<string, PlaceAnchor>();
+// The first unread turn each agent's Chat last went to, named as the kept place names an entry: by its anchor, else by its
+// key (transcriptplace.ts; unreadturns.ts TurnAt). Unlike the taken set it outlives the agent leaving the screen: back on
+// the same turn, Chat opens at the reader's kept place (unreadturns.ts returnsToKeptPlace). Gone once the agent has
+// nothing unread, or the person marks turns unread again.
+const openedAt = new Map<string, TurnAt>();
 
-export function unreadOpenedAt(agentId: string): PlaceAnchor | undefined {
+export function unreadOpenedAt(agentId: string): TurnAt | undefined {
     return openedAt.get(agentId);
 }
 
-/** Chat went to the unread turn at `anchor`; undefined forgets it. */
-export function noteUnreadOpenedAt(agentId: string, anchor: PlaceAnchor | undefined): void {
-    if (anchor == null) {
+/** Chat went to the unread turn `turn`; undefined forgets it. */
+export function noteUnreadOpenedAt(agentId: string, turn: TurnAt | undefined): void {
+    if (turn == null) {
         openedAt.delete(agentId);
     } else {
-        openedAt.set(agentId, anchor);
+        openedAt.set(agentId, turn);
     }
 }
 

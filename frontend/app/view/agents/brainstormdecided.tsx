@@ -144,6 +144,59 @@ export function DecidedRail({
     );
 }
 
+/** A question's answers as Decided so far lists them: every option it offered, the picked one ✓ and bold, the agent's
+ *  (or the judge's) recommendation marked, then the answer in the user's own words when it was none of them. The picked
+ *  option always says what it is; the others do too with `details`. Chat's ✓ row opens into this list as well. */
+export function DecidedOptions({ h, details }: { h: HistoryRow; details: boolean }) {
+    return (
+        <ul aria-label={`${h.label} answers`} className="m-0 flex list-none flex-col gap-[6px] p-0 pl-[2px]">
+            {h.options.map((o, j) => (
+                <li key={j} data-picked={o.picked ? "" : undefined} className="flex items-start gap-[8px]">
+                    {o.picked ? <CheckMark /> : <EmptyMark />}
+                    <span className="flex min-w-0 flex-col gap-[2px]">
+                        <span className="flex flex-wrap items-baseline gap-x-[8px]">
+                            <span
+                                className={
+                                    o.picked
+                                        ? "text-[14px] font-semibold leading-[1.45] text-primary"
+                                        : "text-[13px] leading-[1.45] text-muted"
+                                }
+                            >
+                                {o.label}
+                            </span>
+                            {o.agentPick ? (
+                                <span className="text-[11px] font-semibold text-accent-soft">
+                                    {h.judged ? "Judge’s pick" : "Agent’s pick"}
+                                </span>
+                            ) : null}
+                        </span>
+                        {o.detail && (o.picked || details) ? (
+                            <span
+                                className={
+                                    o.picked
+                                        ? "text-[12.5px] leading-[1.5] text-ink-mid"
+                                        : "text-[12px] leading-[1.5] text-muted"
+                                }
+                            >
+                                {o.detail}
+                            </span>
+                        ) : null}
+                    </span>
+                </li>
+            ))}
+            {h.answer != null ? (
+                <li data-picked="" className="flex items-start gap-[8px]">
+                    <CheckMark />
+                    <span className="flex flex-col gap-[1px]">
+                        {h.ownWords ? <span className="text-[11px] text-success">In your words</span> : null}
+                        <span className="text-[14px] font-semibold leading-[1.45] text-primary">{h.answer}</span>
+                    </span>
+                </li>
+            ) : null}
+        </ul>
+    );
+}
+
 // the picked answer keeps what it is; the toggle opens why it was asked and what the others were, when there is any
 function RailQuestion({ h, justNow, goTo }: { h: HistoryRow; justNow: boolean; goTo: (id: string) => void }) {
     const [open, setOpen] = useState(false);
@@ -172,51 +225,7 @@ function RailQuestion({ h, justNow, goTo }: { h: HistoryRow; justNow: boolean; g
                     Why: {h.why}
                 </div>
             ) : null}
-            <ul aria-label={`${h.label} answers`} className="m-0 flex list-none flex-col gap-[6px] p-0 pl-[2px]">
-                {h.options.map((o, j) => (
-                    <li key={j} data-picked={o.picked ? "" : undefined} className="flex items-start gap-[8px]">
-                        {o.picked ? <CheckMark /> : <EmptyMark />}
-                        <span className="flex min-w-0 flex-col gap-[2px]">
-                            <span className="flex flex-wrap items-baseline gap-x-[8px]">
-                                <span
-                                    className={
-                                        o.picked
-                                            ? "text-[14px] font-semibold leading-[1.45] text-primary"
-                                            : "text-[13px] leading-[1.45] text-muted"
-                                    }
-                                >
-                                    {o.label}
-                                </span>
-                                {o.agentPick ? (
-                                    <span className="text-[11px] font-semibold text-accent-soft">
-                                        {h.judged ? "Judge’s pick" : "Agent’s pick"}
-                                    </span>
-                                ) : null}
-                            </span>
-                            {o.detail && (o.picked || open) ? (
-                                <span
-                                    className={
-                                        o.picked
-                                            ? "text-[12.5px] leading-[1.5] text-ink-mid"
-                                            : "text-[12px] leading-[1.5] text-muted"
-                                    }
-                                >
-                                    {o.detail}
-                                </span>
-                            ) : null}
-                        </span>
-                    </li>
-                ))}
-                {h.answer != null ? (
-                    <li data-picked="" className="flex items-start gap-[8px]">
-                        <CheckMark />
-                        <span className="flex flex-col gap-[1px]">
-                            {h.ownWords ? <span className="text-[11px] text-success">In your words</span> : null}
-                            <span className="text-[14px] font-semibold leading-[1.45] text-primary">{h.answer}</span>
-                        </span>
-                    </li>
-                ) : null}
-            </ul>
+            <DecidedOptions h={h} details={open} />
             {h.reasons || h.into.length > 0 ? (
                 <div className="flex items-baseline gap-[14px] pl-[23px]">
                     {h.reasons ? (

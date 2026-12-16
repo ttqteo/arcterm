@@ -4,6 +4,9 @@
 import { describe, expect, it } from "vitest";
 import {
     buildProjectList,
+    groupSwitcherProjects,
+    knownGroups,
+    projectDisplayName,
     pushRecentProject,
     RECENT_PROJECTS_CAP,
     recentFirst,
@@ -29,7 +32,9 @@ describe("buildProjectList", () => {
     });
     it("is empty before the config or channels load", () => {
         expect(buildProjectList(undefined, null)).toEqual([]);
-        expect(buildProjectList({ a: { path: "/a" } } as any, null)).toEqual([{ name: "a", path: "/a", channel: undefined }]);
+        expect(buildProjectList({ a: { path: "/a" } } as any, null)).toEqual([
+            { name: "a", path: "/a", channel: undefined },
+        ]);
     });
 });
 
@@ -54,9 +59,77 @@ describe("switcherProjects", () => {
             { name: "unregistered-folder", askingCount: 0, agentCount: 2 },
         ];
         expect(switcherProjects(rows, live)).toEqual([
-            { name: "arc", askingCount: 1, agentCount: 3 },
-            { name: "fresh", askingCount: 0, agentCount: 0 },
+            { name: "arc", label: "arc", group: "", askingCount: 1, agentCount: 3 },
+            { name: "fresh", label: "fresh", group: "", askingCount: 0, agentCount: 0 },
         ]);
+    });
+    it("shows a project's label and group when it has them, keeping its key", () => {
+        const rows = [{ name: "SIEM-parser", path: "/p", label: "Parser", group: "SIEM" }];
+        expect(switcherProjects(rows, [{ name: "SIEM-parser", askingCount: 0, agentCount: 2 }])).toEqual([
+            { name: "SIEM-parser", label: "Parser", group: "SIEM", askingCount: 0, agentCount: 2 },
+        ]);
+    });
+});
+
+describe("buildProjectList display fields", () => {
+    it("carries label and group only when set", () => {
+        const rows = buildProjectList(
+            { a: { path: "/a", label: "Alpha", group: "G" }, b: { path: "/b" } } as any,
+            null
+        );
+        expect(rows[0]).toEqual({ name: "a", path: "/a", channel: undefined, label: "Alpha", group: "G" });
+        expect("label" in rows[1]).toBe(false);
+        expect("group" in rows[1]).toBe(false);
+    });
+});
+
+describe("projectDisplayName", () => {
+    const rows = [
+        { name: "a", path: "/a", label: "Alpha" },
+        { name: "b", path: "/b" },
+    ];
+    it("is the label when set, else the key, and the name itself for all or an unknown project", () => {
+        expect(projectDisplayName(rows, "a")).toBe("Alpha");
+        expect(projectDisplayName(rows, "b")).toBe("b");
+        expect(projectDisplayName(rows, "all")).toBe("all");
+    });
+});
+
+describe("knownGroups", () => {
+    it("lists each group once, A–Z with case ignored", () => {
+        const rows = [
+            { name: "a", path: "/a", group: "vnstock" },
+            { name: "b", path: "/b", group: "SIEM" },
+            { name: "c", path: "/c", group: "SIEM" },
+            { name: "d", path: "/d" },
+        ];
+        expect(knownGroups(rows)).toEqual(["SIEM", "vnstock"]);
+    });
+});
+
+describe("groupSwitcherProjects", () => {
+    const p = (name: string, group = "", label = name) => ({ name, label, group, askingCount: 0, agentCount: 0 });
+    it("files projects under their group, in one A–Z order with the ungrouped ones", () => {
+        const sections = groupSwitcherProjects([
+            p("arcterm"),
+            p("SIEM-website", "SIEM", "website"),
+            p("lingua"),
+            p("SIEM-parser", "SIEM", "parser"),
+            p("vnstock-js", "vnstock"),
+        ]);
+        expect(sections.map((s) => [s.group, s.projects.map((x) => x.label)])).toEqual([
+            ["", ["arcterm"]],
+            ["", ["lingua"]],
+            ["SIEM", ["parser", "website"]],
+            ["vnstock", ["vnstock-js"]],
+        ]);
+    });
+    it("sorts an ungrouped project by its label, not its key", () => {
+        const sections = groupSwitcherProjects([p("zz", "", "Alpha"), p("aa", "", "Zulu")]);
+        expect(sections.map((s) => s.projects[0].name)).toEqual(["zz", "aa"]);
+    });
+    it("is empty when there are no projects", () => {
+        expect(groupSwitcherProjects([])).toEqual([]);
     });
 });
 

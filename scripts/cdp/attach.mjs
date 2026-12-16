@@ -51,6 +51,23 @@ export async function waitFor(ev, expr, ms, pollMs = NAV_POLL_MS) {
 // (a Final beside other builds, the app's first scan of every transcript on disk) createrun, cancelrun and the sessions
 // scan took over 30 s, which failed agent-chat's arrange and teardown and launcher-resume's Conversations row.
 const CMD_TIMEOUT_MS = Number(process.env.CDP_CMD_TIMEOUT_MS) || 120_000;
+// A screenshot waits for the page's next frame and asks no RPC: a drawing page answers in well under a second, even a
+// clip at scale 4. One that does not answer in this time is not drawing (a covered or minimized window, ~1 frame a
+// second): run 0b3a8217's round 2 Final waited out the 120 s limit on every shot and spent its 30 minutes that way.
+const SHOT_TIMEOUT_MS = Number(process.env.CDP_SHOT_TIMEOUT_MS) || 30_000;
+// the start of the error a screenshot that timed out throws: verify.mjs looks for it to check whether the page stopped drawing
+export const SHOT_TIMEOUT_ERROR = "CDP Page.captureScreenshot timed out";
+
+// How long one CDP command may take before it fails, by its method.
+export function commandTimeoutMs(method) {
+    return method === "Page.captureScreenshot" ? SHOT_TIMEOUT_MS : CMD_TIMEOUT_MS;
+}
+
+// The error a command that ran out its time throws.
+export function commandTimeoutMessage(method, ms) {
+    const msg = `CDP ${method} timed out after ${ms}ms`;
+    return method === "Page.captureScreenshot" ? `${msg}: the page drew no frame (is its window covered or minimized?)` : msg;
+}
 
 function connect(wsUrl) {
     if (typeof WebSocket === "undefined") {
@@ -73,10 +90,11 @@ function connect(wsUrl) {
                     const msgId = ++id;
                     ws.send(JSON.stringify({ id: msgId, method, params }));
                     return new Promise((res, rej) => {
+                        const ms = commandTimeoutMs(method);
                         const timer = setTimeout(() => {
                             pending.delete(msgId);
-                            rej(new Error(`CDP ${method} timed out after ${CMD_TIMEOUT_MS}ms`));
-                        }, CMD_TIMEOUT_MS);
+                            rej(new Error(commandTimeoutMessage(method, ms)));
+                        }, ms);
                         pending.set(msgId, {
                             method,
                             resolve: (v) => {
@@ -162,14 +180,39 @@ async function listTargets(port) {
     return res.json();
 }
 
-export async function attach(port = 9222) {
-    const target = pickMainTarget(await listTargets(port));
-    if (!target) {
-        throw new Error(
-            `no arcterm page on :${port} (only a local page counts) — is the dev app running with the debug flag? ` +
+// Reads the target list (list: async () => targets) until pick finds one, up to waitMs (0, the default, reads it once),
+// pollMs apart. Resolves { target, waitedMs }: target is undefined when none was listed in time. A list that throws ends
+// the wait at once: CDP that cannot be reached is another failure than a page that is not listed yet. The one wait
+// behind attach() and attachByUrl().
+export async function waitForTarget(list, pick, { waitMs = 0, pollMs = 250 } = {}) {
+    for (const start = Date.now(); ; ) {
+        const target = pick(await list());
+        const waitedMs = Date.now() - start;
+        if (target || waitedMs >= waitMs) return { target, waitedMs };
+        await sleep(pollMs);
+    }
+}
+
+// What attach() throws when no main page is listed. waitedMs > 0 is the time it waited for one, which the message says.
+export class NoMainPageError extends Error {
+    constructor(port, waitedMs = 0) {
+        const after = waitedMs > 0 ? ` after ${Math.round(waitedMs / 1000)}s` : "";
+        super(
+            `no arcterm page on :${port}${after} (only a local page counts) — is the dev app running with the debug flag? ` +
                 `(task dev; the flag is dev-only in src-tauri/src/main.rs)`
         );
+        this.name = "NoMainPageError";
+        this.port = port;
+        this.waitedMs = waitedMs;
     }
+}
+
+// Attaches to the main window's page. With waitMs > 0 it waits up to that long for the page to be listed: a dev app
+// answers CDP before its page has loaded the dev url (a cold build took 76 s), and /json/list holds no page until then.
+// Throws NoMainPageError when none comes; CDP that cannot be reached throws at once, whatever waitMs is.
+export async function attach(port = 9222, { waitMs = 0 } = {}) {
+    const { target, waitedMs } = await waitForTarget(() => listTargets(port), pickMainTarget, { waitMs, pollMs: 500 });
+    if (!target) throw new NoMainPageError(port, waitMs > 0 ? waitedMs : 0);
     return attachTarget(target);
 }
 
@@ -178,14 +221,9 @@ export async function attach(port = 9222) {
 // pageReady (a JS expression, default: the main page's nav and RPC client) deciding when reload() and ready() are done,
 // and shots (default: its own list) the array shot() records into, so a scenario can share the main handle's contact sheet.
 export async function attachByUrl(match, { port = Number(process.env.CDP_PORT) || 9222, waitMs = 15_000, pageReady, shots } = {}) {
-    for (const start = Date.now(); ; ) {
-        const target = findPageByUrl(await listTargets(port), match);
-        if (target) return attachTarget(target, { pageReady, shots });
-        if (Date.now() - start >= waitMs) {
-            throw new Error(`no page matching ${match} on :${port} after ${waitMs / 1000}s`);
-        }
-        await sleep(250);
-    }
+    const { target } = await waitForTarget(() => listTargets(port), (targets) => findPageByUrl(targets, match), { waitMs });
+    if (!target) throw new Error(`no page matching ${match} on :${port} after ${waitMs / 1000}s`);
+    return attachTarget(target, { pageReady, shots });
 }
 
 // Attaches to a page of another browser (remote-phone's headless phone), whose shots join the run's list; it has no

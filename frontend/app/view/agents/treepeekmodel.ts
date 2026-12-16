@@ -45,9 +45,18 @@ export interface PeekGroup {
     label: string;
     rows: PeekRow[];
     // a folded folder: no rows, but a header naming what it holds (its agents, terminals and services) and how many of
-    // them wait on you, so folding a project never makes it vanish from the card
+    // them wait on you, so folding a project never makes it vanish from the card. A folded block of By work keeps the
+    // rows foldBlocks keeps (the open agent, one asking you) under its header.
     folded?: { count: number; attn: number };
+    // the block of the list this group is (By work's blocks, the Boards block): its key, which its fold is kept under
+    // (collapsedBlocksAtom); TERMINALS_GROUP for the terminals that close the list
+    block?: string;
+    // how many blocks deep the block sits (By work's nested blocks), absent at the top level
+    depth?: number;
 }
+
+// the group of the terminals and services that close a list with no folders (By work, No grouping)
+export const TERMINALS_GROUP = "*terminals";
 
 function dotOf(vm: AgentVM, unread: number): PeekDot {
     if (vm.kind === "terminal") {
@@ -67,8 +76,9 @@ function dotOf(vm: AgentVM, unread: number): PeekDot {
     return vm.state;
 }
 
-/** Pure: the card's groups, a group per project folder in the tree's order holding the rows it lists there. Rows before
- *  any folder row (the No grouping list's, all of them) open a group with no project and no label. An id the
+/** Pure: the card's groups, a group per project folder in the tree's order holding the rows it lists there, or per block
+ *  in By work (the Boards block too, and the terminals after the blocks), named as the block. Rows before any folder
+ *  or block (the pinned agents, or all of No grouping's agents) open a group with no project and no label. An id the
  *  roster no longer knows (a service's tab) is left out but keeps its place in the digit count, so a row's digit is
  *  always the Alt+N that reaches it. A folded project folder lists no rows (the tree's order skips it too) and takes no
  *  digit: it is kept as a `folded` header while it holds anything, and left out when empty. A run nested under the agent
@@ -114,6 +124,26 @@ export function peekGroups(
         });
     };
     for (const r of rows) {
+        // By work and No grouping cut their list with dividers, not folders: a block's divider opens a group named as
+        // the block, and the plain divider before the terminals one of its own, so the card reads as the tree does. In
+        // a folder (By project) a divider only splits the folder's rows, so they stay in its group.
+        if (r.kind === "divider" && current?.block == null && current?.project) {
+            continue;
+        }
+        if (r.kind === "divider" && r.block?.source !== "machine") {
+            const b = r.block;
+            const count = b?.count ?? 0;
+            current = {
+                project: "",
+                label: b?.label ?? "Terminals",
+                rows: [],
+                block: b?.key ?? TERMINALS_GROUP,
+                ...(r.blockDepth ? { depth: r.blockDepth } : {}),
+                ...(b?.folded && count > 0 ? { folded: { count, attn: 0 } } : {}),
+            };
+            groups.push(current);
+            continue;
+        }
         if (r.kind === "group") {
             const count = r.agents + r.terminals + r.services;
             current = {

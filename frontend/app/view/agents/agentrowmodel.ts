@@ -47,13 +47,15 @@ export function mentionToken(tabId: string): string {
 
 export type AgentRowMenuItem =
     | {
-          key: "open" | "terminal" | "diff" | "mute" | "copy" | "id" | "close" | "delete";
+          key: "open" | "terminal" | "diff" | "mute" | "more" | "copy" | "id" | "close" | "delete";
           label: string;
           danger?: boolean;
+          items?: AgentRowMenuItem[]; // a submenu
       }
     | { separator: true };
 
-// Archive is a plain row (it can be undone); Delete, only where canDeleteAgent allows it (hasDelete), is the red one
+// Close is a plain row (it can be undone); Delete, only where canDeleteAgent allows it (hasDelete), is the red one, a level
+// down under More so it is never the row beside Close
 export function agentRowMenuItems(flags: {
     hasDiff: boolean;
     hasMute: boolean;
@@ -69,12 +71,13 @@ export function agentRowMenuItems(flags: {
     if (flags.hasMute) {
         items.push({ key: "mute", label: "Move to background" });
     }
-    items.push({ key: "copy", label: "Copy name" });
     items.push({ key: "id", label: "Copy id" });
-    items.push({ separator: true });
-    items.push({ key: "close", label: "Archive" });
+    const more: AgentRowMenuItem[] = [{ key: "copy", label: "Copy name" }];
     if (flags.hasDelete) {
-        items.push({ key: "delete", label: "Delete", danger: true });
+        more.push({ separator: true }, { key: "delete", label: "Delete", danger: true });
     }
+    items.push({ key: "more", label: "More", items: more });
+    items.push({ separator: true });
+    items.push({ key: "close", label: "Close" });
     return items;
 }

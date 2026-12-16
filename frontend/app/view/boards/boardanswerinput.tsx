@@ -126,7 +126,7 @@ function AnswerField({
                 padding: `${PAD_Y * vp.zoom}px ${PAD_X * vp.zoom}px`,
                 fontSize,
                 lineHeight,
-                fontFamily: '"Liberation Sans", Arimo, sans-serif',
+                fontFamily: '"Liberation Sans", sans-serif',
             }}
         />
     );

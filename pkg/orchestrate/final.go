@@ -75,6 +75,9 @@ const FinalTimeout = 30 * time.Minute
 // finalOutEnv names the directory the Final command writes its screenshots and reports into.
 const finalOutEnv = "ARC_FINAL_OUT"
 
+// finalPrevEnv is set in a fix round's Final command to the shots.json the round before left (finalCommandEnv)
+const finalPrevEnv = "ARC_FINAL_PREV"
+
 // finalCommandTimeout is FinalTimeout, a var so a test can time a hanging command out in a second.
 var finalCommandTimeout = FinalTimeout
 
@@ -84,7 +87,8 @@ var finalFinished = func(dagID string) {}
 
 // finalRuns holds the cancel of each dag's running final commands, and the verdict of a verifier that finished
 // before them. In memory only: a restart loses the commands and the verdict, and the next tick starts the
-// commands over from the persisted state and replaces the verifier, whose session ended with its verdict.
+// commands over from the persisted state, past the steps it records as passed (StepsPassed), and replaces the verifier,
+// whose session ended with its verdict.
 var finalRuns = struct {
 	sync.Mutex
 	byDag    map[string]context.CancelFunc
@@ -375,13 +379,17 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 	tree := res.tree
 	// the Check that passed on this tree, told to Verify so it can leave out what that Check already ran
 	checkPassed := ""
-	if g.Check != "" {
+	if passedFinalStep(g.Final, FinalStep_Check, g.Check, res.commit) != nil {
+		log.Printf("dag %s: the final stage's Check already passed on %s, so it does not run again", dagID, shortSha(res.commit))
+		checkPassed = g.Check
+	} else if g.Check != "" {
 		var out string
 		if step(FinalStep_Check, func(progress planProgress) (bool, string) {
 			out, err = runPlanCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Check"}), owner.ID, PlanCmd_Check, ""), tree, g.Check, nil, VerifyTimeout, progress)
 			return err == nil, out
 		}) {
 			checkPassed = g.Check
+			keepFinalStepPass(ctx, dagID, res.round, waveobj.FinalStepPass{Step: FinalStep_Check, Cmd: g.Check, Commit: res.commit})
 		} else {
 			switch {
 			case exitedUnverified(err):
@@ -401,10 +409,19 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 	if g.Verify != "" {
 		var out string
 		var flaky []string
-		passed := step(FinalStep_Verify, func(progress planProgress) (bool, string) {
-			out, flaky, err = runVerifyCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Verify", Always: true}), owner.ID, PlanCmd_Verify, ""), tree, g.Verify, finalVerifyEnv(checkPassed), progress)
-			return err == nil, out
-		})
+		var passed bool
+		if before := passedFinalStep(g.Final, FinalStep_Verify, g.Verify, res.commit); before != nil {
+			log.Printf("dag %s: the final stage's Verify already passed on %s, so it does not run again", dagID, shortSha(res.commit))
+			passed, flaky = true, before.Flaky
+		} else {
+			passed = step(FinalStep_Verify, func(progress planProgress) (bool, string) {
+				out, flaky, err = runVerifyCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Verify", Always: true}), owner.ID, PlanCmd_Verify, ""), tree, g.Verify, finalVerifyEnv(checkPassed), progress)
+				return err == nil, out
+			})
+			if passed {
+				keepFinalStepPass(ctx, dagID, res.round, waveobj.FinalStepPass{Step: FinalStep_Verify, Cmd: g.Verify, Commit: res.commit, Flaky: flaky})
+			}
+		}
 		switch {
 		case !passed && exitedUnverified(err):
 			// the merges it stands for stay unclosed: it tested nothing
@@ -429,7 +446,7 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 	var tail string
 	step(FinalStep_Final, func(progress planProgress) (bool, string) {
 		finalCtx := jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Final", Always: true, Peak: memgate.DevBytes})
-		exit, tail, err = runFinalCommand(withRunCmdOwner(finalCtx, owner.ID, PlanCmd_Final, ""), tree, g.FinalCmd, g.Final.OutDir, finalCommandTimeout, progress)
+		exit, tail, err = runFinalCommand(withRunCmdOwner(finalCtx, owner.ID, PlanCmd_Final, ""), tree, g.FinalCmd, g.Final.OutDir, finalCommandEnv(dagID, res.round), finalCommandTimeout, progress)
 		// whatever the exit: a failing scenario's screenshots are the ones worth seeing
 		res.shots, res.shotsManifest = readFinalShots(dagID, g.Final.OutDir)
 		// a failure leads with the steps the manifest marks failed, which the tail may have lost: the kept output and
@@ -437,6 +454,12 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 		if exit != 0 && exit != FinalExitUnverified {
 			if failing := failingFinalSteps(res.shots); failing != "" {
 				tail = failing + "\n…\n" + tail
+			}
+		}
+		// a Final stopped at its time limit has no result of its own: the manifest it saved as it went says how far it got
+		if err != nil && res.shotsManifest {
+			if got := finalStopSummary(res.shots); got != "" {
+				tail = got + "\n" + tail
 			}
 		}
 		return err == nil && exit == 0, tail
@@ -455,6 +478,44 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 		res.detail = fmt.Sprintf("Final `%s` failed (exit %d):\n%s", g.FinalCmd, exit, tail)
 	}
 	return res
+}
+
+// passedFinalStep is f's record that step already passed as cmd on commit, or nil. Only a stage cut off mid-round, by a
+// restart or a pause, starts its commands with one; a fix round and a human's rerun start with none.
+func passedFinalStep(f *waveobj.FinalStage, step, cmd, commit string) *waveobj.FinalStepPass {
+	if cmd == "" || commit == "" {
+		return nil
+	}
+	for i := range f.StepsPassed {
+		if p := &f.StepsPassed[i]; p.Step == step && p.Cmd == cmd && p.Commit == commit {
+			return p
+		}
+	}
+	return nil
+}
+
+// keepFinalStepPass records a passed Check or Verify on the stage. A stage that ended meanwhile, or whose commands were
+// stopped, takes none: a rerun of the same round must start clean. A pass it cannot record only runs again.
+func keepFinalStepPass(ctx context.Context, dagID string, round int, pass waveobj.FinalStepPass) {
+	if pass.Commit == "" {
+		return
+	}
+	if err := WithDagMutation(dagID, func() error {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return wstore.UpdateDag(ctx, dagID, func(cur *waveobj.TaskGroup) error {
+			f := cur.Final
+			if f == nil || f.Round != round || (f.State != FinalState_Checking && f.State != FinalState_Final) {
+				return nil
+			}
+			f.StepsPassed = append(f.StepsPassed, pass)
+			cur.UpdatedTs = time.Now().UnixMilli()
+			return nil
+		})
+	}); err != nil {
+		log.Printf("dag %s: recording that the final stage's %s passed: %v", dagID, pass.Step, err)
+	}
 }
 
 // landDeferredVerifyLocked closes the chunks of every merge that ran no Verify of its own (VerifyDeferred), now
@@ -1019,10 +1080,32 @@ func finalSetup(ctx context.Context, g *waveobj.TaskGroup, owner *waveobj.Run, t
 	return fmt.Errorf("Setup failed in the %s: %s", tree, failureDetail(err))
 }
 
-// runFinalCommand runs the plan's Final command in tree with ARC_FINAL_OUT set to a fresh outDir, and returns
+// prevFinalManifest is the shots.json of the latest round before round that left one (outDir names a round's dir), or
+// "" in the first round. A round whose Check or Verify failed ran no Final and left none, so the one before it counts.
+func prevFinalManifest(outDir func(round int) string, round int) string {
+	for r := round - 1; r >= 1; r-- {
+		p := filepath.Join(outDir(r), shotsManifestName)
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			return filepath.ToSlash(p)
+		}
+	}
+	return ""
+}
+
+// finalCommandEnv is what a round's Final command gets beside ARC_FINAL_OUT: in a fix round, ARC_FINAL_PREV names the
+// round before's shots.json, so the command can run what failed there first (this repo's scripts/cdp/final-verify.mjs).
+func finalCommandEnv(dagID string, round int) []string {
+	prev := prevFinalManifest(func(r int) string { return finalOutDir(dagID, r) }, round)
+	if prev == "" {
+		return nil
+	}
+	return []string{finalPrevEnv + "=" + prev}
+}
+
+// runFinalCommand runs the plan's Final command in tree with ARC_FINAL_OUT set to a fresh outDir and env beside it, and returns
 // its exit code and output tail, handing progress the tail while it runs. err is set only when there is no exit
 // code to judge: the command timed out, was killed from outside, or could not start.
-func runFinalCommand(ctx context.Context, tree, cmd, outDir string, timeout time.Duration, progress planProgress) (int, string, error) {
+func runFinalCommand(ctx context.Context, tree, cmd, outDir string, env []string, timeout time.Duration, progress planProgress) (int, string, error) {
 	// a stage the server lost runs again into the same round's directory; the old screenshots would pass for new ones
 	if err := os.RemoveAll(outDir); err != nil {
 		return -1, "", fmt.Errorf("clearing %s %s: %w", finalOutEnv, outDir, err)
@@ -1030,7 +1113,7 @@ func runFinalCommand(ctx context.Context, tree, cmd, outDir string, timeout time
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return -1, "", fmt.Errorf("creating %s %s: %w", finalOutEnv, outDir, err)
 	}
-	out, err := runPlanCommand(ctx, tree, cmd, []string{finalOutEnv + "=" + outDir}, timeout, progress)
+	out, err := runPlanCommand(ctx, tree, cmd, append([]string{finalOutEnv + "=" + outDir}, env...), timeout, progress)
 	if err == nil {
 		return 0, out, nil
 	}

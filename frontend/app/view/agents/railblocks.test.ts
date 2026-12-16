@@ -18,6 +18,7 @@ import {
     canMoveInto,
     effortTitleMap,
     foldBlocks,
+    foldedFolderRows,
     foldMarks,
     groupingSessions,
     handBlockAgents,
@@ -1109,5 +1110,43 @@ describe("nested blocks", () => {
             expect(canMoveInto(board, BOARDS_BLOCK, SIEM)).toBe(false);
             expect(canMoveInto(board, SIEM, "label:Gone")).toBe(false);
         });
+    });
+});
+
+describe("foldedFolderRows", () => {
+    const sleeping = { sleeping: {} };
+    const rows = [
+        { kind: "parent", id: "quiet", agent: { id: "quiet", state: "idle" } },
+        { kind: "parent", id: "quiet-nest", agent: { id: "quiet-nest", state: "idle" }, depth: 1 },
+        { kind: "parent", id: "pin", agent: { id: "pin", state: "idle" } },
+        { kind: "parent", id: "head", agent: { id: "head", state: "idle" } },
+        { kind: "parent", id: "nest-busy", agent: { id: "nest-busy", state: "working" }, depth: 1 },
+        { kind: "parent", id: "asleep", agent: { id: "asleep", state: "working", ...sleeping } },
+        { kind: "run", id: "paused", run: { status: "paused" } },
+        { kind: "worker", id: "stale", agent: { id: "stale", state: "working" }, depth: 1 },
+        { kind: "lead", id: "live-lead", agent: { id: "live-lead", state: "idle" }, run: { status: "running" } },
+        { kind: "worker", id: "worker", agent: { id: "worker", state: "working" }, depth: 1 },
+        { kind: "parent", id: "unread", agent: { id: "unread", state: "idle" } },
+        { kind: "divider" },
+        { kind: "terminal", id: "t", agent: { id: "t", state: "working" } },
+    ];
+    const ids = (out: { id?: string }[]) => out.map((r) => r.id);
+
+    it("keeps whole items holding a pinned, working or kept agent, and drops the divider and terminals", () => {
+        expect(ids(foldedFolderRows(rows, new Set(["unread"]), new Set(["pin"])))).toEqual([
+            "pin",
+            "head",
+            "nest-busy",
+            "live-lead",
+            "worker",
+            "unread",
+        ]);
+    });
+    it("keeps a paused run only for an agent of it waiting on you or the one open", () => {
+        expect(ids(foldedFolderRows(rows, undefined, undefined, "stale"))).toContain("paused");
+        expect(ids(foldedFolderRows(rows, undefined, undefined))).not.toContain("paused");
+    });
+    it("keeps nothing when no agent is kept", () => {
+        expect(foldedFolderRows(rows.slice(0, 2), undefined, undefined)).toEqual([]);
     });
 });

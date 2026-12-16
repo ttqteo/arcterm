@@ -22,8 +22,9 @@ export type JudgeReplyOpts = {
 
 type ProsePart = Extract<AgentPart, { kind: "prose" }>;
 
-// the index of the item's last finished prose part, -1 when it has none
-function lastReplyOf(parts: readonly AgentPart[]): number {
+/** The index of the item's last finished prose part, its reply, -1 when it has none. Chat's row of buttons (Copy, Fork,
+ *  the time) hangs under this part only (chatconversation.tsx). */
+export function lastReplyOf(parts: readonly AgentPart[]): number {
     for (let p = parts.length - 1; p >= 0; p--) {
         const part = parts[p];
         if (part.kind === "prose" && part.live !== true) {
