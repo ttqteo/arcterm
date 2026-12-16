@@ -2394,6 +2394,12 @@ export class RpcApiType {
         return client.wshRpcCall("setprojectclaudeaccount", data, opts);
     }
 
+    // command "setprojectdisplay" [call]
+    SetProjectDisplayCommand(client: WshClient, data: CommandSetProjectDisplayData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "setprojectdisplay", data, opts);
+        return client.wshRpcCall("setprojectdisplay", data, opts);
+    }
+
     // command "setrtinfo" [call]
     SetRTInfoCommand(client: WshClient, data: CommandSetRTInfoData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "setrtinfo", data, opts);

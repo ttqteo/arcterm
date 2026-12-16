@@ -124,6 +124,31 @@ func (ws *WshServer) SetProjectClaudeAccountCommand(ctx context.Context, data ws
 	return fmt.Errorf("no claude account %q", account)
 }
 
+// SetProjectDisplayCommand sets the name the switcher shows for a project and the group it files it under. The key is
+// left alone: it is the project's identity for agents, channels and efforts.
+func (ws *WshServer) SetProjectDisplayCommand(ctx context.Context, data wshrpc.CommandSetProjectDisplayData) error {
+	name := strings.TrimSpace(data.Name)
+	if name == "" {
+		return fmt.Errorf("project name is required")
+	}
+	if _, ok := wconfig.GetWatcher().GetFullConfig().Projects[name]; !ok {
+		return fmt.Errorf("no project %q", name)
+	}
+	merge := waveobj.MetaMapType{"label": nil, "group": nil}
+	if label := strings.TrimSpace(data.Label); label != "" && label != name {
+		merge["label"] = label
+	}
+	if group := strings.TrimSpace(data.Group); group != "" {
+		merge["group"] = group
+	}
+	if err := wconfig.SetProjectConfigValue(name, merge); err != nil {
+		return err
+	}
+	// the switcher reads the config next and must find the new label there
+	wconfig.GetWatcher().Reload()
+	return nil
+}
+
 func (ws *WshServer) CreateWorktreeCommand(ctx context.Context, data wshrpc.CommandCreateWorktreeData) (wshrpc.CommandCreateWorktreeRtnData, error) {
 	wt, err := gitinfo.CreateWorktree(ctx, data.ProjectPath, data.Branch)
 	if err != nil {

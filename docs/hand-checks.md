@@ -48,6 +48,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   Drag the panel to its narrowest (360px): the header's name truncates, every button stays in view. Click the pin
   twice fast, and click it during the slide: the panel ends open once, the page over it. From a terminal the pin still
   opens full size.
+- [ ] (arcterm) **Project switcher: the edit form's fold** (`projectdisplayedit.tsx`; scenario `project-groups` checks
+  the end states, the motion was not traced). Open the app-bar project switcher, hover a project, press the pencil: the
+  row turns into a name box at the same height and the group box folds open under it on the spring, not in one frame.
+  Esc folds it away the same way. Press the pencil on a second row while the first is open: one folds shut as the
+  other opens, and nothing is left half open.
 - [ ] (arcterm) **A new file's diff in the File tab has no green** (`filetabdiff.tsx` `newFile`,
   `[data-diff-new-file]` in `tailwindsetup.css`). Open an untracked `.md` in an agent's File tab and switch to Diff:
   no green bands, no `+` signs, no `1 —` row on top. Then a modified file still shows its green and red as before.

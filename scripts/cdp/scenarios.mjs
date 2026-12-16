@@ -85,6 +85,7 @@ import sleepKeepsAskScenarios from "./scenarios-sleep-keeps-ask.mjs";
 import railBlocksScenarios from "./scenarios-rail-blocks.mjs";
 import subBlocksScenarios from "./scenarios-sub-blocks.mjs";
 import railModeScenarios from "./scenarios-rail-mode.mjs";
+import projectGroupsScenarios from "./scenarios-project-groups.mjs";
 import railPinnedScenarios from "./scenarios-rail-pinned.mjs";
 import agentStreamsScenarios from "./scenarios-agent-streams.mjs";
 import chatBgTasksScenarios from "./scenarios-chat-bg-tasks.mjs";
@@ -82158,6 +82159,7 @@ export const SCENARIOS = [
     ...railBlocksScenarios(RT_KIT),
     ...subBlocksScenarios(RT_KIT),
     ...railModeScenarios(RT_KIT),
+    ...projectGroupsScenarios(RT_KIT),
     ...railPinnedScenarios(RT_KIT),
     ...agentStreamsScenarios(RT_KIT),
     ...chatBgTasksScenarios(RT_KIT),
