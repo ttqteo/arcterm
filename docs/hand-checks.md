@@ -25,6 +25,9 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-16
+- [ ] (arcterm) **Chat text has more room** (`CHAT_PROSE` line 1.65, no `-0.01em` tracking on the conversation or the
+  pending bubble; not seen in the app). Open a Chat with a long Vietnamese reply at Ctrl+ zoom: accents no longer
+  touch the line above, and a message you send lands with no jump when its bubble turns into the transcript row.
 - [ ] (arcterm) **A folded By project folder keeps its live rows** (`railblocks.ts` `foldedFolderRows`, unit tests
   only). In By project, pin one agent, start one working, leave one idle, and fold the folder: the pinned and the
   working agent stay under the folder's row, the idle one, the divider and the terminals fold away. When the working

@@ -40,6 +40,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Chat's text has more room: lines sit further apart and letters are no longer squeezed, so Vietnamese accents stop
+  crowding the line above.
 - A folded project folder in By project still shows its pinned agents, the ones asking you or working, the one open
   and those with a reply you have not read, as a folded block in By work already does. Only the quiet rows fold away.
 - Side chats are tabs now: each `/btw` or private question opens its own tab, `+` starts a new one, and two can be
