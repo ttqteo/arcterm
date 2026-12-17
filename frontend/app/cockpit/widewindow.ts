@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The shell's one breakpoint (spec 2026-12-16-compact-cockpit-2-design.md, "Amended", and 2026-12-17-agent-header-compact):
-// from 1536 CSS px the window has room for its status at rest, so the footer is mounted and draws the free RAM, the CPU,
-// every plan meter and the Jobs chip, and the app bar draws none of them (footerstatus.tsx). Below it there is no footer, and
-// the bar keeps the 5h figure and one warning chip. A hook rather than a CSS pair: the side that is not shown is not
+// from 1536 CSS px the window has room for its status at rest, so the footer is mounted and draws the free RAM, the CPU
+// and the Jobs chip (footerstatus.tsx), and the app bar's quota shows every plan window (usagemeters.tsx). Below it there is
+// no footer, and the bar keeps the 5h figure and one warning chip. A hook rather than a CSS pair: the side that is not shown is not
 // mounted, so a narrow window pays nothing for the footer's listeners, and the warning chip leaves at once instead of
 // folding while the window is being resized.
 
@@ -12,8 +12,8 @@ import { useSyncExternalStore } from "react";
 
 export const WIDE_WINDOW_PX = 1536;
 
-/** Where the status at rest is drawn at a window width in CSS px: the footer from WIDE_WINDOW_PX, the app bar below it.
- *  The one rule the bar, the footer and the shell's footer mount all follow. */
+/** Where the status at rest is drawn at a window width in CSS px: the footer from WIDE_WINDOW_PX, the app bar below it. The
+ *  quota is the bar's at every width, in full from WIDE_WINDOW_PX. The one rule the bar, the footer and the shell's footer mount all follow. */
 export function statusPlace(widthPx: number): "bar" | "footer" {
     return widthPx >= WIDE_WINDOW_PX ? "footer" : "bar";
 }

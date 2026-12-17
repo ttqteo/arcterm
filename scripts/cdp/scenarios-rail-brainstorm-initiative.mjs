@@ -17,7 +17,7 @@
 //                         the header's "N to review" chip, Terminal view, no chunk (Pick a chunk…), a failed read and its
 //                         Retry, and the chunk chips the box offers (done: / go on with:). It carries over what the Chat band's
 //                         scenarios (chat-initiative-band, chat-brainstorm-band) and the popover's checked that has a home here.
-//   rail-tabs-split       a split of four with two linked agents: the ◇ chip and the Brainstorm switch's dot in the header of
+//   rail-tabs-split       a split of four with two linked agents: the ◇ chip in the header and the dot on the rail's Brainstorm tab of
 //                         each linked cell as it takes the focus (the surface has one AgentHeader, for the focused agent), the
 //                         chip and the Brainstorm marker with its dot in each linked cell's own 36px bar, read on cells that do
 //                         not have the focus, the strip at the rail's 300px with Council, Brainstorm, Initiative and the Verify
@@ -532,7 +532,7 @@ export default function (kit) {
                 const r3 = rows[2];
                 const r4 = rows[3];
                 rec(
-                    `${name}: the strip has a Brainstorm tab (after Changes and Transcript, before Initiative) with its accent dot while a board is new, the tab is its own width (the grip reads min(${BS_WIDTH_DEFAULT}, its maximum), not the other tabs' 300px) and its body is the timeline, not the talk view (no question is open): 4 rows numbered 1-4 over the decisions "${PART.intent}", "${PART.scope}", "${PART.policy}", "${PART.timeout}", with the two seen boards under "${PART.policy}" and the new one under "${PART.timeout}" carrying "new" and its number filled; "Open parts" lists ${OPEN_BOARD}; the head reads the title and "Decided 4 · 4 boards"; the header's Brainstorm switch has its dot`,
+                    `${name}: the strip has a Brainstorm tab (after Changes and Transcript, before Initiative) with its accent dot while a board is new, the tab is its own width (the grip reads min(${BS_WIDTH_DEFAULT}, its maximum), not the other tabs' 300px) and its body is the timeline, not the talk view (no question is open): 4 rows numbered 1-4 over the decisions "${PART.intent}", "${PART.scope}", "${PART.policy}", "${PART.timeout}", with the two seen boards under "${PART.policy}" and the new one under "${PART.timeout}" carrying "new" and its number filled; "Open parts" lists ${OPEN_BOARD}; the head reads the title and "Decided 4 · 4 boards"; the header repeats neither the Brainstorm option nor its dot`,
                     up &&
                         got.grip != null &&
                         got.grip.now === Math.min(BS_WIDTH_DEFAULT, got.grip.max) &&
@@ -562,7 +562,7 @@ export default function (kit) {
                         got.openHead === "Open parts" &&
                         got.openBoards.map((b) => b.name).join() === OPEN_BOARD &&
                         got.openBoards[0].isNew === false &&
-                        got.headerDot === true,
+                        got.headerDot === false,
                     { up, stripTabs, before: { tabDot: before.tabDot }, got, picture }
                 );
             });
@@ -1893,7 +1893,8 @@ export default function (kit) {
                     return {
                         cell: !!cell,
                         unlinkedChip: !!header?.querySelector('[data-initiative-link="${T[k]}"]'),
-                        dot: !!header?.querySelector("[data-brainstorm-tab-new]"),
+                        dot: !!${tabOf("brainstorm")}?.querySelector("[data-rail-tab-dot]"),
+                        headerDot: !!header?.querySelector("[data-brainstorm-tab-new]"),
                         width: Math.round(header?.getBoundingClientRect().width ?? 0),
                         cellFocused: cell?.getAttribute("data-agent-focused") === "true",
                         headerName: flat(header),
@@ -1926,7 +1927,7 @@ export default function (kit) {
             await AC.focusAgent(h, T.a);
             await polishNap(1000);
 
-            // 1. each linked cell's chip and the Brainstorm switch's dot, in the header as the cell takes the focus
+            // 1. each linked cell's chip in the header, and the dot on the rail's Brainstorm tab, as the cell takes the focus
             await run("1. the chip and the dot of each cell", async (name) => {
                 const a = await focusAndRead("a");
                 let a2 = await hdr("a");
@@ -1941,7 +1942,7 @@ export default function (kit) {
                 const c = await focusAndRead("c");
                 const d = await focusAndRead("d");
                 rec(
-                    `${name}: in a split of four ${four ? "(4 cells)" : "(NOT 4 cells)"} the header of each linked cell, once the cell has the focus (data-agent-focused), has the initiative's row in its ⋯ menu, read as "<initiative> · done/total" (here "· 1/3"), and no link anchor on ⋯; the cell whose brainstorm has a new board has the dot on the header's Brainstorm switch, the other has none; the two plain cells' headers have the link anchor on ⋯ and no initiative row`,
+                    `${name}: in a split of four ${four ? "(4 cells)" : "(NOT 4 cells)"} the header of each linked cell, once the cell has the focus (data-agent-focused), has the initiative's row in its ⋯ menu, read as "<initiative> · done/total" (here "· 1/3"), and no link anchor on ⋯; the cell whose brainstorm has a new board has the dot on the rail's Brainstorm tab, the other has none, and neither header repeats it; the two plain cells' headers have the link anchor on ⋯ and no initiative row`,
                     grown.every((x) => x === true) &&
                         four &&
                         a.cellFocused &&
@@ -1949,10 +1950,12 @@ export default function (kit) {
                         /· 1\/3$/.test(a2.chip) &&
                         a2.unlinkedChip === false &&
                         a2.dot === true &&
+                        a2.headerDot === false &&
                         b.cellFocused &&
                         b2.chip?.includes(TITLE_SPB) &&
                         /· 1\/3$/.test(b2.chip) &&
                         b2.dot === false &&
+                        b2.headerDot === false &&
                         c.cellFocused &&
                         c.unlinkedChip &&
                         c.chip == null &&

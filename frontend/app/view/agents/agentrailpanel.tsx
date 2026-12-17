@@ -1,8 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Agent panel's tab strip (one icon per tab, Files with the number of files open beside it), the counts beside it, and
-// the grip that sizes the wide tabs. The open files' own row is the Files view's (railfilesview.tsx). The panel itself is
+// The Agent panel's tab strip (one icon per tab, Files with the number of files open beside it and Changes with the number
+// changed), the counts beside it, and the grip that sizes the wide tabs. The open files' own row is the Files view's (railfilesview.tsx). The panel itself is
 // AgentDetailsRail, through CollapsibleRail's tabs/body/width props.
 
 import { MOTION } from "@/app/element/motiontokens";
@@ -121,6 +121,7 @@ export function RailTabStrip({
     owner,
     panel,
     has,
+    changes = null,
     council,
     askDot,
     brainstormDot,
@@ -132,6 +133,7 @@ export function RailTabStrip({
     owner: string;
     panel: PanelState;
     has: RailHas;
+    changes?: number | null; // the files the Changes tab lists, beside its icon; null: not known
     // the pinned app the App tab shows (railappsstore.ts railAppAtom), none while no app is open in the rail
     app?: ServiceStatus | null;
     council: Council | null; // the council the agent started: the Council tab's, none without one
@@ -238,10 +240,16 @@ export function RailTabStrip({
                     type="button"
                     {...tabProps("changes")}
                     aria-label="Changes"
-                    title="Changes"
+                    title={changes ? `Changes: ${changes} ${changes === 1 ? "file" : "files"}` : "Changes"}
                     className={cn(TAB, current === "changes" ? TAB_ON : TAB_OFF)}
                 >
                     <FileDiff size={16} strokeWidth={1.8} aria-hidden />
+                    {/* the number is here alone: a count of its own after the tabs would draw this icon twice */}
+                    {changes ? (
+                        <span data-rail-changes-count className="text-[11px] font-medium tabular-nums">
+                            {changes}
+                        </span>
+                    ) : null}
                 </button>
             ) : null}
             {has.decided ? (
@@ -479,7 +487,6 @@ function RailSummaryTab({ agentId, on, tabProps }: { agentId: string; on: boolea
 
 const STAT_ICON: Record<AgentRailStatId, LucideIcon> = {
     subagents: GitBranch,
-    files: FileDiff,
     artifacts: LayoutTemplate,
     uploads: Paperclip,
     servers: Server,
@@ -489,7 +496,6 @@ const STAT_ICON: Record<AgentRailStatId, LucideIcon> = {
 
 const STAT_LABEL: Record<AgentRailStatId, string> = {
     subagents: "Subagents",
-    files: "Files changed",
     artifacts: "Artifacts",
     uploads: "Uploads",
     servers: "Servers",
@@ -515,7 +521,8 @@ function statTitle(s: AgentRailStat, canAttach: boolean, verifyTitle?: string): 
 
 // RailStats counts the agent's lists after the tabs, past a short rule and a step dimmer than the tabs, so the tabs read
 // as the panel's views and the counts as what it holds; one icon each in a fixed order, only those a click acts on: a count
-// opens its section, or closes it when it is open on screen (railStatClick); an empty Uploads attaches (inert, with aria-disabled, where there is no terminal to attach to; not
+// opens its section, or closes it when it is open on screen (railStatClick); an empty Uploads, drawn only away from Chat
+// (planRailStats), attaches (inert, with aria-disabled, where there is no terminal to attach to; not
 // disabled: a disabled button shows no tooltip). An empty list has no icon.
 export function RailStats({
     stats,

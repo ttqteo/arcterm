@@ -2488,11 +2488,11 @@ export function talkInRail(
     return view === "design" && mainView(f, false, s.sent != null) !== "design";
 }
 
-/** Pure: whether the agent header's view switch lists Brainstorm. Not while the agent asks its design questions
- *  (talkInRail): the rail's Brainstorm tab holds the brainstorm then, with its own dot. Listed once the design is done and
- *  its review takes the center, for the center's other views (the check, the run, an exited agent, an unreadable or gone
- *  file), and whenever the center shows the brainstorm (`centerOn`: the design opened over Chat from a link in the tab), so
- *  the switch says what the center shows. Before the poller's first read (`s.file`, `s.error` and `s.removed` all unset)
+/** Pure: whether the agent header's view switch lists Brainstorm. The rail's Brainstorm tab, with its own dot, is the one
+ *  place that names the brainstorm while another view holds the center, so the header does not repeat it just above. It is
+ *  listed whenever the center shows the brainstorm (`centerOn`), so the switch says what the center shows and leads back
+ *  out of it, and while no rail is drawn (`railHidden`: fullscreen), since the tab is not there then; in the talk phase
+ *  (talkInRail) not even then, as the question is the rail's alone. Before the poller's first read (`s.file`, `s.error` and `s.removed` all unset)
  *  the phase is unknown and nothing is listed, so the option never shows for a moment and goes. `f` is the file as the
  *  views draw it (shownBrainstormFile). */
 export function switchListsBrainstorm(
@@ -2506,10 +2506,14 @@ export function switchListsBrainstorm(
         sent: SentLine | null;
     },
     exited: boolean,
-    centerOn: boolean
+    centerOn: boolean,
+    railHidden: boolean
 ): boolean {
     if (centerOn) {
         return true;
+    }
+    if (!railHidden) {
+        return false;
     }
     const read = s.file != null || s.error != null || s.removed;
     return read && !talkInRail(f, s, exited);

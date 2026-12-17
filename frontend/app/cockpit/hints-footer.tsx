@@ -27,7 +27,7 @@ import { FooterStatus } from "./footerstatus";
 
 // dim: focus is in the terminal, so the hints step back; the status at the right end (the figures, servers, version) does
 // not, and it is the hints that give way first when the bar is short of room (the status is shrink-0, the hints min-w-0).
-// figures: the status draws the RAM, CPU, plan figures and Jobs chip (footerstatus.tsx); left out on the Cockpit, whose own
+// figures: the status draws the RAM, CPU and Jobs chip (footerstatus.tsx); left out on the Cockpit, whose own
 // bar already draws them while this one shows under it
 function FooterBar({
     model,

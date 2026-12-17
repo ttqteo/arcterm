@@ -1,17 +1,16 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The usage button, in the app bar below the wide window and in the footer from it (widewindow.ts statusPlace). A narrow
-// window's bar has FiveHourUsage: each provider's 5-hour window as its logo, a muted "5h" and the percent, coloured by how
+// The usage button, in the app bar beside New at every width: the quota is what the person looks for, and at the window's foot
+// it was hard to see. A narrow window's bar (widewindow.ts) has FiveHourUsage: each provider's 5-hour window as its logo, a muted "5h" and the percent, coloured by how
 // much is used (usageLevel, not by pace: a fast start read red at 27%). No bar and no countdown, so the quota stays in sight
 // without taking the room the bar's other boxes need; every window's line (the weekly ones too, a model's own weekly
 // window, a Team seat's Fable share, is left to the Usage surface), its tokens, its reset time and the 5-hour countdown are
 // on hover. A click opens the Consumers panel ranked by tokens (consumerspanel.tsx). There the weekly window and the free
 // RAM are not drawn at rest: they raise the warning chip when they warn (compactalert.ts).
-// A wide window has the figures in the footer (FooterUsage, drawn by footerstatus.tsx): the free RAM and the CPU
-// (WorkerCapacityChip), then each provider's logo and its windows as plain text, "5h 5% · 4h17" and "wk 12%", no box and
-// no bar, the warning colours kept; a click on the RAM half ranks the Consumers panel by RAM, anywhere else by tokens, and
-// the panel opens upward from the footer (panelPlacement).
+// A wide window's bar has PlanUsage, the same box with every window in it: each provider's logo, "5h 5% · 4h17" and "wk 12%".
+// Its footer keeps the free RAM and the CPU as plain text (FooterCapacity, drawn by footerstatus.tsx); a click there ranks
+// the Consumers panel by RAM, and the panel opens upward from the footer (panelPlacement).
 // Float has no app bar: its ledge shows FloatUsage, the free RAM short, then each provider's first
 // window alone (the 5-hour one), the rest in its tooltip, one borderless button onto the same Consumers panel.
 
@@ -47,12 +46,6 @@ import { useWorkerCapacity } from "./workercapacitystore";
 // neutral while ok, as on the Usage surface: amber and red are the signal, and the accent stays the New button's
 const LEVEL_TXT: Record<"ok" | "warn" | "hot", string> = {
     ok: "text-primary",
-    warn: "text-warning",
-    hot: "text-error",
-};
-// the footer's figures read at the footer's grey: only a warning leaves it
-const FOOTER_TXT: Record<"ok" | "warn" | "hot", string> = {
-    ok: "text-secondary",
     warn: "text-warning",
     hot: "text-error",
 };
@@ -102,10 +95,14 @@ export function useMeterItems(model: AgentsViewModel): MeterItem[] {
     return meterItems(donuts, windowTokens, now);
 }
 
-/** The app bar's usage button, drawn below the wide window (widewindow.ts): each provider's 5h figure. A wide window's bar
- *  draws none, and the footer has FooterUsage. */
-export function HeaderUsage({ model }: { model: AgentsViewModel }) {
-    return <FiveHourUsage model={model} />;
+// the box of the bar's usage button, at either width
+const BAR_USAGE =
+    "flex h-[26px] shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded border border-edge-mid bg-transparent px-2.5 hover:border-edge-strong hover:bg-surface-raised";
+
+/** The app bar's usage button, beside New. `wide` is a wide window's (widewindow.ts): every plan window with the 5-hour
+ *  one's countdown; else each provider's 5h figure alone. */
+export function HeaderUsage({ model, wide }: { model: AgentsViewModel; wide: boolean }) {
+    return wide ? <PlanUsage model={model} /> : <FiveHourUsage model={model} />;
 }
 
 // each provider's windows in meterItems' order, the provider's first window carrying its logo
@@ -122,16 +119,32 @@ function byProvider(items: MeterItem[]): MeterItem[][] {
     return groups;
 }
 
-/** The footer's usage button, from a wide window on (footerstatus.tsx): the free RAM and the CPU as text ("11.3 GB free ·
- *  11% CPU"), then each provider's logo with its windows ("5h 5% · 4h17", "wk 12%"). Plain text: no box, no bar. One button,
- *  as the bar's was: a click on the RAM half opens the Consumers panel ranked by RAM, anywhere else by tokens. */
-export function FooterUsage({ model }: { model: AgentsViewModel }) {
-    const items = useMeterItems(model);
+/** The footer's RAM and CPU, from a wide window on (footerstatus.tsx), as plain text ("11.3 GB free · 11% CPU"): no box. A
+ *  click opens the Consumers panel ranked by RAM. */
+export function FooterCapacity() {
     const cap = useWorkerCapacity();
     // what Arc and its agents use, where the Resource Manager reads it (Windows): the figure warns when Arc is busy
     const arc = readout(useAtomValue(resmonSnapshotAtom));
-    // nothing until there is a reading of either
-    if (cap == null && items.length === 0) {
+    if (cap == null) {
+        return null;
+    }
+    return (
+        <button
+            type="button"
+            data-footer-capacity
+            aria-haspopup="dialog"
+            onClick={(e) => toggleConsumers("ram", e.currentTarget)}
+            className="flex h-[22px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded px-1 text-[11.5px] tabular-nums hover:bg-surface-hover"
+        >
+            <WorkerCapacityChip cap={cap} busy={arc.busy} arc={arc.ready ? arc : null} plain />
+        </button>
+    );
+}
+
+function PlanUsage({ model }: { model: AgentsViewModel }) {
+    const items = useMeterItems(model);
+    // nothing until there is a reading
+    if (items.length === 0) {
         return null;
     }
     const tip = ["Token use by agent", "", ...items.map((m) => m.tip)].join("\n");
@@ -140,19 +153,16 @@ export function FooterUsage({ model }: { model: AgentsViewModel }) {
             type="button"
             data-app-usage
             aria-haspopup="dialog"
-            onClick={(e) =>
-                toggleConsumers(
-                    (e.target as Element).closest("[data-worker-capacity]") != null ? "ram" : "tokens",
-                    e.currentTarget
-                )
-            }
-            className="flex h-[22px] shrink-0 cursor-pointer items-center gap-3 whitespace-nowrap rounded px-1 text-[11.5px] tabular-nums hover:bg-surface-hover"
+            title={tipPlain(tip)}
+            data-tip={tip}
+            onClick={(e) => toggleConsumers("tokens", e.currentTarget)}
+            className={BAR_USAGE}
         >
-            {cap != null ? <WorkerCapacityChip cap={cap} busy={arc.busy} arc={arc.ready ? arc : null} plain /> : null}
-            {items.length > 0 ? (
-                <span data-usage-meters title={tipPlain(tip)} data-tip={tip} className="flex items-center gap-3">
-                    {byProvider(items).map((windows) => (
-                        <span key={windows[0].provider} className="flex items-center gap-1.5">
+            <span data-usage-meters className="flex items-center gap-2.5">
+                {byProvider(items).map((windows, i) => (
+                    <Fragment key={windows[0].provider}>
+                        {i > 0 ? <span className="h-3.5 w-px bg-edge-mid" /> : null}
+                        <span className="flex items-center gap-2 text-[11px] tabular-nums">
                             <RuntimeMark
                                 runtime={windows[0].provider}
                                 imageClassName="h-3 w-3 shrink-0"
@@ -160,17 +170,17 @@ export function FooterUsage({ model }: { model: AgentsViewModel }) {
                             />
                             {windows.map((m) => (
                                 <span key={m.key} data-usage-window={m.short} className="flex items-center gap-1">
-                                    <span className="text-muted">{m.short}</span>
-                                    <span className={cn("font-semibold", FOOTER_TXT[usageLevel(m.pct)])}>
+                                    <span className="text-[10.5px] text-muted">{m.short}</span>
+                                    <span className={cn("font-semibold", LEVEL_TXT[usageLevel(m.pct)])}>
                                         {Math.round(m.pct)}%
                                     </span>
                                     {m.countdown != null ? <span className="text-muted">· {m.countdown}</span> : null}
                                 </span>
                             ))}
                         </span>
-                    ))}
-                </span>
-            ) : null}
+                    </Fragment>
+                ))}
+            </span>
         </button>
     );
 }
@@ -198,7 +208,7 @@ function FiveHourUsage({ model }: { model: AgentsViewModel }) {
             title={tipPlain(tip)}
             data-tip={tip}
             onClick={(e) => toggleConsumers("tokens", e.currentTarget)}
-            className="flex h-[26px] shrink-0 cursor-pointer items-center gap-2.5 rounded border border-edge-mid bg-transparent px-2.5 hover:border-edge-strong hover:bg-surface-raised"
+            className={BAR_USAGE}
         >
             <span data-usage-meters className="flex items-center gap-2.5">
                 {fiveHour.map((m, i) => (

@@ -29,7 +29,7 @@ export const RAIL_ICON: Record<string, ReactNode> = {
     context: <BarChart3 {...iconProps} />,
     subagents: <GitBranch {...iconProps} />,
     tools: <Wrench {...iconProps} />,
-    // the diff glyph the details rail's count strip uses for Files changed, so the count and its section match
+    // the diff glyph of the Changes tab, which wears the count, so the tab and the section match
     files: <FileDiff {...iconProps} />,
     usage: <Coins {...iconProps} />,
     autonomy: <Diamond {...iconProps} />,
