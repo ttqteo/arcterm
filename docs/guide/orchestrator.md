@@ -115,9 +115,9 @@ Khi số **Workers at once** bạn chọn (trong hộp New, hoặc **Adjust** tr
 
 ### Quick
 
-1. Mở hộp New ở dòng run: `Ctrl+Shift+R`, hoặc **+ New** rồi phím số của **Quick run** ở cột **Start**.
-2. `Tab` sang cột **Project**, chọn project (gõ để lọc, hoặc bấm số).
-3. Viết **Goal**, chọn **Model** nếu cần, rồi **Start run** (`Ctrl+Enter`).
+1. Mở hộp New ở dòng run: `Ctrl+Shift+R`, hoặc **+ New** rồi bấm **Quick run** ở hàng cuối hộp.
+2. Chọn project trong danh sách **Project** ở bên trái (bấm số, `↑`/`↓`, hoặc `/` để tìm).
+3. Viết mục tiêu vào thẻ, chọn **Model** nếu cần, rồi **Start run** (`Ctrl+Enter`).
 
 Sheet của run mở ra. Run Quick không có đồ thị task; transcript của worker chính là cả run, nên **Open in Agent ↗** là nơi bạn theo dõi nó. Worker được dặn: nếu goal hóa ra hơn một thay đổi hoặc cần quyết định thiết kế thì dừng lại hỏi thay vì cố làm; câu hỏi đó đến mục **Waiting on you** như mọi câu hỏi. Worker commit, viết báo cáo và gọi `wsh jarvis complete`; sheet chuyển sang **Done** với bằng chứng được niêm phong. Cài đặt của run Quick cố định vì không có scheduler để cấu hình lại.
 
@@ -130,15 +130,15 @@ Cấu hình trong hộp New:
 | Điều khiển | Quyết định gì |
 |---|---|
 | **Project** | Nơi lead làm việc và nơi các lane merge. |
-| **Start → Orchestrate** | Một lead cộng engine. |
-| **Start from → A goal** | "A lead works the goal with you in its terminal, then hands the engine a plan." |
+| **Orchestrate** (hàng cuối hộp) | Một lead cộng engine. |
+| **A goal** (công tắc ở chân thẻ) | "A lead works the goal with you in its terminal, then hands the engine a plan." |
 | **Workers at once** | Số lane chạy cùng lúc, 1–8 (giá trị khởi đầu 3, hoặc độ rộng của profile). Chỉnh được trên run đang chạy. |
 | **Lead** | Route của lead. |
 | **Workers** | Cài đặt workers: Same as lead, **Reviewer picks**, hoặc một route. Đổi được trên run đang chạy cho các task chưa được dispatch. |
 | **Reviewers** | Route reviewer (Same as lead nếu không đặt). |
-| **Goal** | Thứ duy nhất lead xuất phát từ đó. |
+| **Mục tiêu** (trong thẻ) | Thứ duy nhất lead xuất phát từ đó. |
 
-Nút **Start run** bị khóa khi còn thiếu gì đó, và dòng ở chân hộp nói thiếu gì: `Pick a project`, `Write the goal`, `Give the plan's absolute path`, `Reading the plan…`, hoặc lỗi của parser. Khi hộp được mở kèm một Prototype (ví dụ từ một design canvas), một chip `Prototype · <đường dẫn>` hiện dưới các bộ chọn và có nút gỡ. Đóng hộp không mất gì bạn đã gõ: mở lại thì bản nháp được khôi phục (hộp ghi "draft restored" kèm nút **Clear**).
+Nút **Start run** bị khóa khi còn thiếu gì đó, và dòng mờ cạnh nút nói thiếu gì: `Pick a project`, `Write the goal`, `Give the plan's absolute path`, `Reading the plan…`, hoặc lỗi của parser. Khi hộp được mở kèm một Prototype (ví dụ từ một design canvas), một chip `Prototype · <đường dẫn>` hiện trong thẻ và có nút gỡ. Đóng hộp không mất gì bạn đã gõ: mở lại thì bản nháp được khôi phục (hộp ghi "draft restored" kèm nút **Clear**).
 
 **Start run** đóng hộp ngay và đưa bạn sang Agent: trong thư mục của project hiện một hàng **Starting · <thời gian>** (vòng quay) suốt lúc run được tạo, việc dựng landing tree và lead có thể mất vài phút. Muốn hủy thì bấm **×** trên hàng đó (hoặc chuột phải → **Cancel**); run vừa được tạo xong sẽ bị cancel ngay. Khi run tồn tại, hàng biến mất và lead của run thế chỗ, ở trạng thái **Planning** ("the lead is writing the plan"). Không gì được dispatch cho tới khi lead submit một plan. Nếu tạo run lỗi, hàng chuyển thành **Failed · <lý do>** với **Try again** (cùng goal, project và model) và **Dismiss**.
 
