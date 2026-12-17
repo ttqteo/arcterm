@@ -1086,7 +1086,19 @@ export function AgentHeader({
                 </span>
                 {inCell ? null : moreButton}
             </div>
-            <div data-header-side ref={sideRef} className="ml-auto flex flex-none items-center gap-[6px]">
+            <div
+                data-header-side
+                ref={sideRef}
+                className={cn(
+                    "ml-auto flex items-center gap-[6px]",
+                    // A failed start's error is the one thing here that can be cut, so the side gives way, and a hundred
+                    // thousand times faster than the title does (the name keeps its width while the error has any left).
+                    // Its minimum stays its content's minimum (never `min-w-0`): that is the state word, the buttons and
+                    // none of the error (see `data-header-state`), so the title takes what is left only once the error
+                    // is gone, and ⋯ and a cell's × never run past the row. Any other agent's side stays whole.
+                    failed ? "shrink-[100000]" : "flex-none"
+                )}
+            >
                 {showDialogButton ? (
                     <button
                         type="button"
@@ -1200,7 +1212,19 @@ export function AgentHeader({
                 ) : null}
                 {/* state · model · context as one grey text: only the dot has colour, save asking and a failed start */}
                 {stage ? null : (
-                    <span data-header-state className="flex flex-none items-baseline gap-[5px] text-[12px] text-muted">
+                    <span
+                        data-header-state
+                        className={cn(
+                            "items-baseline text-[12px] text-muted",
+                            // A failed start is three parts, the word, a colon and the error, and only the error may be
+                            // cut. A grid whose last column is `minmax(0, auto)` asks for the error's whole width yet
+                            // counts none of it in its minimum, which a flex row cannot do: every flex ancestor's minimum
+                            // adds a `truncate`d text's full width, so the error would never shrink (measured in Edge).
+                            failed
+                                ? "grid min-w-0 shrink grid-cols-[auto_auto_minmax(0,auto)] justify-start gap-x-[5px]"
+                                : "flex flex-none gap-[5px]"
+                        )}
+                    >
                         {queued ? (
                             <QueuedJobTag job={queued} />
                         ) : (
@@ -1216,7 +1240,8 @@ export function AgentHeader({
                             </span>
                         )}
                         {failed ? (
-                            // why, in the row: the full text is the title when the row is too short for it
+                            // why, in the row: cut with an ellipsis when the row is too short for it, the full text as its
+                            // title. It is the grid's last column, so it takes the room the word and the colon leave
                             <>
                                 <span aria-hidden className="text-error">
                                     :
@@ -1224,7 +1249,7 @@ export function AgentHeader({
                                 <span
                                     data-agent-start-error
                                     title={agent.startError}
-                                    className="max-w-[360px] truncate font-medium text-error"
+                                    className="min-w-0 max-w-[360px] truncate font-medium text-error"
                                 >
                                     {agent.startError}
                                 </span>

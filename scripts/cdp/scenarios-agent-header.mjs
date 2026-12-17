@@ -2,7 +2,8 @@
 // (docs/superpowers/specs/2026-12-17-agent-header-compact-design.md; frontend/app/view/agents/agentheader.tsx,
 // agentheadermenu.ts, headermodel.ts, barheader.ts, cockpit/app-bar.tsx). One shot a step, and each step's text starts with
 // the name of its board or case: Head, Main, Main-menu, Menu-submenus, Menus-working, Menus-idle, Menus-worker, Rail, Small,
-// Split, Cell, States-asking / -ship / -done / -review / -asleep / -lead / -failed / -queued, then Main-long-project,
+// Split, Cell, States-asking / -ship / -done / -review / -asleep / -lead / -failed / -failed-narrow (its second shot
+// States-failed-cell) / -queued, then Main-long-project,
 // Menus-run, Menus-ended, Menus-held, Link, Views, Rail-folded, Rail-overview, Width-1 to Width-5 and Width-back, Safeguard,
 // Right-click, Type, Away, Line, Lights and Settings.
 // The roster is the `agent-header` cockpit fixture (scripts/cockpit-fixtures/scenarios.mjs), set straight into the page's
@@ -182,6 +183,10 @@ const readHeader = (root = HEADER) => `(() => {
         warning: probe("text-warning", "color"),
         error_: probe("text-error", "color"),
         error: q("[data-agent-start-error]") ? flat(q("[data-agent-start-error]")) : null,
+        errorTitle: q("[data-agent-start-error]")?.getAttribute("title") ?? null,
+        errorCut: !!q("[data-agent-start-error]") && q("[data-agent-start-error]").scrollWidth > q("[data-agent-start-error]").clientWidth,
+        // the name as wide as it would draw uncut (an element that clips keeps its text's width as its scrollWidth)
+        nameNatural: name?.scrollWidth ?? 0,
         model: q("[data-header-model]") ? flat(q("[data-header-model]")) : null,
         safeguard: !!q("[data-header-safeguard] svg"),
         items: [...hd.querySelectorAll("[data-header-item]")].map((e) => e.getAttribute("data-header-item")),
@@ -199,6 +204,8 @@ const readHeader = (root = HEADER) => `(() => {
         // line 2, the run link, the initiative chip, the runtime mark and a × in the bar: all gone
         oldLine: !!q("[data-header-location], [data-run-link], [data-initiative-link-open], [data-header-clusters], [data-header-name] span[title='Claude Code']"),
         cellX: !!q("[data-agent-cell-remove]"),
+        // the agent a cell's header is for (null in the bar)
+        cellOf: hd.getAttribute("data-agent-header-in-cell"),
         done: q("[data-agent-header-done]") ? flat(q("[data-agent-header-done]")) : null,
         ship: q("[data-agent-header-ship]") ? { kind: q("[data-agent-header-ship]").getAttribute("data-agent-header-ship"), text: flat(q("[data-agent-header-ship]")) } : null,
         review: q("[data-header-item=review]") ? { text: flat(q("[data-header-item=review]")), label: q("[data-header-item=review]").getAttribute("aria-label") } : null,
@@ -982,6 +989,63 @@ export default function (kit) {
                         failed.views.length === 0 &&
                         /^failed to start\s*:\s*claude: command not found$/.test(failed.stateText),
                     failed
+                );
+
+                // States-failed-narrow. The same agent with a long reason, in a header 470px wide and then in a split cell about
+                // 520px wide: the reason is cut with an ellipsis (its full text its title) and is what gives way, so "failed to
+                // start", ⋯ and the cell's × stay inside the row and the name keeps min(120px, its whole width). The reason
+                // is lengthened so it is cut at both widths whatever the font draws it at (a header only 13px short of it
+                // would read no cut)
+                const longError = "claude: command not found: it is on neither PATH nor ~/.claude/local, so install Claude Code and start this agent again";
+                await setRoster(h, ctx.roster.map((a) => (a.id === IDS.failed ? { ...a, startError: longError } : a)));
+                await wait(h, `(${HEADER}?.querySelector("[data-agent-start-error]")?.textContent ?? "").includes("install Claude Code")`, 4000);
+                await fixWidth(h, 470);
+                await settle(h);
+                const failedNarrow = await h.ev(readHeader());
+                await shot(h, "States-failed-narrow");
+                await fixWidth(h, null);
+                // the row as it is read: nothing past its right edge, the word whole, the reason cut with its text as the title
+                const failedFits = (r, inCell = false) =>
+                    r != null &&
+                    r.hd != null &&
+                    r.state === "failed to start" &&
+                    r.error != null &&
+                    r.errorCut === true &&
+                    r.errorTitle === r.error &&
+                    r.moreBox != null &&
+                    r.moreBox.right <= r.hd.right + 0.5 &&
+                    r.nameBox.width >= Math.min(120, r.nameNatural) - 1 &&
+                    r.titleBox.right <= r.side.left + 0.5 &&
+                    // the cell is the failed agent's own, and its × comes after ⋯ and ends inside the row
+                    (!inCell || (r.cellOf === IDS.failed && r.xBox != null && r.moreBox.right <= r.xBox.left && r.xBox.right <= r.hd.right + 0.5));
+                // in a split cell: its partner is another arcterm agent (a split holds one project's)
+                const cellOpened = await pageEval(
+                    h,
+                    `const { openInSplit } = await mod("app/view/agents/gridstore.ts");
+                    return openInSplit(agentsModel(), ${JSON.stringify(IDS.lead)});`
+                );
+                await wait(h, `!!${CELL_HEADER}`, 6000);
+                await clearStartError(h, IDS.lead);
+                await polishNap(600);
+                // the window that gives the cell about 520px: two cells share the room, so it narrows by twice the difference
+                const cellWide = (await h.ev(readHeader(CELL_HEADER)))?.hd?.width ?? 520;
+                const failedCell = await sized(h, ctx, Math.max(SMALL_PX, MAIN_PX - 2 * (cellWide - 520)), async () => {
+                    await settle(h, CELL_HEADER);
+                    const r = await h.ev(readHeader(CELL_HEADER));
+                    await shot(h, "States-failed-cell");
+                    return r;
+                });
+                // × takes the cell out of the split: it is there to press, and the header is back in the bar
+                await mouse(h, "[data-agent-header-in-cell] [data-agent-cell-remove]");
+                const failedBack = await wait(h, `!${CELL_HEADER} && !!${HEADER}`, 6000);
+                await setRoster(h, ctx.roster);
+                rec(
+                    "States-failed-narrow. the failed agent with a long reason, in a 470px header and in a cell of about 520px: the reason is cut with an ellipsis and its text is the title, \"failed to start\" is whole, ⋯ (and the cell's ×, after ⋯) sit inside the row's right edge, and the name keeps min(120px, its whole width)",
+                    failedFits(failedNarrow) &&
+                        cellOpened === true &&
+                        failedFits(failedCell, "cell") &&
+                        failedBack === true,
+                    { narrow: failedNarrow, cell: failedCell, cellOpened, cellWide, failedBack }
                 );
 
                 await show(h, IDS.worker, "terminal");

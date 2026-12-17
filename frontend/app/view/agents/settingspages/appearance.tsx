@@ -250,8 +250,8 @@ function ColorRows() {
     );
 }
 
-// One toggle per piece of meta an agent row shows (rowfields.ts); off hides it from the row only
-// on: the button sits in the agent header; off: only in its More (⋯) menu
+// One toggle per header button (headerbuttons.ts): on, the button sits in the agent header; off, it is in the ⋯ menu
+// instead (Split has its own row there, Fullscreen and Float are under its View)
 function HeaderButtonRows() {
     const [buttons, setButton] = useAtom(headerButtonsAtom);
     return (
@@ -269,6 +269,7 @@ function HeaderButtonRows() {
     );
 }
 
+// One toggle per piece of meta an agent row shows (rowfields.ts); off hides it from the row only
 function AgentRowFieldRows() {
     const [fields, setField] = useAtom(rowFieldsAtom);
     const [treeMode, setTreeMode] = useAtom(treeModeAtom);
