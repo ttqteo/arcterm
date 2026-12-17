@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.11 — 2026-12-18
+
 ### Added
 
 - A finished design or plan can be kept for later instead of built now. Save for later, between Keep talking and
