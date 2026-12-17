@@ -3090,7 +3090,7 @@ const remoteChatSteps = {
     },
 };
 
-// --- remote-hand: Hand to phone in the Agent header's More menu, and the On phone pill ---------------------------
+// --- remote-hand: Hand to phone in the Agent header's ⋯ menu (its More submenu), and the On phone pill ---------------------------
 // A dev roster (devMockAgentsAtom) holds one plain claude agent. Its block is not a real one, so the pane's start error
 // is cleared once it has tried. Step 2 sets a handed-over status into remoteStatusAtom; step 3 picks Hand to phone
 // against the real RemoteHandCommand, which refuses: the dev store has no remote setup, and the tab is no live agent.
@@ -3145,6 +3145,18 @@ const handOpenMore = async (h) => {
     if (at == null) return false;
     for (const type of ["mousePressed", "mouseReleased"]) {
         await h.cdp("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+    }
+    // Hand to phone is a row of the menu's More submenu (agentheadermenu.ts), which opens when the pointer is on its row
+    const more = await polishWaitFor(h, `!!document.querySelector('[data-context-menu] [data-header-menu="more"]')`, 3000);
+    if (more) {
+        const row = await h.ev(`(() => {
+            const r = document.querySelector('[data-context-menu] [data-header-menu="more"]')?.getBoundingClientRect();
+            return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+        })()`);
+        if (row != null) {
+            await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x - 6, y: row.y });
+            await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y });
+        }
     }
     return polishWaitFor(h, `${HAND_MENU_ITEM} != null`, 3000);
 };

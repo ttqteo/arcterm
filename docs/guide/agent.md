@@ -10,9 +10,9 @@ Cockpit cho bạn cái nhìn tổng quan ([Cockpit](cockpit.md)); Agent là nơi
 
 ```
 ┌─────────────────┬──────────────────────────────────────────────┬──────────────────┐
-│ Sidebar (248px) │ Header: tên · harness · trạng thái · model    │ Rail chi tiết    │
-│                 │         · context · project      [Split][⤢][×]│ (tab Overview,   │
-│ Conversation    ├──────────────────────────────────────────────┤  Files, File)    │
+│ Sidebar (248px) │ App bar: ● tên ⋯ … trạng thái · model · [◫ ▭]│ Rail chi tiết    │
+│                 │                                              │ (tab Overview,   │
+│ Conversation    │                                              │  Files, File)    │
 │ History         │                                              │                  │
 │ project ▾       │      Terminal của agent (hoặc lưới 2x2)       │ Status / Needs   │
 │  ├ agent        │                                              │ you / Subagents  │
@@ -33,7 +33,7 @@ Surface Agent là surface duy nhất arcterm **giữ nguyên trong nền** khi b
 
 Khi chưa có terminal nào, trung tâm hiện màn **No terminal running** với nút **Launch new terminal** (mở hộp thoại **New agent**), nút **Conversation History** (mở trang [Library](#library)), và danh sách **Recent sessions** (bấm một dòng để resume nó).
 
-Nếu bạn đang chọn một project ở app bar mà agent đang xem thuộc project khác, dưới header có dòng `Showing <project của agent> · project is <project đã chọn>` với nút **Show the project** để quay lại project đã chọn.
+Nếu bạn đang chọn một project ở app bar mà agent đang xem thuộc project khác, ở đầu terminal có dòng `Showing <project của agent> · project is <project đã chọn>` với nút **Show the project** để quay lại project đã chọn.
 
 ## Khởi chạy agent mới
 
@@ -45,7 +45,7 @@ Nếu bạn đang chọn một project ở app bar mà agent đang xem thuộc p
 | `Ctrl+Shift+R` | Hộp thoại **New run** (mở ở hàng run) |
 | Nút **+ New** ở app bar | Mở theo lựa chọn lần trước |
 | `Ctrl+P` → **Start** → *New agent…* | Như `Ctrl+N` |
-| Nút **Split** ở header → **New agent…** | Như `Ctrl+N` |
+| **Split ›** trong menu `⋯` của header (hoặc nút **Split**, nếu bạn bật nó ở Settings) → **New agent…** | Như `Ctrl+N` |
 
 Cùng một hộp thoại dùng cho agent, terminal, run và tool. Bên trái là danh sách **Project**, mỗi project một hàng (hàng **No folder** nằm riêng ở cuối); bên phải là một **thẻ** chứa ô việc cần làm (**Task**, hay **Goal** của một run), hàng nút của thẻ, và nút **Launch** nằm ngay trong thẻ, như ô chat. Dưới thẻ là các chip **Agent** (các harness, kèm **Terminal**) và, dưới nữa, **Resume…**, một đường kẻ rồi các cách khởi chạy khác: **Quick run**, **Orchestrate**, **Tool** (mở lazygit, yazi, btop… trong một project; xem [Tools](#tools)) và **Council**. Phần Run — mục tiêu, plan file, số worker, model — được mô tả ở [Orchestrator](orchestrator.md).
 
@@ -113,12 +113,22 @@ Cạnh nút **Launch** có một dòng mờ nói điều còn thiếu (`Pick a p
 
 ## Terminal ở giữa
 
-Header phía trên terminal là một hàng gọn:
+Header của agent là **một hàng trên app bar**, nên Chat và terminal được trọn chiều cao bên dưới; khi chia ô thì header chuyển vào ô đang focus (một hàng 36 px). Bên trái hàng có chấm trạng thái, biểu tượng lead (chỉ với lead của một run), **tên** (rê chuột để thấy tên đầy đủ và harness) và nút `⋯`. Bên phải, theo thứ tự và mỗi thứ chỉ hiện khi áp dụng:
 
-- chấm trạng thái, **tên**, logo harness, **trạng thái** (`working`, `idle`, `asking`), **model**, **context** đã dùng (số token, đổi màu khi đầy), rồi `· <project>`. Agent gắn với initiative thì có thêm chip `◇ <initiative> · done/total` (bấm hoặc `i` để mở [tab Initiative](#tab-initiative) trên rail; `Ctrl`+bấm để peek nó; Chat và Terminal như nhau); chip **N to review** khi agent đã đề xuất chunk chờ bạn quyết ([Plan to review](#plan-to-review-trên-rail)); agent chưa gắn initiative có nút **+ Link to initiative** ([Link to initiative](#link-to-initiative)). Lead của run ghi `orchestrator run <id>`; worker ghi `↑ <tên lead>` (bấm để tới lead).
-- bên phải: nút màu cam **Spec review** / **Plan review** khi agent đang xin duyệt (xem [bên dưới](#duyệt-tài-liệu-do-agent-yêu-cầu)); nút chuyển **Terminal | Canvas | Review** khi agent có canvas hoặc Doc review; nút `…`; nút **Split**; nút **✓ Close · N tok** khi agent trông như đã xong; nút **Float** (`Shift+F`, bấm lần nữa để rời float); nút toàn màn hình; nút `×` đóng.
+- nút màu cam **Spec review** / **Plan review** khi agent đang xin duyệt (xem [bên dưới](#duyệt-tài-liệu-do-agent-yêu-cầu)); chip **N to review** khi agent đã đề xuất chunk chờ bạn quyết ([Plan to review](#plan-to-review-trên-rail)); **Verify**, các server agent để lại, **Ship** (`Alt+S`), **On phone** và **Pair**; nút **✓ Close · N tok** khi agent trông như đã xong;
+- một dòng chữ xám `trạng thái · model · context` (`working`, `idle`, `asking`, `asleep`…; context đổi màu khi đầy, `asking` giữ màu hổ phách, `failed to start: <lỗi>` màu đỏ);
+- nút chuyển **Chat | Terminal**, cộng **Brainstorm**, **Canvas** và **Review** khi agent có, mỗi nút chỉ là biểu tượng (tên và phím ở tooltip), nút đang chọn có nền xám;
+- **Split**, **Float** và toàn màn hình nếu bạn bật chúng ở Settings → Appearance → Agent header (mặc định cả ba tắt, chúng vẫn nằm trong menu `⋯`).
 
-Nút `…` (hoặc chuột phải vào header) mở menu còn lại: **Open a tool…**, **Redraw terminal**, **Interrupt turn**, **Fullscreen terminal** / **Exit fullscreen**, **Show details** / **Hide details**, **More ›** với **Delete** (màu đỏ, chỉ với agent Claude không thuộc run: đóng agent rồi chuyển hội thoại vào thùng rác), và **Close**.
+Cửa sổ hẹp thì hàng nhường chỗ theo thứ tự: dưới 720 px tên model rút còn họ của nó và ba nút trên vào menu `⋯`; rồi chữ của nút thành biểu tượng; rồi tên bị cắt (còn 120 px); rồi model và context rời hàng; rồi **Verify** và server chỉ còn dấu. Trạng thái, các nút cần bạn, nút chuyển và `⋯` không bao giờ rời hàng. Khi tab Overview của rail đang mở, model và context ở trong rail nên hàng bỏ chúng.
+
+Project, initiative và run **không còn nằm trên header** mà ở menu `⋯` (hoặc chuột phải vào header), tối đa chín dòng, ba nhóm:
+
+1. **Nơi agent làm việc**: tiêu đề là tên project; dòng initiative (tên và `done/total`, bấm mở [tab Initiative](#tab-initiative) trên rail; agent chưa gắn thì dòng **Link to an initiative…** với phím `i`, xem [Link to initiative](#link-to-initiative)); dòng run (một run thì mở nó; nhiều run thì là menu con có các mục *This run*, *Started from*, *Started runs*, rồi **Close the finished runs** và **Hide the finished runs**; worker thì là **Go to the lead**).
+2. **Hành động**: **Interrupt turn** khi agent đang chạy hoặc hỏi (khi nó rảnh và có việc git chưa đẩy thì là **Ship**), **Fork**, **Split ›**, **Open a tool…**, **View ›** (**Fullscreen**, **Float window**, **Show details** / **Hide details**) và **More ›** (**Commit only**, **Hand to phone**, **Redraw terminal**, **Close brainstorm**, rồi **Delete** màu đỏ, chỉ với agent Claude không thuộc run: đóng agent rồi chuyển hội thoại vào thùng rác).
+3. **Close**, một mình ở cuối.
+
+Khi agent đang thức dậy hoặc đi ngủ, menu vẫn mở: nhóm đầu dùng được, các dòng sau tắt. Worker đã xong hay phiên không có terminal cũng có `⋯` với nhóm đầu mà thôi. Một **terminal thường** đứng một mình không có header này: nó giữ hàng riêng của nó.
 
 Bấm vào terminal để gõ cho agent. Nhấn `Shift+Esc` để trả focus về sidebar (khi đó `j`/`k`, `d`, `f`… lại là phím điều khiển). Ngoài ra:
 
@@ -190,7 +200,7 @@ Thao tác trên hàng:
 
 Run orchestrator được vẽ như một nhóm: hàng của **lead** (biểu tượng sơ đồ) có dòng dưới gồm chip `N workers` (gấp/mở), tiến độ (vd. `3/7 done`) và một thanh mảnh chia theo từng task. Bên dưới là các **worker** theo task: tên task, trạng thái, câu hỏi nếu có; task đã xong gấp vào dòng `N done`, task chưa chạy vào `N queued`. Run đã land ghi **✓ landed**. Bấm một worker để xem terminal của nó; worker đã xong mở transcript chỉ-đọc của nó.
 
-Một run mà lead đã đóng nhưng worker còn tab hiện thành một hàng *run* riêng (chuột phải: **Open run**, **Close run**). Run do một agent khởi động bằng `wsh runs start` giữ chỗ của nó trong cây; header của lead (hay của agent run Quick) có link `↰ <session>` về agent đó, mở terminal khi agent còn sống và transcript khi đã kết thúc ("↰ a closed session" khi không tìm được nữa). Chiều ngược lại, header của agent đã khởi động run có link `↳` tới run đó: một run thì là goal của nó và mở run sheet, nhiều run thì là `N runs, k active` và mở menu chọn run, run còn chạy lên trước. Chi tiết run: [Orchestrator](orchestrator.md). Một agent cũng có thể tự khởi động worker không phải run, nằm dưới nó cùng cách này: xem [Worker của agent](#worker-của-agent).
+Một run mà lead đã đóng nhưng worker còn tab hiện thành một hàng *run* riêng (chuột phải: **Open run**, **Close run**). Run do một agent khởi động bằng `wsh runs start` giữ chỗ của nó trong cây; menu `⋯` của lead (hay của agent run Quick) có dòng *Started from* về agent đó, mở terminal khi agent còn sống và transcript khi đã kết thúc ("a closed session", mờ, khi không tìm được nữa). Chiều ngược lại, menu `⋯` của agent đã khởi động run có dòng run: một run thì mở run sheet, nhiều run thì là menu con `N runs · k active` để chọn run, run còn chạy lên trước, kèm **Close the finished runs** và **Hide the finished runs**. Chi tiết run: [Orchestrator](orchestrator.md). Một agent cũng có thể tự khởi động worker không phải run, nằm dưới nó cùng cách này: xem [Worker của agent](#worker-của-agent).
 
 ### Hội thoại đã kết thúc không nằm ở sidebar
 
@@ -230,7 +240,7 @@ Có thể xem tới **bốn** ô cùng lúc, mỗi ô là một agent **hoặc m
 
 ### Làm thế nào
 
-1. Thêm ô: kéo hàng của một agent hoặc terminal đang chạy từ sidebar thả lên terminal; hoặc chuột phải hàng → **Open in split**; hoặc nút **Split** ở header → chọn agent trong danh sách *Show beside this agent*; hoặc `Ctrl+P` → agent hay terminal → `→` → **Open in split**. Từ header của một terminal ở giữa, nút **Open beside `<agent>`** đặt agent đó cạnh terminal; từ thanh của [panel](#panel-terminal), nút **Open in split** cho terminal một ô cạnh agent.
+1. Thêm ô: kéo hàng của một agent hoặc terminal đang chạy từ sidebar thả lên terminal; hoặc chuột phải hàng → **Open in split**; hoặc **Split ›** trong menu `⋯` của header (hay nút **Split**, nếu bạn bật nó) → chọn agent trong danh sách *Show beside this agent*; hoặc `Ctrl+P` → agent hay terminal → `→` → **Open in split**. Từ header của một terminal ở giữa, nút **Open beside `<agent>`** đặt agent đó cạnh terminal; từ thanh của [panel](#panel-terminal), nút **Open in split** cho terminal một ô cạnh agent.
 2. Khi thả, vùng giữa ô thay thế (hoặc đổi chỗ) cái đang ở ô đó; một phần tư mép ngoài chèn vào trước/sau ô.
 3. Mỗi ô có thanh tiêu đề: kéo thanh để đổi chỗ ô; `×` bỏ ô khỏi lưới (agent hay terminal vẫn chạy).
 4. Bấm vào một ô để focus nó; header và rail chi tiết đi theo ô đang focus (ô terminal thì header là header gọn của terminal, có nút **Move to the panel**; ô terminal không được focus chỉ có thanh tiêu đề thường). **Close split** (trong menu Split) đưa lưới về một ô; `f` (toàn màn hình) chỉ tạm hiện mỗi ô đang focus.
@@ -376,7 +386,7 @@ Một phiên làm việc trên một initiative (xem [Jarvis → Initiatives](ja
 
 ### Tab Initiative
 
-Có khi agent đã gắn initiative. Mở nó bằng chip `◇ <initiative> · done/total` trên header (ở Chat lẫn Terminal; bấm thì ô của agent nhận focus và rail hiện ra nếu đang ẩn), bằng phím `i`, hoặc bằng chip **N to review**. Mở theo những cách đó thì tab nhận focus luôn, nên phím của nó dùng được ngay. `i` khi tab đang hiện đưa rail về tab trước đó. `Ctrl`+bấm chip không mở tab mà peek initiative trong popup của Sprout.
+Có khi agent đã gắn initiative. Mở nó bằng dòng initiative (tên và `done/total`) trong menu `⋯` của header (ở Chat lẫn Terminal; bấm thì ô của agent nhận focus và rail hiện ra nếu đang ẩn), bằng phím `i`, hoặc bằng chip **N to review**. Mở theo những cách đó thì tab nhận focus luôn, nên phím của nó dùng được ngay. `i` khi tab đang hiện đưa rail về tab trước đó.
 
 - **Đầu tab**: tên initiative và **Open in Jarvis ↗** (mở initiative trong tấm chi tiết của Jarvis); `↳ <initiative cha>` nếu là initiative con, project và trạng thái (`agent open`, `at work`, `blocked`, `paused`, `done`); thanh chunk với `done/total`; rồi chunk agent này đang làm, kèm **Mark done** (`m`).
 - Agent chưa giữ chunk nào thì dòng cuối đọc `No chunk for this agent`, kèm **Pick a chunk…**: con trỏ tới chunk đầu tiên có **Work on this** (mở cả danh sách nếu chunk đó nằm ngoài các hàng đang hiện). Chunk của agent là chunk chưa xong mà agent này giữ, và không gì khác: chunk `active` của initiative không thay thế cho nó.
@@ -423,7 +433,7 @@ Có khi agent có một brainstorm gắn vào (`brainstorm.json`), suốt lúc b
 
 ### Link to initiative
 
-Agent chưa gắn initiative có nút **+ Link to initiative** trên header, cả ở Chat (kèm phím `i` trên nút) lẫn Terminal, hoặc bấm `i`. Gắn xong, chip `◇` thay nút đó trên header, rail có tab **Initiative** và `i` mở nó. Picker liệt kê initiative cùng project, các project khác sau một dòng đếm; gõ vào ô **Find an initiative** để lọc, `↑` / `↓` chọn, `Enter` gắn, `Esc` đóng.
+Agent chưa gắn initiative có dòng **Link to an initiative…** (phím `i`) trong menu `⋯` của header, cả ở Chat lẫn Terminal, hoặc bấm `i`. Picker mở ngay dưới nút `⋯`, và `Esc` trả focus về nút đó. Gắn xong, dòng đó thành dòng initiative trong menu, rail có tab **Initiative** và `i` mở nó. Picker liệt kê initiative cùng project, các project khác sau một dòng đếm; gõ vào ô **Find an initiative** để lọc, `↑` / `↓` chọn, `Enter` gắn, `Esc` đóng.
 
 - Chọn một initiative thì phiên được gắn vào nó, và agent được gắn vào chunk `active` của nó (chưa có thì chunk `pending` đầu tiên) để chunk đó đọc là việc của agent.
 - **+ New initiative from this session** tạo một ý tưởng đặt tên theo agent và gắn phiên vào đó; ý tưởng chưa có chunk nên chưa gắn chunk nào.

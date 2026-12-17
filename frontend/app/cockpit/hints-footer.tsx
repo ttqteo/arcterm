@@ -25,8 +25,21 @@ import { heldHints, visibleHints, type HintChip } from "./footer-visible";
 import { GLOBAL_HINTS, SURFACE_HINTS } from "./footerhints";
 import { FooterStatus } from "./footerstatus";
 
-// dim: focus is in the terminal, so the hints step back; the status at the right end (servers, version) does not
-function FooterBar({ model, children, dim }: { model: AgentsViewModel; children?: React.ReactNode; dim?: boolean }) {
+// dim: focus is in the terminal, so the hints step back; the status at the right end (the figures, servers, version) does
+// not, and it is the hints that give way first when the bar is short of room (the status is shrink-0, the hints min-w-0).
+// figures: the status draws the RAM, CPU, plan figures and Jobs chip (footerstatus.tsx); left out on the Cockpit, whose own
+// bar already draws them while this one shows under it
+function FooterBar({
+    model,
+    children,
+    dim,
+    figures,
+}: {
+    model: AgentsViewModel;
+    children?: React.ReactNode;
+    dim?: boolean;
+    figures: boolean;
+}) {
     return (
         <div
             data-pet-ledge
@@ -34,7 +47,7 @@ function FooterBar({ model, children, dim }: { model: AgentsViewModel; children?
             className="flex h-7 shrink-0 select-none items-center gap-4 border-t border-edge-strong bg-modalbg px-4"
         >
             <div className={cn("flex min-w-0 flex-1 items-center gap-4", dim && "opacity-60")}>{children}</div>
-            <FooterStatus model={model} />
+            <FooterStatus model={model} figures={figures} />
         </div>
     );
 }
@@ -92,13 +105,17 @@ export function HintsFooter({ model }: { model: AgentsViewModel }) {
         };
     }, []);
 
+    // The Cockpit surface keeps its own bar at the bottom whatever posture this footer takes, and that bar draws the
+    // figures once: here, under it, they are left out (spec 2026-12-17-agent-header-compact, builder decision 7)
+    const figures = surface !== "cockpit";
+
     // Leader posture: continuations for the active leader (ported from the old WhichKeyBar).
     if (leader != null) {
         const items = bindings
             .filter((b) => b.keys.startsWith(leader + " "))
             .map((b) => ({ next: b.keys.split(" ")[1], label: b.label }));
         return (
-            <FooterBar model={model}>
+            <FooterBar model={model} figures={figures}>
                 <span className="shrink-0 font-mono text-[11px] text-accent-soft">
                     {formatChordString(leaderChord(leader))} →
                 </span>
@@ -116,7 +133,7 @@ export function HintsFooter({ model }: { model: AgentsViewModel }) {
     if (held != null) {
         const chips = heldHints(deriveKeyContext(), bindings, held, isMacOS());
         return (
-            <FooterBar model={model}>
+            <FooterBar model={model} figures={figures}>
                 <div className={CHIP_ROW}>
                     {chips.map((c) => (
                         <Chip key={c.keys} glyph={chipGlyph(c)} label={c.label} lit />
@@ -137,7 +154,7 @@ export function HintsFooter({ model }: { model: AgentsViewModel }) {
     const ctx = deriveKeyContext();
     const chips = visibleHints(ctx, bindings, SURFACE_HINTS[surface] ?? [], GLOBAL_HINTS);
     return (
-        <FooterBar model={model} dim={ctx.editable}>
+        <FooterBar model={model} dim={ctx.editable} figures={figures}>
             <div data-footer-chips="" className={CHIP_ROW}>
                 {chips.map((c) => (
                     <Chip

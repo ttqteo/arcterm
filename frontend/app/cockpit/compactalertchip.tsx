@@ -26,9 +26,9 @@ import { resmonSnapshotAtom } from "./resmonstore";
 
 const TONE: Record<CompactAlert["tone"], string> = { warn: "text-warning", hot: "text-error" };
 
-// A narrow window's one warning chip on the app bar (compactalert.ts picks it): nothing while all is well, and what the bar
-// does not draw at rest (the free RAM, the job queue, a weekly window, Arc, the remote, the servers) when it needs the
-// person. It folds open and shut on the spring the Jarvis slot uses, so New and Sidecar slide aside rather than jump. The
+// A narrow window's one warning chip on the app bar (compactalert.ts picks it; a wide window's bar draws none, its footer
+// carries the figures): nothing while all is well, and what the bar does not draw at rest (the free RAM, the job queue, a
+// weekly window, Arc, the remote, the servers) when it needs the person. It folds open and shut on the spring the Jarvis slot uses, so New and Sidecar slide aside rather than jump. The
 // bar's gap rides inside the fold: the fold pulls back one gap (-ml) and the chip puts it back (ml), so a fold at width
 // 0 takes no room at all.
 export function CompactAlertChip({ model }: { model: AgentsViewModel }) {

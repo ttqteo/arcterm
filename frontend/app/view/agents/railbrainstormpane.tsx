@@ -396,7 +396,10 @@ function TalkView({
 }
 
 // One fold: its head is the toggle (the label, a hint, a chevron that turns), its body opens and closes with the fold's own
-// motion. The head comes first in the fold, so the first aria-expanded in it is the toggle's
+// motion. The head comes first in the fold, so the first aria-expanded in it is the toggle's.
+// Both heads stick in the folds' scroll: the fold is display:contents, so a head's sticky box is that whole scroll and not
+// its own fold. Decided so far's head holds the top; the Boards head holds the bottom while a long Decided list scrolls
+// above it (else it fell out of view and the person missed it), and the top once its own boards scroll past
 function Fold({
     id,
     label,
@@ -413,17 +416,19 @@ function Fold({
     children: ReactNode;
 }) {
     return (
-        <div
-            data-rail-brainstorm-fold={id}
-            data-open={open ? "" : undefined}
-            className="flex flex-none flex-col border-b border-edge-faint last:border-b-0"
-        >
+        <div data-rail-brainstorm-fold={id} data-open={open ? "" : undefined} className="contents">
             <button
                 type="button"
                 data-rail-brainstorm-fold-toggle
                 aria-expanded={open}
                 onClick={onToggle}
-                className="flex w-full cursor-pointer items-center gap-[8px] border-0 bg-transparent px-[16px] py-[9px] text-left text-[12.5px] font-semibold text-secondary outline-none hover:text-ink-hi focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                className={cn(
+                    "sticky z-[2] flex w-full flex-none cursor-pointer items-center gap-[8px] bg-surface px-[16px] py-[9px] text-left text-[12.5px] font-semibold text-secondary outline-none hover:text-ink-hi focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
+                    // the line between the two folds rides on the Boards head, so it stays with it at the bottom
+                    id === "boards"
+                        ? "bottom-0 top-0 border-x-0 border-b-0 border-t border-solid border-edge-faint"
+                        : "top-0 border-0"
+                )}
             >
                 <span className="min-w-0 truncate">{label}</span>
                 {hint != null ? <span className="flex-none text-[11.5px] font-normal text-muted">{hint}</span> : null}

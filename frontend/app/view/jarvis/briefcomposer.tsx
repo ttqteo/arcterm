@@ -8,7 +8,7 @@
 
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { steerWorker } from "@/app/view/agents/channelactions";
-import { channelProjectLabel } from "@/app/view/agents/projectlabel";
+import { channelProjectShown } from "@/app/view/agents/projectlabel";
 import { projectsAtom } from "@/app/view/agents/projectsstore";
 import { getJarvisProfile, refreshResolvedProfile, setChannelProfile } from "@/app/view/agents/runactions";
 import { cn, fireAndForget } from "@/util/util";
@@ -36,7 +36,7 @@ export function RunComposer({
     const [draft, setDraft] = useAtom(briefDraftAtom);
     // a directive lands in a terminal, not a thread, so its outcome is said here or nowhere
     const [status, setStatus] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-    const project = channelProjectLabel(channel, projects);
+    const project = channelProjectShown(channel, projects);
     // this renders inside an open run sheet, so the face is that sheet's by construction
     const target = resolveBriefComposerTarget({
         sheetOpen: true,

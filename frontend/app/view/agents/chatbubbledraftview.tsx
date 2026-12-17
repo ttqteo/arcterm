@@ -27,6 +27,8 @@ import { youBubbleBox } from "./chatconversation";
 import { ChatEditor, type EditorLike } from "./chateditor";
 import { attachmentBlocker, useComposerAttachments } from "./composerattachments";
 import { LaunchModelPicker } from "./launchermodelpicker";
+import { ProjectName } from "./projectnametext";
+import { useProjectLabel } from "./projectsstore";
 
 // Chat's box (chatcomposer.tsx): one line high when empty, growing to about eight lines, then scrolling
 const BOX_MIN_H = 27;
@@ -59,7 +61,7 @@ function DraftBar({
             <span className="min-w-0 truncate text-[12px] font-medium text-primary">New agent</span>
             <span className="flex-none text-[11px] text-muted">draft</span>
             <span title={project} className="min-w-0 flex-1 truncate text-[11px] text-ink-faint">
-                {project}
+                <ProjectName project={project} />
             </span>
             <button
                 type="button"
@@ -113,7 +115,7 @@ export function BubbleDraft({
                         className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center"
                     >
                         <span className="max-w-full text-[13px] text-primary [overflow-wrap:anywhere]">
-                            New agent in {board.project}
+                            New agent in <ProjectName project={board.project} />
                         </span>
                         <span className="text-[12px] text-muted">It starts when you send the first message.</span>
                     </div>
@@ -164,6 +166,7 @@ function DraftComposer({
     const key = boardKey(board);
     const draftAtom = useMemo(() => selectAtom(boardDraftsAtom, (d) => draftOf(d, key)), [key]);
     const draft = useAtomValue(draftAtom);
+    const projectShown = useProjectLabel(board.project);
     const set = (patch: Partial<BoardDraft>) => globalStore.set(boardDraftsAtom, (d) => withDraft(d, key, patch));
     const att = useComposerAttachments({ keep: true, draftKey: draftAttachKey(key) });
     const editorRef = useRef<EditorLike>(null);
@@ -199,7 +202,7 @@ function DraftComposer({
                                 minHeight={BOX_MIN_H}
                                 maxHeight={BOX_MAX_H}
                                 placeholder={
-                                    sending ? "Starting Claude Code…" : `Message a new agent in ${board.project}`
+                                    sending ? "Starting Claude Code…" : `Message a new agent in ${projectShown}`
                                 }
                                 className="text-[14px] text-primary"
                                 dataAttrs={{ "data-bubble-draft-input": "" }}

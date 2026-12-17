@@ -5,6 +5,7 @@
 // The list is portaled out of the form, whose body scrolls and would clip it; being outside the dialog's panel, an
 // Escape in it closes only the list (ModalShell's shellOwnsEscape). The model is effortparent.ts.
 
+import { ProjectName } from "@/app/view/agents/projectnametext";
 import { cn } from "@/util/util";
 import {
     autoUpdate,
@@ -184,7 +185,7 @@ export function EffortParentPicker({
                                                 </span>
                                                 {row.project ? (
                                                     <span className="flex-none text-[10.5px] text-muted">
-                                                        {row.project}
+                                                        <ProjectName project={row.project} />
                                                     </span>
                                                 ) : null}
                                             </>

@@ -182,7 +182,7 @@ export function LauncherProjects({
                                 className={rowTone(selected, focused)}
                             >
                                 <ChipDigit k={i < CHIP_PROJECTS ? digitOf(i) : ""} lit={focused} />
-                                <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                                <span className="min-w-0 flex-1 truncate">{p.label || p.name}</span>
                                 {count > 0 ? (
                                     <span
                                         data-launcher-live={count}

@@ -29,7 +29,12 @@ import {
 
 const NAME = "pair-header";
 const WAIT_MS = 8_000;
-const WINDOW_W = 1900;
+// window px: wide enough for the header's words. The header is in the app bar now (agentheader.tsx), where its row has the bar
+// less the sidebar (nav rail and Agent list, 358px at most), the 20px before it and the bar's right end (New, Sidecar and the
+// window's buttons), and no panel beside it changes that; 2200px (about 2000 CSS px) leaves it over 1300px, which holds the
+// Paired button's words, the state, the model and context and the switch with the name. On 2026-12-16 four steps failed with
+// the labels on icons
+const WINDOW_W = 2200;
 const q = JSON.stringify;
 const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
 
@@ -125,7 +130,7 @@ const readHeader = `(() => {
         // an agent in no pair has no Add judge, as a button or as words
         addJudgeWords: /Add judge/i.test(hd.textContent ?? "") || [...hd.querySelectorAll("[aria-label],[title]")].some((e) => /Add judge/i.test((e.getAttribute("aria-label") ?? "") + (e.getAttribute("title") ?? ""))),
         labels: hd.getAttribute("data-header-labels"),
-        name: flat(hd.querySelector("[data-header-name] .font-semibold")),
+        name: flat(hd.querySelector("[data-header-name]")),
         state: flat(hd.querySelector("[data-agent-state-pill]")),
         // the Pair button's words with spaces dropped ("Pair" and its count are separate flex items)
         open: open
@@ -134,8 +139,12 @@ const readHeader = `(() => {
                   label: open.getAttribute("aria-label"),
                   role: open.getAttribute("data-pair-role"),
                   pressed: open.getAttribute("aria-pressed"),
-                  // it stands right after the Chat / Terminal control it switches with
-                  besideView: !!open.previousElementSibling?.querySelector?.("[role=group]"),
+                  // it stands in the row's right side before the state and the Chat / Terminal control (Pair, ✓ Close, then the
+                  // state, then the switch: agentheader.tsx)
+                  besideView: (() => {
+                      const g = hd.querySelector("[role=group][aria-label^='Show ']");
+                      return !!g && !!hd.querySelector("[data-header-side]")?.contains(open) && (open.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+                  })(),
               }
             : null,
         link: link ? { label: link.getAttribute("aria-label"), to: link.getAttribute("data-pair-worker-link") } : null,
@@ -230,9 +239,10 @@ const pairOnStart = (h, view) =>
         return true;`
     );
 
-// the header given a fixed width, which its ResizeObserver reads as a 2x2 cell's (null puts it back)
+// the header given a fixed width, which its ResizeObserver reads as a 2x2 cell's (null puts it back). In the bar it is a flex
+// child that fills its slot, so a width is taken as it stands: not flexible
 const narrowTo = (h, px) =>
-    h.ev(`(() => { const hd = ${HEADER}; if (!hd) return false; hd.style.width = ${px == null ? '""' : q(px + "px")}; return true; })()`);
+    h.ev(`(() => { const hd = ${HEADER}; if (!hd) return false; hd.style.flex = ${px == null ? '""' : '"0 0 auto"'}; hd.style.width = ${px == null ? '""' : q(px + "px")}; return true; })()`);
 
 // The menu's frames while it opens: every animation frame's opacity and width of the panel that popoverReveal moves (the
 // menu's parent), null for a frame with no menu. A change drawn in one frame has no frame between (a snap).
@@ -372,7 +382,7 @@ export default function (kit) {
             return true;`
         );
     const waitHeader = (h, name, extra = "true") =>
-        polishWaitFor(h, `(${HEADER}?.querySelector("[data-header-name] .font-semibold")?.textContent ?? "").includes(${q(name)}) && (${extra})`, WAIT_MS);
+        polishWaitFor(h, `(${HEADER}?.querySelector("[data-header-name]")?.textContent ?? "").includes(${q(name)}) && (${extra})`, WAIT_MS);
     const waitMenu = (h) => polishWaitFor(h, `!!${MENU}`, WAIT_MS);
     const menuGone = (h) => polishWaitFor(h, `!${MENU}`, WAIT_MS);
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -719,7 +729,7 @@ export default function (kit) {
                     await key(h, "Escape", 27);
                     await menuGone(h);
                     rec(
-                        'paired-button: the working agent\'s header has a Pair button with its 2 new right after the Chat / Terminal control, not pressed, labelled "Paired with judge 4c6ba858 · 2 new", its state line "waiting on judge", and beside it a small + whose menu offers the agents in no pair, not the judge already paired',
+                        'paired-button: the working agent\'s header has a Pair button with its 2 new in the right side of its row before its state and the Chat / Terminal control, not pressed, labelled "Paired with judge 4c6ba858 · 2 new", its state line "waiting on judge", and beside it a small + whose menu offers the agents in no pair, not the judge already paired',
                         header?.labels === "words" &&
                             header.open?.text === "Pair2" &&
                             header.open.label === "Paired with judge 4c6ba858 · 2 new" &&

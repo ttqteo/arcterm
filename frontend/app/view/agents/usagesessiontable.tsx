@@ -12,6 +12,7 @@ import { SkeletonLine } from "@/app/element/skeleton";
 import { REGION_LABEL } from "@/app/view/jarvis/briefstyle";
 import { cn } from "@/util/util";
 import { Fragment, useEffect, type ReactNode } from "react";
+import { ProjectName } from "./projectnametext";
 import { CHIP_LABEL, SESSION_ROWS, type SessionRow } from "./usagesessions";
 import { fmt, usd } from "./usagestats";
 
@@ -65,7 +66,11 @@ function SessionLine({ row }: { row: SessionRow }) {
         );
     }
     if (row.project !== "") {
-        parts.push(<span key="project">{row.project}</span>);
+        parts.push(
+            <span key="project">
+                <ProjectName project={row.project} />
+            </span>
+        );
     }
     if (row.models.length > 0) {
         parts.push(<span key="models">{row.models.join(", ")}</span>);

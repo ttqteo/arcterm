@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "filewindow",
-  "description": "File windows (spec 2026-12-14-file-window-design.md): the window calls their own title bar makes, and the http scope the main window has, since a Markdown image and the image frame fetch through the http plugin (fetchutil.ts). The pin is the host command file_window_pin and opening a window is open_file_window (an app command needs no entry here), so set-always-on-top is not granted; internal-toggle-maximize is the double click on the drag region; is-maximized tells the page which maximize button to draw; set-title is the page naming its window after the file. Open in Code goes to the main window over an event.",
+  "description": "File windows (spec 2026-12-14-file-window-design.md): the window calls their own title bar makes, and the http scope the main window has, since a Markdown image and the image frame fetch through the http plugin (fetchutil.ts). The pin is the host command file_window_pin and opening a window is open_file_window (an app command needs no entry here), so set-always-on-top is not granted; internal-toggle-maximize is the double click on the drag region; is-maximized tells the page which maximize button to draw; set-title is the page naming its window after the file; set-webview-zoom shows the page at the main window's zoom (chrome.ts followZoom). Open in Code goes to the main window over an event.",
   "windows": ["file-window-*"],
   "permissions": [
     "core:event:default",
@@ -12,6 +12,7 @@
     "core:window:allow-close",
     "core:window:allow-is-maximized",
     "core:window:allow-set-title",
+    "core:webview:allow-set-webview-zoom",
     {
       "identifier": "http:default",
       "allow": [

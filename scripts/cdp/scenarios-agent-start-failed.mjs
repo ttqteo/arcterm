@@ -86,7 +86,8 @@ const setMode = (h, tabId, mode) =>
     );
 
 const HEADER = `document.querySelector("[data-agent-header]")`;
-// the header's runtime mark carries its runtime's label as a title: "Claude Code", or "Unknown" for an agent with none
+// the header has no runtime mark any more: its runtime's label is the end of the name's tooltip ("<name> · Claude Code"), or
+// "Unknown" for an agent with none
 const headerState = `(() => {
     const hd = ${HEADER};
     if (!hd) return null;
@@ -95,7 +96,7 @@ const headerState = `(() => {
     const err = hd.querySelector("[data-agent-start-error]");
     return {
         text: flat(hd),
-        runtime: [...hd.querySelectorAll("span[title]")].map((el) => el.getAttribute("title")).find((t) => t === "Claude Code" || t === "Unknown") ?? null,
+        runtime: ["Claude Code", "Unknown"].find((t) => (hd.querySelector("[data-header-name]")?.getAttribute("title") ?? "").endsWith(" · " + t)) ?? null,
         pill: flat(pill),
         pillError: pill?.classList.contains("text-error") ?? false,
         error: err ? flat(err) : null,
