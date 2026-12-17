@@ -138,7 +138,7 @@ bị bỏ qua.
 
 ## Quota trên app bar
 
-Khi có số quota đọc được, nút quota nằm trên app bar, cạnh nút **+ New**, ở mọi độ rộng cửa sổ. Cửa sổ hẹp (dưới 1536 px): mỗi provider chỉ có logo, chữ **5h** mờ và phần trăm đã dùng. Từ 1536 px: thêm đếm ngược và cửa sổ tuần, `5h <%> · <đếm ngược>` rồi `wk <%>`. RAM trống và CPU thì ở **footer** của cửa sổ rộng (`<RAM trống> GB free · <CPU>% CPU`, sau chip **Jobs**, trước chip **Servers**).
+Khi có số quota đọc được, nút quota nằm trên app bar, cạnh nút **+ New**, ở mọi độ rộng cửa sổ. Cửa sổ hẹp (dưới 1536 px): mỗi provider chỉ có logo, chữ **5h** mờ và phần trăm đã dùng. Từ 1536 px: mỗi cửa sổ 5h và tuần (**wk**) là một thanh nhỏ kèm phần trăm, có vạch đánh dấu thời gian của cửa sổ đã trôi qua bao nhiêu; cửa sổ 5h có thêm đếm ngược. RAM trống và CPU thì ở **footer** của cửa sổ rộng (`<RAM trống> GB free · <CPU>% CPU`, sau chip **Jobs**, trước chip **Servers**).
 
 - Màu số theo mức đã dùng: màu thường đến 60%, vàng từ trên 60%, đỏ từ trên 85%.
 - Ở cửa sổ hẹp, cửa sổ tuần (**wk**) không hiện lúc bình thường. Với Claude, dải cảnh báo phía trên ô nhập của Chat nhắc khi gần giới hạn tuần hoặc 5 giờ. Với provider mà dải đó không đọc (Codex và các provider khác), khi cửa sổ tuần quá 85% thì **chip cảnh báo** hiện logo provider kèm `wk 92%` ([Cockpit → Chip cảnh báo](cockpit.md#chip-cảnh-báo)).
@@ -149,7 +149,7 @@ Nút làm mới quota chỉ có ở surface Usage; số trên app bar tự cập
 
 Jarvis (con vật đi dọc đáy cửa sổ) cũng phản ánh quota: nó có dáng mệt khi cửa sổ vượt 60%. Ngoài việc giữ **Analyze** ở 95%, arcterm không có cơ chế tự giữ run hay chặn agent khi quota gần cạn: các con số để bạn tự quyết.
 
-![Phần phải của app bar ở cửa sổ rộng, ảnh chụp trước khi các số liệu chuyển xuống footer: RAM trống "N GB free" và hai thanh 5h/wk kèm vạch tiến độ](images/usage-appbar-meters.png)
+![Phần phải của app bar ở cửa sổ rộng, ảnh chụp khi RAM còn nằm trên app bar (giờ ở footer): RAM trống "N GB free" và hai thanh 5h/wk kèm vạch tiến độ](images/usage-appbar-meters.png)
 
 ## RAM và Consumers
 

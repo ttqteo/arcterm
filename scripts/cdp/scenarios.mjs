@@ -60829,7 +60829,9 @@ const APP_BAR_STATUS = `(() => {
         fiveHours: (meterText.match(/5h/g) ?? []).length,
         weeks: (meterText.match(/wk/g) ?? []).length,
         logos: [...(meters?.querySelectorAll("img") ?? [])].map((i) => i.alt),
-        bars: bar.querySelectorAll("[data-usage-bar], [role='progressbar']").length,
+        // each window's bar once: data-usage-bar wraps its progressbar
+        bars: bar.querySelectorAll("[data-usage-bar]").length,
+        paces: bar.querySelectorAll("[data-usage-bar] [data-usage-pace]").length,
         footer: document.querySelectorAll("[data-hints-footer]").length,
         footerHas: ["[data-machine-servers-chip]", "[data-bug-report-button]", 'button[aria-label="Keyboard shortcuts"]'].map(
             (sel) => document.querySelector("[data-hints-footer] " + sel) != null
@@ -61057,7 +61059,8 @@ const appBarNarrow = {
             /claude/i.test(s.logos[0]) &&
             /codex/i.test(s.logos[1]) &&
             s.alert == null &&
-            s.bars === 0 &&
+            s.bars === 4 &&
+            s.paces === 4 &&
             s.footer === 1 &&
             s.footerHas.every(Boolean) &&
             s.footJobs &&
@@ -61081,7 +61084,7 @@ const appBarNarrow = {
             detail: JSON.stringify({ pinned, mocked, calmCapacity, rest: rests[APP_BAR_COMPACT] }),
         });
         steps.push({
-            step: `at ${APP_BAR_WIDE}px at rest: the app bar draws each provider's logo with 5h and wk before New, and no Jobs chip, RAM, CPU, search button or warning chip; the footer draws, as plain text before its Servers chip, the Jobs chip and the free RAM and CPU, each figure once on the page, with Servers, bug report and shortcuts after them`,
+            step: `at ${APP_BAR_WIDE}px at rest: the app bar draws each provider's logo with a 5h and a wk bar, a pace tick on each, before New, and no Jobs chip, RAM, CPU, search button or warning chip; the footer draws, as plain text before its Servers chip, the Jobs chip and the free RAM and CPU, each figure once on the page, with Servers, bug report and shortcuts after them`,
             ok: wideRest(rests[APP_BAR_WIDE]),
             detail: JSON.stringify(rests[APP_BAR_WIDE]),
         });
@@ -61207,14 +61210,14 @@ const appBarNarrow = {
         await h.shot("cdp-shots/app-bar-wide-quota.png");
         const footTokensClosed = await closeFootPanel("[data-consumers-panel]");
         steps.push({
-            step: `at ${APP_BAR_WIDE}px the app bar's quota shows each provider's logo with "5h 5% · <time left>" and "wk <percent>", and a click on it opens Consumers ranked by tokens under the bar`,
+            step: `at ${APP_BAR_WIDE}px the app bar's quota shows each provider's logo with a bar for 5h, its percent and the time left, and a bar for wk and its percent, and a click on it opens Consumers ranked by tokens under the bar`,
             ok:
                 footRead != null &&
                 footRead.logos.length === 2 &&
                 footRead.fiveHours === 2 &&
                 footRead.weeks === 2 &&
-                /5h\s*\d+%\s*·\s*\S+/.test(footRead.meterText) &&
-                footRead.bars === 0 &&
+                /5h\s*\d+%\s*\d+[hm]/.test(footRead.meterText) &&
+                footRead.bars === 4 &&
                 footTokensOpen &&
                 footTokensAt != null &&
                 footTokensAt.top >= footTokensAt.barBottom &&

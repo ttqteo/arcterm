@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The quota beside New has its bars again on a wide window: one for the 5-hour window and one for the week, each with a
+  tick at how much of the window has passed.
+
 ## 1.19.9 — 2026-12-17
 
 ### Changed

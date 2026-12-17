@@ -391,8 +391,8 @@ on-demand case, and reuse an existing header control before adding a region.
   in it (a split, an Overview, a terminal alone) a 1px line runs under the bar
   from the sidebar's edge. Another surface keeps the bar as it was, on
   `bg-surface` with its own border. The quota stands before New at every width:
-  each provider's 5h and weekly figures from 1536 CSS px (`widewindow.ts`), the
-  5h one alone below it, where one warning chip joins it when something warns;
+  each provider's 5h and weekly bars, each with a pace tick, from 1536 CSS px
+  (`widewindow.ts`; the person asked for the bars back, 2026-12-17), the 5h figure alone below it, where one warning chip joins it when something warns;
   from 1536 the rest of the status is the footer's. Below 1200px the bar drops its words.
 - **Hints footer** — 28px, from 1536 CSS px only: live key hints on the left;
   on the right, as plain text with no box and no bars, the Jobs chip and the
