@@ -309,7 +309,9 @@ over with `wsh jarvis dag submit --plan`) follow `jarvis.PlanFormat` (`pkg/jarvi
 - **Verify** for this repo is `node scripts/verify.mjs <go package patterns>`: at each merge it tests only what the
   merge changed (the engine's `ARC_VERIFY_CHANGED`), and in the final stage everything the patterns name plus the
   frontend typecheck and vitest. A merge never typechecks (one tsc is 80 to 120 s and holds the next merge), so a plan
-  whose tasks touch the frontend also puts `task check:ts` in its Check.
+  whose tasks touch the frontend also puts `task check:ts` in its Check. A test that reads the source tree instead of
+  importing it goes on `SOURCE_SCANS` in `scripts/verify.mjs`, or a merge never runs it and it fails first in the
+  final stage. A failed test is run again on the run's base (`pkg/orchestrate/verifybase.go`).
 - **Final** runs once on the merged result with `ARC_FINAL_OUT` set: exit 0 passes, exit 3 means it could not verify
   (its last output line says why), anything else fails; for this repo it is
   `node scripts/cdp/final-verify.mjs [scenario...]`. On a Mac the same Final runs the scenarios in headless Chrome

@@ -105,11 +105,14 @@ export const MORE_MODEL_CHOICES: { id: string; label: string }[] = [
 ];
 
 // a model name or id reduced to its family and version digits: "opus 5.5", "Opus 5.5" and "claude-opus-5-5[1m]" all
-// read "opus55", and "Opus 5" reads "opus5", so a version never matches a longer one
+// read "opus55", and "Opus 5" reads "opus5", so a version never matches a longer one. A trailing `-YYYYMMDD`, as a
+// transcript writes a model ("claude-haiku-4-5-20251001"), is dropped first: a date is no version.
 function modelKey(s: string): string {
     return s
         .toLowerCase()
         .replace(/\[[^\]]*\]|\([^)]*\)/g, "")
+        .trim()
+        .replace(/-\d{8}$/, "")
         .replace(/claude/g, "")
         .replace(/[^a-z0-9]/g, "");
 }
@@ -157,6 +160,65 @@ export const EFFORT_CHOICES: { level: EffortLevel; label: string; glyph: string;
 
 export function effortChoice(level: EffortLevel) {
     return EFFORT_CHOICES.find((c) => c.level === level)!;
+}
+
+// What each model does with an effort level, from Claude Code's model-config page (read 2026-12-17). A new model needs
+// its line here; a model missing from the table reads as unknown.
+//   levels: the levels it takes ([] takes none)
+//   dflt: the level Claude Code runs it at when none is saved (null: arcterm does not know it)
+//   topLevel: whether Claude Code still reads `effortLevel` at the top of ~/.claude/settings.json for it (it ignores it
+//     there for Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 and newer, which keep their level under modelSettings)
+interface ModelEffort {
+    levels: EffortLevel[];
+    dflt: EffortLevel | null;
+    topLevel: boolean;
+}
+
+const ALL_LEVELS: EffortLevel[] = EFFORT_CHOICES.map((c) => c.level);
+const NO_XHIGH: EffortLevel[] = ALL_LEVELS.filter((l) => l !== "xhigh");
+const CURRENT: ModelEffort = { levels: ALL_LEVELS, dflt: "medium", topLevel: false };
+const OLDER: ModelEffort = { levels: ALL_LEVELS, dflt: "high", topLevel: true };
+// Mythos is invite-only and its default is not known here: it shows its saved level, else none
+const MYTHOS: ModelEffort = { levels: ALL_LEVELS, dflt: null, topLevel: false };
+
+const MODEL_EFFORT: Record<string, ModelEffort> = {
+    "claude-fable-5-2": CURRENT,
+    "claude-opus-5-5": CURRENT,
+    "claude-sonnet-5-5": CURRENT,
+    "claude-haiku-5-5": CURRENT,
+    "claude-fable-5-1": OLDER,
+    "claude-fable-5": OLDER,
+    "claude-opus-5": OLDER,
+    "claude-opus-4-8": OLDER,
+    "claude-opus-4-7": { ...OLDER, dflt: "xhigh" },
+    "claude-opus-4-6": { ...OLDER, levels: NO_XHIGH },
+    "claude-sonnet-5": OLDER,
+    "claude-sonnet-4-6": { ...OLDER, levels: NO_XHIGH },
+    "claude-haiku-4-5": { levels: [], dflt: null, topLevel: true },
+    "claude-mythos-5-2": MYTHOS,
+    "claude-mythos-5-1": MYTHOS,
+};
+
+function modelEffort(id: string): ModelEffort | undefined {
+    const known = currentModelId(id);
+    return known == null ? undefined : MODEL_EFFORT[known];
+}
+
+/** The levels the model takes ([] when it takes none: Haiku 4.5), or null for a model the table does not know. An alias, a
+ *  `[1m]` id and a dated id read as their model. */
+export function modelEffortLevels(id: string): EffortLevel[] | null {
+    return modelEffort(id)?.levels ?? null;
+}
+
+/** The level Claude Code runs the model at when none is saved, or null when it has none (Haiku 4.5) or arcterm does not
+ *  know it (Mythos, a model the table lacks). */
+export function modelDefaultEffort(id: string): EffortLevel | null {
+    return modelEffort(id)?.dflt ?? null;
+}
+
+/** Whether Claude Code reads the top-level `effortLevel` of ~/.claude/settings.json for the model: an older model only. */
+export function modelReadsTopLevelEffort(id: string): boolean {
+    return modelEffort(id)?.topLevel ?? false;
 }
 
 // The effort an agent's Claude hooks last reported (AgentStatusData.effort, set inside a turn), as a level the chip

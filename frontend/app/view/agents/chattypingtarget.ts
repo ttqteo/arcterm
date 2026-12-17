@@ -15,16 +15,26 @@ function surfaceWrap(): HTMLElement | null {
     return document.querySelector<HTMLElement>("[data-cockpit-surface-wrap]");
 }
 
+// The agent's header, drawn into the app bar's slot (barheaderstore.ts), is outside the surface's DOM: focus on one of its
+// buttons (the view switch, ⋯) is still focus on the surface, or a letter typed after a click on Chat would be a shortcut.
+// Any other part of the bar is not.
+const BAR_HEADER_SLOT = "[data-bar-header-slot]";
+
+function inBarHeader(el: Element): boolean {
+    return el.closest?.(BAR_HEADER_SLOT) != null;
+}
+
 // The agent whose chat box a character typed now goes into: the focused agent, when its cell shows Chat and the focus
-// is on the Agent surface off every field (a row of the tree, the conversation) or on nothing. Null otherwise, and
-// then a bare letter is a shortcut again (an agent in Terminal, a canvas or review in its place).
+// is on the Agent surface off every field (a row of the tree, the conversation, a button of the bar's header) or on
+// nothing. Null otherwise, and then a bare letter is a shortcut again (an agent in Terminal, a canvas or review in its
+// place).
 export function chatTypingAgent(focusId: string | null | undefined): string | null {
     const wrap = surfaceWrap();
     if (focusId == null || wrap == null) {
         return null;
     }
     const active = document.activeElement;
-    if (active != null && active !== document.body && !wrap.contains(active)) {
+    if (active != null && active !== document.body && !wrap.contains(active) && !inBarHeader(active)) {
         return null;
     }
     if (isEditableTarget(active) || ownsKeys(active)) {

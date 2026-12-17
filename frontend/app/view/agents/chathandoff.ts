@@ -6,6 +6,8 @@
 // their fixed order mapped back to the agent's own options, the plan file's path and facts, the facts line, and the ✓
 // row. No React, no jotai, no RPC: the card (chathandoffcard.tsx) draws, the dock and the conversation place it.
 
+import { handoffSavedLine, savedInitiativeOf } from "./handoffsave";
+
 export const HANDOFF_HEADER = "Handoff";
 
 /** The four choices, in the order AGENTS.md ("A finished plan offers the engine first") sets. The wording is fixed:
@@ -258,12 +260,17 @@ function pickedName(label: string): string {
     return HANDOFF_CHOICES.find((c) => c.toLowerCase() === key.toLowerCase()) ?? key;
 }
 
-/** Pure: the handoff's ✓ row, `Handoff · Arc engine`; `Handoff · You replied` for words typed in the box; `Handoff`
+/** Pure: the handoff's ✓ row, `Handoff · Arc engine`; `Saved for later · <initiative>` for the answer Save for later wrote
+ *  (handoffsave.ts, which also reads it back); `Handoff · You replied` for any other words typed in the box; `Handoff`
  *  when nothing is answered. `picked` and `typed` are the answered question's own fields. */
 export function handoffDoneLine(a: { picked: readonly string[]; typed?: string }): string {
     const picked = a.picked.map(pickedName).filter((p) => p !== "");
     if (picked.length > 0) {
         return `${HANDOFF_HEADER} · ${picked.join(", ")}`;
+    }
+    const saved = savedInitiativeOf(a.typed);
+    if (saved != null) {
+        return handoffSavedLine(saved);
     }
     return a.typed?.trim() ? `${HANDOFF_HEADER} · You replied` : HANDOFF_HEADER;
 }

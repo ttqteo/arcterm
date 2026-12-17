@@ -43,6 +43,7 @@ import {
     clockText,
     compactedSummary,
     confirmableGuesses,
+    designGoal,
     designLabel,
     designUnder,
     dismissedMarkerPath,
@@ -685,6 +686,52 @@ describe("shownFile", () => {
     it("leaves a working line the file sets itself alone", () => {
         const w = file({ working: "Writing it" });
         expect(shownFile(w, { at: 1, modifiedMs: 1, kind: "answer" })).toBe(w);
+    });
+
+    it("reads a pending saved line as nothing: the agent was told to stop, not to write", () => {
+        expect(shownFile(f, { at: 1, modifiedMs: 1, kind: "saved" })).toBe(f);
+    });
+});
+
+describe("a design saved for later", () => {
+    const review = file({
+        done: true,
+        parts: [part("a", "yours")],
+        check: { yours: [{ q: "a?", a: "x" }], calls: [], answered: [] },
+    });
+
+    it("types its line with the initiative's title, on one line", () => {
+        expect(brainstormLine({ kind: "saved", initiative: "Parser work" })).toBe("brainstorm: saved Parser work");
+        expect(brainstormLine({ kind: "saved", initiative: "Parser\n  work " })).toBe("brainstorm: saved Parser work");
+    });
+
+    it("always has words after `saved `, whatever the title", () => {
+        expect(brainstormLine({ kind: "saved", initiative: "  \n" })).toBe("brainstorm: saved its initiative");
+    });
+
+    it("is a sent kind of its own", () => {
+        expect(sentKind({ kind: "saved", initiative: "x" })).toBe("saved");
+        expect(sentKind({ kind: "keep-talking" })).toBe("line");
+        expect(sentKind({ kind: "check" })).toBe("check");
+    });
+
+    it("waits on nobody once saved, where the review waited on the user", () => {
+        expect(waitsOnUser(review)).toBe(true);
+        const saved = { ...review, saved: true as const };
+        expect(waitsOnUser(saved)).toBe(false);
+        expect(waitsOnUser({ ...file({ question: { n: 1, text: "?", part: "a" } }), saved: true })).toBe(false);
+    });
+
+    it("reads `saved for later` as the sidebar line, after a run, a start and a queued run", () => {
+        expect(treeLine({ ...review, saved: true }, true)).toEqual({ text: "saved for later" });
+        expect(treeLine({ ...review, saved: true }, false)).toEqual({ text: "saved for later" });
+        expect(treeLine({ ...review, saved: true, run: "abcdef0123456789" }, false).text).toBe("run abcdef01");
+        expect(treeLine({ ...review, saved: true, starting: true }, false).text).toBe("starting run");
+        expect(treeLine({ ...review, saved: true, queued: true }, false).text).toBe("run queued");
+    });
+
+    it("leaves the row's Approve and Hand off buttons off", () => {
+        expect(rowApproveAction({ ...review, saved: true }, false)).toBeNull();
     });
 });
 
@@ -2604,6 +2651,18 @@ describe("suggestedShape", () => {
     });
 });
 
+describe("designGoal", () => {
+    it("names the spec when there is one", () => {
+        expect(designGoal("Lag alerts", "/p/docs/lag.md")).toBe("Build Lag alerts as specified in /p/docs/lag.md.");
+    });
+
+    it("names none when the design kept none: an absent spec and an empty one read alike", () => {
+        expect(designGoal("Lag alerts")).toBe("Build Lag alerts.");
+        expect(designGoal("Lag alerts", undefined)).toBe("Build Lag alerts.");
+        expect(designGoal("Lag alerts", "")).toBe("Build Lag alerts.");
+    });
+});
+
 describe("runPrefill", () => {
     const base = { projectName: "proj", cwd: "C:\\proj" };
 
@@ -2622,6 +2681,12 @@ describe("runPrefill", () => {
 
     it("names no spec in the goal when the brainstorm wrote none", () => {
         expect(runPrefill(file({ title: "T" }), base).goal).toBe("Build T.");
+    });
+
+    it("writes the goal designGoal gives, so a New run on a saved design opens with the same words", () => {
+        const withSpec = file({ title: "Lag alerts", spec: "docs/specs/lag.md" });
+        expect(runPrefill(withSpec, base).goal).toBe(designGoal("Lag alerts", "C:\\proj\\docs\\specs\\lag.md"));
+        expect(runPrefill(file({ title: "T" }), base).goal).toBe(designGoal("T"));
     });
 
     it("carries the absolute spec as data, for the launcher to compare its files with the live runs'", () => {
@@ -2936,37 +3001,48 @@ describe("switchListsBrainstorm", () => {
     // the store's state with the file the poller read, which the views draw as it is here
     const st = (f: ReturnType<typeof file> | null) => ({ ...s0, file: f });
 
-    it("lists nothing while the agent asks: the rail's Brainstorm tab holds the question", () => {
+    it("lists nothing while the agent asks, in fullscreen too: the rail's Brainstorm tab holds the question", () => {
         const f = file({ question: q });
-        expect(switchListsBrainstorm(f, st(f), false, false)).toBe(false);
-        expect(switchListsBrainstorm(waitFile(), st(waitFile()), false, false)).toBe(false);
-        expect(switchListsBrainstorm(file({ working: "w" }), st(file({ working: "w" })), false, false)).toBe(false);
+        expect(switchListsBrainstorm(f, st(f), false, false, true)).toBe(false);
+        expect(switchListsBrainstorm(waitFile(), st(waitFile()), false, false, true)).toBe(false);
+        expect(switchListsBrainstorm(file({ working: "w" }), st(file({ working: "w" })), false, false, true)).toBe(
+            false
+        );
     });
 
     it("lists it while the center shows the design, opened over Chat from a link in the tab", () => {
         const f = file({ question: q });
-        expect(switchListsBrainstorm(f, st(f), false, true)).toBe(true);
+        expect(switchListsBrainstorm(f, st(f), false, true, false)).toBe(true);
     });
 
-    it("lists it once the design is done, and for the check and the run", () => {
+    it("lists nothing beside a rail while another view holds the center: the rail's tab names the brainstorm", () => {
         const done = file({ done: true });
-        expect(switchListsBrainstorm(done, st(done), false, false)).toBe(true);
-        expect(switchListsBrainstorm(file(), st(file()), false, false)).toBe(true);
-        const checking = file({ question: q, check });
-        expect(switchListsBrainstorm(checking, st(checking), false, false)).toBe(true);
+        expect(switchListsBrainstorm(done, st(done), false, false, false)).toBe(false);
+        expect(switchListsBrainstorm(done, st(done), false, true, false)).toBe(true);
         const running = file({ run: "r1" });
-        expect(switchListsBrainstorm(running, st(running), false, false)).toBe(true);
+        expect(switchListsBrainstorm(running, st(running), false, false, false)).toBe(false);
+        expect(switchListsBrainstorm(null, { ...st(null), error: "bad" }, true, false, false)).toBe(false);
     });
 
-    it("lists it for an exited agent, and for an unreadable or a gone file: those views are the center's", () => {
+    it("in fullscreen, where no rail is drawn, lists it once the design is done, and for the check and the run", () => {
+        const done = file({ done: true });
+        expect(switchListsBrainstorm(done, st(done), false, false, true)).toBe(true);
+        expect(switchListsBrainstorm(file(), st(file()), false, false, true)).toBe(true);
+        const checking = file({ question: q, check });
+        expect(switchListsBrainstorm(checking, st(checking), false, false, true)).toBe(true);
+        const running = file({ run: "r1" });
+        expect(switchListsBrainstorm(running, st(running), false, false, true)).toBe(true);
+    });
+
+    it("in fullscreen lists it for an exited agent, and for an unreadable or a gone file", () => {
         const f = file({ question: q });
-        expect(switchListsBrainstorm(f, st(f), true, false)).toBe(true);
-        expect(switchListsBrainstorm(null, { ...st(null), error: "bad" }, false, false)).toBe(true);
-        expect(switchListsBrainstorm(f, { ...st(f), removed: true }, false, false)).toBe(true);
+        expect(switchListsBrainstorm(f, st(f), true, false, true)).toBe(true);
+        expect(switchListsBrainstorm(null, { ...st(null), error: "bad" }, false, false, true)).toBe(true);
+        expect(switchListsBrainstorm(f, { ...st(f), removed: true }, false, false, true)).toBe(true);
     });
 
     it("lists nothing before the first read, so the option does not show for a moment and go", () => {
-        expect(switchListsBrainstorm(null, st(null), false, false)).toBe(false);
+        expect(switchListsBrainstorm(null, st(null), false, false, true)).toBe(false);
     });
 });
 

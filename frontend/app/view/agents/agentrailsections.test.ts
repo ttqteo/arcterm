@@ -78,16 +78,24 @@ describe("planAgentRail", () => {
 describe("planRailStats", () => {
     it("counts only the lists a click acts on: those holding something, and an empty Uploads (it attaches)", () => {
         expect(planRailStats(base)).toEqual([
-            { id: "files", count: 3 },
             { id: "uploads", count: 0 },
             { id: "bgtasks", count: 1 },
         ]);
+    });
+    it("never counts the changed files: the Changes tab wears their number, and Overview keeps their section", () => {
+        for (const i of [base, { ...base, files: null }, { ...base, files: 0, filesSwitchable: true }]) {
+            expect(planRailStats(i).map((s) => s.id as string)).not.toContain("files");
+            expect(ids(i)).toContain("files");
+        }
+    });
+    it("with Chat shown an empty Uploads has no Attach: the box's + is it; one holding files still counts", () => {
+        expect(planRailStats({ ...base, chatShown: true }).map((s) => s.id)).toEqual(["bgtasks"]);
+        expect(planRailStats({ ...base, chatShown: true, uploads: 2 })[0]).toEqual({ id: "uploads", count: 2 });
     });
     it("the strip counts Servers between Uploads and Background tasks, and the body lists it only above zero", () => {
         const full = { ...base, subagents: 1, artifacts: 1, uploads: 1, servers: 1 };
         expect(planRailStats(full).map((s) => s.id)).toEqual([
             "subagents",
-            "files",
             "artifacts",
             "uploads",
             "servers",
@@ -109,12 +117,11 @@ describe("planRailStats", () => {
 });
 
 describe("Files changed with a branch to switch to", () => {
-    it("lists its section and opens from the strip even while the session's list is empty", () => {
+    it("lists its section even while the session's list is empty", () => {
         const i: AgentRailInput = { ...base, files: 0, filesSwitchable: true };
         expect(ids(i)).toContain("files");
         expect(header(i, "files")).toEqual({ count: 0 });
-        const stat = planRailStats(i).find((s) => s.id === "files")!;
-        expect(railStatAction(stat)).toBe("open");
+        expect(railStatAction({ id: "files", count: 0, switchable: true })).toBe("open");
     });
     it("without one, an empty list stays out of the body", () => {
         expect(ids({ ...base, files: 0 })).not.toContain("files");
@@ -133,7 +140,7 @@ describe("Verify", () => {
     });
     it("the strip counts Verify after Background tasks, carrying the tile's own strip", () => {
         const stats = planRailStats({ ...base, verify: red });
-        expect(stats.map((s) => s.id)).toEqual(["files", "uploads", "bgtasks", "verify"]);
+        expect(stats.map((s) => s.id)).toEqual(["uploads", "bgtasks", "verify"]);
         expect(stats[stats.length - 1]).toEqual({ id: "verify", count: null, verify: red });
     });
     it("counts Verify even with nothing else to count", () => {

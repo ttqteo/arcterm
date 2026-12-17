@@ -147,6 +147,12 @@ func AgentsSleepAfterRunCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsSlee
 	return err
 }
 
+// command "agentssleepaftersave", wshserver.AgentsSleepAfterSaveCommand
+func AgentsSleepAfterSaveCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsSleepAfterSaveData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "agentssleepaftersave", data, opts)
+	return err
+}
+
 // command "agentsstart", wshserver.AgentsStartCommand
 func AgentsStartCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsStartData, opts *wshrpc.RpcOpts) (*wshrpc.CommandAgentsStartRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAgentsStartRtnData](w, "agentsstart", data, opts)
@@ -1214,9 +1220,9 @@ func GetClaudeSessionCommand(w *wshutil.WshRpc, data wshrpc.CommandGetClaudeSess
 	return resp, err
 }
 
-// command "getclaudesettingsmodel", wshserver.GetClaudeSettingsModelCommand
-func GetClaudeSettingsModelCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (string, error) {
-	resp, err := sendRpcRequestCallHelper[string](w, "getclaudesettingsmodel", nil, opts)
+// command "getclaudesettings", wshserver.GetClaudeSettingsCommand
+func GetClaudeSettingsCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandGetClaudeSettingsRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGetClaudeSettingsRtnData](w, "getclaudesettings", nil, opts)
 	return resp, err
 }
 

@@ -317,6 +317,7 @@ func EffortSummaryOf(e *waveobj.Effort) wshrpc.EffortSummary {
 		}
 		cs := wshrpc.EffortChunkSummary{
 			Label: c.Label, Status: c.Status, Stage: c.Stage, Owner: c.Owner, Priority: c.Priority, WorkRefs: c.WorkRefs,
+			Design: c.Design.Clone(),
 		}
 		if c.Status == "blocked" {
 			cs.Blocked = blockedOf(c)
@@ -386,12 +387,17 @@ func conductorSummaryOf(e *waveobj.Effort) *wshrpc.EffortConductorSummary {
 // laterItemOf is a later chunk as the Later section draws it, and whether it is still open there: a chunk that is
 // pending, active or blocked. Done, skipped and deferred leave the section, as does a proposed chunk, which is a
 // suggestion not yet accepted. Since is the chunk's first note, else its (latest) chunk-added event, else its
-// UpdatedTs; Note, Session and Conversation come from the first note.
+// UpdatedTs; Note, Session and Conversation come from the first note. Design and WorkRefs come from the chunk: a later
+// item that holds a design is where New run is offered, unless a run holds it already.
 func laterItemOf(e *waveobj.Effort, c waveobj.EffortChunk) (wshrpc.EffortLaterItem, bool) {
 	if c.Status != "pending" && c.Status != "active" && c.Status != "blocked" {
 		return wshrpc.EffortLaterItem{}, false
 	}
-	item := wshrpc.EffortLaterItem{Label: c.Label, Status: c.Status, Due: c.Due}
+	item := wshrpc.EffortLaterItem{Label: c.Label, Status: c.Status, Due: c.Due, Design: c.Design.Clone()}
+	// the refs are copied, so a reader of the summary changing them leaves the chunk alone
+	if len(c.WorkRefs) > 0 {
+		item.WorkRefs = append([]waveobj.ChunkWorkRef(nil), c.WorkRefs...)
+	}
 	var since int64
 	if len(c.Notes) > 0 {
 		first := c.Notes[0]

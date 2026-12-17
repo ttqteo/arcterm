@@ -14,7 +14,15 @@ import {
     type BrainstormAction,
     type BrainstormFile,
 } from "./brainstormmodel";
-import { approveAndOpenRun, closeBrainstorm, handOffKickoff, openRunLauncher, sendBrainstorm } from "./brainstormsend";
+import {
+    approveAndOpenRun,
+    brainstormHandback,
+    closeBrainstorm,
+    handOffKickoff,
+    openRunLauncher,
+    saveForLater,
+    sendBrainstorm,
+} from "./brainstormsend";
 import {
     attachBrainstorm,
     brainstormsAtom,
@@ -24,8 +32,11 @@ import {
     type BrainstormState,
 } from "./brainstormstore";
 import { brainstormAnswers, brainstormSentAtom, SENT_STORAGE_KEY } from "./chatbrainstormstore";
+import { savedDesignsAtom } from "./conductorsummarystore";
 import type { LauncherKind } from "./launcher";
 import { launcherPrefillAtom } from "./launcherstore";
+import type { SavedDesignRef } from "./saveddesign";
+import type { SaveDesignInput } from "./saveddesignstore";
 
 // the loaded transcript comes from the Chat window's cache (transcriptviewcache.ts); a test passes its own entries through
 // the io, so the pane's module graph is not loaded for it
@@ -835,6 +846,214 @@ describe("openRunLauncher", () => {
             handback.queued!("q-3f2a");
             expect(getBrainstorm(AGENT.id)!.starting).toBeNull();
         });
+    });
+});
+
+// New run on a saved design hands the run back to the brainstorm the design came from, the way Approve does: the same four
+// callbacks, built outside the launcher
+describe("openRunLauncher on a design saved for later", () => {
+    const KEPT: SavedDesignRef = {
+        oref: "effort:e1",
+        title: "Parser work",
+        label: "Consumer lag alerts",
+        status: "pending",
+        later: true,
+        running: false,
+        design: { savedts: 100, brainstorm: { tab: "a1", path: STATE.path } },
+    };
+
+    afterEach(() => {
+        globalStore.set(savedDesignsAtom, []);
+    });
+
+    it("hands the chunk that keeps the design to the run, so a built design does not stay in Later", () => {
+        globalStore.set(savedDesignsAtom, [KEPT]);
+        openRunLauncher(fakeModel(), AGENT, STATE, fakeIO());
+        expect(globalStore.get(launcherPrefillAtom)?.chunks).toEqual([
+            { effortoid: "e1", chunklabel: "Consumer lag alerts" },
+        ]);
+    });
+
+    it("hands over the chunk the file has changed since too: the design was talked on, and is what is built", () => {
+        globalStore.set(savedDesignsAtom, [{ ...KEPT, design: { ...KEPT.design, savedts: 1 } }]);
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE, modifiedMs: 9999 }));
+        openRunLauncher(fakeModel(), AGENT, getBrainstorm(AGENT.id)!, fakeIO());
+        expect(globalStore.get(launcherPrefillAtom)?.chunks).toHaveLength(1);
+    });
+
+    it("hands over nothing for a design no chunk keeps, one another brainstorm's chunk keeps, or one a run has", () => {
+        openRunLauncher(fakeModel(), AGENT, STATE, fakeIO());
+        expect(globalStore.get(launcherPrefillAtom)).not.toHaveProperty("chunks");
+        const other = { ...KEPT, design: { savedts: 1, brainstorm: { tab: "a9", path: "/q/brainstorm.json" } } };
+        globalStore.set(savedDesignsAtom, [other, { ...KEPT, running: true }]);
+        openRunLauncher(fakeModel(), AGENT, STATE, fakeIO());
+        expect(globalStore.get(launcherPrefillAtom)).not.toHaveProperty("chunks");
+    });
+});
+
+describe("saveForLater", () => {
+    const AT = { x: 10, y: 20 };
+    const ready = (file: BrainstormFile = FILE) => {
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file }));
+        return getBrainstorm(AGENT.id)!;
+    };
+    // what saveDesign is given, and what the press of Save for later does with the answer
+    const recorder = (rtn = true) => {
+        const inputs: SaveDesignInput[] = [];
+        return {
+            inputs,
+            save: async (i: SaveDesignInput) => {
+                inputs.push(i);
+                return rtn;
+            },
+        };
+    };
+
+    it("saves what Approve would open New run with, the design's title and the brainstorm, at the press", async () => {
+        const rec = recorder();
+        expect(await saveForLater(fakeModel(), AGENT, ready(), AT, fakeIO(), rec.save)).toBe(true);
+        expect(rec.inputs).toHaveLength(1);
+        expect(rec.inputs[0]).toMatchObject({
+            agent: AGENT,
+            at: AT,
+            design: {
+                title: "Consumer lag alerts",
+                project: "siem",
+                spec: "/p/docs/specs/lag.md",
+                board: "/p/.superpowers/design/lag/project/Page.dc.html",
+                shape: "orchestrator",
+                brainstorm: { tab: "a1", path: STATE.path },
+            },
+        });
+        expect(rec.inputs[0].design).not.toHaveProperty("savedts");
+    });
+
+    it("tells the agent one line, the initiative named, and keeps it as a hidden action", async () => {
+        const rec = recorder();
+        const io = fakeIO();
+        await saveForLater(fakeModel(), AGENT, ready(), AT, io, rec.save);
+        expect(io.sent).toEqual([]);
+        await rec.inputs[0].tell("Parser work");
+        expect(io.sent).toEqual([["blk-1", "brainstorm: saved Parser work"]]);
+        expect(brainstormAnswers(AGENT.id)).toMatchObject([
+            { kind: "action", text: "brainstorm: saved Parser work", n: 0 },
+        ]);
+        // a line the agent was told to stop on never reads as it writing: the shown file keeps its Approve
+        expect(getBrainstorm(AGENT.id)?.sent?.kind).toBe("saved");
+        expect(shownBrainstormFile(getBrainstorm(AGENT.id))?.working).toBeNull();
+    });
+
+    it("saves nothing, and sends nothing, when the press finds the design not settled", async () => {
+        const rec = recorder();
+        const io = fakeIO();
+        const writing = ready({ ...FILE, working: "Writing it" });
+        await expect(saveForLater(fakeModel(), AGENT, writing, AT, io, rec.save)).rejects.toThrow(
+            "The agent is writing"
+        );
+        expect(rec.inputs).toEqual([]);
+        expect(io.sent).toEqual([]);
+    });
+
+    it("saves nothing for a kickoff, which is handed off, and for a brainstorm with no file", async () => {
+        const rec = recorder();
+        const kickoff = { effort: "e", done: "d", notdoing: "n", failedif: "f", landing: "main" as const };
+        await expect(
+            saveForLater(fakeModel(), AGENT, ready({ ...FILE, kickoff }), AT, fakeIO(), rec.save)
+        ).rejects.toThrow("kickoff");
+        await expect(
+            saveForLater(fakeModel(), AGENT, { ...STATE, file: null }, AT, fakeIO(), rec.save)
+        ).rejects.toThrow("not read yet");
+        expect(rec.inputs).toEqual([]);
+    });
+
+    it("refuses once the picker closes on a design that changed, or on another brainstorm in its place", async () => {
+        const rec = recorder();
+        await saveForLater(fakeModel(), AGENT, ready(), AT, fakeIO(), rec.save);
+        const refuse = rec.inputs[0].refuse!;
+        expect(refuse()).toBeNull();
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: { ...FILE, working: "Taking in your change." } }));
+        expect(refuse()).toBe("The agent is writing; this opens when it is done");
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE, queued: true }));
+        expect(refuse()).toBe("A run is queued for this design");
+        attachBrainstorm(AGENT.id, { topic: "other", cwd: "/p" }, 5);
+        expect(refuse()).toBe("The brainstorm changed, so nothing was saved.");
+    });
+
+    it("refuses once the picker closes on a design a run took, with the sentence that says so", async () => {
+        const rec = recorder();
+        await saveForLater(fakeModel(), AGENT, ready(), AT, fakeIO(), rec.save);
+        const refuse = rec.inputs[0].refuse!;
+        expect(refuse()).toBeNull();
+        // the run starts while the picker is open: the file gains its run, which approveBlocker answers null to
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: { ...FILE, run: "run-42" } }));
+        expect(refuse()).toBe("A run was started for this design, so nothing was saved.");
+    });
+
+    it("saves nothing at the press either, for a file that already has a run", async () => {
+        const rec = recorder();
+        const io = fakeIO();
+        const taken = ready({ ...FILE, run: "run-42" });
+        await expect(saveForLater(fakeModel(), AGENT, taken, AT, io, rec.save)).rejects.toThrow(
+            "A run was started for this design, so nothing was saved."
+        );
+        expect(rec.inputs).toEqual([]);
+        expect(io.sent).toEqual([]);
+    });
+
+    it("answers false when the picker was closed, and lets a failed write through", async () => {
+        expect(await saveForLater(fakeModel(), AGENT, ready(), AT, fakeIO(), recorder(false).save)).toBe(false);
+        const failing = async () => {
+            throw new Error("the initiative is gone");
+        };
+        await expect(saveForLater(fakeModel(), AGENT, ready(), AT, fakeIO(), failing)).rejects.toThrow(
+            "the initiative is gone"
+        );
+    });
+});
+
+describe("brainstormHandback", () => {
+    it("hands back the four callbacks openRunLauncher's prefill carries", () => {
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE }));
+        openRunLauncher(fakeModel(), AGENT, getBrainstorm(AGENT.id)!, fakeIO());
+        const opened = globalStore.get(launcherPrefillAtom)!.handback!;
+        const built = brainstormHandback(AGENT, STATE.path, fakeIO());
+        expect(Object.keys(built).sort()).toEqual(Object.keys(opened).sort());
+        expect(Object.keys(built).sort()).toEqual(["handedOff", "queued", "started", "stopped"]);
+    });
+
+    it("keeps the record of the run line wavesrv sends, once, and Approve off until it is recorded", async () => {
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE }));
+        const io = fakeIO();
+        const handback = brainstormHandback(AGENT, STATE.path, io);
+        handback.handedOff!();
+        expect(getBrainstorm(AGENT.id)!.starting).toEqual({ runId: null });
+        handback.started("run-42");
+        handback.started("run-42");
+        await flush();
+        expect(io.calls).toEqual([]); // wavesrv tells the agent the run's id
+        expect(getBrainstorm(AGENT.id)!.starting).toEqual({ runId: "run-42" });
+        expect(brainstormAnswers(AGENT.id)).toMatchObject([
+            { kind: "run", runId: "run-42", text: "brainstorm: run run-42", seen: 0 },
+        ]);
+        handback.stopped!();
+        expect(getBrainstorm(AGENT.id)!.starting).toBeNull();
+    });
+
+    it("tells the agent the queued entry's id and sets the mark to it", async () => {
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE }));
+        const io = fakeIO();
+        brainstormHandback(AGENT, STATE.path, io).queued!("q-3f2a");
+        await flush();
+        expect(io.sent).toEqual([["blk-1", "brainstorm: queued q-3f2a"]]);
+        expect(getBrainstorm(AGENT.id)!.starting).toEqual({ runId: null, entryId: "q-3f2a" });
+    });
+
+    it("leaves a brainstorm attached in the saved one's place alone", () => {
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE }));
+        const handback = brainstormHandback(AGENT, STATE.path, fakeIO());
+        attachBrainstorm(AGENT.id, { topic: "other", cwd: "/p" }, 0);
+        handback.handedOff!();
+        expect(getBrainstorm(AGENT.id)!.starting).toBeNull();
     });
 });
 

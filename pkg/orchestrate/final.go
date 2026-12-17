@@ -27,7 +27,7 @@ import (
 // Final stage states (TaskGroup.Final.State). Empty is a round set up but not started.
 const (
 	FinalState_Checking   = "checking"  // Check, Verify, then the Final command, are running; with no Final command the verifier works alongside
-	FinalState_Final      = "final"     // Check and Verify passed; the Final command is running
+	FinalState_Final      = "final"     // Check and Verify are over; the Final command is running
 	FinalState_Verifying  = "verifying" // the deterministic steps passed; the verifier session judges the result
 	FinalState_Passed     = "passed"
 	FinalState_Unverified = "unverified" // nothing failed, but something could not be verified
@@ -334,7 +334,9 @@ type finalResult struct {
 	shotsManifest bool
 }
 
-// runFinalSteps runs Check, Verify, then the Final command, in the final tree. With no Final command it starts
+// runFinalSteps runs Check, Verify, then the Final command, in the final tree. A failed Verify does not keep the Final
+// command from running, so one fix plan answers both: stopping there, the Final's failures came a round later (6 of the
+// 7 runs whose first round failed at Verify, 2026-12-15 to 17). With no Final command it starts
 // the verifier on the tree first, so it works while they run, and a fast-track dag's end review starts there
 // whatever the commands. It reads the dag without the lock: the commands and the round it is for were fixed when
 // the round started.
@@ -344,7 +346,7 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 		return finalResult{round: -1}
 	}
 	res := finalResult{round: g.Final.Round}
-	step := func(name string, run func(planProgress) (bool, string)) bool {
+	step := func(name string, run func(planProgress) (stepResult, string)) bool {
 		return runFinalStep(ctx, g, res.round, name, run)
 	}
 	if g.Final.Tree != "" {
@@ -353,9 +355,9 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 		res.tree, res.commit, res.onStage = g.Final.Tree, g.Final.Commit, true
 	} else {
 		var tree string
-		if !step(FinalStep_Tree, func(planProgress) (bool, string) {
+		if !step(FinalStep_Tree, func(planProgress) (stepResult, string) {
 			tree, _, err = finalTree(ctx, g, owner)
-			return err == nil, ""
+			return stepResultOf(err), ""
 		}) {
 			res.unverified = []string{finalTreeFailed + err.Error()}
 			return res
@@ -384,9 +386,9 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 		checkPassed = g.Check
 	} else if g.Check != "" {
 		var out string
-		if step(FinalStep_Check, func(progress planProgress) (bool, string) {
+		if step(FinalStep_Check, func(progress planProgress) (stepResult, string) {
 			out, err = runPlanCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Check"}), owner.ID, PlanCmd_Check, ""), tree, g.Check, nil, VerifyTimeout, progress)
-			return err == nil, out
+			return stepResultOf(err), out
 		}) {
 			checkPassed = g.Check
 			keepFinalStepPass(ctx, dagID, res.round, waveobj.FinalStepPass{Step: FinalStep_Check, Cmd: g.Check, Commit: res.commit})
@@ -406,18 +408,28 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 		}
 	}
 	// per merge Verify tested only what each merge changed; the whole suite runs once, here, on the merged result
+	verifyFailed := ""
 	if g.Verify != "" {
 		var out string
-		var flaky []string
+		var flaky, shared []string
 		var passed bool
 		if before := passedFinalStep(g.Final, FinalStep_Verify, g.Verify, res.commit); before != nil {
 			log.Printf("dag %s: the final stage's Verify already passed on %s, so it does not run again", dagID, shortSha(res.commit))
 			passed, flaky = true, before.Flaky
 		} else {
-			passed = step(FinalStep_Verify, func(progress planProgress) (bool, string) {
-				out, flaky, err = runVerifyCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Verify", Always: true}), owner.ID, PlanCmd_Verify, ""), tree, g.Verify, finalVerifyEnv(checkPassed), progress)
-				return err == nil, out
+			base := verifyBaseOf(ctx, owner, tree, g.Setup)
+			passed = step(FinalStep_Verify, func(progress planProgress) (stepResult, string) {
+				var v baseVerified
+				v, err = verifyOverBase(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Verify", Always: true}), owner.ID, PlanCmd_Verify, ""), base, tree, g.Verify, finalVerifyEnv(checkPassed), progress)
+				out, flaky, shared = v.output, v.flaky, v.shared
+				if err == nil && len(shared) > 0 {
+					return stepUnverified, out
+				}
+				return stepResultOf(err), out
 			})
+			if err == nil && len(shared) > 0 {
+				res.unverified = append(res.unverified, sharedVerifyFailure(base.commit, shared))
+			}
 			if passed {
 				keepFinalStepPass(ctx, dagID, res.round, waveobj.FinalStepPass{Step: FinalStep_Verify, Cmd: g.Verify, Commit: res.commit, Flaky: flaky})
 			}
@@ -426,10 +438,13 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 		case !passed && exitedUnverified(err):
 			// the merges it stands for stay unclosed: it tested nothing
 			res.unverified = append(res.unverified, couldNotVerifyItem("Verify", g.Verify, out))
-		case !passed:
-			res.detail = fmt.Sprintf("Verify `%s` failed on the merged result (%s):\n%s", g.Verify, commandReason(err), out)
-			res.killed = planCommandKilled(err)
-			return res
+		case !passed && err != nil:
+			verifyFailed = fmt.Sprintf("Verify `%s` failed on the merged result (%s):\n%s", g.Verify, commandReason(err), out)
+			res.detail = verifyFailed
+			// what killed it may kill the Final too, and the rerun that answers it runs both
+			if res.killed = planCommandKilled(err); res.killed {
+				return res
+			}
 		default:
 			for _, test := range flaky {
 				res.unverified = append(res.unverified, flakyItem(test, finalVerifyWhere))
@@ -444,7 +459,7 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 	}
 	var exit int
 	var tail string
-	step(FinalStep_Final, func(progress planProgress) (bool, string) {
+	step(FinalStep_Final, func(progress planProgress) (stepResult, string) {
 		finalCtx := jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Final", Always: true, Peak: memgate.DevBytes})
 		exit, tail, err = runFinalCommand(withRunCmdOwner(finalCtx, owner.ID, PlanCmd_Final, ""), tree, g.FinalCmd, g.Final.OutDir, finalCommandEnv(dagID, res.round), finalCommandTimeout, progress)
 		// whatever the exit: a failing scenario's screenshots are the ones worth seeing
@@ -462,7 +477,15 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 				tail = got + "\n" + tail
 			}
 		}
-		return err == nil && exit == 0, tail
+		switch {
+		case err != nil:
+			return stepFailed, tail
+		case exit == FinalExitUnverified:
+			return stepUnverified, tail
+		case exit != 0:
+			return stepFailed, tail
+		}
+		return stepPassed, tail
 	})
 	switch {
 	case err != nil:
@@ -477,7 +500,31 @@ func runFinalSteps(ctx context.Context, dagID string, owner *waveobj.Run) finalR
 	case exit != 0:
 		res.detail = fmt.Sprintf("Final `%s` failed (exit %d):\n%s", g.FinalCmd, exit, tail)
 	}
+	if verifyFailed != "" && res.detail != verifyFailed {
+		// Verify judged the code and found a failure, so a Final killed after it still leaves a fix plan to write
+		res.detail, res.killed = verifyFailed+"\n\n"+res.detail, false
+	}
 	return res
+}
+
+// stepResult is how a step ended. A step that could not verify is not a failure: the stage goes on past it.
+type stepResult int
+
+const (
+	stepPassed stepResult = iota
+	stepUnverified
+	stepFailed
+)
+
+// stepResultOf reads a step's result from its plan command's error.
+func stepResultOf(err error) stepResult {
+	switch {
+	case err == nil:
+		return stepPassed
+	case exitedUnverified(err):
+		return stepUnverified
+	}
+	return stepFailed
 }
 
 // passedFinalStep is f's record that step already passed as cmd on commit, or nil. Only a stage cut off mid-round, by a
@@ -567,8 +614,9 @@ func commandReason(err error) string {
 
 // runFinalStep runs one step of the stage, which run does, reporting whether it passed and the step's output. The
 // stage shows the step and its output tail while it runs, so the cockpit can say which of the stage's minutes this
-// is; the output is kept once it ends, and a final-step event records how long it took.
-func runFinalStep(ctx context.Context, g *waveobj.TaskGroup, round int, step string, run func(planProgress) (bool, string)) bool {
+// is; the output is kept once it ends, and a final-step event records how long it took and whether it failed, which
+// the stage may go on past.
+func runFinalStep(ctx context.Context, g *waveobj.TaskGroup, round int, step string, run func(planProgress) (stepResult, string)) bool {
 	if err := WithDagMutation(g.OID, func() error { return markFinalStepLocked(ctx, g.OID, round, step) }); err != nil {
 		log.Printf("dag %s: marking the final stage's %s step: %v", g.OID, step, err)
 	}
@@ -581,12 +629,15 @@ func runFinalStep(ctx context.Context, g *waveobj.TaskGroup, round int, step str
 		return ran && err == nil
 	}
 	start := time.Now()
-	ok, output := run(progress)
+	result, output := run(progress)
+	ok := result == stepPassed
 	// before the event: the cockpit reads the file once the event says the step ended
 	keepFinalStepOutput(g.OID, g.Final.OutDir, step, output)
-	appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindFinalStep, nil, map[string]any{
-		"round": round, "step": step, "ms": time.Since(start).Milliseconds(), "ok": ok,
-	})
+	detail := map[string]any{"round": round, "step": step, "ms": time.Since(start).Milliseconds(), "ok": ok}
+	if result == stepFailed {
+		detail["failed"] = true
+	}
+	appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindFinalStep, nil, detail)
 	return ok
 }
 
@@ -619,7 +670,7 @@ func clearFinalStep(f *waveobj.FinalStage) {
 }
 
 // markFinalStepLocked shows step running, with no output yet. The Final command also moves the stage to final:
-// Check and Verify passed.
+// Check and Verify are over.
 func markFinalStepLocked(ctx context.Context, dagID string, round int, step string) error {
 	err := wstore.UpdateDag(ctx, dagID, func(cur *waveobj.TaskGroup) error {
 		if cur.Status == DagStatus_Cancelled || cur.Final == nil || cur.Final.Round != round || cur.Final.State != FinalState_Checking {
@@ -1081,7 +1132,7 @@ func finalSetup(ctx context.Context, g *waveobj.TaskGroup, owner *waveobj.Run, t
 }
 
 // prevFinalManifest is the shots.json of the latest round before round that left one (outDir names a round's dir), or
-// "" in the first round. A round whose Check or Verify failed ran no Final and left none, so the one before it counts.
+// "" in the first round. A round whose Check failed ran no Final and left none, so the one before it counts.
 func prevFinalManifest(outDir func(round int) string, round int) string {
 	for r := round - 1; r >= 1; r-- {
 		p := filepath.Join(outDir(r), shotsManifestName)

@@ -172,7 +172,29 @@ func ShortCommit(sha string) string {
 
 // StampsBase reports whether op writes the chunk's BaseCommit, so the server knows to read the project's HEAD.
 func StampsBase(op string) bool {
-	return op == "addChunk" || op == "renameChunk" || op == "recheckChunk"
+	return op == "addChunk" || op == "renameChunk" || op == "recheckChunk" || op == "setChunkDesign"
+}
+
+// designShapes are the run shapes a saved design may name ("" for none): the two Approve offers.
+var designShapes = map[string]bool{"": true, "quick": true, "orchestrator": true}
+
+// validDesign refuses a design that names a run shape New run cannot start. A nil design is valid here: addChunk takes
+// none, and setChunkDesign checks for one itself.
+func validDesign(d *waveobj.SavedDesign) error {
+	if d != nil && !designShapes[d.Shape] {
+		return fmt.Errorf("EC-INVALID-DESIGN: shape %q not one of quick|orchestrator", d.Shape)
+	}
+	return nil
+}
+
+// savedDesignAt is the copy of d a chunk keeps: it shares nothing with the op, and a SavedTs of 0 becomes now (the
+// server's clock). Any other SavedTs is kept: Move to… and Undo carry the time of the save they put back.
+func savedDesignAt(d *waveobj.SavedDesign, now int64) *waveobj.SavedDesign {
+	c := d.Clone()
+	if c != nil && c.SavedTs == 0 {
+		c.SavedTs = now
+	}
+	return c
 }
 
 // noteSuffix appends the batch note to effort-trail stamps; chunk ops fold it into their own text.
@@ -229,6 +251,9 @@ func ApplyEffortOpsAs(e *waveobj.Effort, ops []wshrpc.EffortOp, cmdNote string, 
 			if op.Status != "" && op.Status != "proposed" {
 				return fmt.Errorf("EC-INVALID-STATUS: a new chunk is pending, or proposed with --proposed; not %q", op.Status)
 			}
+			if err := validDesign(op.Design); err != nil {
+				return err
+			}
 		case "removeChunk":
 			if _, err := ResolveChunkIndex(e, op.Chunk); err != nil {
 				return err
@@ -238,11 +263,18 @@ func ApplyEffortOpsAs(e *waveobj.Effort, ops []wshrpc.EffortOp, cmdNote string, 
 			if len(e.Chunks) == 1 && e.Chunks[0].Status != "proposed" && !e.Chunks[0].Later {
 				return fmt.Errorf("EC-LAST-CHUNK: cannot remove the last chunk")
 			}
-		case "renameChunk", "moveChunk", "setChunkStatus", "setChunkStage", "setChunkDue", "setChunkLater", "setChunkPriority", "setOwner", "recheckChunk":
+		case "renameChunk", "moveChunk", "setChunkStatus", "setChunkStage", "setChunkDue", "setChunkLater", "setChunkPriority", "setChunkDesign", "setOwner", "recheckChunk":
 			if _, err := ResolveChunkIndex(e, op.Chunk); err != nil {
 				return err
 			}
 			switch op.Op {
+			case "setChunkDesign":
+				if op.Design == nil {
+					return fmt.Errorf("EC-INVALID-DESIGN: setChunkDesign needs a design")
+				}
+				if err := validDesign(op.Design); err != nil {
+					return err
+				}
 			case "recheckChunk":
 				if strings.TrimSpace(op.Base) == "" {
 					return fmt.Errorf("EC-NO-BASE: the initiative's project has no git checkout to check %q against", op.Chunk)
@@ -382,7 +414,7 @@ func ApplyEffortOpsAs(e *waveobj.Effort, ops []wshrpc.EffortOp, cmdNote string, 
 			if op.Status == "proposed" {
 				status, verb = "proposed", "proposed"
 			}
-			c := waveobj.EffortChunk{Label: op.Label, Status: status, Stage: strings.TrimSpace(op.Stage), Owner: op.Owner, Due: op.Due, Priority: op.Priority, Later: op.Later, BaseCommit: op.Base, UpdatedTs: now}
+			c := waveobj.EffortChunk{Label: op.Label, Status: status, Stage: strings.TrimSpace(op.Stage), Owner: op.Owner, Due: op.Due, Priority: op.Priority, Later: op.Later, BaseCommit: op.Base, Design: savedDesignAt(op.Design, now), UpdatedTs: now}
 			e.Chunks = append(e.Chunks[:idx], append([]waveobj.EffortChunk{c}, e.Chunks[idx:]...)...)
 			effortNote(e, "chunk "+verb+": "+op.Label+noteSuffix(cmdNote), now)
 			effortEvent(e, "chunk-added", op.Label, "", now)
@@ -487,6 +519,17 @@ func ApplyEffortOpsAs(e *waveobj.Effort, ops []wshrpc.EffortOp, cmdNote string, 
 				text = "no longer for later"
 			}
 			chunkNote(e, idx, text, now, by)
+		case "setChunkDesign":
+			// a second Save for later of the same brainstorm: the design is replaced whole, and the chunk is written
+			// against today's code again, so its base moves with it (as a rewritten label's does). One trail note, and
+			// no delta event: a kept design completes nothing. The later mark and the status are the batch's other
+			// ops, so an Undo can put each back as it found it.
+			idx, _ := ResolveChunkIndex(e, op.Chunk)
+			e.Chunks[idx].Design = savedDesignAt(op.Design, now)
+			if op.Base != "" {
+				e.Chunks[idx].BaseCommit = op.Base
+			}
+			chunkNote(e, idx, "design updated", now, by)
 		case "setChunkPriority":
 			// trail-only as well: a level completes nothing and never moves the active slot (only advance does),
 			// so it stays out of the delta. The note keeps the history of a level changed.

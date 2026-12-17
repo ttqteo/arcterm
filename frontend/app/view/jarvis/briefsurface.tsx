@@ -28,6 +28,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { buildJarvisBindings } from "@/app/store/keybindings/bindings";
 import { useSurfaceListNav, type ListNavController } from "@/app/store/keybindings/listnav";
 import { useKeybindings } from "@/app/store/keybindings/store";
+import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
@@ -658,6 +659,10 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
 
     useEffect(() => {
         loadBriefing();
+        // a run taking or letting go of an initiative's chunk moves a row out of or back into Later, and a chunk's New run
+        // with it: the briefing is read again. An open chunk panel reads its detail again when the briefing brings a newer
+        // updatedts (useFreshDetail), and an attach and a detach both move it.
+        return waveEventSubscribeSingle({ eventType: "runchunks:changed", handler: () => loadBriefing() });
     }, []);
     // To review's rows that went through Later or Drop stay out until a snapshot no longer lists them
     useRunReviewSettling(snapshot?.state.runreview);

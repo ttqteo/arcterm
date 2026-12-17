@@ -61,6 +61,21 @@ describe("laterGroups", () => {
         ]);
     });
 
+    it("carries the design a chunk keeps and the work it is held by, for New run, and nothing for a chunk with neither", () => {
+        const design: SavedDesign = { title: "Dark mode", spec: "C:/p/spec.md", savedts: 7 };
+        const workrefs: ChunkWorkRef[] = [{ kind: "agent", oref: "tab:t1", ts: 3 }];
+        const [group] = laterGroups(
+            [summary("a", "Alpha", [item("Kept", { design, workrefs }), item("Plain", { workrefs: [] })])],
+            ""
+        );
+        const kept = group.items.find((i) => i.label === "Kept")!;
+        const plain = group.items.find((i) => i.label === "Plain")!;
+        expect(kept.design).toEqual(design);
+        expect(kept.workrefs).toEqual(workrefs);
+        expect(plain.design).toBeUndefined();
+        expect(plain.workrefs).toBeUndefined();
+    });
+
     it("gives the same label in two initiatives two keys", () => {
         const groups = laterGroups([summary("a", "Alpha", [item("Same")]), summary("b", "Beta", [item("Same")])], "");
         const keys = groups.flatMap((g) => g.items.map((i) => i.key));

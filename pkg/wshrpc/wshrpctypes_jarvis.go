@@ -29,10 +29,11 @@ type JarvisCommands interface {
 	// RefreshRouteCatalogCommand clears the cached run-route model catalog; the next
 	// ListHarnessesCommand re-enumerates from the installed harnesses. It also forgets refused routes.
 	RefreshRouteCatalogCommand(ctx context.Context) error
-	// GetClaudeSettingsModelCommand is the model ~/.claude/settings.json names, which a claude launch with no --model
-	// runs on; "" when it names none or the file cannot be read. Read fresh on each call (the New agent dialog's
-	// Default row), never from the 24h route catalog.
-	GetClaudeSettingsModelCommand(ctx context.Context) (string, error)
+	// GetClaudeSettingsCommand is what ~/.claude/settings.json says about the model and the effort: the model a claude
+	// launch with no --model runs on, the top-level effort and the effort each model saved; every field empty when the
+	// file names none or cannot be read. Read fresh on each call (the New agent dialog's model label), never from the
+	// 24h route catalog.
+	GetClaudeSettingsCommand(ctx context.Context) (*CommandGetClaudeSettingsRtnData, error)
 	ListRefusedRoutesCommand(ctx context.Context) (*CommandListRefusedRoutesRtnData, error)                              // routes a provider refused (401/403) within runroute.RefusedRouteTTL; a file read, cheap enough for every picker open
 	JarvisStateCommand(ctx context.Context, data CommandJarvisStateData) (*CommandJarvisStateRtnData, error)             // work-ledger query: per-project active/shipped/timeline/delta + source health
 	JarvisStatusCommand(ctx context.Context, data CommandJarvisStatusData) (*CommandJarvisStatusRtnData, error)          // capture accounting: note counts, distill queue
@@ -133,6 +134,14 @@ type RefusedRouteInfo struct {
 
 type CommandListRefusedRoutesRtnData struct {
 	Routes []RefusedRouteInfo `json:"routes"`
+}
+
+// CommandGetClaudeSettingsRtnData mirrors runroute.ClaudeSettings. EffortLevel and each ModelEfforts value are one of
+// low, medium, high, xhigh: the levels Claude Code saves.
+type CommandGetClaudeSettingsRtnData struct {
+	Model        string            `json:"model,omitempty"`
+	EffortLevel  string            `json:"effortlevel,omitempty"`
+	ModelEfforts map[string]string `json:"modelefforts,omitempty"` // by model id as written in settings.json
 }
 
 // SpaceSummary is one focusable task (Presence C). Objective is the human label; Ticket a secondary tag.

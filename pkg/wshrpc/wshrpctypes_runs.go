@@ -79,10 +79,12 @@ type CommandCreateRunData struct {
 	// Worktree is a directory in a linked worktree of the channel's repository: the run works in the project's
 	// place in that checkout, branches from its head and lands back into its branch. Empty = the channel's project.
 	Worktree string `json:"worktree,omitempty"`
-	// Chunks are the proposed chunks a run started from To review works. Each is validated up front like EffortOID;
-	// once the run has started (a deferred start counts) the server flips each to pending and attaches the run to it,
-	// and a start that never persists the run leaves them proposed. The first one is also the run's EffortRef unless
-	// EffortOID names another.
+	// Chunks are the chunks a run works, two kinds: the proposed chunks of a run started from To review, and the later
+	// chunk a New run on a saved design starts (EffortChunk.Design). Each is validated up front like EffortOID; once the
+	// run has started (a deferred start counts) the server flips a proposed one to pending, drops a later one's mark
+	// (the chunk leaves the Later section and becomes the initiative's work) and attaches the run to each, and a start
+	// that never persists the run leaves them as they were. A queued start touches no chunk until the queue starts it.
+	// The first one is also the run's EffortRef unless EffortOID names another.
 	Chunks []waveobj.RunEffortRef `json:"chunks,omitempty"`
 }
 

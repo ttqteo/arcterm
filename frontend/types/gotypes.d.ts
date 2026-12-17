@@ -1046,6 +1046,12 @@ declare global {
         path: string;
     };
 
+    // wshrpc.CommandAgentsSleepAfterSaveData
+    type CommandAgentsSleepAfterSaveData = {
+        tab: string;
+        cancel?: boolean;
+    };
+
     // wshrpc.CommandAgentsSleepData
     type CommandAgentsSleepData = {
         tab: string;
@@ -2263,6 +2269,13 @@ declare global {
     // wshrpc.CommandGetClaudeSessionData
     type CommandGetClaudeSessionData = {
         blockid: string;
+    };
+
+    // wshrpc.CommandGetClaudeSettingsRtnData
+    type CommandGetClaudeSettingsRtnData = {
+        model?: string;
+        effortlevel?: string;
+        modelefforts?: {[key: string]: string};
     };
 
     // wshrpc.CommandGetConsumersRtnData
@@ -4787,6 +4800,12 @@ declare global {
         summary: string;
     };
 
+    // waveobj.DesignBrainstorm
+    type DesignBrainstorm = {
+        tab: string;
+        path: string;
+    };
+
     // devservers.DetachedLaunch
     type DetachedLaunch = {
         pid: number;
@@ -4868,6 +4887,7 @@ declare global {
         basecommit?: string;
         workrefs?: ChunkWorkRef[];
         notes?: EffortNote[];
+        design?: SavedDesign;
         updatedts: number;
     };
 
@@ -4897,6 +4917,7 @@ declare global {
         priority?: string;
         workrefs?: ChunkWorkRef[];
         blocked?: EffortChunkBlocked;
+        design?: SavedDesign;
     };
 
     // waveobj.EffortConductor
@@ -4968,6 +4989,8 @@ declare global {
         note?: string;
         session?: string;
         conversation?: string;
+        workrefs?: ChunkWorkRef[];
+        design?: SavedDesign;
     };
 
     // waveobj.EffortNote
@@ -5001,6 +5024,7 @@ declare global {
         kind?: string;
         oref?: string;
         later?: boolean;
+        design?: SavedDesign;
         session?: string;
         conversation?: string;
         base?: string;
@@ -6608,6 +6632,18 @@ declare global {
     type RuntimeOpts = {
         termsize?: TermSize;
         winsize?: WinSize;
+    };
+
+    // waveobj.SavedDesign
+    type SavedDesign = {
+        title?: string;
+        project?: string;
+        spec?: string;
+        plan?: string;
+        board?: string;
+        shape?: string;
+        brainstorm?: DesignBrainstorm;
+        savedts: number;
     };
 
     // devservers.Server

@@ -170,6 +170,7 @@ export function CollapsibleRail({
     edge,
     footer,
     foot,
+    topLine,
 }: {
     openAtom: PrimitiveAtom<boolean>;
     sections: RailSection[];
@@ -209,6 +210,9 @@ export function CollapsibleRail({
     // while the rail opens and closes (the agent rail's Jarvis while a board shows). It brings its own size and draws
     // nothing while it has nothing to show
     foot?: ReactNode;
+    // a 1px line along the rail's top, in the panel and in its folded strip: set where the rail starts right under a bar
+    // that draws no line of its own (the app bar while the agent's header is in it)
+    topLine?: boolean;
 }) {
     const [open, setOpen] = useAtom(openAtom);
     const collapsedWidth = hideWhenCollapsed ? 0 : RAIL_COLLAPSED_PX;
@@ -241,7 +245,8 @@ export function CollapsibleRail({
                 transition={slide ? { duration: MOTION.durMacro, ease: MOTION.easeFluid } : { duration: 0 }}
                 className={cn(
                     "relative flex h-full shrink-0 flex-col overflow-hidden bg-surface",
-                    railWidth > 0 && "border-l border-border"
+                    railWidth > 0 && "border-l border-border",
+                    railWidth > 0 && topLine && "border-t border-border"
                 )}
             >
                 {open && !forceCollapsed && edge != null ? edge : null}

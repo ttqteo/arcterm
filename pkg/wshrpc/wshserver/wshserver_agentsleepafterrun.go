@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +26,11 @@ import (
 // stops a person's Sleep (sleepRefusal, no session, background work) stops this one too, and so does an agent that waits
 // on the person (autoSleepRefusal: a person's Sleep may leave its question to wait, this one nobody asked for), and the
 // 30-minute rule then covers the agent. Armed entries live in memory only: a wavesrv restart drops them.
+//
+// A Save for later (an Approve card or a plan Handoff card) arms the same map with an entry of its own kind (runSleep.save):
+// the agent hears one line, writes nothing and stops, so there is no run id to wait for. Its 15 seconds start at the end of
+// the first turn that began after the arming (a working report, then a turn's end), never at the arming itself, and from
+// there it is the run sleep's own path. Cancel (Undo of the save) drops a save's entry and never a run's.
 
 const (
 	// sleepAfterRunWait is how long the agent stays up once it has recorded its run and gone idle
@@ -38,10 +44,17 @@ const (
 // runSleep is one armed agent.
 type runSleep struct {
 	tabId   string
-	runId   string
-	path    string
+	runId   string // "" for a save's entry
+	path    string // "" for a save's entry
 	armedAt time.Time
-	stop    func() bool // the running 15-second countdown; nil until the run is recorded
+	stop    func() bool // the running 15-second countdown; nil until the run is recorded (a save's: until its turn has ended)
+	// save marks the entry a Save for later armed: it waits for a turn to begin and end instead of a run to be recorded.
+	save bool
+	// inFlight: a turn was running at the arming. It began before the arming, so its end starts nothing: it is cleared by
+	// the first turn's end that follows. Only a save's entry sets it.
+	inFlight bool
+	// turnBegan: a working report came after the arming, from a turn that began after it. Only a save's entry sets it.
+	turnBegan bool
 }
 
 var (
@@ -122,24 +135,93 @@ func (ws *WshServer) AgentsSleepAfterRunCommand(ctx context.Context, data wshrpc
 		return err
 	}
 	e := &runSleep{tabId: row.TabId, runId: data.RunId, path: data.Path, armedAt: afterRunNow()}
-	runSleepsMu.Lock()
-	// entries whose agents never reported again: nothing else would drop them
-	for id, old := range runSleeps {
-		if old.stop == nil && e.armedAt.Sub(old.armedAt) > sleepAfterRunGiveUp {
-			delete(runSleeps, id)
-		}
-	}
-	if old := runSleeps[row.blockId]; old != nil && old.stop != nil {
-		old.stop()
-	}
-	runSleeps[row.blockId] = e
-	runSleepsMu.Unlock()
+	armRunSleep(row.blockId, e)
 	log.Printf("agent sleep after run: armed %q (block %s) for run %s\n", row.Name, row.blockId, data.RunId)
 	// the agent may have recorded the run and gone idle before the arm landed
 	if endsTurn(row.status) && recordsRun(e.path, e.runId) {
 		startRunSleep(row.blockId, e)
 	}
 	return nil
+}
+
+// armRunSleep makes e the block's entry, dropping what the arming replaces: entries whose agents never reported again
+// (nothing else would drop them), and the countdown of the entry e takes the place of.
+func armRunSleep(blockId string, e *runSleep) {
+	runSleepsMu.Lock()
+	defer runSleepsMu.Unlock()
+	for id, old := range runSleeps {
+		if old.stop == nil && e.armedAt.Sub(old.armedAt) > sleepAfterRunGiveUp {
+			delete(runSleeps, id)
+		}
+	}
+	if old := runSleeps[blockId]; old != nil && old.stop != nil {
+		old.stop()
+	}
+	runSleeps[blockId] = e
+}
+
+// AgentsSleepAfterSaveCommand arms the sleep of the agent a Save for later was made on, once its line has been sent
+// (the frontend arms it before the line, so the turn the line starts is the first after the arming). Nothing starts at the
+// arming itself: the 15 seconds start at the end of the first turn that began after it. With Cancel it drops that entry
+// instead, which is Undo of the save, and it leaves the sleep a run armed alone. Like the run's it is armed against
+// the one entry a block can have, so a later arming replaces an earlier one.
+func (ws *WshServer) AgentsSleepAfterSaveCommand(ctx context.Context, data wshrpc.CommandAgentsSleepAfterSaveData) error {
+	if data.Cancel {
+		cancelSaveSleep(data.Tab)
+		return nil
+	}
+	if !currentSleepSettings().Enabled {
+		log.Printf("agent sleep after save: Sleep idle agents is off; tab %s stays awake after its save\n", data.Tab)
+		return nil
+	}
+	facts, err := loadAgentRosterFacts(ctx)
+	if err != nil {
+		return err
+	}
+	row, err := resolveAgentTab(buildAgentRoster(facts), data.Tab)
+	if err != nil {
+		return err
+	}
+	e := &runSleep{
+		tabId: row.TabId, armedAt: afterRunNow(), save: true,
+		// a turn running now began before the arming
+		inFlight: row.status.State == baseds.AgentState_Working,
+	}
+	armRunSleep(row.blockId, e)
+	log.Printf("agent sleep after save: armed %q (block %s)\n", row.Name, row.blockId)
+	return nil
+}
+
+// cancelSaveSleep drops the entries a Save for later armed on the tab, stopping a countdown they had started. It reads
+// no roster: the entry holds the tab's id, and a tab that is gone leaves an entry that this still finds. An entry a run
+// armed is never touched.
+func cancelSaveSleep(tab string) {
+	if tab == "" {
+		return
+	}
+	runSleepsMu.Lock()
+	defer runSleepsMu.Unlock()
+	for blockId, e := range runSleeps {
+		if !e.save || !(e.tabId == tab || (len(tab) >= shortTabIdLen && strings.HasPrefix(e.tabId, tab))) {
+			continue
+		}
+		if e.stop != nil {
+			e.stop()
+		}
+		delete(runSleeps, blockId)
+		log.Printf("agent sleep after save: dropped block %s's entry (Undo)\n", blockId)
+	}
+}
+
+// shortTabIdLen is the shortest prefix of a tab id that names it: the 8 characters `wsh agents list` prints.
+const shortTabIdLen = 8
+
+// what names what the entry waited on, for the log.
+func (e *runSleep) what() string {
+	if e.save {
+		return "a save for later"
+	}
+	return "run " + e.runId
 }
 
 // startRunSleep starts e's 15-second countdown, unless e is no longer the block's entry or already counts down.
@@ -153,8 +235,8 @@ func startRunSleep(blockId string, e *runSleep) {
 }
 
 // noteRunSleepStatus moves an armed agent's countdown along with its agent:status reports: a turn's end that finds the
-// run recorded starts the countdown, and a working report while it counts down (the person typed to the agent) drops
-// the entry.
+// run recorded starts the countdown (a save's entry: the end of a turn that began after the arming), and a working report
+// while it counts down (the person typed to the agent) drops the entry.
 func noteRunSleepStatus(ctx context.Context, ev *wps.WaveEvent) {
 	runSleepsMu.Lock()
 	none := len(runSleeps) == 0
@@ -179,6 +261,10 @@ func noteRunSleepStatus(ctx context.Context, ev *wps.WaveEvent) {
 	if e.stop == nil && afterRunNow().Sub(e.armedAt) > sleepAfterRunGiveUp {
 		delete(runSleeps, blockId)
 		runSleepsMu.Unlock()
+		if e.save {
+			log.Printf("agent sleep after save: block %s had no turn end within %v of the save; dropped\n", blockId, sleepAfterRunGiveUp)
+			return
+		}
 		log.Printf("agent sleep after run: block %s did not record run %s within %v; dropped\n", blockId, e.runId, sleepAfterRunGiveUp)
 		return
 	}
@@ -190,8 +276,30 @@ func noteRunSleepStatus(ctx context.Context, ev *wps.WaveEvent) {
 		return
 	}
 	counting := e.stop != nil
+	ready := false
+	if e.save {
+		// a save's turn: the first one that began after the arming. A turn running at the arming began before it, so its
+		// end only clears it; a working report after that begins the turn whose end starts the countdown.
+		switch {
+		case st.State == baseds.AgentState_Working && !e.inFlight:
+			e.turnBegan = true
+		case endsTurn(st) && e.inFlight:
+			e.inFlight = false
+		case endsTurn(st):
+			ready = e.turnBegan
+		}
+	}
 	runSleepsMu.Unlock()
-	if !counting && endsTurn(st) && recordsRun(e.path, e.runId) {
+	if counting || !endsTurn(st) {
+		return
+	}
+	if e.save {
+		if ready {
+			startRunSleep(blockId, e)
+		}
+		return
+	}
+	if recordsRun(e.path, e.runId) {
 		startRunSleep(blockId, e)
 	}
 }
@@ -236,7 +344,7 @@ func fireRunSleep(blockId string, e *runSleep) {
 	case len(rtn.Background) > 0:
 		log.Printf("agent sleep after run: %q (block %s) still runs %v; it stays awake\n", row.Name, blockId, rtn.Background)
 	default:
-		log.Printf("agent sleep after run: put %q (block %s) to sleep after run %s\n", row.Name, blockId, e.runId)
+		log.Printf("agent sleep after run: put %q (block %s) to sleep after %s\n", row.Name, blockId, e.what())
 		if notify != nil {
 			notify(wshrpc.NotifyCommandData{
 				Title:   fmt.Sprintf("Put %s to sleep", row.Name),

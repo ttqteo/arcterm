@@ -1,15 +1,18 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The New agent dialog's Model menu, on the title row of a claude launch: the chat footer's model menu (chatfooter.tsx
-// ModelChip) for a launch. Default (no flag: the model ~/.claude/settings.json names, which the button and the row show,
-// else Claude Code decides), the four current models (1–4 pick one while it is
-// open, Alt+M steps through them shut), then Effort and More models as submenus opening to its left. A pick is for this
-// launch only (launchermodel.ts) and never changes the default in ~/.claude/settings.json.
+// The New agent dialog's model label and its menu, for a claude launch (docs/superpowers/specs/2026-12-17-new-agent-task-card-
+// design.md, section 4): `Opus 5.5 High ⌄`, the model in primary text and the effort in muted. The words come from
+// launchermodel.ts: with no pick, the model ~/.claude/settings.json names (a resume's session model) and the effort Claude
+// Code would give it; the word "Default" is gone.
 //
-// A board's draft chat window (chatbubbledraftview.tsx) has it too, on the row under its composer: it passes its own
-// pick and handlers (the draft's pick is the draft's, never the dialog's) and opens the menu upward, from the window's
-// foot.
+// The menu, top to bottom: the model rows (1–4 pick one while it is open, Alt+M steps through them shut), More models (a
+// submenu opening to its left), the effort as one row of small buttons, and Account (a submenu; plain text with one account;
+// none without one). A pick never closes the menu: the check and the label change at once; Esc, a press outside, focus
+// leaving or the label closes it. A pick is for this launch only and never changes ~/.claude/settings.json.
+//
+// A board's draft chat window (chatbubbledraftview.tsx) has it too, on the row under its composer: it passes its own pick and
+// handlers (the draft's pick is the draft's, never the dialog's), no accounts, and opens the menu upward, from the window's foot.
 //
 // The dialog clips what overflows it (ModalShell's overflow-hidden), and a short one would cut the menu off, so the
 // panels are portaled to the body, fixed under the button (ModalShell lets a popover portaled out of its panel take its
@@ -23,24 +26,38 @@ import { useAtomValue } from "jotai";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { EffortRows, MENU_CAPTION, menuRow } from "./chatfooter";
-import { MODEL_CHOICES, MORE_MODEL_CHOICES } from "./chatfootermodel";
+import { MENU_CAPTION, menuRow } from "./chatfooter";
+import type { AccountChoice } from "./claudeaccount";
 import {
-    defaultModelNote,
-    launchEffortLabel,
-    launchModelLabel,
+    effortChoices,
+    launchLabel,
+    modelRows,
+    moreModelRows,
+    type LaunchBasis,
     type LaunchEffort,
     type LaunchModel,
+    type ModelRowModel,
 } from "./launchermodel";
 import {
-    claudeSettingsModelAtom,
+    claudeSettingsAtom,
     launcherEffortAtom,
     launcherModelAtom,
     launcherModelMenuAtom,
-    loadClaudeSettingsModel,
+    loadClaudeSettings,
 } from "./launcherstore";
 
-type Sub = "effort" | "more";
+type Sub = "more" | "account";
+
+// The Claude accounts a launch can run on, for the menu's Account row (claudeaccount.ts launchAccountChoices): the one it
+// runs on, the active one, the project's own, and the word for the one it runs on.
+export interface LaunchAccounts {
+    choices: AccountChoice[];
+    current: string;
+    active: string;
+    projectOwn: string | null;
+    label: string;
+    onPick: (pick: string) => void;
+}
 
 const PANEL = "rounded-[10px] border border-edge-mid frost p-[6px] shadow-popover overflow-y-auto";
 // beside the main panel's left edge, tops level
@@ -49,29 +66,27 @@ const SUBMENU = cn("absolute right-[calc(100%+5px)] top-0 z-10", PANEL);
 const GAP = 4;
 const WINDOW_PAD = 8;
 
+// A model picked. It never closes the menu: the keys 1–4, which the dialog sends through here, keep it open too.
 export function pickLaunchModel(id: LaunchModel): void {
     globalStore.set(launcherModelAtom, id);
-    globalStore.set(launcherModelMenuAtom, false);
 }
 
-// one model row: its name (and a note), and at the right the check when it is picked, else its number key
+// the rule between the menu's parts
+function Rule() {
+    return <div className="mx-2 my-[5px] h-px bg-edge-mid" />;
+}
+
+// one model row: its name and a note, and at the right the check when it is picked, else its number key
 function ModelRow({
-    id,
-    label,
-    note,
-    on,
-    digit,
+    row,
     onHover,
     onPick,
 }: {
-    id: LaunchModel;
-    label: string;
-    note?: string;
-    on: boolean;
-    digit?: number;
+    row: ModelRowModel;
     onHover?: () => void;
     onPick: (id: LaunchModel) => void;
 }) {
+    const { id, label, note, on, digit } = row;
     return (
         <button
             type="button"
@@ -85,7 +100,7 @@ function ModelRow({
         >
             {note ? (
                 <>
-                    {/* the label keeps its width and a long note (a raw model id) truncates */}
+                    {/* the label keeps its width and a long note truncates */}
                     <span className="flex-1 whitespace-nowrap text-left">{label}</span>
                     <span title={note} className="min-w-0 truncate text-[11.5px] text-muted">
                         {note}
@@ -129,7 +144,9 @@ function SubmenuRow({
             className={menuRow(on)}
         >
             <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-            {value !== "" ? <span className="flex-none text-[12px] text-muted">{value}</span> : null}
+            {value !== "" ? (
+                <span className="min-w-0 max-w-[150px] truncate text-[11.5px] text-muted">{value}</span>
+            ) : null}
             <ChevronRight size={13} aria-hidden className="flex-none text-muted" />
         </button>
     );
@@ -139,30 +156,46 @@ function SubmenuRow({
 const setDialogMenu = (v: boolean) => globalStore.set(launcherModelMenuAtom, v);
 const setDialogEffort = (level: LaunchEffort) => globalStore.set(launcherEffortAtom, level);
 
+// where the checked model's own words come from, for the label's title
+function sourceWords(current: LaunchModel, checkedNote: string | undefined): string {
+    if (current !== "default") {
+        return "For this launch only";
+    }
+    if (checkedNote === "this session") {
+        return "The model this session ran on";
+    }
+    return checkedNote === "settings.json" ? "From settings.json" : "Claude Code picks the model";
+}
+
 export function LaunchModelPicker({
     current,
     effort,
+    session,
     chord,
-    chordDrawn = true,
     open,
     onModel = pickLaunchModel,
     onEffort = setDialogEffort,
     onOpenChange = setDialogMenu,
     above = false,
+    accounts,
 }: {
+    // what was picked: a model id, "default" for none
     current: LaunchModel;
     effort: LaunchEffort;
-    // the key that steps the pick, drawn in the button; left out, none is drawn
+    // a resume's session model (SessionInfo.model, "" when it names none): with no pick it is the model the label shows.
+    // Left out for a new launch.
+    session?: string;
+    // the key that steps the pick, named in the label's title; left out, none is
     chord?: string;
-    // false where the row is short of room: only the button's title names the key
-    chordDrawn?: boolean;
     open: boolean;
-    // a model picked (it closes the menu itself), an effort picked, the menu opened or shut
+    // a model or an effort picked (the menu stays open), the menu opened or shut
     onModel?: (id: LaunchModel) => void;
     onEffort?: (level: LaunchEffort) => void;
     onOpenChange?: (open: boolean) => void;
     // the menu opens over the button instead of under it, for a button at the foot of a window
     above?: boolean;
+    // the Account row: left out, there is none (a board's draft window)
+    accounts?: LaunchAccounts;
 }) {
     const setOpen = onOpenChange;
     const [sub, setSub] = useState<Sub | null>(null);
@@ -188,37 +221,48 @@ export function LaunchModelPicker({
         const top = r.bottom + GAP;
         setAt({ top, right, room: Math.max(0, window.innerHeight - top - WINDOW_PAD) });
     }, [open, above]);
-    // Default's model is re-read at mount (each dialog open) and each menu open, so a settings.json edit shows
-    const settingsModel = useAtomValue(claudeSettingsModelAtom);
+    // What settings.json names is re-read at mount (each dialog open) and each menu open, so an edit shows.
+    const settings = useAtomValue(claudeSettingsAtom);
     useEffect(() => {
-        void loadClaudeSettingsModel();
+        void loadClaudeSettings();
     }, []);
     useEffect(() => {
         if (open) {
-            void loadClaudeSettingsModel();
+            void loadClaudeSettings();
         }
     }, [open]);
+    const basis: LaunchBasis = { settings, session };
     const fit: CSSProperties | undefined = at == null ? undefined : { maxHeight: at.room };
-    const more = MORE_MODEL_CHOICES.find((c) => c.id === current);
-    const effortLabel = launchEffortLabel(effort);
-    const pickEffort = (level: LaunchEffort | "auto") => {
-        onEffort(level === "auto" ? "default" : level);
-        setOpen(false);
-    };
-    const pickModel = (id: LaunchModel) => {
-        onModel(id);
-        setOpen(false);
-    };
+    const label = launchLabel(current, effort, basis);
+    const rows = modelRows(current, basis);
+    const more = moreModelRows(current, basis);
+    const efforts = effortChoices(current, effort, basis);
+    // the More models row names the pick it holds, unless the first row already is that model
+    const moreValue = more.find((r) => r.on && !rows.some((x) => x.id === r.id))?.label ?? "";
+    const accountRow =
+        accounts == null ? null : accounts.choices.length > 1 ? "menu" : accounts.label !== "" ? "text" : null;
     // the submenus stand beside the main panel, tops level (bottoms level when the menu opens upward)
     const submenu = above ? cn(SUBMENU, "bottom-0 top-auto") : SUBMENU;
+    // an account list is short and sits at the foot of the menu
+    const accountSubmenu = cn(SUBMENU, "bottom-0 top-auto");
     const origin = above ? "bottom right" : "top right";
+    const title = [sourceWords(current, rows.find((r) => r.on)?.note), accounts?.label ? accounts.label : null]
+        .filter((w) => w != null)
+        .join(" · ");
     return (
         <div
-            className="relative shrink-0"
+            className="relative min-w-0 shrink"
             onBlur={(e) => {
                 // the portaled panels are outside this box in the DOM, though their blur bubbles here
                 const to = e.relatedTarget as Node | null;
                 if (!e.currentTarget.contains(to) && !box.current?.contains(to)) {
+                    setOpen(false);
+                }
+            }}
+            onKeyDown={(e) => {
+                // an Escape on the label or in the menu shuts the menu and leaves the dialog or window under it open
+                if (e.key === "Escape" && open) {
+                    e.stopPropagation();
                     setOpen(false);
                 }
             }}
@@ -231,78 +275,103 @@ export function LaunchModelPicker({
                 data-launcher-effort={effort}
                 aria-haspopup="menu"
                 aria-expanded={open}
-                title={`Run this agent on another model or effort, this launch only${chord ? ` (${chord})` : ""}`}
+                title={`${title}${chord ? ` (${chord})` : ""}`}
                 onClick={() => setOpen(!open)}
                 className={cn(
-                    "flex cursor-pointer items-center gap-1 rounded-[6px] px-1.5 py-[3px] text-[12px]",
-                    open ? "bg-accentbg text-accent-soft" : "text-muted hover:bg-surface-hover hover:text-primary"
+                    "flex max-w-full cursor-pointer items-center gap-1 rounded-[6px] px-1.5 py-[3px] text-[12px] text-muted hover:bg-surface-hover",
+                    open && "bg-surface-hover"
                 )}
             >
-                {/* a long raw id from settings.json truncates rather than pushing the title row's other parts out */}
-                <span
-                    className="max-w-[240px] truncate"
-                    title={current === "default" ? defaultModelNote(settingsModel) : undefined}
-                >
-                    Model: {launchModelLabel(current, settingsModel)}
+                {/* a long raw id from settings.json truncates rather than pushing the row's other parts out */}
+                <span data-launcher-model-name className="min-w-0 max-w-[240px] truncate text-primary">
+                    {label.model}
                 </span>
-                {effortLabel !== "" ? <span className="text-ink-faint">{effortLabel}</span> : null}
-                {chord && chordDrawn ? <span className="font-mono text-[10px] text-ink-faint">{chord}</span> : null}
+                {label.effort !== "" ? (
+                    <span data-launcher-effort-name className="flex-none whitespace-nowrap">
+                        {label.effort}
+                    </span>
+                ) : null}
                 <ChevronDown size={12} strokeWidth={2} className="shrink-0" />
             </button>
-            {/* it reveals from the button's corner (DESIGN.md Motion); Alt+M changes the pick without it */}
+            {/* it reveals from the button's corner (DESIGN.md Motion); Alt+M and a pick change the label without it */}
             {createPortal(
                 <div
                     ref={box}
                     data-launcher-model-box
-                    className="fixed z-[80] w-[248px]"
+                    className="fixed z-[80] w-[300px]"
                     style={at == null ? { visibility: "hidden" } : { top: at.top, bottom: at.bottom, right: at.right }}
                 >
                     <PopoverReveal open={open} origin={origin} className={PANEL} style={fit}>
                         <div role="menu" aria-label="Model" data-launcher-model-menu>
                             <div className={MENU_CAPTION}>Model</div>
-                            <ModelRow
-                                id="default"
-                                label="Default"
-                                note={defaultModelNote(settingsModel)}
-                                on={current === "default"}
-                                onHover={() => setSub(null)}
-                                onPick={pickModel}
-                            />
-                            {MODEL_CHOICES.map((c, i) => (
-                                <ModelRow
-                                    key={c.id}
-                                    id={c.id}
-                                    label={c.label}
-                                    on={c.id === current}
-                                    digit={i + 1}
-                                    onHover={() => setSub(null)}
-                                    onPick={pickModel}
-                                />
+                            {rows.map((r) => (
+                                <ModelRow key={r.id} row={r} onHover={() => setSub(null)} onPick={onModel} />
                             ))}
-                            <div className="mx-2 my-[5px] h-px bg-edge-mid" />
-                            <SubmenuRow name="effort" label="Effort" value={effortLabel} sub={sub} setSub={setSub} />
-                            <SubmenuRow
-                                name="more"
-                                label="More models"
-                                value={more?.label ?? ""}
-                                sub={sub}
-                                setSub={setSub}
-                            />
-                        </div>
-                    </PopoverReveal>
-                    <PopoverReveal
-                        open={open && sub === "effort"}
-                        origin={origin}
-                        className={cn(submenu, "w-[260px]")}
-                        style={fit}
-                    >
-                        <div role="menu" aria-label="Effort" data-launcher-submenu="effort">
-                            <EffortRows
-                                effort={effort === "default" ? null : effort}
-                                onPick={pickEffort}
-                                autoOn={effort === "default"}
-                                foot="Adds --effort to this launch"
-                            />
+                            <SubmenuRow name="more" label="More models" value={moreValue} sub={sub} setSub={setSub} />
+                            {efforts.length > 0 ? (
+                                <>
+                                    <Rule />
+                                    <div className={MENU_CAPTION} onPointerEnter={() => setSub(null)}>
+                                        Effort
+                                    </div>
+                                    <div
+                                        role="radiogroup"
+                                        aria-label="Effort"
+                                        data-launcher-effort-row
+                                        onPointerEnter={() => setSub(null)}
+                                        className="flex gap-[2px] px-[2px] pb-[2px]"
+                                    >
+                                        {efforts.map((c) => (
+                                            <button
+                                                key={c.level}
+                                                type="button"
+                                                role="radio"
+                                                aria-checked={c.on}
+                                                tabIndex={-1}
+                                                title={c.title}
+                                                data-launcher-effort-item={c.level}
+                                                onClick={() => onEffort(c.level)}
+                                                className={cn(
+                                                    "h-[26px] flex-1 cursor-pointer whitespace-nowrap rounded-[6px] text-[12px] transition-colors hover:bg-surface-hover hover:text-primary motion-reduce:transition-none",
+                                                    c.on
+                                                        ? "bg-surface-selected font-semibold text-primary"
+                                                        : "text-muted"
+                                                )}
+                                            >
+                                                {c.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </>
+                            ) : null}
+                            {accountRow != null && accounts != null ? (
+                                <>
+                                    <Rule />
+                                    {accountRow === "menu" ? (
+                                        <SubmenuRow
+                                            name="account"
+                                            label="Account"
+                                            value={accounts.label}
+                                            sub={sub}
+                                            setSub={setSub}
+                                        />
+                                    ) : (
+                                        <div
+                                            data-launcher-account-text
+                                            onPointerEnter={() => setSub(null)}
+                                            className="flex items-center gap-2 px-2 py-[6px] text-[13px] text-primary"
+                                        >
+                                            <span className="min-w-0 flex-1 text-left">Account</span>
+                                            <span
+                                                title={accounts.label}
+                                                className="min-w-0 truncate text-[11.5px] text-muted"
+                                            >
+                                                {accounts.label}
+                                            </span>
+                                        </div>
+                                    )}
+                                </>
+                            ) : null}
                         </div>
                     </PopoverReveal>
                     <PopoverReveal
@@ -313,15 +382,43 @@ export function LaunchModelPicker({
                     >
                         <div role="menu" aria-label="More models" data-launcher-submenu="more">
                             <div className={MENU_CAPTION}>More models</div>
-                            {MORE_MODEL_CHOICES.map((c) => (
-                                <ModelRow
-                                    key={c.id}
-                                    id={c.id}
-                                    label={c.label}
-                                    on={c.id === current}
-                                    onPick={pickModel}
-                                />
+                            {more.map((r) => (
+                                <ModelRow key={r.id} row={r} onPick={onModel} />
                             ))}
+                        </div>
+                    </PopoverReveal>
+                    <PopoverReveal
+                        open={open && sub === "account" && accountRow === "menu"}
+                        origin={origin}
+                        className={cn(accountSubmenu, "w-[260px]")}
+                        style={fit}
+                    >
+                        <div role="menu" aria-label="Account" data-launcher-submenu="account">
+                            {accounts?.choices.map((c) => {
+                                const on = c.id === accounts.current;
+                                const note =
+                                    c.id === accounts.projectOwn ? "project" : c.id === accounts.active ? "active" : "";
+                                return (
+                                    <button
+                                        key={c.pick}
+                                        type="button"
+                                        role="menuitemradio"
+                                        aria-checked={on}
+                                        tabIndex={-1}
+                                        data-launcher-account-item={c.pick}
+                                        onClick={() => accounts.onPick(c.pick)}
+                                        className={menuRow(on)}
+                                    >
+                                        <span className="min-w-0 flex-1 truncate text-left">{c.label}</span>
+                                        {note ? (
+                                            <span className="flex-none text-[11.5px] text-muted">{note}</span>
+                                        ) : null}
+                                        <span className="flex w-[14px] flex-none justify-center">
+                                            {on ? <Check size={13} aria-hidden className="text-primary" /> : null}
+                                        </span>
+                                    </button>
+                                );
+                            })}
                         </div>
                     </PopoverReveal>
                 </div>,

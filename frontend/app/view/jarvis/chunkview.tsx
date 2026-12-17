@@ -30,6 +30,7 @@ import { briefUndo, chunkKey, noteKey, pendingDeleteKeysAtom } from "./briefundo
 import { chunkDriftLine } from "./chunkdrift";
 import { chunkSteps } from "./chunksteps";
 import { chunkMove, chunkTrail, trailCounts, type TrailBlock, type TrailLine } from "./chunktrail";
+import { DesignRunButton, useDesignRun } from "./designrunbutton";
 import { effortFeed, type FeedEntry } from "./effortfeed";
 import { chunkTone, type EffortCardModel } from "./effortmodel";
 import {
@@ -131,14 +132,14 @@ export function ChunkViewHead({
     // a finished or skipped chunk has nothing for a new agent to take; an agent already open is always reachable
     const work =
         agent != null ? "Go to agent" : chunk.status !== "done" && chunk.status !== "skipped" ? "Work on" : null;
+    const project = state.effort?.project || card?.project;
     const onWork = () =>
         fireAndForget(() =>
-            workOnInitiative(
-                model,
-                { oref, title, project: state.effort?.project || card?.project, lastnote: card?.lastnote },
-                { chunk: chunk.label }
-            )
+            workOnInitiative(model, { oref, title, project, lastnote: card?.lastnote }, { chunk: chunk.label })
         );
+    // An open chunk that keeps a saved design: New run is the accent button and Work on takes the plain look beside it
+    const designRun = useDesignRun(oref, chunk);
+    const newRunShown = designRun.state?.kind === "new" || designRun.state?.kind === "off";
     return (
         <header
             data-jarvis-chunk-head
@@ -186,6 +187,14 @@ export function ChunkViewHead({
                     </button>
                 </>
             )}
+            <DesignRunButton
+                model={model}
+                oref={oref}
+                chunk={chunk}
+                run={designRun}
+                fallbackProject={project}
+                variant="panel"
+            />
             {work != null ? (
                 <button
                     type="button"
@@ -195,7 +204,10 @@ export function ChunkViewHead({
                     }
                     onClick={onWork}
                     className={cn(
-                        "inline-flex h-6 flex-none cursor-pointer items-center rounded-[6px] border border-accent/45 bg-accentbg px-2.5 text-[11px] font-semibold text-accent-soft hover:text-accent-50",
+                        "inline-flex h-6 flex-none cursor-pointer items-center rounded-[6px] px-2.5 text-[11px] font-semibold",
+                        newRunShown
+                            ? "border border-border text-secondary hover:border-edge-strong hover:text-ink-hi"
+                            : "border border-accent/45 bg-accentbg text-accent-soft hover:text-accent-50",
                         FOCUS
                     )}
                 >

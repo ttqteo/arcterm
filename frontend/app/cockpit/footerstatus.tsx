@@ -5,26 +5,38 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { bindingsAtom } from "@/app/store/keybindings/store";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { MachineServersChip } from "@/app/view/agents/machineserverschip";
+import { FooterCapacity } from "@/app/view/agents/usagemeters";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { Bug, CircleHelp } from "lucide-react";
 import { bugReportAtom, openBugReport } from "./bugreportstore";
+import { JobQueueChip } from "./jobqueuechip";
 import { RemoteReadout } from "./remotereadout";
 import { cheatsheetOpenAtom } from "./shortcuts-cheatsheet";
 import { VersionTag } from "./versiontag";
+import { useWideWindow } from "./widewindow";
 
-// The right end of a hints bar: remote mode (only once it is set up), servers on the machine, the shortcuts button, then the app's version, which opens What's
-// new (plan usage and free RAM sit in the app bar). Both hints bars draw it (the global footer and the Cockpit surface's
-// own), so it reads the same on every surface. The `?` button is the cheat sheet's door with the mouse: Shift+? drops
+// The right end of a hints bar: from a wide window on (widewindow.ts) the figures the app bar does not draw, then remote
+// mode (only once it is set up), servers on the machine, the shortcuts button, then the app's version, which opens What's
+// new. Both hints bars draw it (the global footer and the Cockpit surface's own), so it reads the same on every surface. The
+// `?` button is the cheat sheet's door with the mouse: Shift+? drops
 // while typing in a terminal, and the button is there in every posture. The bug button before it opens the bug box
 // (bugreportbox.tsx), lit while the box is open; its tooltip draws the chord from the binding.
-export function FooterStatus({ model }: { model: AgentsViewModel }) {
+//
+// The figures, as plain text, before the servers chip: the Jobs chip, then the free RAM and the CPU
+// (FooterCapacity). The plan windows are the app bar's, beside New. A narrow window raises its warning chip for these, so
+// this draws none there. `figures` false leaves them out where another bar on screen already shows them: the Cockpit's own bar stays while a
+// leader key or Ctrl is held and the hints footer comes under it, and only the Cockpit's bar draws the figures then
+// (hints-footer.tsx knows the surface).
+export function FooterStatus({ model, figures = true }: { model: AgentsViewModel; figures?: boolean }) {
     const bugOpen = useAtomValue(bugReportAtom).kind === "open";
     const bugKeys = useAtomValue(bindingsAtom).find((b) => b.id === "global:bug-report")?.keys;
     const bugTitle = bugKeys == null ? "Báo lỗi arcterm" : `Báo lỗi arcterm · ${formatChordString(bugKeys)}`;
+    const wide = useWideWindow();
     return (
         <div className="ml-auto flex shrink-0 items-center gap-3">
+            {figures && wide ? <FooterFigures /> : null}
             <RemoteReadout model={model} />
             <MachineServersChip model={model} />
             <button
@@ -51,6 +63,17 @@ export function FooterStatus({ model }: { model: AgentsViewModel }) {
                 <CircleHelp size={14} strokeWidth={1.8} aria-hidden />
             </button>
             <VersionTag />
+        </div>
+    );
+}
+
+// The figures group: the Jobs chip (nothing while the queue is empty), then the RAM and the CPU (nothing until there is a
+// reading). What a panel opened from the palette hangs from when the chip it names is not on screen (appBarOpener).
+function FooterFigures() {
+    return (
+        <div data-footer-figures className="flex shrink-0 items-center gap-3">
+            <JobQueueChip />
+            <FooterCapacity />
         </div>
     );
 }

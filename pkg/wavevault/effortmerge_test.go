@@ -588,6 +588,76 @@ func wantNotes(t *testing.T, notes []waveobj.EffortNote, want ...string) {
 	}
 }
 
+// A chunk's design merges like its later mark: the side that changed it from the base wins, and the sides compare by
+// value, so two copies of one design (two pointers) are not a change. A newer side that only touched something else
+// never undoes the other's save.
+func TestMergeChunkDesign(t *testing.T) {
+	d := func(title string) *waveobj.SavedDesign {
+		return &waveobj.SavedDesign{Title: title, Spec: "/p/spec.md", SavedTs: 5, Brainstorm: &waveobj.DesignBrainstorm{Tab: "t1", Path: "/p/brainstorm.json"}}
+	}
+	withDesign := func(ts int64, design *waveobj.SavedDesign, tweak func(c *waveobj.EffortChunk)) *waveobj.Effort {
+		c := chunk("a", ts)
+		c.Design = design
+		if tweak != nil {
+			tweak(&c)
+		}
+		return effort(ts, c)
+	}
+	owner := func(c *waveobj.EffortChunk) { c.Owner = "x" }
+	cases := []struct {
+		name               string
+		base, ours, theirs *waveobj.Effort
+		want               *waveobj.SavedDesign
+	}{
+		{"only the older side saved it", withDesign(10, nil, nil), withDesign(20, d("v1"), nil), withDesign(30, nil, owner), d("v1")},
+		{"only the older side changed it", withDesign(10, d("v1"), nil), withDesign(20, d("v2"), nil), withDesign(30, d("v1"), owner), d("v2")},
+		{"only the newer side changed it", withDesign(10, d("v1"), nil), withDesign(20, d("v1"), owner), withDesign(30, d("v2"), nil), d("v2")},
+		{"both changed it: the newer one", withDesign(10, d("v1"), nil), withDesign(20, d("v2"), nil), withDesign(30, d("v3"), nil), d("v3")},
+		{"both made the same change", withDesign(10, d("v1"), nil), withDesign(20, d("v2"), nil), withDesign(30, d("v2"), owner), d("v2")},
+		{"neither changed it", withDesign(10, d("v1"), nil), withDesign(20, d("v1"), owner), withDesign(30, d("v1"), nil), d("v1")},
+		{"only the older side dropped it", withDesign(10, d("v1"), nil), withDesign(20, nil, nil), withDesign(30, d("v1"), owner), nil},
+		{"no base: the newer chunk whole", nil, withDesign(20, d("v1"), nil), withDesign(30, d("v2"), nil), d("v2")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := findChunk(MergeEffort(tc.base, tc.ours, tc.theirs), "a")
+			if got == nil {
+				t.Fatal("the merge lost the chunk")
+			}
+			if !reflect.DeepEqual(got.Design, tc.want) {
+				t.Fatalf("design = %+v, want %+v", got.Design, tc.want)
+			}
+		})
+	}
+
+	t.Run("a chunk on one side only keeps its design", func(t *testing.T) {
+		ours := effort(20, chunk("a", 10), func() waveobj.EffortChunk { c := chunk("b", 20); c.Design = d("v1"); return c }())
+		theirs := effort(15, chunk("a", 10))
+		got := findChunk(MergeEffort(effort(10, chunk("a", 10)), ours, theirs), "b")
+		if got == nil || !reflect.DeepEqual(got.Design, d("v1")) {
+			t.Fatalf("chunk = %+v, want its design kept", got)
+		}
+	})
+
+	t.Run("the merge shares no design with its inputs", func(t *testing.T) {
+		base, ours, theirs := withDesign(10, d("v1"), nil), withDesign(20, d("v2"), nil), withDesign(30, d("v1"), owner)
+		oneSide := effort(20, chunk("a", 10), func() waveobj.EffortChunk { c := chunk("b", 20); c.Design = d("v1"); return c }())
+		got := MergeEffort(base, ours, theirs)
+		got.Chunks[0].Design.Title = "mutated"
+		got.Chunks[0].Design.Brainstorm.Tab = "mutated"
+		side := MergeEffort(effort(10, chunk("a", 10)), oneSide, effort(15, chunk("a", 10)))
+		findChunk(side, "b").Design.Brainstorm.Path = "mutated"
+		for name, e := range map[string]*waveobj.Effort{"ours": ours, "base": base, "theirs": theirs} {
+			if got := e.Chunks[0].Design; got.Title == "mutated" || got.Brainstorm.Tab == "mutated" {
+				t.Fatalf("%s was mutated through the merge: %+v", name, got)
+			}
+		}
+		if p := findChunk(oneSide, "b").Design.Brainstorm.Path; p == "mutated" {
+			t.Fatalf("the one-sided chunk was mutated through the merge")
+		}
+	})
+}
+
 func TestMergeEffortDoesNotMutateInputs(t *testing.T) {
 	mk := func(ts int64, text string) *waveobj.Effort {
 		c := chunk("a", ts, note(ts, text))

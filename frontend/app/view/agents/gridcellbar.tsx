@@ -5,7 +5,7 @@
 // name, then what it has beside the conversation (the ◇ chip of the initiative it works on, with its title and `done/total`,
 // and the Brainstorm marker with its dot: the surface draws one AgentHeader, for the focused cell, so these are how an
 // unfocused cell says it has either; a click focuses the cell and opens its tab on the rail), a Claude agent's Chat |
-// Terminal switch (dimmed while it sleeps, ChatSwitch reads that itself), and an x that takes the cell out of the grid (the
+// Terminal switch (icons only, the header's own; dimmed while it sleeps, ChatSwitch reads that itself), and an x that takes the cell out of the grid (the
 // agent keeps running). A terminal's cell shows the terminal mark in place of the dot, and Move to the panel when there is
 // an agent to put it under (`onMoveToPanel`), as its head does when it is the one in focus. The bar is also the handle for
 // rearranging: drag it onto another cell and the drop zones answer as they do for a row from the tree.
@@ -148,8 +148,7 @@ export function GridCellBar({
             onDragEnd={endAgentDrag}
             title={`${agent.name} (${agent.state}). Drag to rearrange`}
             className={cn(
-                "flex h-[36px] shrink-0 cursor-grab select-none items-center gap-[7px] border-b border-border bg-surface px-[8px] active:cursor-grabbing",
-                focused ? "text-primary" : "text-muted"
+                "flex h-[36px] shrink-0 cursor-grab select-none items-center gap-[9px] border-b border-border bg-background px-[8px] active:cursor-grabbing"
             )}
         >
             <GripVertical size={12} aria-hidden className="shrink-0 text-ink-faint" />
@@ -158,7 +157,15 @@ export function GridCellBar({
             ) : (
                 <StatusDot state={agent.state} pulse={agent.state !== "idle"} className="!h-[7px] !w-[7px]" />
             )}
-            <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{agent.name}</span>
+            {/* grey, the 13px of the header's own row: the two bars read as one side by side */}
+            <span
+                className={cn(
+                    "min-w-0 flex-1 truncate text-[13px] font-semibold",
+                    focused ? "text-primary" : "text-muted"
+                )}
+            >
+                {agent.name}
+            </span>
             {!terminal && agent.effortId != null ? <CellInitiative model={model} agent={agent} /> : null}
             {!terminal ? <CellBrainstorm model={model} agent={agent} /> : null}
             {chatCapable(agent) ? <ChatSwitch agent={agent} /> : null}
