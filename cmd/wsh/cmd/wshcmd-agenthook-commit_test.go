@@ -78,11 +78,14 @@ func TestTurnOutcomeWoken(t *testing.T) {
 	}
 }
 
-// a turn Arc's notice of a brainstorm's run started is a Notice; one you started is not, nor one that only names a run
+// a turn Arc's notice of a brainstorm's run, or of its save for later, started is a Notice; one you started is not, nor
+// one that only names a run
 func TestTurnOutcomeNotice(t *testing.T) {
 	prompt := `{"type":"user","message":{"content":"tell me about brainstorm: run ids"}}`
 	run := `{"type":"user","message":{"content":"brainstorm: run 63bdddb9-6ba6-4eb8-b385-dfeb28046571"}}`
 	queued := `{"type":"user","message":{"content":"brainstorm: queued q-3f2a"}}`
+	saved := `{"type":"user","message":{"content":"brainstorm: saved Dark mode work"}}`
+	savedAfterPrompt := `{"type":"user","message":{"content":"tell me about brainstorm: saved lines"}}`
 	approved := `{"type":"user","message":{"content":"brainstorm: approved"}}`
 	done := `{"type":"assistant","message":{"content":[{"type":"text","text":"Recorded."}]}}`
 	cases := []struct {
@@ -93,6 +96,8 @@ func TestTurnOutcomeNotice(t *testing.T) {
 		{"your prompt", []string{prompt, done}, false},
 		{"the run notice", []string{prompt, done, run, done}, true},
 		{"the queued notice", []string{queued, done}, true},
+		{"the save notice, naming the initiative in words", []string{saved, done}, true},
+		{"a prompt of yours that only names the save line", []string{savedAfterPrompt, done}, false},
 		{"an approve you pressed", []string{approved, done}, false},
 		{"your prompt after a notice", []string{run, done, prompt, done}, false},
 	}

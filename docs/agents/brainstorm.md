@@ -3,7 +3,7 @@
 When an agent inside Arc runs `superpowers:brainstorming`, Arc draws the brainstorm on the Agent
 surface in place of the terminal: the question it is waiting on, with an answer box, the design's
 parts as they form, mockups beside their parts, and at the end a builder check and the start of an
-orchestrator run. `b` or Ctrl+Shift+B (or the header's **Terminal | Brainstorm** switch) flips between
+orchestrator run. `b` or Ctrl+Shift+B flips between
 the two; the terminal stays mounted underneath.
 
 The design and the reasons behind it are in `docs/superpowers/specs/2026-10-18-brainstorm-mode-design.md`.
@@ -28,7 +28,7 @@ the agent exiting.
    context telling it to also follow `arc:brainstorm`. The agent then loads that skill itself.
 2. The agent creates `brainstorm.json` with its file-writing tool. The async PostToolUse hook
    (`brainstormRevealFor` in `cmd/wsh/cmd/wshcmd-agenthook.go`) sees the path and sends
-   `wsh ui reveal brainstorm:<topic>` for it: the switch appears, the tree line reads
+   `wsh ui reveal brainstorm:<topic>` for it: the rail's Brainstorm tab appears, the tree line reads
    "Brainstorm · asking question 1", and the tab meta `session:brainstorm` records the file's path.
    Pi and opencode have no such hook; the skill has them run the reveal themselves.
 3. `BrainstormPoller` (mounted in the cockpit root) reads every attached brainstorm's file every
@@ -64,11 +64,12 @@ the skill tells them not to use it: a lead routes every question through AskUser
 | Answer a builder question | `brainstorm: builder answer: <text>` | folds it into the part and the spec |
 | Keep talking | `brainstorm: keep talking` | clears `done` and `check`, asks again |
 | Approve and start run | `brainstorm: approved`, then the launcher opens | stops; does not start a run itself |
+| Save for later (between Keep talking and Approve, in Chat's card and the pane's bar) | `brainstorm: saved <initiative>`, after the design is kept as a later chunk (`saveForLater`, `brainstormsend.ts`) and the agent's sleep is armed | writes nothing, starts nothing, stops; Arc reads "saved" from the chunk, not from the file |
 | (the run starts) | `brainstorm: run <id>`, sent by the launcher | records `run` |
 | Close brainstorm (the agent header's ⋯ menu) | `brainstorm: close` (Arc stops a judge still weighing first), then Arc takes the pane down | writes nothing, talks on in the terminal |
 
 **Closing.** A brainstorm closes in one of two ways, and both end in `dismissBrainstorm` (`brainstormstore.ts`): the
-agent is detached and its tab loses `session:brainstorm`, so the switch, the Brainstorm tab and the Chat card go.
+agent is detached and its tab loses `session:brainstorm`, so the Brainstorm tab and the Chat card go.
 The file and its `history` stay, and Chat keeps pairing the lines already sent with their messages (`answersTopic`).
 The user picks Close brainstorm in the header (`closeBrainstorm`, `brainstormsend.ts`). Or the user tells the agent
 to stop the brainstorm, and the agent runs `wsh brainstorm close <brainstorm.json>`, which the cockpit serves as
@@ -150,10 +151,9 @@ design's own column sits beside the design (`RailRow`, with no `BrainstormRailSl
 `designOpen`. Every entry to the brainstorm (`b`, `Ctrl+Shift+B`, the header's Brainstorm option, the tree's chip, Chat's
 Open in Brainstorm, the board dialog's `b`, Jarvis's `brainstorm:` addresses) goes through `showBrainstorm`
 (`brainstormroute.ts`): during the talk phase it opens the tab with the focus in it, otherwise it puts the brainstorm in
-the center. `Alt+C` skips Brainstorm during the talk phase, and the header's switch does not list it then
-(`switchListsBrainstorm`, `brainstormmodel.ts`): it lists it once the file is out of the talk phase (the review, the
-check, the run, an exited agent, an unreadable or gone file) and while the design is open in the center over Chat, and
-not before the poller's first read. The first question of a brainstorm opens the rail on the tab
+the center. `Alt+C` skips Brainstorm during the talk phase. The header's switch lists Brainstorm only while the center
+shows it, and in fullscreen, which draws no rail, once the file is out of the talk phase (`switchListsBrainstorm`,
+`brainstormmodel.ts`): the rest of the time the rail's Brainstorm tab is the one place that names it. The first question of a brainstorm opens the rail on the tab
 once (`maybeOpenRailFirst`, per brainstorm path, in memory), for the focused agent only.
 
 With the focus in the tab: `a`–`d` focus that answer (the center's letters do nothing in the design phase, since
@@ -236,6 +236,17 @@ mockup board any part lists (`approveAndOpenRun` in `brainstormsend.ts`, which c
 sends `brainstorm: run <id>`; the window stays on the Agent surface rather than switching to the run's
 Brief. The bar then reads "Run <id> started · Open run" and the tree "Brainstorm done · run <id>".
 **Change** on the bar opens the same launcher without sending anything.
+
+**Save for later.** The button keeps the design as a later chunk of an initiative instead of building it (`saveForLater`
+in `brainstormsend.ts`, which hands `saveDesign` the design `approvedDesign` builds: the title, the project, the spec, the
+first board, the run shape and this brainstorm's file). The order is the chunk, the agent's sleep, then the line
+`brainstorm: saved <initiative>`, which the agent answers with nothing: it writes no file and stops. "Saved" is never
+read from `brainstorm.json`: `syncSavedBrainstorms` (`saveddesignstore.ts`) marks the brainstorm while an open later
+chunk keeps its design and the file has not been written since (`savedForBrainstorm`), so Move to… follows the chunk,
+Undo takes the mark off, and the agent writing the file again (the person talked on) brings the card back. The marked
+file waits on nobody (`waitsOnUser`), the sidebar line reads "saved for later", and Chat's card and the pane's bar fold
+into one row, "Saved for later · <initiative>", with Open (`saveddesignrow.tsx`). Approve and Change on the card that
+comes back hand the chunk to the launcher in the prefill's `chunks`, so the design that is built leaves Later.
 
 ![The run started from the brainstorm](../images/brainstorm/05-run-started.png)
 

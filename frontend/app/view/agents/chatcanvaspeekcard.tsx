@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Canvas card at the end of a finished turn that wrote design boards
+// The Canvas card at the end of a finished turn that wrote design boards or opened a canvas
 // (.superpowers/design/chat-canvas-peek/project/A-canvas-card.dc.html): the canvas's name over a small picture of each
 // board the turn drew, so you see the design where the agent says it is ready instead of switching to the Canvas tab. A
 // picture opens that board in the board modal over Chat (chatcanvaspickmodal.tsx, with nothing to pick), Look at all
@@ -13,7 +13,8 @@
 // the frames load at once (WebKit's loading="lazy" held a page back until it was on screen, and the tile sat empty),
 // and a tile keeps its placeholder until its page has drawn (boarddrawn.ts). They need the canvas attached to the agent
 // (an agent's `wsh ui reveal` does it); a turn that drew on another canvas shows the names alone, and a click attaches
-// it.
+// it. A turn that opened a canvas without an edit of a board (a script wrote them) names none: the card shows them all,
+// and only its head and Open in Canvas while the canvas is not the one attached or not read yet.
 
 import { MOTION } from "@/app/element/motiontokens";
 import { useDimensionsWithCallbackRef } from "@/app/hook/useDimensions";
@@ -173,7 +174,8 @@ export function ChatCanvasPeekCard({ agent, canvas }: { agent: AgentVM; canvas: 
     const boards: CanvasBoard[] = polled
         ? peekBoards(s.boards, canvas.boards)
         : canvas.boards.map((name) => ({ name, x: 0, y: 0, w: DEFAULT_BOARD_W, h: DEFAULT_BOARD_H }));
-    if (boards.length === 0) {
+    const unread = canvas.boards.length === 0 && !polled;
+    if (boards.length === 0 && !unread) {
         // every board the turn wrote has left canvas.json (the options not chosen, moved aside)
         return null;
     }
@@ -212,19 +214,21 @@ export function ChatCanvasPeekCard({ agent, canvas }: { agent: AgentVM; canvas: 
                 <PanelsTopLeft size={14} strokeWidth={2} className="flex-none" aria-hidden />
                 <span className="flex-none">Canvas</span>
                 <span className="min-w-0 truncate text-secondary">{canvas.topic}</span>
-                <span className="flex-none">· {many ? `${boards.length} boards` : "1 board"}</span>
+                {unread ? null : <span className="flex-none">· {many ? `${boards.length} boards` : "1 board"}</span>}
             </div>
-            <div className="grid grid-cols-3 gap-[12px]">
-                {boards.slice(0, MAX_TILES).map((b) => (
-                    <Tile
-                        key={b.name}
-                        board={b}
-                        src={src(b.name)}
-                        reloadKey={s?.reloadKey ?? 0}
-                        onOpen={() => lookAt(b.name)}
-                    />
-                ))}
-            </div>
+            {unread ? null : (
+                <div className="grid grid-cols-3 gap-[12px]">
+                    {boards.slice(0, MAX_TILES).map((b) => (
+                        <Tile
+                            key={b.name}
+                            board={b}
+                            src={src(b.name)}
+                            reloadKey={s?.reloadKey ?? 0}
+                            onOpen={() => lookAt(b.name)}
+                        />
+                    ))}
+                </div>
+            )}
             <div className="flex items-center gap-[10px] border-t border-edge-mid pt-[10px] text-[12px] text-muted">
                 {many ? (
                     <button
@@ -245,7 +249,7 @@ export function ChatCanvasPeekCard({ agent, canvas }: { agent: AgentVM; canvas: 
                 <button
                     type="button"
                     data-chat-canvaspeek-open
-                    onClick={() => openInCanvas(many ? ALL_TAB : boards[0].name)}
+                    onClick={() => openInCanvas(boards.length === 1 ? boards[0].name : ALL_TAB)}
                     className={cn(
                         "flex cursor-pointer items-center gap-[4px] rounded-[4px] border-0 bg-transparent p-0 text-secondary hover:text-primary",
                         FOCUS_RING

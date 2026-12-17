@@ -26,6 +26,10 @@ export type LaterRowModel = {
     session?: string;
     /** the conversation id of that agent, which outlives its tab */
     conversation?: string;
+    /** the approved design the chunk keeps (Save for later): New run starts from it (designrun.ts) */
+    design?: SavedDesign;
+    /** what holds the chunk now (an agent, a run); left off for a chunk nothing holds */
+    workrefs?: ChunkWorkRef[];
 };
 
 export type LaterGroup = { oref: string; title: string; items: LaterRowModel[] };
@@ -72,6 +76,8 @@ export function laterGroups(summaries: readonly EffortSummary[], filter: string)
                 note: it.note ?? "",
                 session: it.session || undefined,
                 conversation: it.conversation || undefined,
+                design: it.design || undefined,
+                workrefs: it.workrefs?.length ? it.workrefs : undefined,
             });
         }
         if (items.length > 0) {

@@ -587,8 +587,8 @@ export default function (kit) {
             const STRIP = (state) => `[data-agent-tree-strip="${state}"]`;
             // the grid's box and the agent's header title as they are before any board opens
             const gridBefore = await box(GRID);
-            // the name only: the rest of the title (runtime, state) ticks on its own
-            const headerOf = () => text("[data-header-name] > span");
+            // the name only (the header's name element holds the name and nothing else): its state ticks on its own
+            const headerOf = () => text("[data-header-name]");
             const headerBefore = await headerOf();
 
             // the agents' rows in the tree, top to bottom: opening a board or attaching a bubble moves none of them

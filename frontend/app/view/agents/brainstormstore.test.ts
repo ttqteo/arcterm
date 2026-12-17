@@ -47,6 +47,7 @@ import {
     SEEN_BOARDS_KEY,
     setBrainstormMode,
     setReviewCursor,
+    shownBrainstormFile,
     stepBrainstormBoard,
     toggleReviewRow,
     updateBrainstorm,
@@ -209,6 +210,46 @@ describe("brainstorm state", () => {
     it("ignores an update for an agent with nothing attached", () => {
         updateBrainstorm("a2", (s) => ({ ...s, mode: "brainstorm" }));
         expect(getBrainstorm("a2")).toBeNull();
+    });
+});
+
+describe("the shown file of a design saved for later", () => {
+    const MARK = { oref: "effort:e1", title: "Parser work", label: "Lag alerts" };
+    const review = (over: Partial<BrainstormFile> = {}) =>
+        boardsFile([], { done: true, check: { yours: [], calls: [], answered: [] }, ...over });
+    const shown = (patch: Record<string, unknown>, over: Partial<BrainstormFile> = {}) => {
+        attachBrainstorm("a1", LAG, 100);
+        updateBrainstorm("a1", (s) => ({ ...s, file: review(over), ...patch }));
+        return shownBrainstormFile(getBrainstorm("a1"));
+    };
+
+    it("is the file alone until a chunk keeps the design", () => {
+        expect(shown({})?.saved).toBeUndefined();
+        expect(shown({ saved: null })?.saved).toBeUndefined();
+    });
+
+    it("carries Arc's saved mark once one does", () => {
+        expect(shown({ saved: MARK })?.saved).toBe(true);
+    });
+
+    it("keeps the mark over a pending saved line, which is not the agent writing", () => {
+        const f = shown({ saved: MARK, sent: { at: 1, modifiedMs: 1, kind: "saved" } });
+        expect(f).toMatchObject({ saved: true, working: null });
+    });
+
+    it("leaves the mark off while a run is recorded, starting or queued, and on a kickoff", () => {
+        expect(shown({ saved: MARK }, { run: "r1" })?.saved).toBeUndefined();
+        expect(shown({ saved: MARK, starting: { runId: null } })?.saved).toBeUndefined();
+        expect(shown({ saved: MARK, queued: true })?.saved).toBeUndefined();
+        const kickoff = { effort: "e", done: "d", notdoing: "n", failedif: "f", landing: null };
+        expect(shown({ saved: MARK }, { kickoff })?.saved).toBeUndefined();
+    });
+
+    it("starts a brainstorm attached in its place with no mark", () => {
+        attachBrainstorm("a1", LAG, 100);
+        updateBrainstorm("a1", (s) => ({ ...s, saved: MARK }));
+        attachBrainstorm("a1", { topic: "other", cwd: "/p" }, 200);
+        expect(getBrainstorm("a1")?.saved).toBeUndefined();
     });
 });
 

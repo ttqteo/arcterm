@@ -19,11 +19,12 @@ import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { useCheckTimes } from "./brainstormchecktimes";
 import { checkClock, checkSpan } from "./brainstormmodel";
-import { approveAndOpenRun, handOffKickoff, sendBrainstorm } from "./brainstormsend";
+import { approveAndOpenRun, handOffKickoff, saveForLater, sendBrainstorm } from "./brainstormsend";
 import type { BrainstormState } from "./brainstormstore";
 import { ERROR_LINE, SMALL_DOT, useAction, useAnswer } from "./brainstormui";
 import { builderQuestionHead, type BuilderQuestionCard, type CheckCard, type Gist } from "./chatbrainstorm";
 import { CardShell, DecisionRow, FOCUS_RING, Fold, OptionRows, PRIMARY_BTN, SMALL_BTN } from "./chatbrainstormparts";
+import { useSaveFromCard, useSaveTarget } from "./saveddesignstore";
 
 const NO_RUN: Atom<Run | undefined> = atom(undefined as Run | undefined);
 // the words field of a builder question: the card's field, on one line
@@ -241,10 +242,16 @@ function ReviewActions({
     state: BrainstormState;
 }) {
     const act = useAction();
+    // Save for later's failure shows under the buttons while this foot is up, else in a toast: the picker outlives the card,
+    // which folds into its row or goes with the agent's turn while the picker or the write is open
+    const fromCard = useSaveFromCard();
     const keepAllFold = usePartMotion(springFoldWidth);
     const waiting = card.state === "waiting";
     const off = !waiting || act.busy;
     const blocker = card.approveBlocker;
+    // where Save for later goes: the initiative of the chunk this brainstorm already has, else the agent's own; null: the
+    // picker opens at the button
+    const target = useSaveTarget(agent, { brainstorm: { tab: agent.id, path: state.path } });
     return (
         <div className="flex flex-col gap-[8px]">
             <div className="flex flex-wrap items-center justify-end gap-x-[12px] gap-y-[8px]">
@@ -294,6 +301,32 @@ function ReviewActions({
                 >
                     Keep talking
                 </button>
+                {/* Save for later keeps the design in an initiative and stops the agent, off where Approve is and with
+                    its reason; a kickoff has none (Hand off gives the initiative its record) */}
+                {card.kickoff == null ? (
+                    <button
+                        type="button"
+                        data-chat-bscard-save
+                        disabled={off || blocker != null}
+                        title={
+                            blocker ??
+                            (target != null
+                                ? `Keep the design in ${target}; nothing starts until you open it there`
+                                : "Keep the design in an initiative you pick; nothing starts until you open it there")
+                        }
+                        onClick={(e) => {
+                            // a press with the keyboard has no pointer: the picker opens under the button
+                            const r = e.currentTarget.getBoundingClientRect();
+                            const at = e.detail > 0 ? { x: e.clientX, y: e.clientY } : { x: r.left, y: r.bottom };
+                            void act.run(async () => {
+                                await fromCard(() => saveForLater(model, agent, state, at));
+                            });
+                        }}
+                        className={cn(SMALL_BTN, FOCUS_RING)}
+                    >
+                        Save for later
+                    </button>
+                ) : null}
                 {/* a kickoff has no run to open: its button hands the initiative to its conductor */}
                 <button
                     type="button"

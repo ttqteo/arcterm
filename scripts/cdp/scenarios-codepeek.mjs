@@ -172,7 +172,7 @@ export default function (kits) {
                 const r = screen.getBoundingClientRect();
                 const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
                 if (top != null && screen.contains(top)) return true;
-                [...document.querySelectorAll("[data-agent-header] button")].find((b) => b.textContent.trim() === "Terminal")?.click();
+                document.querySelector('[data-agent-header] [data-view-option="terminal"]')?.click();
                 return false;
             })()`,
             WAIT_MS

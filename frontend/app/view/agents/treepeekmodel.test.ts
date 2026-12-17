@@ -6,7 +6,7 @@ import { ALL_PROJECTS, HOME_PROJECT, type ProjectTreeRow } from "./agentsidebarm
 import type { AgentVM } from "./agentsviewmodel";
 import { buildAgentTree } from "./agenttreemodel";
 import { sidebarRows } from "./flatlist";
-import { peekGroups, peekShown, peekStripItems, TERMINALS_GROUP } from "./treepeekmodel";
+import { peekFolds, peekGroups, peekShown, peekStripItems, TERMINALS_GROUP } from "./treepeekmodel";
 
 function vm(id: string, over: Partial<AgentVM> = {}): AgentVM {
     return { id, name: `name ${id}`, task: "", state: "idle", ...over };
@@ -365,6 +365,15 @@ describe("peekGroups in By work", () => {
         expect(peekGroups(rows, byIdOf([a, t]), nameOf).map((g) => [g.project, g.rows.length])).toEqual([["p", 2]]);
         const machine = [parent(a, "x"), div({ key: "m", source: "machine" })];
         expect(peekGroups(machine, byIdOf([a]), nameOf)).toHaveLength(1);
+    });
+});
+
+describe("peekFolds", () => {
+    it("is a folder's and a block's header, open or folded, never the closing terminals' or an unnamed group's", () => {
+        expect(peekFolds({ label: "arcterm" })).toBe(true);
+        expect(peekFolds({ label: "Boards", block: "*boards" })).toBe(true);
+        expect(peekFolds({ label: "Terminals", block: TERMINALS_GROUP })).toBe(false);
+        expect(peekFolds({ label: "" })).toBe(false);
     });
 });
 

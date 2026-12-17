@@ -176,6 +176,49 @@ func TestEffortSummaryLaterNoLongerLaterIsPlanAgain(t *testing.T) {
 	}
 }
 
+// a saved design rides the summary on the two places New run reads it: a plan chunk's row (a started run's chunk that was
+// cancelled is pending in the plan with its design) and a later item, which also carries its workrefs so the Later
+// section can tell a chunk a run holds from one it can start
+func TestEffortSummaryDesign(t *testing.T) {
+	design := func() *waveobj.SavedDesign {
+		return &waveobj.SavedDesign{Title: "Dark mode", Project: "arcterm", Plan: "/p/plan.md", Shape: "orchestrator", SavedTs: 7,
+			Brainstorm: &waveobj.DesignBrainstorm{Tab: "t1", Path: "/p/brainstorm.json"}}
+	}
+	run := []waveobj.ChunkWorkRef{{Kind: "run", ORef: "run:r1", Ts: 3}}
+	e := &waveobj.Effort{Title: "t", Status: "active", Chunks: []waveobj.EffortChunk{
+		{Label: "plan with design", Status: "pending", Design: design()},
+		{Label: "plan without", Status: "pending"},
+		{Label: "later with design", Status: "pending", Later: true, Design: design(), WorkRefs: run},
+		{Label: "later without", Status: "active", Later: true},
+	}}
+	s := EffortSummaryOf(e)
+	if len(s.Chunks) != 2 || s.Chunks[0].Design == nil || !reflect.DeepEqual(*s.Chunks[0].Design, *design()) {
+		t.Fatalf("plan chunk summaries: %+v, want the first to carry its design", s.Chunks)
+	}
+	if s.Chunks[1].Design != nil {
+		t.Fatalf("a plan chunk with no design carries %+v", s.Chunks[1].Design)
+	}
+	if len(s.Later) != 2 {
+		t.Fatalf("later: %+v", s.Later)
+	}
+	with, without := s.Later[0], s.Later[1]
+	if with.Design == nil || !reflect.DeepEqual(*with.Design, *design()) {
+		t.Fatalf("later item design = %+v, want %+v", with.Design, design())
+	}
+	if !reflect.DeepEqual(with.WorkRefs, run) {
+		t.Fatalf("later item workrefs = %+v, want %+v", with.WorkRefs, run)
+	}
+	if without.Design != nil || len(without.WorkRefs) != 0 {
+		t.Fatalf("a later item with none carries %+v", without)
+	}
+	// the summary is a copy: a reader changing it leaves the effort alone
+	with.Design.Brainstorm.Tab = "mutated"
+	s.Chunks[0].Design.Title = "mutated"
+	if e.Chunks[2].Design.Brainstorm.Tab != "t1" || e.Chunks[0].Design.Title != "Dark mode" {
+		t.Fatalf("the summary shares its designs with the effort: %+v %+v", e.Chunks[0].Design, e.Chunks[2].Design)
+	}
+}
+
 func TestEffortSummaryCarriesStage(t *testing.T) {
 	e := &waveobj.Effort{Title: "t", Status: "active",
 		Chunks: []waveobj.EffortChunk{

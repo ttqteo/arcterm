@@ -1073,7 +1073,46 @@ type EffortChunk struct {
 	BaseCommit string         `json:"basecommit,omitempty"`
 	WorkRefs   []ChunkWorkRef `json:"workrefs,omitempty"` // runs/agent sessions currently working this chunk (populated by Task 9+)
 	Notes      []EffortNote   `json:"notes,omitempty"`    // append-only trail
-	UpdatedTs  int64          `json:"updatedts"`
+	// Design is the approved design or plan this chunk keeps (Save for later on an Approve or a Handoff card): the paths
+	// New run starts from. Nil on every chunk that holds none. Only the ops addChunk and setChunkDesign write it; renaming,
+	// moving or editing the chunk leaves it as it was.
+	Design    *SavedDesign `json:"design,omitempty"`
+	UpdatedTs int64        `json:"updatedts"`
+}
+
+// DesignBrainstorm is the brainstorm a saved design came from: the agent tab that ran it and its brainstorm.json. New
+// run hands the run's id back to that tab, and a second save of the same brainstorm finds the chunk by the path.
+type DesignBrainstorm struct {
+	Tab  string `json:"tab"`  // the brainstorming agent's tab id
+	Path string `json:"path"` // the absolute path of its brainstorm.json
+}
+
+// SavedDesign is what an approved design keeps on a chunk (EffortChunk.Design). Only paths are kept, never the files'
+// text, and saving commits nothing to git. Paths are absolute; every part but SavedTs is optional, since a plan from a
+// Handoff card may have no brainstorm and a design may have no plan.
+type SavedDesign struct {
+	Title      string            `json:"title,omitempty"`   // the design's or the plan's own title: the chunk's label may be cut, numbered or renamed
+	Project    string            `json:"project,omitempty"` // the agent's project name: the initiative may be another project's
+	Spec       string            `json:"spec,omitempty"`
+	Plan       string            `json:"plan,omitempty"`
+	Board      string            `json:"board,omitempty"`
+	Shape      string            `json:"shape,omitempty"` // quick | orchestrator
+	Brainstorm *DesignBrainstorm `json:"brainstorm,omitempty"`
+	SavedTs    int64             `json:"savedts"` // UnixMilli
+}
+
+// Clone is a copy that shares nothing with d (nil for nil): the stores copy a chunk's design so a caller's change never
+// reaches the cache or the other side of a merge.
+func (d *SavedDesign) Clone() *SavedDesign {
+	if d == nil {
+		return nil
+	}
+	c := *d
+	if d.Brainstorm != nil {
+		b := *d.Brainstorm
+		c.Brainstorm = &b
+	}
+	return &c
 }
 
 // ChunkWorkRef links live work to a chunk. Advisory, never causal: nothing auto-ticks on detach.

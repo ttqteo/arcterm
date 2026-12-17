@@ -51,6 +51,7 @@ type AgentCommands interface {
 	AgentsSetModelCommand(ctx context.Context, data CommandAgentsSetModelData) (*CommandAgentsSetModelRtnData, error)                     // switch a live Claude session's model with its /model command
 	AgentsSleepCommand(ctx context.Context, data CommandAgentsSleepData) (*CommandAgentsSleepRtnData, error)                              // put an idle agent to sleep: its process ends, its tab and conversation stay
 	AgentsSleepAfterRunCommand(ctx context.Context, data CommandAgentsSleepAfterRunData) error                                            // sleep a brainstorm's agent 15s after it records the run its Approve started
+	AgentsSleepAfterSaveCommand(ctx context.Context, data CommandAgentsSleepAfterSaveData) error                                          // sleep an agent 15s after the first turn that follows a Save for later (or drop that sleep with Cancel)
 	AgentsWakeCommand(ctx context.Context, data CommandAgentsWakeData) error                                                              // relaunch a sleeping agent with --resume; with Message, deliver it once the agent reports in
 	AgentsSetViewingCommand(ctx context.Context, data CommandAgentsSetViewingData) error                                                  // the frontend's agents on screen, which the sleep loop never sleeps
 	AgentsUnparkCommand(ctx context.Context, data CommandAgentsUnparkData) (*CommandAgentsUnparkRtnData, error)                           // put the parked sessions of ended runs back on the roster, or count them
@@ -779,6 +780,15 @@ type CommandAgentsSleepAfterRunData struct {
 	Tab   string `json:"tab"`
 	RunId string `json:"runid"`
 	Path  string `json:"path"` // the brainstorm.json's absolute path
+}
+
+// CommandAgentsSleepAfterSaveData arms the sleep of the agent a Save for later was made on (an Approve card or a plan
+// Handoff card): the agent hears one line, writes nothing and stops, and it sleeps 15 seconds after the end of the first
+// turn that began after this arming. Cancel drops that entry instead (Undo of the save); it never drops the sleep a run
+// armed (AgentsSleepAfterRunCommand).
+type CommandAgentsSleepAfterSaveData struct {
+	Tab    string `json:"tab"`
+	Cancel bool   `json:"cancel,omitempty"`
 }
 
 type CommandAgentsSleepRtnData struct {

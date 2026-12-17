@@ -28,7 +28,10 @@ const PlanFormat = "Plan format. Verify, Setup and Check are optional, go before
 	"final stage runs Verify once more with ARC_VERIFY_CHANGED unset, on the merged result, where it should run " +
 	"everything; the last merge of the plan, alone in its batch, skips its own Verify for that one. Both times ARC_VERIFY_FLAKY names an empty file: a Verify that reruns a failing test and sees it pass " +
 	"should exit 0 and append that test's name to the file, one per line, and the run then lists each as a flaky test " +
-	"among what it could not verify instead of reading as a clean pass. " +
+	"among what it could not verify instead of reading as a clean pass. ARC_VERIFY_FAILED names another empty file: a " +
+	"Verify that fails only on tests it can name should append each, one per line, and the engine then runs the same " +
+	"command in a tree of the run's base with ARC_VERIFY_ONLY naming a file that lists them, where it should run those " +
+	"tests alone and report the ones that fail the same way; a test the base fails too is not held against the run. " +
 	"Check is a fast whole-project static check (for example typecheck plus go vet) that each worker runs " +
 	"itself, instead of Verify, before it completes. " +
 	"A task step names only the focused tests that prove it (for Go, `go test ./pkg/x -run '<names>'`), never a whole " +

@@ -6,7 +6,9 @@
 // to 120 s whatever changed (an incremental one only skips when no TS file did, measured 2026-11-03), each merge's
 // Verify holds the next merge, and the worker already typechecked its own tree. A failed Go or vitest test that passes when rerun alone is flaky: the run
 // passes, and the test is appended to the file ARC_VERIFY_FLAKY names, so the engine reports it instead of a clean
-// pass.
+// pass. Go, tsc and vitest all run whatever the others gave, so one fix round sees every failure. A failed run whose
+// every failure is a named test writes those names to the file ARC_VERIFY_FAILED names; the engine then runs this in a
+// tree of the run's base with ARC_VERIFY_ONLY naming them, and a test that fails there too is not the run's.
 //
 // usage: node scripts/verify.mjs <go package pattern>...
 
@@ -125,6 +127,25 @@ function owningPackage(path, pkgs, modulePath) {
     return null;
 }
 
+// the tests that read the source tree itself rather than import it: `vitest related` never picks them for a change
+// they judge, so each failed first in a final stage, a whole fix round after the merge that broke it (6 of the 7 runs
+// whose first round failed at Verify, 2026-12-15 to 17). reads is what they judge.
+export const SOURCE_SCANS = [
+    { test: "frontend/tauri/browsershim/browsershim.test.ts", reads: /^frontend\/.*\.tsx?$/ },
+    { test: "frontend/app/view/agents/runlistcallers.test.ts", reads: /^frontend\/.*\.tsx?$/ },
+    { test: "pkg/remotemode/web/projectors.test.js", reads: /^(frontend\/.*\.tsx?|Taskfile\.yml|scripts\/sync-remote-web.*|pkg\/remotemode\/web\/static\/projectors\.js)$/ },
+    { test: "scripts/taskfile.test.mjs", reads: /^Taskfile\.yml$/ },
+    { test: "frontend/app/cockpit/whatsnew.test.ts", reads: /^CHANGELOG\.md$/ },
+    { test: "frontend/app/view/agents/themes.test.ts", reads: /^frontend\/tailwindsetup\.css$/ },
+    { test: "frontend/app/view/jarvis/petsprite.test.ts", reads: /^frontend\/tailwindsetup\.css$/ },
+    { test: "frontend/app/view/jarvis/petteleport.test.ts", reads: /^frontend\/tailwindsetup\.css$/ },
+    { test: "frontend/app/view/office/officepalette.test.ts", reads: /^frontend\/tailwindsetup\.css$/ },
+];
+
+export function sourceScans(changed) {
+    return SOURCE_SCANS.filter((s) => changed.some((p) => s.reads.test(p))).map((s) => s.test);
+}
+
 export function countTopLevelTests(source) {
     return [...source.matchAll(TOP_LEVEL_TEST)].filter((m) => m[1] !== "TestMain").length;
 }
@@ -210,13 +231,6 @@ function runStatus(cmd, args, env = process.env) {
     return r.status ?? 1;
 }
 
-function run(cmd, args, env = process.env) {
-    const status = runStatus(cmd, args, env);
-    if (status !== 0) {
-        process.exit(status);
-    }
-}
-
 function goList(args) {
     const r = spawnSync("go", ["list", "-e", ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     if (r.status !== 0) {
@@ -254,22 +268,20 @@ function testSource(dir) {
 // however many cores are idle.
 // The plain and the sharded packages run at the same time: each took ~75 s alone, and together they take ~105 s
 // rather than ~150 s. Each half runs to its end, so the fix round sees every failure.
-async function goTest(args) {
+async function goTest(args, report) {
     const env = goTestEnv(process.env, process.platform, process.arch);
     const { sharded, plain } = partitionPackages(goPackages(args), (dir) => countTopLevelTests(testSource(dir)));
-    const flaky = [];
     const [plainOk, shardedOk] = await Promise.all([
-        plain.length === 0 || goTestPlain(plain.map((p) => p.importPath), env, flaky),
-        sharded.length === 0 || goTestSharded(sharded, env, flaky),
+        plain.length === 0 || goTestPlain(plain.map((p) => p.importPath), env, report),
+        sharded.length === 0 || goTestSharded(sharded, env, report),
     ]);
-    const ok = plainOk && shardedOk;
-    if (flaky.length > 0) {
-        console.log(`verify: flaky, failed and then passed when rerun alone: ${flaky.join(", ")}`);
-    }
-    if (!ok) {
-        process.exit(1);
-    }
-    reportFlaky(flaky, process.env);
+    return plainOk && shardedOk;
+}
+
+// newReport collects what a run found: the flaky tests, the failed ones, and whether anything failed that is not a
+// named test (a build, a typecheck, a panic), which makes the failed list no account of the failure.
+export function newReport() {
+    return { flaky: [], failed: [], unnamed: false };
 }
 
 // reportFlaky appends each flaky test, one per line, to the file the engine names in ARC_VERIFY_FLAKY, so the run
@@ -282,20 +294,53 @@ export function reportFlaky(flaky, env) {
     appendFileSync(file, flaky.map((name) => `${name}\n`).join(""));
 }
 
+// reportFailed writes the failed tests, one per line, to the file the engine names in ARC_VERIFY_FAILED, only when they
+// are the whole failure: the engine excuses a run whose every named failure is the base's.
+export function reportFailed(report, env) {
+    const file = env.ARC_VERIFY_FAILED;
+    if (!file || report.unnamed || report.failed.length === 0) {
+        return;
+    }
+    appendFileSync(file, report.failed.map((name) => `${name}\n`).join(""));
+}
+
+// splitTests sorts the names ARC_VERIFY_ONLY lists, written as this script reported them, into Go tests by package
+// ("<package> <test>") and vitest files ("<file> > <test>").
+export function splitTests(names) {
+    const go = new Map();
+    const files = new Set();
+    for (const name of names) {
+        const at = name.indexOf(" > ");
+        if (at > 0) {
+            files.add(name.slice(0, at));
+            continue;
+        }
+        const [pkg, test] = name.split(" ");
+        if (pkg && test) {
+            go.set(pkg, [...(go.get(pkg) ?? []), test]);
+        }
+    }
+    return { go, files: [...files] };
+}
+
 // rerunAlone reruns a package's failed tests once, in one process. Passing alone, they failed on what another test
 // left behind or on load, so they are reported as flaky rather than failing the merge and costing a fix round;
 // failing again, the failure is real. rerun resolves to { ok, output }; write takes what the rerun printed.
-async function rerunAlone(pkg, names, flaky, rerun, write) {
+async function rerunAlone(pkg, names, report, rerun, write) {
     if (names == null) {
+        report.unnamed = true;
         return false;
     }
     write(`verify: rerunning ${names.join(", ")} of ${pkg} alone\n`);
     const r = await rerun(runPattern(names));
     write(r.output);
     if (!r.ok) {
+        const still = rerunnableTests(r.output);
+        report.unnamed ||= still == null;
+        report.failed.push(...(still ?? []).map((n) => `${pkg} ${n}`));
         return false;
     }
-    flaky.push(...names.map((n) => `${pkg} ${n}`));
+    report.flaky.push(...names.map((n) => `${pkg} ${n}`));
     return true;
 }
 
@@ -350,24 +395,33 @@ export function failedVitestFiles(xml) {
     return failed ? [...new Set(failed.map((t) => t.file))] : null;
 }
 
+function vitestName(t) {
+    return `${t.file} > ${t.name}`;
+}
+
 // rerunVitestAlone is rerunAlone for vitest: it reruns the files of the failed tests once, in one process. Passing
 // alone, the tests timed out or collided with another file's on a loaded machine, so they are reported as flaky
-// rather than failing the merge; failing again, the failure is real. rerun takes the files and returns { ok }.
-export function rerunVitestAlone(failed, flaky, rerun, write) {
+// rather than failing the merge; failing again, the failure is real. rerun takes the files and returns { ok, failed },
+// failed as failedVitestTests gives it.
+export function rerunVitestAlone(failed, report, rerun, write) {
     if (failed == null) {
+        report.unnamed = true;
         return false;
     }
     const files = [...new Set(failed.map((t) => t.file))];
     write(`verify: rerunning ${files.join(", ")} alone\n`);
-    if (!rerun(files).ok) {
+    const r = rerun(files);
+    if (!r.ok) {
+        report.unnamed ||= r.failed == null;
+        report.failed.push(...(r.failed ?? []).map(vitestName));
         return false;
     }
-    flaky.push(...failed.map((t) => `${t.file} > ${t.name}`));
+    report.flaky.push(...failed.map(vitestName));
     return true;
 }
 
 // written in one piece when go test ends, so its lines never interleave with a sharded package's
-async function goTestPlain(pkgs, env, flaky) {
+async function goTestPlain(pkgs, env, report) {
     console.log(`verify: go test ${pkgs.join(" ")}`);
     const r = await capture("go", ["test", ...pkgs], { env });
     process.stdout.write(r.output);
@@ -376,19 +430,20 @@ async function goTestPlain(pkgs, env, flaky) {
     }
     const failures = packageResults(r.stdout).filter((p) => !p.ok);
     const rerun = (pkg) => (pattern) => capture("go", ["test", "-count=1", "-run", pattern, pkg], { env });
+    // go test failed and no package says so: nothing to name
+    report.unnamed ||= failures.length === 0;
+    let ok = failures.length > 0;
     for (const p of failures) {
-        if (!(await rerunAlone(p.pkg, rerunnableTests(p.output), flaky, rerun(p.pkg), (s) => process.stdout.write(s)))) {
-            return false;
-        }
+        ok = (await rerunAlone(p.pkg, rerunnableTests(p.output), report, rerun(p.pkg), (s) => process.stdout.write(s))) && ok;
     }
-    return failures.length > 0;
+    return ok;
 }
 
-async function goTestSharded(pkgs, env, flaky) {
+async function goTestSharded(pkgs, env, report) {
     const tmp = mkdtempSync(join(tmpdir(), "arc-verify-"));
     try {
         console.log(`verify: testing ${pkgs.map((p) => p.importPath).join(" ")} at once, at most ${MAX_TEST_PROCESSES} test processes`);
-        return await testSharded(pkgs, MAX_TEST_PROCESSES, shardProcs(tmp, env), (s) => process.stdout.write(s), flaky);
+        return await testSharded(pkgs, MAX_TEST_PROCESSES, shardProcs(tmp, env), (s) => process.stdout.write(s), report);
     } finally {
         rmSync(tmp, { recursive: true, force: true });
     }
@@ -422,13 +477,13 @@ export function limiter(n) {
 // shards and reruns) share limit slots. A package's output is written in one piece when it finishes, ending with
 // its ok or FAIL line, so the engine reads each package as it reads go test's. proc.build(pkg) and
 // proc.run(pkg, args) resolve to { ok, output }, run's also with stdout alone.
-export async function testSharded(pkgs, limit, proc, write, flaky) {
+export async function testSharded(pkgs, limit, proc, write, report) {
     const slot = limiter(limit);
     const run = (pkg, args) => slot(() => proc.run(pkg, args));
     const results = await Promise.all(
         pkgs.map(async (pkg) => {
             const out = [];
-            const ok = await testOneSharded(pkg, proc.build, run, (s) => out.push(s), flaky);
+            const ok = await testOneSharded(pkg, proc.build, run, (s) => out.push(s), report);
             write(out.join(""));
             return ok;
         })
@@ -436,7 +491,7 @@ export async function testSharded(pkgs, limit, proc, write, flaky) {
     return results.every(Boolean);
 }
 
-async function testOneSharded(pkg, build, runAny, write, flaky) {
+async function testOneSharded(pkg, build, runAny, write, report) {
     const start = Date.now();
     // at most SHARDS of this package's processes at once, whatever the shared limit leaves free
     const mine = limiter(SHARDS);
@@ -444,12 +499,14 @@ async function testOneSharded(pkg, build, runAny, write, flaky) {
     const built = await build(pkg);
     write(built.output);
     if (!built.ok) {
+        report.unnamed = true;
         write(`verify: could not build the tests of ${pkg.importPath}\nFAIL\t${pkg.importPath} [build failed]\n`);
         return false;
     }
     // a TestMain logs to stderr, so stdout holds only the names
     const listed = await run(pkg, ["-test.list", "."]);
     if (!listed.ok) {
+        report.unnamed = true;
         write(`verify: could not list the tests of ${pkg.importPath}:\n${listed.output}`);
         write(`${goSummary(pkg.importPath, false, (Date.now() - start) / 1000)}\n`);
         return false;
@@ -462,10 +519,7 @@ async function testOneSharded(pkg, build, runAny, write, flaky) {
     let ok = true;
     for (const r of results.filter((r) => !r.ok)) {
         const rerun = (pattern) => run(pkg, ["-test.run", pattern, "-test.timeout=10m"]);
-        if (!(await rerunAlone(pkg.importPath, rerunnableTests(r.output), flaky, rerun, write))) {
-            ok = false;
-            break;
-        }
+        ok = (await rerunAlone(pkg.importPath, rerunnableTests(r.output), report, rerun, write)) && ok;
     }
     write(`${goSummary(pkg.importPath, ok, (Date.now() - start) / 1000)}\n`);
     return ok;
@@ -511,75 +565,122 @@ const TSC = ["--max-old-space-size=4096", "--stack-size=4000", "node_modules/typ
 // vitest.config.ts has vitest write this JUnit report at the repo root
 const VITEST_REPORT = "test-results.xml";
 
-// runVitest runs vitest with args, its output streamed. A failed run is judged by the JUnit report: the failed test
-// files are rerun once, and passing alone they are reported as flaky, not as a failure.
-function runVitest(args) {
-    // a report left by an earlier run must not name the failures of this one
-    rmSync(VITEST_REPORT, { force: true });
-    const status = runStatus("node", args);
-    if (status === 0) {
-        return;
-    }
-    // read before the rerun overwrites it
-    let xml = null;
+function readVitestReport() {
     try {
-        xml = readFileSync(VITEST_REPORT, "utf8");
-    } catch {}
-    const flaky = [];
-    const rerun = (files) => ({ ok: runStatus("node", [...VITEST, ...files]) === 0 });
-    if (!rerunVitestAlone(failedVitestTests(xml), flaky, rerun, (s) => process.stdout.write(s))) {
-        process.exit(status);
+        return readFileSync(VITEST_REPORT, "utf8");
+    } catch {
+        return null;
     }
-    console.log(`verify: flaky, failed and then passed when rerun alone: ${flaky.join(", ")}`);
-    reportFlaky(flaky, process.env);
 }
 
-async function main(patterns) {
-    // a plan whose Verify names no Go package (a frontend-only run) skips the Go tests rather than failing every
-    // merge: the engine keeps the Verify line it was submitted with, so a run cannot correct it afterwards
-    const noGo = patterns.length === 0;
-    if (noGo) {
-        console.log("verify: no go package pattern given, Go tests skipped");
+// vitestRun runs vitest with args, its output streamed, and returns whether it passed and the tests its JUnit report
+// names as failed (failedVitestTests).
+function vitestRun(args) {
+    // a report left by an earlier run must not name the failures of this one
+    rmSync(VITEST_REPORT, { force: true });
+    const ok = runStatus("node", args) === 0;
+    return { ok, failed: ok ? [] : failedVitestTests(readVitestReport()) };
+}
+
+// runVitest runs vitest with args. A failed run is judged by the JUnit report: the failed test files are rerun once,
+// and passing alone they are reported as flaky, not as a failure.
+function runVitest(args, report) {
+    const r = vitestRun(args);
+    return r.ok || rerunVitestAlone(r.failed, report, (files) => vitestRun([...VITEST, ...files]), (s) => process.stdout.write(s));
+}
+
+// runOnly runs the named tests alone and reports the ones that fail. A test this tree does not have fails nowhere.
+async function runOnly(names, report) {
+    const { go, files } = splitTests(names);
+    const env = goTestEnv(process.env, process.platform, process.arch);
+    let ok = true;
+    for (const [pkg, tests] of go) {
+        console.log(`verify: go test -run '${runPattern(tests)}' ${pkg}`);
+        const r = await capture("go", ["test", "-count=1", "-run", runPattern(tests), pkg], { env });
+        process.stdout.write(r.output);
+        ok &&= r.ok;
+        report.failed.push(...(r.ok ? [] : (rerunnableTests(r.output) ?? [])).map((n) => `${pkg} ${n}`));
     }
-    const listFile = process.env.ARC_VERIFY_CHANGED;
-    const changed = listFile ? readChangedFile(listFile) : null;
-    if (!changed) {
-        if (!noGo) {
-            await goTest(patterns);
-        }
-        if (typechecked(process.env.ARC_CHECK_PASSED)) {
-            console.log(`verify: the frontend typecheck is left out, the Check that passed ran it (${process.env.ARC_CHECK_PASSED})`);
-        } else {
-            run("node", TSC);
-        }
-        runVitest(VITEST);
-        return;
+    const present = files.filter((f) => existsSync(f));
+    if (present.length > 0) {
+        const r = vitestRun([...VITEST, ...present]);
+        ok &&= r.ok;
+        report.failed.push(...(r.failed ?? []).map(vitestName));
     }
+    return ok;
+}
+
+async function runAll(patterns, report) {
+    const goOk = patterns.length === 0 || (await goTest(patterns, report));
+    let tscOk = true;
+    if (typechecked(process.env.ARC_CHECK_PASSED)) {
+        console.log(`verify: the frontend typecheck is left out, the Check that passed ran it (${process.env.ARC_CHECK_PASSED})`);
+    } else {
+        tscOk = runStatus("node", TSC) === 0;
+        report.unnamed ||= !tscOk;
+    }
+    return runVitest(VITEST, report) && goOk && tscOk;
+}
+
+async function runChanged(patterns, changed, report) {
     const modulePath = readFileSync("go.mod", "utf8").match(/^module\s+(\S+)/m)[1];
-    const goChanged = !noGo && needsGoGraph(changed);
+    const goChanged = patterns.length > 0 && needsGoGraph(changed);
     const graph = goChanged ? goGraph() : [];
     const universe = goChanged ? new Set(goList(patterns)) : new Set();
     const plan = planVerify(changed, graph, universe, modulePath);
     const goArgs = plan.goAll ? patterns : plan.goPkgs;
-    if (goArgs.length === 0 && plan.vitest === "none") {
+    const scans = sourceScans(changed).filter((f) => existsSync(f));
+    if (goArgs.length === 0 && plan.vitest === "none" && scans.length === 0) {
         console.log(`verify: nothing to test for the ${changed.length} changed path(s)`);
+        return true;
+    }
+    const goOk = goArgs.length === 0 || (await goTest(goArgs, report));
+    const related = Array.isArray(plan.vitest) ? plan.vitest : [];
+    let args = null;
+    // vitest related takes source files and runs the tests that import them; a deleted file is in no import
+    // graph, so the tests that imported it are found only by running everything
+    if (plan.vitest === "all" || related.some((p) => !existsSync(p))) {
+        args = VITEST;
+    } else if (related.length > 0) {
+        // a test file given to related is run itself
+        args = ["node_modules/vitest/vitest.mjs", "related", "--run", ...new Set([...related, ...scans])];
+    } else if (scans.length > 0) {
+        args = [...VITEST, ...scans];
+    }
+    return (args == null || runVitest(args, report)) && goOk;
+}
+
+async function main(patterns) {
+    const report = newReport();
+    const onlyFile = process.env.ARC_VERIFY_ONLY;
+    if (onlyFile) {
+        const ok = await runOnly(readChanged(readFileSync(onlyFile, "utf8")), report);
+        // what failed is the answer, whatever else could not be named
+        reportFailed({ ...report, unnamed: false }, process.env);
+        process.exitCode = ok ? 0 : 1;
         return;
     }
-    if (goArgs.length > 0) {
-        await goTest(goArgs);
+    // a plan whose Verify names no Go package (a frontend-only run) skips the Go tests rather than failing every
+    // merge: the engine keeps the Verify line it was submitted with, so a run cannot correct it afterwards
+    if (patterns.length === 0) {
+        console.log("verify: no go package pattern given, Go tests skipped");
     }
-    if (plan.vitest === "all") {
-        runVitest(VITEST);
-    } else if (Array.isArray(plan.vitest)) {
-        // vitest related takes source files and runs the tests that import them; a deleted file is in no import
-        // graph, so the tests that imported it are found only by running everything
-        const present = plan.vitest.filter((p) => existsSync(p));
-        if (present.length < plan.vitest.length) {
-            runVitest(VITEST);
-        } else {
-            runVitest(["node_modules/vitest/vitest.mjs", "related", "--run", ...present]);
-        }
+    const listFile = process.env.ARC_VERIFY_CHANGED;
+    const changed = listFile ? readChangedFile(listFile) : null;
+    const ok = changed ? await runChanged(patterns, changed, report) : await runAll(patterns, report);
+    if (report.flaky.length > 0) {
+        console.log(`verify: flaky, failed and then passed when rerun alone: ${report.flaky.join(", ")}`);
     }
+    if (ok) {
+        reportFlaky(report.flaky, process.env);
+        return;
+    }
+    if (report.failed.length > 0) {
+        // last, where a cut output still shows it: each part's own failures are above, in the order they ran
+        console.log(`verify: failed: ${report.failed.join(", ")}`);
+    }
+    reportFailed(report, process.env);
+    process.exitCode = 1;
 }
 
 // run as a script, not when the test imports it; Windows may differ in the drive letter's case
