@@ -21,6 +21,7 @@ import {
     peerWaitStep,
     peerWantsOlder,
     readAgoLine,
+    shownMachines,
 } from "./peerblock";
 
 const agent = (tabid: string, state: string, extra: Partial<AgentInfo> = {}): AgentInfo =>
@@ -34,6 +35,16 @@ const agent = (tabid: string, state: string, extra: Partial<AgentInfo> = {}): Ag
         state,
         ...extra,
     }) as AgentInfo;
+
+describe("shownMachines", () => {
+    it("leaves out the machines switched off, the rest in their order", () => {
+        expect(shownMachines(["ttqmac", "DESKTOP-A", "nas"], ["DESKTOP-A"])).toEqual(["ttqmac", "nas"]);
+    });
+
+    it("ignores a switched-off machine that is no longer known", () => {
+        expect(shownMachines(["ttqmac"], ["gone"])).toEqual(["ttqmac"]);
+    });
+});
 
 describe("peerBlockList", () => {
     it("lists the awake ones asking, working, idle, the machine's order kept within each", () => {

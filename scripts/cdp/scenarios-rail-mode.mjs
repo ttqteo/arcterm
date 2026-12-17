@@ -15,7 +15,7 @@
 // picked segment, → and ← move the pick along the group, and Escape closes the panel with the focus back on the button, nothing
 // else on Agent (the surface, the agent in focus and its pane) reacting to the key. They put the mode back as they found it.
 // 8 is the panel icon's fold; 9 the panel's Hidden apps part, on two fixture services set into the page's services atom; 10 the
-// Row shows chips and All settings. Review is scenarios-sidebar-review.mjs's.
+// Row shows chips and All settings; 11 the switch of another machine's block. Review is scenarios-sidebar-review.mjs's.
 //
 // verify.mjs pins every scenario to By project and reloads: arrange sets `agent.tree.mode` to By work itself (recording the value
 // it found) and reloads; teardown puts each key back, takes the fixtures out and reloads onto the live roster.
@@ -41,7 +41,19 @@ const LS_KEYS = [
     "agent.tree.folded",
     "apps.hidden",
     "agent.row.fields",
+    "agent.peer.hidden",
 ];
+
+// step 11's other machine, a name the peer port never answers for: its block stays folded, so nothing crosses the tailnet
+const MACHINE = "fx-rm-mac";
+// the machines the panel and the list know, set into the page's atom (null puts back the read at the next reload)
+const setMachines = (h, machines) =>
+    agentPage(
+        h,
+        `const P = await mod("app/view/agents/peerblockstore.ts");
+        globalStore.set(P.peerMachinesAtom, ${q(machines)});
+        return true;`
+    );
 
 // step 9's two held services, which the person hides from the list and shows again from the menu's Hidden apps part: the
 // first with a name too long for the menu, so its row truncates (railmodebutton.tsx). Running, so a Hide takes them out.
@@ -302,7 +314,7 @@ export default function (kit) {
                     for (const k of LS_KEYS) ctx.prev[k] = await h.ev(`localStorage.getItem(${q(k)})`);
                     // verify.mjs pinned By project: this scenario starts on By work, so it sets the mode itself and reloads
                     await h.ev(
-                        `localStorage.setItem("agent.tree.mode", ${q(JSON.stringify("work"))}); localStorage.removeItem("agent.tree.order"); localStorage.removeItem("agent.tree.blockorder"); localStorage.removeItem("agent.unread");`
+                        `localStorage.setItem("agent.tree.mode", ${q(JSON.stringify("work"))}); localStorage.removeItem("agent.tree.order"); localStorage.removeItem("agent.tree.blockorder"); localStorage.removeItem("agent.unread"); localStorage.removeItem("agent.peer.hidden");`
                     );
                     ctx.installed.keys = true;
                     if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
@@ -311,6 +323,8 @@ export default function (kit) {
                     ctx.installed.grouping = true;
                     await setRoster(h, roster(ctx.now));
                     ctx.installed.roster = true;
+                    // the person's own machines would add a part to the panel: none until step 11 brings its own
+                    await setMachines(h, []);
                 } catch (e) {
                     ctx.arrangeError = String(e?.message ?? e);
                 }
@@ -799,6 +813,41 @@ export default function (kit) {
                     c10.eq("Settings' RAM switch reads off too", switch10, "false");
                     c10.eq("a second click turned it back on", on10, "true");
                     rec("10. A Row shows chip turns a field of the agent rows off and on (the panel staying open), the same value Settings → Appearance → Agent sidebar shows; All settings opens Settings on Appearance", c10, { before10, off10, stored10, switch10, on10 });
+
+                    // 11. Other machines: a switch per machine takes its block out of the list at once and puts it back, and the
+                    //     pick is stored; with no machine known the panel has no such part
+                    const SWITCH = `[data-rail-mode-menu] [data-rail-machine="${MACHINE}"]`;
+                    const machine11 = () =>
+                        read(`(() => ({
+                            part: document.querySelector("[data-rail-mode-menu] [data-rail-machines]")?.getAttribute("aria-label") ?? null,
+                            on: document.querySelector(${q(SWITCH)})?.getAttribute("aria-checked") ?? null,
+                            block: document.querySelector('[data-agent-tree] [data-peer-block="${MACHINE}"]') != null,
+                            stored: JSON.parse(localStorage.getItem("agent.peer.hidden") ?? "[]"),
+                            open: ${MENU_OPEN},
+                        }))()`);
+                    await click(h, BUTTON);
+                    await until(MENU_OPEN, 5000);
+                    await polishNap(SETTLE_MS);
+                    const none11 = await machine11();
+                    await setMachines(h, [MACHINE]);
+                    await until(`document.querySelector(${q(SWITCH)}) != null`, 5000);
+                    const before11 = await machine11();
+                    await shot(h, "11-machine-on");
+                    await click(h, SWITCH);
+                    await polishNap(150);
+                    const off11 = await machine11();
+                    await shot(h, "11-machine-off");
+                    await click(h, SWITCH);
+                    await polishNap(150);
+                    const on11 = await machine11();
+                    await key(h, "Escape", "Escape", 27);
+                    await until(`!(${MENU_OPEN})`, 5000);
+                    const c11 = checks();
+                    c11.eq("with no other machine known the panel has no such part", none11.part, null);
+                    c11.eq("a known machine has a switch, on, and its block in the list", [before11.part, before11.on, before11.block], ["Other machines", "true", true]);
+                    c11.eq("switched off, its block is gone, the pick stored and the panel still open", [off11.on, off11.block, off11.stored, off11.open], ["false", false, [MACHINE], true]);
+                    c11.eq("switched on again, its block is back and nothing is stored as hidden", [on11.on, on11.block, on11.stored], ["true", true, []]);
+                    rec("11. Other machines: each known machine has a switch that takes its block out of the Agent list and puts it back, the panel staying open; no part while no machine is known", c11, { none11, before11, off11, on11 });
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));
                 }

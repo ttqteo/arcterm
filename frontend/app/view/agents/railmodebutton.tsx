@@ -8,12 +8,14 @@ import { cn } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { ChevronDown, SquareCheckBig } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { treeFoldedAtom } from "../boards/boardsplitstore";
 import { centerModeAtom } from "./agentcenter";
 import { autoSortAtom } from "./agentgroupstore";
 import type { AgentsViewModel } from "./agents";
 import { ALL_PROJECTS, treeFolder } from "./agentsidebarmodel";
+import { machineShort } from "./peerblock";
+import { loadPeerMachines, peerHiddenAtom, peerMachinesAtom, setPeerHidden } from "./peerblockstore";
 import { projectsAtom } from "./projectsstore";
 import { cancelReview, openReview, reviewSessionAtom } from "./reviewstore";
 import { ROW_FIELD_ROWS } from "./rowfields";
@@ -32,8 +34,8 @@ import { treeModeAtom } from "./treeviewstore";
 // The Sidebar panel is the list's settings in one place, drawn the way the Settings surface draws them (a small head over
 // each part, its segmented pick, its switch): Group by (treeviewstore.ts, the atom Settings → Appearance → Agent list
 // writes, so the two never say different things; the words are treemodes.ts's), Auto sort under it in By work
-// (autoSortAtom, agentgroupstore.ts), Row shows (rowfieldsstore.ts, Settings → Appearance → Agent sidebar's switches), the
-// apps the person hid from the list each with its Show (only while something in the filtered project is hidden, so a Hide is
+// (autoSortAtom, agentgroupstore.ts), Row shows (rowfieldsstore.ts, Settings → Appearance → Agent sidebar's switches), Other
+// machines (a switch for each machine's block at the list's foot, peerblockview.tsx; only while one is known), the apps the person hid from the list each with its Show (only while something in the filtered project is hidden, so a Hide is
 // never a dead end), and Review the sidebar as the panel's one action at its foot (reviewpage.tsx). A pick applies at once and
 // leaves the panel open, as a Settings row does; a click away, Escape or the words close it.
 //
@@ -141,6 +143,14 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
             trigger.current?.focus();
         }
     };
+    const machines = useAtomValue(peerMachinesAtom) ?? [];
+    const hiddenMachines = useAtomValue(peerHiddenAtom);
+    // the list reads the machines when it mounts; with the list folded since launch, the panel is the first to need them
+    useEffect(() => {
+        if (open) {
+            loadPeerMachines();
+        }
+    }, [open]);
     const hiddenApps = useHiddenApps(model);
     const show = (apps: ServiceStatus[]) => {
         apps.forEach((s) => setServiceHidden(s.id, false));
@@ -354,6 +364,30 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
                             ))}
                         </div>
                     </Part>
+                    {machines.length > 0 ? (
+                        <Part label="Other machines" data-rail-machines={String(machines.length)}>
+                            {machines.map((m) => {
+                                const on = !hiddenMachines.includes(m);
+                                return (
+                                    <div
+                                        key={m}
+                                        className="flex items-center gap-2 py-[3px] text-[12.5px] text-secondary"
+                                    >
+                                        <span className="min-w-0 flex-1 truncate" title={m}>
+                                            {machineShort(m)}
+                                        </span>
+                                        <Toggle
+                                            on={on}
+                                            onToggle={() => setPeerHidden(m, on)}
+                                            label={`Show ${m}`}
+                                            title={`${on ? "Hide" : "Show"} ${m}'s agents in the Agent list`}
+                                            data-rail-machine={m}
+                                        />
+                                    </div>
+                                );
+                            })}
+                        </Part>
+                    ) : null}
                     <AnimatePresence initial={false}>
                         {hiddenApps.length > 0 ? (
                             <motion.div key="hidden-apps" {...fold}>
