@@ -305,7 +305,7 @@ Sau parse, lúc submit thật còn có các phép kiểm tra cần trạng thái
 
 Ba đường, cùng một engine. Chi tiết theo dõi run ở [Orchestrator](orchestrator.md).
 
-1. **Từ giao diện.** Nhấn `Ctrl+Shift+R` (hoặc **+ New**), chọn **Orchestrate**, **Start from → A plan file**, dán đường dẫn plan, kiểm tra preview, rồi **Start run** (`Ctrl+Enter`). Không có bước duyệt nào của bạn và không có lead: plan reviewer của engine đọc plan trước, worker đầu tiên chạy khi nó qua.
+1. **Từ giao diện.** Nhấn `Ctrl+Shift+R` (hoặc **+ New**), chọn **Orchestrate**, rồi **A plan file** ở chân thẻ, dán đường dẫn plan, kiểm tra preview, rồi **Start run** (`Ctrl+Enter`). Không có bước duyệt nào của bạn và không có lead: plan reviewer của engine đọc plan trước, worker đầu tiên chạy khi nó qua.
 2. **Từ dòng lệnh**, trong một terminal của project:
 
    ```bash

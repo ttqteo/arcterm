@@ -85,6 +85,7 @@ import {
     type MemVerdict,
 } from "./memorystore";
 import { PathTail } from "./pathtail";
+import { labelOf, projectLabelsAtom, useProjectLabel } from "./projectsstore";
 import { DETAIL_RAIL_WIDTH } from "./setupstyles";
 
 const TABLE_GRID = "grid grid-cols-[148px_minmax(0,1fr)_128px_92px] items-center px-3";
@@ -119,6 +120,7 @@ export function MemoryHeader() {
 // ---- project rail ----
 
 function ProjectRail({ projects, selected }: { projects: MemHygieneProject[]; selected: string }) {
+    const labels = useAtomValue(projectLabelsAtom);
     return (
         <aside
             aria-label="Projects"
@@ -145,7 +147,9 @@ function ProjectRail({ projects, selected }: { projects: MemHygieneProject[]; se
                                     : "bg-transparent hover:bg-surface-hover"
                             )}
                         >
-                            <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-mid">{row.name}</span>
+                            <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-mid">
+                                {labelOf(labels, row.name)}
+                            </span>
                             <span className="flex-none text-[11px] text-muted">No memory yet</span>
                         </button>
                     );
@@ -164,7 +168,7 @@ function ProjectRail({ projects, selected }: { projects: MemHygieneProject[]; se
                                 : "bg-transparent hover:bg-surface-hover"
                         )}
                     >
-                        <span className="text-[13px] font-semibold text-primary">{row.name}</span>
+                        <span className="text-[13px] font-semibold text-primary">{labelOf(labels, row.name)}</span>
                         <span className="mt-0.5">
                             <Meter pct={row.pct} />
                         </span>
@@ -498,6 +502,7 @@ function ProjectPane({
 }) {
     const fade = useFade();
     const result = useAtomValue(memoryCheckResultAtom);
+    const shownName = useProjectLabel(p.project);
     const cards = indexCards(p);
     const split = splitText(p);
     const judged = judgedByText(p);
@@ -513,7 +518,7 @@ function ProjectPane({
         >
             <div className="flex items-center gap-3.5">
                 <div className="flex min-w-0 flex-col gap-[3px]">
-                    <div className="text-[15px] font-semibold text-primary">{p.project}</div>
+                    <div className="text-[15px] font-semibold text-primary">{shownName}</div>
                     <div className="text-[12px] text-muted">
                         {checkLine(p, Date.now())}
                         {judged ? (

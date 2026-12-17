@@ -32,6 +32,13 @@ beside that split button** (builder question 4, the person's answer), shown only
 `RailModeButton` is. The mockup draws it in a header over the list; the placement follows this section, not the mockup:
 there is no new header over the list.
 
+**Moved 2026-12-17:** the person folded Review into the list-mode half, which now opens a Sidebar panel drawn like
+Settings (Group by, Auto sort, Row shows, Hidden apps), with Review sidebar as the button at its foot
+(`railmodebutton.tsx`). The app bar has no Review button. What the button said at rest the panel's trigger says:
+`data-rail-review` is `shown` while the page shows and `waiting`, with a dot, while a review waits behind an opened agent;
+the foot then reads Back to review, and Close review while the page shows. Decision 2 below stands with "the Review
+button" read as that foot button.
+
 ## The page
 
 Groups, top to bottom:

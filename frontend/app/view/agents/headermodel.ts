@@ -1,24 +1,22 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Pure: what the left side of the agent header shows (docs/superpowers/specs/2026-11-16-agent-header-redesign-design.md),
-// rendered by agentheader.tsx. The header's width level, the one run link that replaces the old lead / origin / started-runs
-// arrows, the run menu's sections, and each width level's shorter strings. No React, no Wave runtime.
+// Pure: what the agent header's one row shows and how it gives way to a narrow window
+// (docs/superpowers/specs/2026-12-17-agent-header-compact-design.md, section 3), rendered by agentheader.tsx. The header's
+// width level and the steps it takes as the row runs out of room, the state it reads, the model it names, the one run link
+// that replaces the old lead / origin / started-runs arrows and the run menu's sections. No React, no Wave runtime.
 
+import type { ShownState } from "./bgactivity";
 import { isTerminal } from "./runmodel";
 import type { RunOrigin } from "./runorigin";
 
-// The header's width level, read from its own width: every cluster stays, only its words shorten.
-export type HeaderWidth = "wide" | "narrow" | "tiny";
+// The header's width level, read from its own width: step 1 of the row's width order.
+export type HeaderWidth = "wide" | "narrow";
 
-// below these widths (px) the header is narrow (a 2x2 split's cell) and very narrow
+// below this width (px) the header is narrow (the smallest window's bar with the sidebar open, a 2x2 split's cell)
 export const NARROW_PX = 720;
-export const TINY_PX = 480;
 
 export function headerWidth(px: number): HeaderWidth {
-    if (px > 0 && px < TINY_PX) {
-        return "tiny";
-    }
     if (px > 0 && px < NARROW_PX) {
         return "narrow";
     }
@@ -32,17 +30,6 @@ export function initiativeTitle(agentName: string, effort: { title: string } | u
     return effort == null || effort.title === agentName ? "initiative" : effort.title;
 }
 
-// The share of the header the name keeps before it truncates, and the gap between the clusters.
-export function headerLayout(width: HeaderWidth): { nameMax: string | undefined; clusterGap: number } {
-    if (width === "tiny") {
-        return { nameMax: "34%", clusterGap: 10 };
-    }
-    if (width === "narrow") {
-        return { nameMax: "42%", clusterGap: 10 };
-    }
-    return { nameMax: undefined, clusterGap: 18 };
-}
-
 // The model's family, its first word: "opus 5.5" → "opus". A narrow header shows only that, save for a session
 // Claude's safeguards moved to another model (`moved`): "opus" alone reads the same as the model it left.
 export function modelShown(model: string, width: HeaderWidth, moved = false): string {
@@ -52,38 +39,131 @@ export function modelShown(model: string, width: HeaderWidth, moved = false): st
     return model.trim().split(/\s+/)[0] ?? model;
 }
 
-// The unlinked `/ + initiative` loses its word below the wide level (`/ +`).
-export function unlinkedText(width: HeaderWidth): string {
-    return width === "wide" ? "initiative" : "";
-}
-
-// A linked initiative's title shows until the very narrow level, where its ◇ stands alone (the title in its tooltip).
-export function initiativeTitleShown(width: HeaderWidth): boolean {
-    return width !== "tiny";
-}
-
-// Split, Float and Fullscreen fold into More below the wide level.
+// Split, Float and Fullscreen fold into the ⋯ menu below the wide level, whatever Settings says.
 export function foldsIntoMore(width: HeaderWidth): boolean {
     return width !== "wide";
 }
 
-// Whether the buttons on the header's right keep their words (Chat, Terminal, Ship, Close · 6.3M tok) or stand as their
-// icons alone, the words in their titles. Read from what the header measures, not a fixed width: the words go as soon
-// as the left side no longer fits beside them (it would run under the buttons), and come back once the header is as
-// wide as it was with them on plus what overflowed then (`need`), so it never flips between the two.
-export type HeaderLabels = { shown: boolean; need: number | null };
+// What the row names after its state: the model (its short name when narrow), or the runtime's name while no model is
+// known yet. `moved`: the safeguards moved the session, which keeps its version whole and its shield.
+export function headerMetaText(
+    input: { model: string | undefined; runtime: string; moved?: boolean },
+    width: HeaderWidth
+): { model: string; moved?: true } {
+    const model = input.model?.trim();
+    if (!model) {
+        return { model: input.runtime };
+    }
+    return input.moved === true
+        ? { model: modelShown(model, width, true), moved: true }
+        : { model: modelShown(model, width) };
+}
 
-export function nextHeaderLabels(labels: HeaderLabels, width: number, overflow: number): HeaderLabels {
-    if (width <= 0) {
-        return labels;
+// What the header reads of its own box after a draw: its width, what its row runs past its edge (`rowCut`), what its
+// name has cut (`nameCut`), how far the name sits below its floor (`nameLack`: 0 while it is as wide as the floor, or as
+// the name itself when that is shorter), and the agent and items the draw belongs to (`key`).
+export type HeaderRead = { px: number; rowCut: number; nameCut: number; nameLack: number; key: string };
+
+// the width the name is cut down to before model and context give way (headermodel step 3)
+export const NAME_FLOOR_PX = 120;
+
+/** How far a name of `natural` width, drawn `drawn` wide, is below its floor (NAME_FLOOR_PX, or the name itself when it is
+ *  shorter): the room the row has to give it back for the name to stand at its floor. */
+export function nameLack(natural: number, drawn: number): number {
+    return Math.max(0, Math.min(NAME_FLOOR_PX, natural) - drawn);
+}
+
+// The row's width level, and the steps it took past narrow, in the order it took them. Each step keeps the header width
+// it needs to be undone (the width it was taken at, plus what the row ran past its edge then), so the steps come back in
+// the reverse order and a width between two of them never flips.
+export type HeaderFit = { width: HeaderWidth; needs: number[]; key: string };
+
+// The steps past narrow: 2 the words give way to icons, 3 the name is cut (down to its floor), 4 model and context
+// leave, 5 Verify and servers show as bare marks. State, the asking buttons, the view switch and ⋯ never leave.
+export const HEADER_STEPS = 4;
+
+export type HeaderSteps = { icons: boolean; nameCut: boolean; noMeta: boolean; bare: boolean };
+
+export function headerSteps(fit: HeaderFit): HeaderSteps {
+    const n = fit.needs.length;
+    return { icons: n >= 1, nameCut: n >= 2, noMeta: n >= 3, bare: n >= 4 };
+}
+
+/** The full row, for an agent and its items (`key`): where every read starts for another agent or another set of items,
+ *  since in the bar the width does not change and a step taken for one row would stay for the next. */
+export function freshHeaderFit(key: string, px = 0): HeaderFit {
+    return { width: headerWidth(px), needs: [], key };
+}
+
+/** The fit after a read; `fit` itself when nothing changed, so the header sets no state then (a set that changes
+ *  nothing while a transition waits on the header drew it again without end: React error 185). One step is taken or
+ *  undone per read: the draw after it reads again. */
+export function nextHeaderFit(fit: HeaderFit, r: HeaderRead): HeaderFit {
+    if (r.px <= 0) {
+        return fit;
     }
-    if (labels.shown) {
-        return overflow > 0.5 ? { shown: false, need: width + overflow } : labels;
+    if (r.key !== fit.key) {
+        return freshHeaderFit(r.key, r.px);
     }
-    if (labels.need != null && width >= labels.need + 1) {
-        return { shown: true, need: null };
+    // undo, last step first, the ones the width has room for again, a pixel to spare
+    let needs = fit.needs;
+    while (needs.length > 0 && r.px >= needs[needs.length - 1] + 1) {
+        needs = needs.slice(0, -1);
     }
-    return labels;
+    if (needs === fit.needs) {
+        // the name may be cut only from step 3 on, down to its floor: before it, a cut name is as much overflow as the
+        // row's own, after it only what is missing to the floor is
+        const overflow = r.rowCut + (needs.length >= 2 ? r.nameLack : r.nameCut);
+        if (overflow > 0.5 && needs.length < HEADER_STEPS) {
+            needs = [...needs, r.px + overflow];
+        }
+    }
+    const width = headerWidth(r.px);
+    return width === fit.width && needs === fit.needs ? fit : { width, needs, key: fit.key };
+}
+
+// What the row says of the agent's state: the word, its tone, and what the dot shows. Only the dot has colour; the word
+// is grey, but asking keeps the asking colour and a failed start the error's.
+export type HeaderStateInput = {
+    ended: boolean; // a done task's worker
+    landed: boolean; // that worker's task merged
+    failed: boolean; // its controller refused to start
+    startError: string | undefined;
+    resuming: boolean;
+    asleep: boolean;
+    waitingJudge: boolean;
+    pausedPair: string | null;
+    shown: ShownState;
+    liveText: string; // the live word: asking's label, or the state's
+    asking: boolean; // `liveText` is a question
+};
+export type HeaderState = {
+    text: string;
+    tone: "muted" | "asking" | "error";
+    dot: ShownState | "ended" | "failed";
+    error?: string; // a failed start: why, after the word
+};
+
+export function headerState(i: HeaderStateInput): HeaderState {
+    if (i.ended) {
+        return { text: i.landed ? "landed" : "done", tone: "muted", dot: "ended" };
+    }
+    if (i.failed) {
+        return { text: "failed to start", tone: "error", dot: "failed", error: i.startError };
+    }
+    // a resume still loading reads idle, which says nothing of the load; a sleeping agent says so where it would read idle
+    const idle = i.shown === "idle";
+    const text =
+        i.resuming && idle
+            ? "resuming"
+            : i.waitingJudge && idle
+              ? "waiting on judge"
+              : i.pausedPair != null && idle
+                ? i.pausedPair
+                : i.asleep && idle && !i.asking
+                  ? "asleep"
+                  : i.liveText;
+    return { text, tone: i.asking && text === i.liveText ? "asking" : "muted", dot: i.shown };
 }
 
 export type RunRef = { oid: string; goal?: string; status: string; createdts?: number };

@@ -84,12 +84,13 @@ function dotOf(vm: AgentVM, unread: number): PeekDot {
  *  digit: it is kept as a `folded` header while it holds anything, and left out when empty. A run nested under the agent
  *  that started it and a brainstorm's check session are left out too, keeping their digits. A board lists a row of
  *  its own where the tree has it (its name, no digit), and its bubbles are listed like any other agent. `unread` is each agent's count of finished turns not read
- *  (unreadAgentsAtom). */
+ *  (unreadAgentsAtom). `labels` names a folder's group by the project's display name, as the tree's folder row does. */
 export function peekGroups(
     rows: readonly ProjectTreeRow[],
     byId: ReadonlyMap<string, AgentVM>,
     nameOf: (vm: AgentVM) => string,
-    unread: ReadonlyMap<string, number> = new Map()
+    unread: ReadonlyMap<string, number> = new Map(),
+    labels?: ReadonlyMap<string, string>
 ): PeekGroup[] {
     const groups: PeekGroup[] = [];
     const seen = new Set<string>();
@@ -148,7 +149,7 @@ export function peekGroups(
             const count = r.agents + r.terminals + r.services;
             current = {
                 project: r.project,
-                label: projectLabel(r.project),
+                label: projectLabel(r.project, labels),
                 rows: [],
                 ...(!r.open && count > 0 ? { folded: { count, attn: r.attn } } : {}),
             };

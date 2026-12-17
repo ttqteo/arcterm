@@ -130,7 +130,7 @@ function findRow(hunks: ChangesHunk[], side: CommentSide, line: number): RowPos 
 }
 
 // The end row of lines the rows still show: both ends shown on the side, in one hunk, and the start row's text is
-// the first line the comment quoted. The rail cannot re-find a moved line (it reads no full file), and a number alone
+// the first line the comment quoted. The rail does not re-find a moved line (it reads a file only to open its folds), and a number alone
 // can point at text the agent has since changed.
 function locate(
     hunks: ChangesHunk[],

@@ -66,6 +66,11 @@ export function machineShort(machine: string): string {
     return rest === "" ? machine : rest;
 }
 
+/** The machines whose block the Agent list draws: the known ones less those the person switched off. */
+export function shownMachines(machines: readonly string[], hidden: readonly string[]): string[] {
+    return machines.filter((m) => !hidden.includes(m));
+}
+
 /** A peer agent's name in its row: its task title, else its tab's name, else its id. */
 export function peerAgentName(a: AgentInfo): string {
     return (a.title ?? "").trim() || a.name.trim() || a.tabid.slice(0, 8);

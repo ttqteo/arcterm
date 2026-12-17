@@ -65,25 +65,20 @@ const LABEL = "flex-none pt-px text-[11.5px] text-muted";
 
 /** The toggle line over the message it stands over (`English only on · Easy`), and the rows that go under a message of
  *  yours or a reply, for one item: arrays of rows for chatconversation.tsx to place before and after the item's own. `gap` is
- *  the gap of the column they sit in, which a row takes back to sit where it belongs. */
-export function chatStudyBefore(study: ChatStudyDraw | null, itemKey: string, gap: number): ReactNode[] {
+ *  the gap of the column they sit in, which a row takes back to sit where it belongs. `itemKey` is the item's raw key, which
+ *  the look-ups and the data attributes keep; `name` is its stableKey, which React names the row by, so it is the same
+ *  element across a load in front (a raw key goes to another entry then). */
+export function chatStudyBefore(study: ChatStudyDraw | null, itemKey: string, name: string, gap: number): ReactNode[] {
     const mark = study?.marks.get(itemKey);
     return mark == null
         ? []
-        : [
-              <StudyMark
-                  key={`study-mark:${itemKey}`}
-                  itemKey={itemKey}
-                  label={mark.label}
-                  fresh={mark.fresh}
-                  gap={gap}
-              />,
-          ];
+        : [<StudyMark key={`study-mark:${name}`} itemKey={itemKey} label={mark.label} fresh={mark.fresh} gap={gap} />];
 }
 
 export function chatStudyAfter(
     study: ChatStudyDraw | null,
     itemKey: string,
+    name: string,
     gap: number,
     model?: AgentsViewModel
 ): ReactNode[] {
@@ -94,7 +89,7 @@ export function chatStudyAfter(
     if (you != null) {
         return [
             <StudyYou
-                key={`study-you:${itemKey}`}
+                key={`study-you:${name}`}
                 itemKey={itemKey}
                 draw={you.draw}
                 fresh={you.fresh}

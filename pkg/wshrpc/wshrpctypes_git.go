@@ -25,6 +25,7 @@ type GitCommands interface {
 	GitReviewPatchCommand(ctx context.Context, data CommandGitReviewPatchData) (*CommandGitReviewPatchRtnData, error)
 	GitFetchCommand(ctx context.Context, data CommandGitFetchData) (*CommandGitFetchRtnData, error)
 	GitCommitCommand(ctx context.Context, data CommandGitCommitData) (*CommandGitCommitRtnData, error)
+	GitBranchCountsCommand(ctx context.Context, data CommandGitBranchCountsData) (*CommandGitBranchCountsRtnData, error)
 	GitCommitMessageCommand(ctx context.Context, data CommandGitCommitMessageData) (*CommandGitCommitMessageRtnData, error)
 	GitPullCommand(ctx context.Context, data CommandGitSyncData) (*CommandGitSyncRtnData, error)
 	GitPushCommand(ctx context.Context, data CommandGitSyncData) (*CommandGitSyncRtnData, error)
@@ -42,6 +43,8 @@ type CommandGitHistoryData struct {
 	Author string `json:"author,omitempty"`
 	Grep   string `json:"grep,omitempty"`
 	Path   string `json:"path,omitempty"`
+	// Body asks for each commit's message body beside its subject.
+	Body bool `json:"body,omitempty"`
 }
 
 type CommandGitHistoryRtnData struct {
@@ -262,6 +265,18 @@ type CommandGitCommitData struct {
 type CommandGitCommitRtnData struct {
 	Hash    string              `json:"hash,omitempty"`
 	Failure *gitinfo.GitFailure `json:"failure,omitempty"`
+}
+
+// Ref is the branch's merge base, a full commit id, as a BranchBase read of GitChangesCommand echoes it. Counting a
+// large branch takes up to two minutes: call it with a timeout above that.
+type CommandGitBranchCountsData struct {
+	Cwd string `json:"cwd"`
+	Ref string `json:"ref"`
+}
+
+// Numstat may name a path twice; the later row stands.
+type CommandGitBranchCountsRtnData struct {
+	Numstat string `json:"numstat"`
 }
 
 type CommandGitCommitMessageData struct {

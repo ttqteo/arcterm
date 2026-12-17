@@ -33,6 +33,7 @@ import {
     type QuestionTabs,
 } from "./officedialogmodel";
 import { floorLabel } from "./officelayout";
+import { ProjectName } from "./projectnametext";
 import type { RunInfo } from "./runlineage";
 import { SubLabel } from "./sectionlabel";
 import { ActivityLine, StatusLine } from "./statusline";
@@ -408,7 +409,7 @@ export function RunPlate({ run, lead }: { run: RunInfo; lead?: AgentVM }) {
             <b className="min-w-0 truncate text-[13.5px] font-semibold text-primary">{run.title}</b>
             {run.project ? (
                 <span className="shrink-0 rounded-[4px] bg-surface px-1.5 text-[11.5px] text-secondary">
-                    {run.project}
+                    <ProjectName project={run.project} />
                 </span>
             ) : null}
             <span className="shrink-0 text-[12px] text-muted">{lead ? "lead" : "no lead"}</span>

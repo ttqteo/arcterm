@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { highlightCode, highlightLine, isPlainLang } from "./highlight";
+import { highlightCode, highlightLine, highlightRows, isPlainLang, langOfPath } from "./highlight";
 
 describe("highlightLine", () => {
     it("classifies keyword, ident, punctuation and string", () => {
@@ -90,5 +90,47 @@ describe("highlightCode", () => {
 
     it("falls back to the line pass for a language highlight.js does not know", () => {
         expect(highlightCode("return x", "nosuchlang")).toEqual([highlightLine("return x")]);
+    });
+
+    it("colours only what markdown's grammar names, and leaves a sentence's quotes and numbers as text", () => {
+        const [title, item] = highlightCode("## Sample size\n- Use **150** cases, don't stop at 'ten' (or 10)", "md");
+        expect(title.map((tk) => tk.cls)).toEqual(["text-syntax-function"]);
+        expect(cls(item, "**150**")).toBe("text-syntax-number");
+        expect(item.at(-1)).toEqual({ t: " cases, don't stop at 'ten' (or 10)", cls: "text-syntax-ident" });
+    });
+});
+
+describe("langOfPath", () => {
+    it("takes the extension, a name that stands for one, and nothing from a dotfile", () => {
+        expect(langOfPath("src/a.TS")).toBe("ts");
+        expect(langOfPath("Makefile")).toBe("makefile");
+        expect(langOfPath("src.d/LICENSE")).toBe("");
+        expect(langOfPath(".gitignore")).toBe("");
+    });
+});
+
+describe("highlightRows", () => {
+    const row = (sign: string, text: string) => ({ sign, text });
+
+    it("gives every row its own text, whichever side it is on", () => {
+        const rows = [
+            row("", "a = 1"),
+            row("-", "b = 2"),
+            row("+", "b = 3"),
+            row("+", ""),
+            row("", "c = 4"),
+            row("-", "d"),
+        ];
+        for (const path of ["a.py", "a.txt", "a.nosuch", "LICENSE"]) {
+            const text = highlightRows(rows, path).map((l) => l.map((tk) => tk.t).join(""));
+            expect(text, path).toEqual(["a = 1", "b = 2", "b = 3", " ", "c = 4", "d"]);
+        }
+    });
+
+    it("keeps a comment's colour over its lines on each side", () => {
+        const rows = [row("", "/* one"), row("-", "   old"), row("+", "   new"), row("", "*/")];
+        for (const line of highlightRows(rows, "a.ts")) {
+            expect(line.map((tk) => tk.cls)).toEqual(["text-syntax-comment"]);
+        }
     });
 });

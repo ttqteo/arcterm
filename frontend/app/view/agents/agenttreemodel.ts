@@ -3,8 +3,9 @@
 //
 // Pure view-model logic for the Agent surface's left tree. No React, no Wave runtime imports.
 // Produces group headers, agent rows, each orchestrator run's workers nested under its lead, a brainstorm's
-// builder-check reviewer and judge nested under the brainstorming agent, and each quick run nested under the agent
-// that started it; subagent
+// builder-check reviewer and judge nested under the brainstorming agent, each quick run nested under the agent
+// that started it, and the orchestrator runs a conductor (or a worker of it) started nested under the conductor's row;
+// subagent
 // children are read from per-block atoms in the component (they're ephemeral and keyed by block ORef), so
 // they stay out of this pure helper.
 
@@ -42,6 +43,7 @@ import {
     type Lineage,
     type RunInfo,
 } from "./runlineage";
+import { runComplete } from "./runmodel";
 import { runningBackgroundTasks, type BackgroundTask } from "./transcriptprojection";
 
 export const UNGROUPED_PROJECT = "ungrouped";
@@ -60,7 +62,8 @@ export type AgentTreeRow =
     // a waiter further down a chain of waits (left out at one level); `pair`: it works
     // in an active pair (pkg/agentpair), whose judges have no row of their own: its row draws the ⚖ line for them;
     // `bubbleOf`: the board it is a bubble of (agentsidebarmodel.ts markBubbles), drawn ` › <board>` beside its name;
-    // `where`: flatlist.ts's, the No grouping list's line naming the project and that board
+    // `where`: flatlist.ts's, the No grouping list's line naming the project and that board; `conductor`: a conductor's
+    // fold of the orchestrator runs nested under its row (ConductorFold), left out on any other agent
     | {
           kind: "parent";
           agent: AgentVM;
@@ -69,6 +72,7 @@ export type AgentTreeRow =
           depth?: number;
           waitsFor?: string;
           checks?: ChecksFold;
+          conductor?: ConductorFold;
           pair?: TreePair;
           bubbleOf?: { project: string; boardId: string; name: string };
           where?: RowWhere;
@@ -83,10 +87,21 @@ export type AgentTreeRow =
           state: BuilderCheckRecord["state"];
           depth?: number;
       }
-    // an orchestrator lead; `live` counts its workers that are not done
-    | { kind: "lead"; agent: AgentVM; project: string; run: RunInfo; open: boolean; live: number; where?: RowWhere }
+    // an orchestrator lead; `live` counts its workers that are not done. Every row of a run (this one, `run`, `worker`,
+    // `stage`, `final`, `done` and `queued`) may carry `depth`: the row's own level, set only while the run nests under
+    // a conductor's row (ConductorFold) and left out at the top level, where the row's fixed level holds
+    | {
+          kind: "lead";
+          agent: AgentVM;
+          project: string;
+          run: RunInfo;
+          open: boolean;
+          live: number;
+          where?: RowWhere;
+          depth?: number;
+      }
     // a run whose workers are in the roster but whose lead is not: a plan-path run before its first lead
-    | { kind: "run"; project: string; run: RunInfo; open: boolean; live: number }
+    | { kind: "run"; project: string; run: RunInfo; open: boolean; live: number; depth?: number }
     // a task's worker; a done task whose session is gone has no agent. `extras` counts the task's other tabs (its
     // reviewer, an earlier attempt), listed as `nested` rows beneath it while `extrasOpen`. `gate` is a done lane
     // tip's merge gate line (mergeGateLine) while it waits to merge
@@ -100,6 +115,7 @@ export type AgentTreeRow =
           nested?: boolean;
           extras?: number;
           extrasOpen?: boolean;
+          depth?: number;
       }
     // a session the engine started to judge the whole run: its plan reviewer, its final verifier. `outcome` is its
     // verdict once it has one; `lens` is a current-round plan reviewer's
@@ -111,12 +127,22 @@ export type AgentTreeRow =
           stageRole: string;
           outcome?: StageOutcome;
           lens?: string;
+          depth?: number;
       }
     // the run's final stage, one per run: `agent` is the current round's verifier session while it is in the roster
-    | { kind: "final"; project: string; run: RunInfo; agent?: AgentVM }
+    | { kind: "final"; project: string; run: RunInfo; agent?: AgentVM; depth?: number }
     // the fold of what finished: `count` done tasks and `stages` stages with a verdict, the passed final stage included
-    | { kind: "done"; project: string; run: RunInfo; count: number; stages: number; failed: number; open: boolean }
-    | { kind: "queued"; project: string; run: RunInfo; count: number; open: boolean };
+    | {
+          kind: "done";
+          project: string;
+          run: RunInfo;
+          count: number;
+          stages: number;
+          failed: number;
+          open: boolean;
+          depth?: number;
+      }
+    | { kind: "queued"; project: string; run: RunInfo; count: number; open: boolean; depth?: number };
 
 /** Pure: how many tree levels in an agent's row sits: a row that says so (`depth`: a nested run, a waiter down a chain),
  *  else a nested row is one level in, the rest are at the top. */
@@ -164,6 +190,19 @@ export interface ChecksFold {
     states: BuilderCheckRecord["state"][];
     open: boolean;
     key: string;
+}
+
+// A conductor's fold of the orchestrator runs nested under its row (the agent bound to an initiative, whose runs and
+// its workers' runs carry RunInfo.conductorEffort). Its runs chip toggles `open`.
+export interface ConductorFold {
+    // the runs nested under it, folded or not
+    runs: number;
+    // !folds.collapsed.has(<conductor tab id>)
+    open: boolean;
+    // what waits on you inside those runs: their workers that need you and their leads asking
+    attn: number;
+    // a run under it is not complete (runmodel.ts runComplete)
+    live: boolean;
 }
 
 /** Pure: the identity of a set of check and judge sessions, which a fold of them is kept against. */
@@ -428,25 +467,31 @@ export function runningAgents(run: RunInfo, workers: Map<string, AgentVM[]>, sta
     return runningOf(runState(run, workers, stages), workers);
 }
 
+// `depth` is the head row's level, set while the run nests under a conductor's row: the head sits at it, its worker,
+// stage, final, done and queued rows one level further and a task's extra tab one further still. With none every row
+// leaves `depth` out and keeps the fixed level it draws at the top.
 function runRows(
     item: Extract<TopItem, { kind: "lead" | "run" }>,
     workers: Map<string, AgentVM[]>,
     stages: StageAgent[],
     folds: TreeFolds,
-    focusId: string | undefined
+    focusId: string | undefined,
+    depth?: number
 ): { rows: AgentTreeRow[]; members: number; attn: number; running: number } {
     const { run, project } = item;
     const state = runState(run, workers, stages);
     const { live, done, queued, final, verifier, finalRunning, finalPassed, judging, finished } = state;
     const open = !folds.collapsed.has(run.runId);
+    // the `depth` of a row `more` levels under the head, or nothing at the top level
+    const at = (more: number): { depth?: number } => (depth != null ? { depth: depth + more } : {});
     const finalRow: AgentTreeRow | undefined = final.visible
-        ? { kind: "final", project, run, agent: verifier }
+        ? { kind: "final", project, run, agent: verifier, ...at(1) }
         : undefined;
     const busy = live.length + judging.length + (finalRunning ? 1 : 0);
     const head: AgentTreeRow =
         item.kind === "lead"
-            ? { kind: "lead", agent: item.agent, project, run, open, live: busy }
-            : { kind: "run", project, run, open, live: busy };
+            ? { kind: "lead", agent: item.agent, project, run, open, live: busy, ...at(0) }
+            : { kind: "run", project, run, open, live: busy, ...at(0) };
     const rows: AgentTreeRow[] = [head];
     // a task's row is its worker's; its reviewer and any tab an earlier attempt left fold beneath it, opening on
     // their own when one of them asks
@@ -456,15 +501,25 @@ function runRows(
             extras.length > 0 &&
             (folds.extrasOpen.has(taskFoldKey(run.runId, task.id)) || extras.some((a) => a.state === "asking"));
         const gate = mergeGateLine(run, task.id);
-        rows.push({ kind: "worker", agent: primary, project, run, task, gate, extras: extras.length, extrasOpen });
+        rows.push({
+            kind: "worker",
+            agent: primary,
+            project,
+            run,
+            task,
+            gate,
+            extras: extras.length,
+            extrasOpen,
+            ...at(1),
+        });
         if (extrasOpen) {
             for (const agent of extras) {
-                rows.push({ kind: "worker", agent, project, run, task, nested: true });
+                rows.push({ kind: "worker", agent, project, run, task, nested: true, ...at(2) });
             }
         }
     };
     const pushStage = ({ agent, stageRole, outcome, lens }: JudgedStage) =>
-        rows.push({ kind: "stage", agent, project, run, stageRole, outcome, lens });
+        rows.push({ kind: "stage", agent, project, run, stageRole, outcome, lens, ...at(1) });
     if (open) {
         // oldest first: what finished, what is running, what is still to come
         if (done.length > 0 || finished.length > 0 || finalPassed) {
@@ -482,7 +537,16 @@ function runRows(
                     s.stageRole === "plan-reviewer" &&
                     planReviewerOf(run.dag?.planreview, s.agent.runId) != null
             ).length;
-            rows.push({ kind: "done", project, run, count: done.length, stages: stageCount, failed, open: doneOpen });
+            rows.push({
+                kind: "done",
+                project,
+                run,
+                count: done.length,
+                stages: stageCount,
+                failed,
+                open: doneOpen,
+                ...at(1),
+            });
             if (doneOpen) {
                 finished.filter((s) => s.stageRole === "plan-reviewer").forEach(pushStage);
                 done.forEach(pushTask);
@@ -501,7 +565,7 @@ function runRows(
         }
         if (queued.length > 0) {
             const queuedOpen = folds.queuedOpen.has(run.runId);
-            rows.push({ kind: "queued", project, run, count: queued.length, open: queuedOpen });
+            rows.push({ kind: "queued", project, run, count: queued.length, open: queuedOpen, ...at(1) });
             if (queuedOpen) {
                 queued.forEach(pushTask);
             }
@@ -601,7 +665,18 @@ const NO_WAITS: ReadonlyMap<string, string> = new Map();
  *  level in (`depth`), after the agent's check rows and before the agents waiting on it; a run its agent started nests
  *  one level further, with no limit. Both must have a plain row of their own (no run role, no brainstorm check, not a
  *  pair's judge or a hidden resting one); an origin gone from the roster, or a chain of origins that loops, leaves the
- *  run's agent a top-level row. A nested run sits in its origin's folder, whatever its own project, and counts there. */
+ *  run's agent a top-level row. A nested run sits in its origin's folder, whatever its own project, and counts there.
+ *
+ *  A conductor is an agent with `conductor` and `effortId` that has a plain row of its own and is the first such agent
+ *  (in `order`) for its initiative. Its row carries `conductor` (ConductorFold), and the orchestrator runs that name its
+ *  initiative as their `conductorEffort` (its own runs and its workers', stamped at creation) are not top-level items:
+ *  their rows follow its check rows, before the agents it started and the ones waiting on it, one level deeper than its
+ *  row wherever that row is drawn (under the agent that started it, under the one it waits on, or at the top): the
+ *  runs not complete first, then the complete ones, each in `order`. Each run's head is at that depth (`depth`), its
+ *  worker, stage, final, done and queued rows one further, a task's extra tab one further still. A nested run sits in
+ *  its conductor's folder, whatever its own project, and counts there folded or not; folded (`conductor.open` false)
+ *  it has no rows. A run whose conductor has no such row on the roster (a closed tab, a second tab for the same
+ *  initiative) stays a top-level row, as does one with no `conductorEffort`. */
 export function buildAgentTree(
     agents: AgentVM[],
     order: string[],
@@ -718,6 +793,18 @@ export function buildAgentTree(
         }
     }
 
+    // the agents that hold the orchestrator runs their initiative's conductor (or a worker of it) started, by the
+    // initiative's bare oid: the first agent in the tree's order that is bound to it as a conductor and has a plain row
+    // (the runs go where its row is drawn, so with none they stay top-level rows)
+    const conductorOf = new Map<string, AgentVM>();
+    for (const a of sorted) {
+        if (a.conductor && a.effortId && ownRow(a) && !conductorOf.has(a.effortId)) {
+            conductorOf.set(a.effortId, a);
+        }
+    }
+    type RunItem = Extract<TopItem, { kind: "lead" | "run" }>;
+    const conductorRuns = new Map<string, RunItem[]>(); // by the conductor's id, in the tree's order
+
     type Nested = { agent: AgentVM; stageRole: string; state: BuilderCheckRecord["state"] };
     const checks = new Map<string, Nested[]>(); // by the brainstorming agent's id
     // the agents whose checks a run they started has left behind: nothing of them shows or counts (checksSuperseded)
@@ -734,12 +821,27 @@ export function buildAgentTree(
         }
         items.push(item);
     };
+    // an orchestrator run is a top-level item, unless a conductor holds it: then it is laid out under that conductor's
+    // row (conductorRuns), not in a folder of its own
+    const pushRun = (item: RunItem) => {
+        const conductor = item.run.conductorEffort ? conductorOf.get(item.run.conductorEffort) : undefined;
+        if (conductor == null) {
+            push(item);
+            return;
+        }
+        conductorRuns.set(conductor.id, [...(conductorRuns.get(conductor.id) ?? []), item]);
+    };
     const placedRuns = new Set<string>();
     for (const a of sorted) {
         const role = lineage.roles[a.id];
         if (role?.kind === "lead" && leads.get(role.runId) === a) {
             placedRuns.add(role.runId);
-            push({ kind: "lead", agent: a, project: projectOf(a) || UNGROUPED_PROJECT, run: lineage.runs[role.runId] });
+            pushRun({
+                kind: "lead",
+                agent: a,
+                project: projectOf(a) || UNGROUPED_PROJECT,
+                run: lineage.runs[role.runId],
+            });
         } else if (role?.kind === "lead" && staleLead(lineage.runs[role.runId], leads.get(role.runId), a)) {
             // the tab a relaunch left behind: its run's row already holds the lead that replaced it
             continue;
@@ -749,7 +851,7 @@ export function buildAgentTree(
             }
             placedRuns.add(role.leadRunId);
             const run = lineage.runs[role.leadRunId];
-            push({ kind: "run", project: run.project || UNGROUPED_PROJECT, run });
+            pushRun({ kind: "run", project: run.project || UNGROUPED_PROJECT, run });
         } else if (pairedJudges.has(a.id) || hidden.has(a.id)) {
             // a pair's judge is the line on its working agent's row, a resting one's is out of the tree till it wakes
             continue;
@@ -825,6 +927,47 @@ export function buildAgentTree(
             const pair = pairOfWorker.get(id);
             return pair != null ? { pair } : {};
         };
+        // a run's rows count in this folder: its workers, stages and verifier that are agents, and its lead
+        const tallyRun = (item: RunItem, r: ReturnType<typeof runRows>) => {
+            count += r.members + (item.kind === "lead" ? 1 : 0);
+            attn += r.attn + (item.kind === "lead" && item.agent.state === "asking" ? 1 : 0);
+            running += r.running + (item.kind === "lead" && item.agent.state === "working" ? 1 : 0);
+        };
+        // a conductor's side of its row, wherever the row is drawn (`depth` is the row's own level): its fold of the
+        // runs nested under it, and their rows, one level deeper, the runs not complete first. The rows are the ones a
+        // top-level run draws, in this folder whatever the run's own project, and none while the fold is shut; each
+        // run counts here either way. An agent that is no conductor in the tree has neither
+        const conductorBlock = (
+            agent: AgentVM,
+            depth: number
+        ): { on: { conductor?: ConductorFold }; rows: AgentTreeRow[] } => {
+            if (!agent.effortId || conductorOf.get(agent.effortId) !== agent) {
+                return { on: {}, rows: [] };
+            }
+            const held = conductorRuns.get(agent.id) ?? [];
+            const ordered = [...held.filter((i) => !runComplete(i.run)), ...held.filter((i) => runComplete(i.run))];
+            const open = !folds.collapsed.has(agent.id);
+            const rows: AgentTreeRow[] = [];
+            let waiting = 0;
+            for (const nested of ordered) {
+                const item: RunItem = { ...nested, project: g.project };
+                const r = runRows(
+                    item,
+                    workers.get(item.run.runId) ?? new Map(),
+                    stages.get(item.run.runId) ?? [],
+                    folds,
+                    focusId,
+                    depth + 1
+                );
+                tallyRun(item, r);
+                waiting += r.attn + (item.kind === "lead" && item.agent.state === "asking" ? 1 : 0);
+                if (open) {
+                    rows.push(...r.rows);
+                }
+            }
+            const live = ordered.some((i) => !runComplete(i.run));
+            return { on: { conductor: { runs: ordered.length, open, attn: waiting, live } }, rows };
+        };
         // the runs an agent's session started, under its row at `depth`, each followed by the runs its own agent
         // started; each counts in this folder with its checks and its pair's judges
         const pushStarted = (originId: string, depth: number) => {
@@ -832,6 +975,7 @@ export function buildAgentTree(
                 tally([agent, ...checksOf(agent.id), ...judgesOf(agent.id)]);
                 const target = waits.get(agent.id);
                 const waitsFor = target != null ? byId.get(target)?.name : undefined;
+                const cond = conductorBlock(agent, depth);
                 body.push(
                     ...withChecks({
                         kind: "parent",
@@ -840,8 +984,10 @@ export function buildAgentTree(
                         nested: true,
                         depth,
                         ...(waitsFor != null ? { waitsFor } : {}),
+                        ...cond.on,
                         ...pairOn(agent.id),
-                    })
+                    }),
+                    ...cond.rows
                 );
                 pushStarted(agent.id, depth + 1);
             }
@@ -850,6 +996,7 @@ export function buildAgentTree(
         // waiting on it in turn, one level further per link of the chain
         const pushWaiters = (targetId: string, depth: number) => {
             for (const agent of waiters.get(targetId) ?? []) {
+                const cond = conductorBlock(agent, depth);
                 body.push(
                     ...withChecks({
                         kind: "parent",
@@ -857,8 +1004,10 @@ export function buildAgentTree(
                         project: g.project,
                         nested: true,
                         ...(depth > 1 ? { depth } : {}),
+                        ...cond.on,
                         ...pairOn(agent.id),
-                    })
+                    }),
+                    ...cond.rows
                 );
                 pushStarted(agent.id, depth + 1);
                 pushWaiters(agent.id, depth + 1);
@@ -872,8 +1021,15 @@ export function buildAgentTree(
                 }
                 const target = waits.get(item.agent.id);
                 const waitsFor = target != null ? byId.get(target)?.name : undefined;
+                const cond = conductorBlock(item.agent, 0);
                 body.push(
-                    ...withChecks({ ...item, ...(waitsFor != null ? { waitsFor } : {}), ...pairOn(item.agent.id) })
+                    ...withChecks({
+                        ...item,
+                        ...(waitsFor != null ? { waitsFor } : {}),
+                        ...cond.on,
+                        ...pairOn(item.agent.id),
+                    }),
+                    ...cond.rows
                 );
                 pushStarted(item.agent.id, 1);
                 pushWaiters(item.agent.id, 1);
@@ -887,9 +1043,7 @@ export function buildAgentTree(
                 focusId
             );
             body.push(...r.rows);
-            count += r.members + (item.kind === "lead" ? 1 : 0);
-            attn += r.attn + (item.kind === "lead" && item.agent.state === "asking" ? 1 : 0);
-            running += r.running + (item.kind === "lead" && item.agent.state === "working" ? 1 : 0);
+            tallyRun(item, r);
         }
         rows.push({ kind: "group", project: g.project, count, attn, running }, ...body);
     }

@@ -20,6 +20,7 @@ import {
     railCommitFilesAtom,
     railCommitSelectionAtom,
     toggleRailCommit,
+    warmRailCommitFiles,
     type RailCommitSelection,
 } from "./railcommitselect";
 
@@ -119,6 +120,28 @@ describe("selection atom", () => {
         clearRailCommit("a1");
         expect(stored("a1")).toBeUndefined();
         expect(stored("a2")).toEqual(sel());
+    });
+});
+
+describe("warmRailCommitFiles", () => {
+    it("asks for what the click will ask, once per commit, and draws nothing", async () => {
+        rpc.GitChangesCommand.mockResolvedValue(changes("", ""));
+        warmRailCommitFiles("/warm", { hash: "c1", parents: ["p1", "p2"] });
+        warmRailCommitFiles("/warm", { hash: "c1", parents: ["p1", "p2"] });
+        expect(rpc.GitChangesCommand).toHaveBeenCalledTimes(1);
+        expect(files()).toBeUndefined();
+        await loadRailCommitFiles("a1", "/warm", sel());
+        const [warm, click] = rpc.GitChangesCommand.mock.calls;
+        expect(click).toEqual(warm);
+    });
+
+    it("asks again after a failed read", async () => {
+        rpc.GitChangesCommand.mockRejectedValueOnce(new Error("busy")).mockResolvedValue(changes("", ""));
+        warmRailCommitFiles("/warm", { hash: "c2", parents: ["c1"] });
+        await vi.waitFor(() => {
+            warmRailCommitFiles("/warm", { hash: "c2", parents: ["c1"] });
+            expect(rpc.GitChangesCommand).toHaveBeenCalledTimes(2);
+        });
     });
 });
 

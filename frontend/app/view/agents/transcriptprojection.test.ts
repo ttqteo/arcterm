@@ -2229,7 +2229,12 @@ describe("projectTranscript: a message from another agent", () => {
     it("draws another session's message as a message from it", () => {
         const entries = projectTranscript([peer({ from: "s9", name: "lead", body: "rebase onto main first" })]);
         expect(entries).toEqual([
-            { kind: "notification", summary: "Message from lead", result: "rebase onto main first" },
+            {
+                kind: "notification",
+                summary: "Message from lead",
+                result: "rebase onto main first",
+                peer: { dir: "in", name: "lead" },
+            },
         ]);
     });
 
@@ -2238,8 +2243,89 @@ describe("projectTranscript: a message from another agent", () => {
             { kind: "notification", summary: "A subagent reported back", result: "hello" },
         ]);
         expect(projectTranscript([peer({ from: "s9" })])).toEqual([
-            { kind: "notification", summary: "Message from another agent", result: "hello" },
+            { kind: "notification", summary: "Message from another agent", result: "hello", peer: { dir: "in" } },
         ]);
+    });
+
+    // a message that reaches an idle session starts its turn: Claude Code writes it as a meta user record, with the
+    // same origin the queued attachment carries
+    it("draws a message that woke the idle session, and drops the idle notice beside it", () => {
+        const entries = projectTranscript([
+            JSON.stringify({
+                type: "user",
+                isMeta: true,
+                message: { content: '[Cross-session idle notice] "Mục 12.23" is idle now' },
+            }),
+            JSON.stringify({
+                type: "user",
+                isMeta: true,
+                origin: { kind: "peer", from: "uds:x", name: "Mục 12.23", body: "pong" },
+                message: {
+                    content:
+                        'Another Claude session sent a message:\n<cross-session-message from="uds:x">\npong\n</cross-session-message>\n\nThis came from…',
+                },
+            }),
+        ]);
+        expect(entries).toEqual([
+            {
+                kind: "notification",
+                summary: "Message from Mục 12.23",
+                result: "pong",
+                peer: { dir: "in", name: "Mục 12.23" },
+            },
+        ]);
+    });
+});
+
+// SendMessage is a message this agent wrote to another one: it is drawn with its text, as the other side of a talk, not
+// folded into the turn's steps
+describe("projectTranscript: a message to another agent", () => {
+    const send = (id: string, input: Record<string, unknown>) =>
+        JSON.stringify({
+            type: "assistant",
+            message: { content: [{ type: "tool_use", id, name: "SendMessage", input }] },
+        });
+    const result = (id: string, is_error = false) =>
+        JSON.stringify({
+            type: "user",
+            message: {
+                content: [
+                    { type: "tool_result", tool_use_id: id, is_error, content: is_error ? "no such agent" : "{}" },
+                ],
+            },
+        });
+
+    it("draws the message with the name it went to, without its [ref]", () => {
+        const entries = projectTranscript([
+            send("t1", { to: "Mục 12.23 [60266c]", message: "ping", summary: "x" }),
+            result("t1"),
+        ]);
+        expect(entries).toEqual([
+            {
+                kind: "notification",
+                summary: "Message to Mục 12.23",
+                result: "ping",
+                peer: { dir: "out", name: "Mục 12.23" },
+            },
+        ]);
+    });
+
+    it("marks a message that was not sent", () => {
+        const entries = projectTranscript([send("t1", { to: "lead", message: "ping" }), result("t1", true)]);
+        expect(entries).toEqual([
+            {
+                kind: "notification",
+                summary: "Message to lead",
+                result: "ping",
+                peer: { dir: "out", name: "lead", failed: true },
+            },
+        ]);
+    });
+
+    it("keeps a call that sends no text (an idle subscription) as a step", () => {
+        const entries = projectTranscript([send("t1", { to: "lead", notify_when_idle: true }), result("t1")]);
+        expect(entries).toHaveLength(1);
+        expect(entries[0].kind).toBe("action");
     });
 });
 

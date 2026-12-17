@@ -470,10 +470,8 @@ const AGENT_MESSAGE_WRAP = /^\s*<agent-message\b[^>]*>\s*([^]*?)\s*(?:<\/agent-m
 /** A message another agent sent this session, queued the way yours is: a subagent's hand-back report (origin.handback,
  *  its report in handbackReportText) or another session's message, wrapped in <agent-message>. It is the agent's, so it
  *  is drawn as a report row, never as your bubble. null for a message of yours. */
-function agentMessage(queued: any): Extract<AgentEntry, { kind: "notification" }> | null {
-    const origin = queued?.origin;
-    const prompt = typeof queued?.prompt === "string" ? queued.prompt : "";
-    const wrapped = AGENT_MESSAGE_WRAP.exec(prompt);
+function agentMessage(origin: any, prompt: unknown): Extract<AgentEntry, { kind: "notification" }> | null {
+    const wrapped = AGENT_MESSAGE_WRAP.exec(typeof prompt === "string" ? prompt : "");
     if (origin?.kind !== "peer" && wrapped == null) {
         return null;
     }
@@ -482,7 +480,31 @@ function agentMessage(queued: any): Extract<AgentEntry, { kind: "notification" }
     const own = handback ? origin?.handbackReportText : origin?.body;
     const text = (typeof own === "string" && own.trim() !== "" ? own : (wrapped?.[1] ?? "")).trim();
     const summary = handback ? `${name ?? "A subagent"} reported back` : `Message from ${name ?? "another agent"}`;
-    return { kind: "notification", summary, ...(text !== "" ? { result: text } : {}) };
+    return {
+        kind: "notification",
+        summary,
+        ...(text !== "" ? { result: text } : {}),
+        // a hand-back is a subagent's report, drawn as one; any other is a session talking to this one
+        ...(handback ? {} : { peer: { dir: "in" as const, ...(name != null ? { name } : {}) } }),
+    };
+}
+
+const SEND_MESSAGE_TOOL = "SendMessage";
+
+/** A SendMessage call that carries text: the message this agent wrote to another one, to the name it used without the
+ *  " [ref]" a listing adds. null for a call with no text (an idle subscription), which stays a step. */
+function sentMessage(input: any): Extract<AgentEntry, { kind: "notification" }> | null {
+    const text = typeof input?.message === "string" ? input.message.trim() : "";
+    if (text === "") {
+        return null;
+    }
+    const to = typeof input?.to === "string" ? input.to.replace(/\s*\[[0-9a-f]+\]\s*$/i, "").trim() : "";
+    return {
+        kind: "notification",
+        summary: `Message to ${to !== "" ? to : "another agent"}`,
+        result: text,
+        peer: { dir: "out", ...(to !== "" ? { name: to } : {}) },
+    };
 }
 
 /** Pure: project transcript JSONL lines into ordered previous-info entries.
@@ -492,6 +514,8 @@ function agentMessage(queued: any): Extract<AgentEntry, { kind: "notification" }
 export function projectTranscript(lines: string[]): AgentEntry[] {
     const entries: AgentEntry[] = [];
     const actionById = new Map<string, ActionEntry>();
+    // the messages SendMessage calls wrote, by tool-use id, which their result marks when the send was refused
+    const sentById = new Map<string, Extract<AgentEntry, { kind: "notification" }>>();
     const recs: any[] = [];
     for (const line of lines) {
         try {
@@ -514,7 +538,7 @@ export function projectTranscript(lines: string[]): AgentEntry[] {
             if (queued?.type !== "queued_command" || queued.commandMode !== "prompt") {
                 continue;
             }
-            const fromAgent = agentMessage(queued);
+            const fromAgent = agentMessage(queued.origin, queued.prompt);
             if (fromAgent != null) {
                 entries.push(fromAgent);
                 continue;
@@ -548,6 +572,16 @@ export function projectTranscript(lines: string[]): AgentEntry[] {
                 if (block?.type === "tool_use" && typeof block.name === "string") {
                     // no action is made for it, so its tool_result below finds none and is dropped too
                     if (block.name === HANDBACK_TOOL) {
+                        continue;
+                    }
+                    // a message to another agent is drawn with its text in place of a step; its result only says
+                    // whether it went
+                    const sent = block.name === SEND_MESSAGE_TOOL ? sentMessage(block.input) : null;
+                    if (sent != null) {
+                        entries.push(sent);
+                        if (typeof block.id === "string") {
+                            sentById.set(block.id, sent);
+                        }
                         continue;
                     }
                     // a Skill call is the agent's own step, drawn as a skill action: Claude Code writes caller "direct" on
@@ -610,6 +644,12 @@ export function projectTranscript(lines: string[]): AgentEntry[] {
         }
         if (rec.type === "user") {
             if (rec.isMeta === true) {
+                // a message from another session that reached this one idle: written as a meta record, with the
+                // origin a queued one carries. Any other meta record (the idle notice among them) is for the model
+                const fromAgent = rec.origin?.kind === "peer" ? agentMessage(rec.origin, null) : null;
+                if (fromAgent != null) {
+                    entries.push(fromAgent);
+                }
                 continue;
             }
             if (rec.isCompactSummary === true) {
@@ -685,6 +725,10 @@ export function projectTranscript(lines: string[]): AgentEntry[] {
                 }
                 if (block?.type !== "tool_result" || typeof block.tool_use_id !== "string") {
                     continue;
+                }
+                const sent = sentById.get(block.tool_use_id);
+                if (sent?.peer != null && block.is_error === true) {
+                    sent.peer.failed = true;
                 }
                 const action = actionById.get(block.tool_use_id);
                 if (action == null) {

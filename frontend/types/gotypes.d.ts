@@ -2265,6 +2265,13 @@ declare global {
         blockid: string;
     };
 
+    // wshrpc.CommandGetClaudeSettingsRtnData
+    type CommandGetClaudeSettingsRtnData = {
+        model?: string;
+        effortlevel?: string;
+        modelefforts?: {[key: string]: string};
+    };
+
     // wshrpc.CommandGetConsumersRtnData
     type CommandGetConsumersRtnData = {
         totalbytes: number;
@@ -2571,6 +2578,17 @@ declare global {
         untracked?: boolean;
     };
 
+    // wshrpc.CommandGitBranchCountsData
+    type CommandGitBranchCountsData = {
+        cwd: string;
+        ref: string;
+    };
+
+    // wshrpc.CommandGitBranchCountsRtnData
+    type CommandGitBranchCountsRtnData = {
+        numstat: string;
+    };
+
     // wshrpc.CommandGitChangesData
     type CommandGitChangesData = {
         cwd: string;
@@ -2578,6 +2596,7 @@ declare global {
         sessionstartts?: number;
         branchbase?: boolean;
         baseonly?: boolean;
+        listonly?: boolean;
         end?: string;
         countsonly?: boolean;
     };
@@ -2731,6 +2750,7 @@ declare global {
         author?: string;
         grep?: string;
         path?: string;
+        body?: boolean;
     };
 
     // wshrpc.CommandGitHistoryRtnData
@@ -3972,25 +3992,6 @@ declare global {
         filename: string;
         data64: string;
         keep?: boolean;
-    };
-
-    // wshrpc.CommandZedFindRtnData
-    type CommandZedFindRtnData = {
-        bin: string;
-    };
-
-    // wshrpc.CommandZedOpenData
-    type CommandZedOpenData = {
-        kind: string;
-        folder?: string;
-        path?: string;
-        line?: number;
-    };
-
-    // wshrpc.CommandZedOpenRtnData
-    type CommandZedOpenRtnData = {
-        notrepo?: boolean;
-        refused?: boolean;
     };
 
     // wconfig.ConfigError
@@ -5401,6 +5402,7 @@ declare global {
         ts: number;
         authorts?: number;
         subject: string;
+        body?: string;
         refs?: string[];
     };
 
@@ -6394,6 +6396,7 @@ declare global {
         originnotify?: boolean;
         originnotifiedts?: number;
         effortref?: RunEffortRef;
+        conductoreffort?: string;
         dagoref?: string;
         sessionid?: string;
         leadsessionids?: string[];

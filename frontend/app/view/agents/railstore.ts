@@ -57,7 +57,8 @@ export interface RailGitState {
 export interface BranchDiff {
     base: string; // the default branch it is measured against, e.g. "main"
     ref: string; // the merge base the changes are measured from
-    // null until the Branch view is chosen: the rail reads only the base while it shows the session's list
+    // null until the Branch view is chosen: the rail reads only the base while it shows the session's list. Listed
+    // without line counts, which take far longer on a large branch: railbranchcounts.ts reads those
     changes: GitChanges | null;
 }
 
@@ -212,6 +213,9 @@ export function rereadsOnState(prev: AgentState | undefined, next: AgentState): 
     return prev === "working" && next !== "working";
 }
 
+// above the server's 30 s for a branch's list: a large branch's takes 9 s from a cold disk, past the 5 s rpc default
+const BRANCH_LIST_RPC_TIMEOUT_MS = 35_000;
+
 // silent: a re-read of the agent already shown keeps its list on screen until the new one lands, rather than a skeleton.
 // A switch to an agent read before shows its remembered state the same way; only a first view shows the skeleton.
 // The agent's runtime (`agent`) picks the list: a Claude agent's own edits, any other's checkout since its session began.
@@ -256,7 +260,11 @@ export async function loadRailForAgent(
         const [{ ch, end }, wts, br] = await Promise.all([
             readAgentChanges(cwd, { transcriptPath, runtime: agent.agent }, startTs),
             RpcApi.GitListWorktreesCommand(TabRpcClient, { cwd }).catch(() => null),
-            RpcApi.GitChangesCommand(TabRpcClient, { cwd, branchbase: true, baseonly: !listBranch }).catch(() => null),
+            RpcApi.GitChangesCommand(
+                TabRpcClient,
+                { cwd, branchbase: true, baseonly: !listBranch, listonly: true },
+                { timeout: BRANCH_LIST_RPC_TIMEOUT_MS }
+            ).catch(() => null),
         ]);
         if (current.id !== id) {
             return;

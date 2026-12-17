@@ -19,6 +19,15 @@ function hunkCount(s: string | undefined): number {
     return s == null ? 1 : Number(s);
 }
 
+/** Pure: a file's text as the lines a patch of it holds (no line ends, no colour codes), so the two can be compared. */
+export function fileLines(text: string): string[] {
+    const lines = stripAnsi(text).split(/\r?\n/);
+    if (lines.at(-1) === "") {
+        lines.pop();
+    }
+    return lines;
+}
+
 export function parseUnifiedDiff(output: string): EditFile[] | null {
     const lines = stripAnsi(output).split(/\r?\n/);
     const files: EditFile[] = [];

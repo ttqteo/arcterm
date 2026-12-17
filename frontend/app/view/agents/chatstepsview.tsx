@@ -534,7 +534,7 @@ function FoldRow({
     onToggleCall,
 }: {
     actions: AgentActionEntry[];
-    start: number; // the entry index of the run's first call
+    start: number; // the place in the stretch of the run's first call (chatsteps.ts stepRows)
     live: boolean;
     open: boolean;
     onToggle: () => void;
@@ -613,7 +613,9 @@ function toggled(prev: Set<number>, index: number): Set<number> {
 // the rows of an open stretch, divided by hairlines. Its own component, so the rows opened are forgotten when the stretch
 // folds, and the rows the agent adds while it works open on the spring as they land (the ones there when it opens are drawn
 // at once). A run of calls on one file is one FoldRow, keyed by its first call, so a call joining the run grows its count
-// in place.
+// in place. A row is named by its place in the stretch (`row.start`), for its key and for the rows and runs opened in it:
+// the list belongs to one stretch, and the entry index (work.startIndex + row.start) moves with a load of earlier turns in
+// front, which would mount the rows again inside the stretch the reader has open.
 function StepList({
     work,
     live,
@@ -631,7 +633,7 @@ function StepList({
     return (
         <AnimatePresence initial={false}>
             {stepRows(work.actions).map((row, i) => {
-                const index = work.startIndex + row.start;
+                const index = row.start;
                 // an Agent call never folds (stepRows folds file tools), so a linked one is a row of its own
                 const toolUseId = row.actions[0].subagent?.toolUseId;
                 const sub = toolUseId != null ? links.get(toolUseId) : undefined;

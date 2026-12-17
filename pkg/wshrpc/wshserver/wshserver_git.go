@@ -24,6 +24,7 @@ func (ws *WshServer) GitHistoryCommand(ctx context.Context, data wshrpc.CommandG
 		Author: data.Author,
 		Grep:   data.Grep,
 		Path:   data.Path,
+		Body:   data.Body,
 	})
 	if err != nil {
 		return nil, err
@@ -209,6 +210,14 @@ func (ws *WshServer) GitCommitCommand(ctx context.Context, data wshrpc.CommandGi
 		return nil, err
 	}
 	return &wshrpc.CommandGitCommitRtnData{Hash: r.Hash, Failure: r.Failure}, nil
+}
+
+func (ws *WshServer) GitBranchCountsCommand(ctx context.Context, data wshrpc.CommandGitBranchCountsData) (*wshrpc.CommandGitBranchCountsRtnData, error) {
+	numstat, err := gitinfo.BranchNumstat(ctx, data.Cwd, data.Ref)
+	if err != nil {
+		return nil, err
+	}
+	return &wshrpc.CommandGitBranchCountsRtnData{Numstat: numstat}, nil
 }
 
 func (ws *WshServer) GitCommitMessageCommand(ctx context.Context, data wshrpc.CommandGitCommitMessageData) (*wshrpc.CommandGitCommitMessageRtnData, error) {

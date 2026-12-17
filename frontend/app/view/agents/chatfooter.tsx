@@ -5,27 +5,22 @@
 // tokens ("main · 1.6M tokens", footerLeft); the rest is right-aligned plain text: the agent's model and effort
 // in one control, as Claude Desktop has them
 // ("Opus 5.5 High"; its menu lists the current models, a pick types `/model <id>`, then Effort, Claude Code's levels
-// drawn as a five-bar meter, a pick typing `/effort <level>`, and More models, the earlier ones, as submenus),
-// Claude Code's permission mode (a menu of the modes; a pick presses Shift+Tab until Claude Code's footer names that
-// mode) and, at the right, how full the context is as a small ring with its percent, a button that opens the context popover
+// drawn as a five-bar meter, a pick typing `/effort <level>`, and More models, the earlier ones, as submenus)
+// and, at the right, how full the context is as a small ring with its percent, a button that opens the context popover
 // (chatcontextpopover.tsx: what fills the context, Compact). English study mode's toggle leads the
-// group (study/studytogglechip.tsx: a Claude agent the person chats with, never a run's). The mode is read off the terminal
-// that stays mounted under the chat (tuiscreen.ts). A dialog or a menu covers Claude Code's footer for a while: the
-// poll keeps the last mode seen, and until one is read the mode is not drawn. Asleep, the model is a muted label (a
-// wake takes no model), the ring is dimmed and there is no mode. Each menu opens upward, right-aligned to its control
+// group (study/studytogglechip.tsx: a Claude agent the person chats with, never a run's). The permission mode is not here (the
+// person asked it gone, 2026-12-17): Shift+Tab in the terminal cycles it. The effort is also read off the terminal that
+// stays mounted under the chat (tuiscreen.ts). Asleep, the model is a muted label (a wake takes no model) and the ring is
+// dimmed. Each menu opens upward, right-aligned to its control
 // (the line sits at the box's right), and a submenu opens to the menu's left. The parts fold and crossfade in place when the
 // agent sleeps or wakes (the one ChatComposer lives through both), so the caller wraps this in a MotionConfig.
 
-import { pushToast } from "@/app/cockpit/notificationstore";
 import { easeFluidCss, foldX, microFade, MOTION, popoverReveal } from "@/app/element/motiontokens";
 import { PopoverReveal } from "@/app/element/popoverreveal";
 import { usePartMotion } from "@/app/element/springbatch";
-import { RpcApi } from "@/app/store/wshclientapi";
-import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { StudyToggleChip, useStudyToggleView } from "@/app/view/study/studytogglechip";
 import { readTermLines } from "@/app/view/term/termpaste";
-import { formatChordString } from "@/util/keysym";
-import { cn, fireAndForget, stringToBase64 } from "@/util/util";
+import { cn, fireAndForget } from "@/util/util";
 import { autoUpdate, offset, shift, useFloating } from "@floating-ui/react";
 import { useAtomValue } from "jotai";
 import { Check, ChevronRight, GitBranch, ShieldAlert } from "lucide-react";
@@ -54,12 +49,9 @@ import {
     effortChoice,
     effortCommand,
     footerLeft,
-    MODE_CHOICES,
     MODEL_CHOICES,
-    modeLabel,
     modelChipLabel,
     modelCommand,
-    modeStep,
     MORE_MODEL_CHOICES,
     reportedEffort,
     ringDash,
@@ -68,14 +60,11 @@ import { useFallingAsleep } from "./fallasleepstore";
 import { liveTokensAtom } from "./livetokensstore";
 import { safeguardNote } from "./safeguardmark";
 import { sessionsArchiveAtom } from "./sessionsarchivestore";
-import { tuiEffort, tuiMode, type ClaudeMode, type EffortLevel } from "./tuiscreen";
+import { tuiEffort, type EffortLevel } from "./tuiscreen";
 
-// the bottom rows of the screen hold the footer, even under a notice or the effort line
+// the bottom rows of the screen hold the effort line, over the input box
 const SCREEN_ROWS = 12;
 const POLL_MS = 1000;
-// between a Shift+Tab and the read that looks for the redraw
-const AFTER_PRESS_MS = 250;
-const SHIFT_TAB = "\x1b[Z";
 
 // the ring's circle: r 14 in a 36 box, so its circumference is 2π·14
 const RING_CIRC = 88;
@@ -84,7 +73,7 @@ const RING_CIRC = 88;
 export { usePartMotion };
 
 /**
- * A composer part folding in or out of a row of siblings (foldX): the attach button, the mode chip, the "Asleep" word.
+ * A composer part folding in or out of a row of siblings (foldX): the attach button, the study toggle, the "Asleep" word.
  * It clips only while it moves, so a menu opening from the part is not cut off by its box. Render it inside an
  * AnimatePresence, under a MotionConfig.
  */
@@ -103,35 +92,22 @@ export function Fold({ children, className }: { children: ReactNode; className?:
     );
 }
 
-// The last mode Claude Code's footer named and the last effort its effort line named, read on mount and each second
-// while the page is visible; `read` reads now and answers the mode that read found (null when no footer shows). A read
-// that finds no footer leaves the mode as it was, and one with no effort line the effort (the line shows only for a
-// while after a change, so a pick sets the effort at once with `setEffort`).
-function useTuiMode(blockId: string | undefined): {
-    mode: ClaudeMode | null;
+// The last effort Claude Code's effort line named, read on mount and each second while the page is visible. A read with no
+// effort line leaves it as it was (the line shows only for a while after a change, so a pick sets the effort at once with
+// `setEffort`).
+function useTuiEffort(blockId: string | undefined): {
     effort: EffortLevel | null;
     setEffort: (e: EffortLevel | null) => void;
-    read: () => ClaudeMode | null;
 } {
-    const [mode, setMode] = useState<ClaudeMode | null>(null);
     const [effort, setEffort] = useState<EffortLevel | null>(null);
-    const read = useCallback((): ClaudeMode | null => {
-        if (blockId == null) {
-            return null;
-        }
-        const lines = readTermLines(blockId, SCREEN_ROWS);
-        const next = lines == null ? null : tuiMode(lines);
-        if (next != null) {
-            setMode(next);
-        }
-        const seenEffort = lines == null ? null : tuiEffort(lines);
-        if (seenEffort != null) {
-            setEffort(seenEffort);
-        }
-        return next;
-    }, [blockId]);
     useEffect(() => {
-        setMode(null);
+        const read = () => {
+            const lines = blockId == null ? null : readTermLines(blockId, SCREEN_ROWS);
+            const seen = lines == null ? null : tuiEffort(lines);
+            if (seen != null) {
+                setEffort(seen);
+            }
+        };
         setEffort(null);
         read();
         const poll = setInterval(() => {
@@ -140,8 +116,8 @@ function useTuiMode(blockId: string | undefined): {
             }
         }, POLL_MS);
         return () => clearInterval(poll);
-    }, [read]);
-    return { mode, effort, setEffort, read };
+    }, [blockId]);
+    return { effort, setEffort };
 }
 
 // One chip's menu: its open state, the closes (a press outside, Escape, Tab out) and ↑ / ↓ between its rows. A menu
@@ -671,55 +647,6 @@ export function EffortRows({
     );
 }
 
-function ModeChip({ mode, onPick }: { mode: ClaudeMode; onPick: (target: ClaudeMode, m: ChipMenuState) => void }) {
-    return (
-        <ChipMenu
-            menuLabel="Permission mode"
-            width="w-[280px]"
-            chip={(m) => (
-                <button
-                    type="button"
-                    data-chip-trigger
-                    data-chat-mode={mode}
-                    aria-haspopup="menu"
-                    aria-expanded={m.open}
-                    title={`Permission mode (${formatChordString("Shift:Tab")} cycles it)`}
-                    onClick={() => m.setOpen(!m.open)}
-                    className={cn(CHIP, "whitespace-nowrap", chipTone(m.open))}
-                >
-                    <span>{modeLabel(mode)}</span>
-                </button>
-            )}
-            menu={(m) => (
-                <>
-                    <div className={MENU_CAPTION}>Permission mode</div>
-                    {MODE_CHOICES.map((c) => (
-                        <button
-                            key={c.mode}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={c.mode === mode}
-                            tabIndex={-1}
-                            data-chat-mode-choice={c.mode}
-                            onClick={() => onPick(c.mode, m)}
-                            className={menuRow(c.mode === mode)}
-                        >
-                            <span className="flex min-w-0 flex-1 flex-col items-start gap-px">
-                                <span>{modeLabel(c.mode)}</span>
-                                <span className="text-[11.5px] text-muted">{c.note}</span>
-                            </span>
-                            <span className="flex w-[14px] flex-none justify-center">
-                                {c.mode === mode ? <Check size={13} aria-hidden /> : null}
-                            </span>
-                        </button>
-                    ))}
-                    <div className={MENU_FOOT}>Shift+Tab in the terminal cycles them too</div>
-                </>
-            )}
-        />
-    );
-}
-
 // The context as a ring with its percent. Asleep (`dim`) the value is drawn in the muted tone, turning over on the
 // macro duration as the board's context colour does.
 // the ring's color by context level, as the details rail's gauge: the worse of how full the window is and how many
@@ -840,7 +767,7 @@ export function ChatFooter({
     compact?: boolean;
 }) {
     const asleep = agent.sleeping != null;
-    const { mode, effort: seenEffort, setEffort, read } = useTuiMode(asleep ? undefined : agent.blockId);
+    const { effort: seenEffort, setEffort } = useTuiEffort(asleep ? undefined : agent.blockId);
     // the effort the hooks report inside each turn: a new report replaces what the screen showed or a pick set
     const reported = reportedEffort(agent.effort);
     useEffect(() => {
@@ -859,70 +786,6 @@ export function ChatFooter({
         fireAndForget(() => submitToAgent(blockid, effortCommand(level)));
     };
     const swap = usePartMotion(microFade);
-    // a mode pick's loop: a newer pick, a sleep, another block and an unmount each end the one running
-    const run = useRef(0);
-    useEffect(
-        () => () => {
-            run.current++;
-        },
-        [asleep, agent.blockId]
-    );
-    const pickMode = (target: ClaudeMode, m: ChipMenuState) => {
-        m.close(true);
-        const blockid = agent.blockId;
-        if (blockid == null || asleep) {
-            return;
-        }
-        const mine = ++run.current;
-        fireAndForget(async () => {
-            const seen: (ClaudeMode | null)[] = [];
-            let presses = 0;
-            let reads = 0;
-            const look = () => {
-                reads++;
-                seen.push(read());
-            };
-            look();
-            for (;;) {
-                if (mine !== run.current) {
-                    return;
-                }
-                const step = modeStep(seen, target, presses, reads);
-                if (step === "done") {
-                    return;
-                }
-                if (step === "no-footer") {
-                    // a dialog or a menu covers the mode line, and a Shift+Tab into it would answer the dialog
-                    pushToast({
-                        title: "Claude Code's mode line is covered: answer what it shows, then pick again",
-                        message: "",
-                        level: "warn",
-                    });
-                    return;
-                }
-                if (step === "give-up") {
-                    pushToast({
-                        title: `Claude Code did not offer ${modeLabel(target)} in this session`,
-                        message: "",
-                        level: "warn",
-                    });
-                    return;
-                }
-                if (step === "press") {
-                    await RpcApi.ControllerInputCommand(TabRpcClient, {
-                        blockid,
-                        inputdata64: stringToBase64(SHIFT_TAB),
-                    });
-                    presses++;
-                }
-                await new Promise((resolve) => setTimeout(resolve, AFTER_PRESS_MS));
-                if (mine !== run.current) {
-                    return;
-                }
-                look();
-            }
-        });
-    };
     // a compaction no reply has followed yet is already in agent.usage (usageAfterCompaction, liveagents.ts)
     const pct = agent.usage?.contextpct;
     const hasModel = agent.model != null && agent.model !== "";
@@ -946,7 +809,7 @@ export function ChatFooter({
     const studyView = useStudyToggleView(agent);
     return (
         // no box of its own: its parts sit in the wrapping line under the box (chatcomposer.tsx), beside the asleep words.
-        // The model, mode and context are one group that never shrinks: when it does not fit beside the words it takes a
+        // The toggle, model and context are one group that never shrinks: when it does not fit beside the words it takes a
         // second line, at the right, rather than run past the Chat's edge (in a bubble's window the words are cut instead).
         <div data-chat-footer className="contents">
             {/* The branch and the total: a basis of 0, so the line never wraps for the sake of the branch, and a grow of
@@ -1071,13 +934,6 @@ export function ChatFooter({
                         )}
                     </AnimatePresence>
                 </div>
-                <AnimatePresence initial={false}>
-                    {!asleep && mode != null ? (
-                        <Fold key="mode">
-                            <ModeChip mode={mode} onPick={pickMode} />
-                        </Fold>
-                    ) : null}
-                </AnimatePresence>
                 {pct != null ? <ContextChip agent={agent} pct={pct} asleep={asleep} dozing={dozing} /> : null}
             </div>
         </div>

@@ -600,7 +600,14 @@ export function CompactTranscript({
                     />
                 );
             case "notification":
-                return <TaskNotificationRow summary={item.summary} status={item.status} result={item.result} />;
+                return (
+                    <TaskNotificationRow
+                        summary={item.summary}
+                        status={item.status}
+                        result={item.result}
+                        peer={item.peer}
+                    />
+                );
             case "interrupted":
                 return <InterruptedDivider dropped={item.dropped} />;
         }

@@ -4,7 +4,7 @@
 // The Agent list's hand-set order, as pure functions. An "item" is whatever a drop moves as one: an agent, a run with
 // its workers, a board, a split, a council, a queued plan, a starting run, a parked launch (a board's bubbles are agents
 // of their own). Each has a key (treeItemKey) on the row that heads it; the rows that belong to it (workers, checks, a
-// nested agent) have none. The order is a list of those keys (`agent.tree.order`) that only ever grows at the front
+// nested agent, the runs nested under a conductor) have none. The order is a list of those keys (`agent.tree.order`) that only ever grows at the front
 // (reconcileOrder) and is read back with applyOrder, so a key that is hidden for now (a project filter) keeps its place.
 
 import type { ProjectTreeRow } from "./agentsidebarmodel";
@@ -14,14 +14,16 @@ export type TreeMode = "work" | "flat" | "project";
 
 const ORDER_CAP = 500;
 
-/** Pure: the key of the item a row heads, or undefined for a row that belongs to an item or stands apart from them. */
+/** Pure: the key of the item a row heads, or undefined for a row that belongs to an item or stands apart from them. A
+ *  lead or a run nested under a conductor's row (`depth` above 0) heads none: it belongs to its conductor's item, so it
+ *  moves with the conductor. Railblocks.ts headsItem gives the same answer. */
 export function treeItemKey(row: ProjectTreeRow): string | undefined {
     switch (row.kind) {
         case "parent":
             return rowDepth(row) === 0 ? `agent:${row.agent.id}` : undefined;
         case "lead":
         case "run":
-            return `run:${row.run.runId}`;
+            return rowDepth(row) === 0 ? `run:${row.run.runId}` : undefined;
         case "board":
             return `board:${row.boardProject}/${row.boardId}`;
         case "split":
@@ -122,7 +124,8 @@ export function orderAnchors(rows: readonly ProjectTreeRow[]): Map<string, strin
 }
 
 /** Pure: for each agent the rows show, the key of the item that moves with it (treeItemKey): its own for an agent on its
- *  own, its run's for a lead, and the item it sits in for a nested agent (a worker, a board's bubble). */
+ *  own, its run's for a lead, and the item it sits in for a nested agent (a worker, a board's bubble, the lead of a run
+ *  nested under a conductor, which sits in the conductor's item). */
 export function agentItemKeys(rows: readonly ProjectTreeRow[]): Map<string, string> {
     const out = new Map<string, string>();
     let current: string | undefined;
@@ -133,8 +136,11 @@ export function agentItemKeys(rows: readonly ProjectTreeRow[]): Map<string, stri
         } else if (ENDS_ITEM.has(r.kind)) {
             current = undefined;
         }
-        if (r.kind === "lead" && key != null) {
-            out.set(r.agent.id, key);
+        if (r.kind === "lead") {
+            const item = key ?? current;
+            if (item != null) {
+                out.set(r.agent.id, item);
+            }
         } else if (r.kind === "parent") {
             if (key != null) {
                 out.set(r.agent.id, key);

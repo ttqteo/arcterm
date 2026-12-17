@@ -23,6 +23,7 @@ import {
     projectLabel,
     projectTree,
     rosterSessionKeys,
+    rowProjectLabel,
     scanDue,
     terminalPlace,
     terminalRowState,
@@ -1942,6 +1943,18 @@ describe("projectLabel", () => {
         expect(projectLabel("arcterm")).toBe("arcterm");
         // the agents with no project keep their own folder and its own name
         expect(projectLabel(UNGROUPED_PROJECT)).toBe(UNGROUPED_PROJECT);
+    });
+
+    it("names a folder by the display name the switcher set, and No folder still as No folder", () => {
+        const labels = new Map([
+            ["My_Software_Engineer_Resume", "resume"],
+            [HOME_PROJECT, "x"],
+        ]);
+        expect(projectLabel("My_Software_Engineer_Resume", labels)).toBe("resume");
+        expect(projectLabel("arcterm", labels)).toBe("arcterm");
+        expect(projectLabel(HOME_PROJECT, labels)).toBe("No folder");
+        expect(rowProjectLabel("My_Software_Engineer_Resume", labels)).toBe("resume");
+        expect(rowProjectLabel(HOME_PROJECT, labels)).toBe("no folder");
     });
 });
 

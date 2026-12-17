@@ -362,11 +362,12 @@ func retireRenamedSkill(skillsRoot, oldName, newName string) error {
 }
 
 // removedShipped are the skills arcterm once shipped and ships no longer, with no successor: their command is gone
-// (`ideas` documented `wsh idea`, removed 2026-10-27 in favour of Brainstorm mode). Without this list the vault copy
+// (`ideas` documented `wsh idea`, removed 2026-10-27 in favour of Brainstorm mode; `ux-check`, removed 2026-12-17, had
+// every state change animated, toggles included). Without this list the vault copy
 // outlives the removal, reads as one of the user's own skills, and is projected into every harness, Claude's included,
 // where it tells the agent to run a command that answers `unknown command`. A seed deletes the vault copy, delta and all
 // (a delta has nothing left to apply to); the reconcile then removes the harness copies arcterm wrote.
-var removedShipped = []string{"ideas"}
+var removedShipped = []string{"ideas", "ux-check"}
 
 // retireRemovedSkill deletes the vault copy of a skill arcterm no longer ships, unless arcterm ships one of that name
 // again.

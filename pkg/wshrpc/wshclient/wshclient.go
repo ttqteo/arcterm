@@ -1214,9 +1214,9 @@ func GetClaudeSessionCommand(w *wshutil.WshRpc, data wshrpc.CommandGetClaudeSess
 	return resp, err
 }
 
-// command "getclaudesettingsmodel", wshserver.GetClaudeSettingsModelCommand
-func GetClaudeSettingsModelCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (string, error) {
-	resp, err := sendRpcRequestCallHelper[string](w, "getclaudesettingsmodel", nil, opts)
+// command "getclaudesettings", wshserver.GetClaudeSettingsCommand
+func GetClaudeSettingsCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandGetClaudeSettingsRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGetClaudeSettingsRtnData](w, "getclaudesettings", nil, opts)
 	return resp, err
 }
 
@@ -1481,6 +1481,12 @@ func GitAgentEditsCommand(w *wshutil.WshRpc, data wshrpc.CommandGitAgentEditsDat
 // command "gitblame", wshserver.GitBlameCommand
 func GitBlameCommand(w *wshutil.WshRpc, data wshrpc.CommandGitBlameData, opts *wshrpc.RpcOpts) (*wshrpc.CommandGitBlameRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGitBlameRtnData](w, "gitblame", data, opts)
+	return resp, err
+}
+
+// command "gitbranchcounts", wshserver.GitBranchCountsCommand
+func GitBranchCountsCommand(w *wshutil.WshRpc, data wshrpc.CommandGitBranchCountsData, opts *wshrpc.RpcOpts) (*wshrpc.CommandGitBranchCountsRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGitBranchCountsRtnData](w, "gitbranchcounts", data, opts)
 	return resp, err
 }
 
@@ -2790,17 +2796,5 @@ func WriteTempFileCommand(w *wshutil.WshRpc, data wshrpc.CommandWriteTempFileDat
 // command "xmastree", wshserver.XmasTreeCommand
 func XmasTreeCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.XmasTreeData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.XmasTreeData](w, "xmastree", nil, opts)
-	return resp, err
-}
-
-// command "zedfind", wshserver.ZedFindCommand
-func ZedFindCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandZedFindRtnData, error) {
-	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandZedFindRtnData](w, "zedfind", nil, opts)
-	return resp, err
-}
-
-// command "zedopen", wshserver.ZedOpenCommand
-func ZedOpenCommand(w *wshutil.WshRpc, data wshrpc.CommandZedOpenData, opts *wshrpc.RpcOpts) (*wshrpc.CommandZedOpenRtnData, error) {
-	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandZedOpenRtnData](w, "zedopen", data, opts)
 	return resp, err
 }

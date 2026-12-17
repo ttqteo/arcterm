@@ -2306,5 +2306,170 @@ export default function (kit) {
         },
     };
 
-    return [scenario];
+    // Scenario `draft-model-menu`: the model label of a board's draft window (chatbubbledraftview.tsx), the picker the New dialog
+    // has too (docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md, section 4). It reuses this file's arrange (the
+    // fixture agents, the stubbed board) and teardown, and has one step. The + opens the draft on the board with its first
+    // agent; the label names a model and an effort (settings.json pinned through window.__setClaudeSettings, so the words do
+    // not depend on this machine's file); its menu opens above the label, inside the window, with no Account row and no word
+    // Default; a pick keeps it open and changes the label, and it is the draft's pick, never the dialog's. Nothing is sent, so
+    // nothing launches and no launch stub is needed.
+    const draftMenu = {
+        ...scenario,
+        name: "draft-model-menu",
+        async assert(h, ctx) {
+            const steps = [];
+            const rec = (step, ok, detail) => steps.push({ step, ok: !!ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
+            if (ctx.arrangeError != null) {
+                rec("0. the fixture agents and the stubbed board", false, ctx.arrangeError);
+                return steps;
+            }
+            const STAGE_KEY = `${PROJECT}/${BOARD_ID}`;
+            const DRAFT = `[data-bubble-draft="${STAGE_KEY}"]`;
+            const LABEL = `${DRAFT} [data-bubble-draft-model] [data-launcher-model]`;
+            const MENU = `[data-launcher-model-menu]`;
+            const until = async (fn, ms = WAIT_MS) => {
+                for (let waited = 0; waited < ms; waited += 250) {
+                    if (await fn()) return true;
+                    await polishNap(250);
+                }
+                return false;
+            };
+            const page = (body) => AC.agentPage(h, body);
+            const click = (sel) =>
+                page(`const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; el.click(); return true;`);
+            // the label's two words, and whether the menu is open
+            const words = () =>
+                page(`const q = (sel) => document.querySelector(sel)?.textContent?.trim() ?? null;
+                    return {
+                        model: q(${JSON.stringify(`${LABEL} [data-launcher-model-name]`)}),
+                        effort: q(${JSON.stringify(`${LABEL} [data-launcher-effort-name]`)}),
+                        open: document.querySelector(${JSON.stringify(MENU)}) != null,
+                        draft: document.querySelector(${JSON.stringify(DRAFT)}) != null,
+                    };`);
+            await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
+            const name =
+                "D-menu. the + on a board opens the draft, its label names a model and an effort, and its menu opens above the label inside the window with no Account row and no word Default; a pick keeps it open and changes the label, and the dialog's own pick stays as it was";
+            try {
+                await h.goto("agent");
+                await h.ev(
+                    // the top-level effortLevel is ignored for Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 (spec section 4), so
+                    // Sonnet 5.5 reads "Extra high" only because its own saved level says so
+                    `window.__setClaudeSettings?.(${JSON.stringify({ model: "claude-opus-5-5", effortLevel: "xhigh", modelEfforts: { "claude-opus-5-5": "high", "claude-sonnet-5-5": "xhigh" } })})`
+                );
+                // the board in front (opened with no tie: the first agent is its bubble already), no window open
+                await page(
+                    `const B = await mod("app/view/boards/boardsplitstore.ts");
+                    const O = await mod("app/view/agents/chatbubblestore.ts");
+                    globalStore.set(O.bubbleOpenAtom, new Set());
+                    globalStore.set(O.boardDraftsAtom, new Map());
+                    B.openBoard(agentsModel(), undefined, ${JSON.stringify(PROJECT)}, ${JSON.stringify(BOARD_ID)});
+                    return true;`
+                );
+                const stage = await until(() => page(`return document.querySelector("[data-board-stage]")?.getAttribute("data-board-stage") === ${JSON.stringify(STAGE_KEY)};`));
+                const plus = await until(() => page(`return document.querySelector("[data-bubble-new]") != null;`));
+                const dialogBefore = await page(
+                    `const L = await mod("app/view/agents/launcherstore.ts");
+                    return { model: globalStore.get(L.launcherModelAtom), effort: globalStore.get(L.launcherEffortAtom) };`
+                );
+                const pressed = await click("[data-bubble-new]");
+                const opened = await until(() => page(`const w = document.querySelector(${JSON.stringify(DRAFT)}); return !!w && w.getClientRects().length > 0;`));
+                await polishNap(600);
+                const first = await words();
+                // the menu: open it from the label
+                const labelClicked = await click(LABEL);
+                const menuUp = await until(async () => (await words()).open);
+                await polishNap(500);
+                const geo = await page(
+                    `const rect = (el) => {
+                        if (el == null) return null;
+                        const r = el.getBoundingClientRect();
+                        return { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) };
+                    };
+                    const label = document.querySelector(${JSON.stringify(LABEL)});
+                    const menu = document.querySelector(${JSON.stringify(MENU)});
+                    // the panel is the menu's parent (the reveal's own box); the fixed wrapper around it is the portal's
+                    const panel = menu?.parentElement ?? null;
+                    const l = rect(label);
+                    const p = rect(panel);
+                    const text = (document.querySelector("[data-launcher-model-box]")?.textContent ?? "").replace(/\\s+/g, " ").trim();
+                    return {
+                        label: l,
+                        panel: p,
+                        above: !!l && !!p && p.bottom <= l.top + 2,
+                        inWindow: !!p && p.left >= 0 && p.top >= 0 && p.right <= innerWidth && p.bottom <= innerHeight,
+                        items: [...document.querySelectorAll("[data-launcher-model-item]")].map((b) => b.getAttribute("data-launcher-model-item")),
+                        efforts: [...document.querySelectorAll("[data-launcher-effort-item]")].map((b) => b.getAttribute("data-launcher-effort-item")),
+                        account: document.querySelector('[data-launcher-opens-sub="account"], [data-launcher-account-text]') != null,
+                        hasDefault: /default/i.test(text),
+                        text: text.slice(0, 200),
+                    };`
+                );
+                try {
+                    await h.shot("cdp-shots/draft-model-menu-open.png");
+                } catch (e) {
+                    console.error(`draft-model-menu: the shot failed: ${e?.message ?? e}`);
+                }
+                // a pick keeps the menu open and changes the label: Sonnet 5.5, then Low
+                const sonnetClicked = await click(`[data-launcher-model-item="claude-sonnet-5-5"]`);
+                const sonnet = await until(async () => {
+                    const w = await words();
+                    return w.model === "Sonnet 5.5" && w.effort === "Extra high" && w.open;
+                });
+                const sonnetWords = await words();
+                const lowClicked = await click(`[data-launcher-effort-item="low"]`);
+                const low = await until(async () => {
+                    const w = await words();
+                    return w.effort === "Low" && w.open;
+                });
+                const lowWords = await words();
+                // the label closes the menu; the draft window stays
+                await click(LABEL);
+                const closed = await until(async () => !(await words()).open);
+                const after = await words();
+                const dialogAfter = await page(
+                    `const L = await mod("app/view/agents/launcherstore.ts");
+                    return { model: globalStore.get(L.launcherModelAtom), effort: globalStore.get(L.launcherEffortAtom) };`
+                );
+                rec(
+                    name,
+                    stage &&
+                        plus &&
+                        pressed &&
+                        opened &&
+                        first.model === "Opus 5.5" &&
+                        first.effort === "High" &&
+                        labelClicked &&
+                        menuUp &&
+                        geo.above &&
+                        geo.inWindow &&
+                        geo.items.length >= 4 &&
+                        geo.efforts.length >= 3 &&
+                        !geo.account &&
+                        !geo.hasDefault &&
+                        sonnetClicked &&
+                        sonnet &&
+                        lowClicked &&
+                        low &&
+                        closed &&
+                        after.draft &&
+                        JSON.stringify(dialogBefore) === JSON.stringify(dialogAfter),
+                    { stage, plus, pressed, opened, first, geo, sonnetWords, lowWords, closed, after, dialogBefore, dialogAfter }
+                );
+            } catch (e) {
+                rec(name, false, `the step threw: ${String(e?.message ?? e)}`);
+            } finally {
+                // no draft, no window, and settings.json read from the file again; nothing was sent
+                await h.ev(`window.__setClaudeSettings?.(null)`).catch(() => {});
+                await page(
+                    `const O = await mod("app/view/agents/chatbubblestore.ts");
+                    globalStore.set(O.bubbleOpenAtom, new Set());
+                    globalStore.set(O.boardDraftsAtom, new Map());
+                    return true;`
+                ).catch(() => {});
+            }
+            return steps;
+        },
+    };
+
+    return [scenario, draftMenu];
 }

@@ -87,6 +87,16 @@ describe("layoutPerScreenPx", () => {
         expect(4700 * layoutPerScreenPx(600, 564)).toBeCloseTo(5000);
     });
 
+    it("is 1 when the two heights differ by under one px: offsetHeight is a whole number, the rect's is not", () => {
+        expect(layoutPerScreenPx(780, 780.4)).toBe(1);
+        expect(layoutPerScreenPx(780, 779.6)).toBe(1);
+    });
+
+    it("is still a ratio at a difference of exactly one px", () => {
+        expect(layoutPerScreenPx(781, 780)).toBeCloseTo(781 / 780);
+        expect(layoutPerScreenPx(781, 780)).not.toBe(1);
+    });
+
     it("is 1 for a box with no size (hidden)", () => {
         expect(layoutPerScreenPx(0, 0)).toBe(1);
         expect(layoutPerScreenPx(600, 0)).toBe(1);

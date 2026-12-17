@@ -34,7 +34,6 @@ import { cn, fireAndForget, stringToBase64 } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { ArrowDown, Highlighter, X } from "lucide-react";
 import {
-    animate,
     AnimatePresence,
     motion,
     MotionConfig,
@@ -44,6 +43,7 @@ import {
     type Variants,
 } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { cacheMissFromLines } from "../../../../claude/arc-mod/hooks/cache-core";
 import { goalFromLines } from "../../../../claude/arc-mod/hooks/goal-core";
 import { stageShownAtom } from "../boards/boardbubblesstore";
 import { boardKey } from "../boards/boardentries";
@@ -74,6 +74,7 @@ import { answersTopic, brainstormCard, holdCard, type ChatCard } from "./chatbra
 import { brainstormAnswersAtom, recordBrainstormAnswer } from "./chatbrainstormstore";
 import { boxAnswerRecord, boxPlaceholderOverride } from "./chatbrainstormwire";
 import { bubbleOpenAtom, showBoardBesideChat } from "./chatbubblestore";
+import { ChatCacheMissStrip } from "./chatcachemiss";
 import { canvasPick } from "./chatcanvaspick";
 import { ChatCanvasPickCard } from "./chatcanvaspickcard";
 import { ChatComposer } from "./chatcomposer";
@@ -407,6 +408,7 @@ function useHeldWorking(line: string | null, queuedUp: boolean): string | null {
     return line ?? next?.line ?? null;
 }
 
+// the line under the last message while a turn runs (a resume too)
 function WorkingLine({ arrive, children }: { arrive: boolean; children: ReactNode }) {
     const ref = useRef<HTMLDivElement>(null);
     const reduce = useReducedMotion() ?? false;
@@ -414,75 +416,84 @@ function WorkingLine({ arrive, children }: { arrive: boolean; children: ReactNod
     const fold = (el: HTMLElement): "marginTop" | "marginBottom" | null =>
         el.previousElementSibling != null ? "marginTop" : el.nextElementSibling != null ? "marginBottom" : null;
     const opens = useRef(arrive && !reduce);
+    // where a motion cut short stopped: a line wanted again while it folds, or let go while it opens, goes on from there
+    const stopped = useRef<{ height: number; gap: number; opacity: number } | null>(null);
     useLayoutEffect(() => {
         const el = ref.current;
-        if (!opens.current || el == null) {
+        if (el == null || reduce) {
+            if (!isPresent) {
+                safeToRemove?.();
+            }
             return;
         }
-        const full = el.getBoundingClientRect().height;
-        const side = fold(el);
+        if (isPresent && !opens.current && stopped.current == null) {
+            return;
+        }
         const rest = () => {
             for (const prop of ["height", "margin-top", "margin-bottom", "opacity", "overflow"]) {
                 el.style.removeProperty(prop);
             }
         };
+        rest();
+        const open = { height: el.getBoundingClientRect().height, gap: 0, opacity: 1 };
+        const shut = { height: 0, gap: -LINE_GAP, opacity: 0 };
+        const from = stopped.current ?? (isPresent ? shut : open);
+        const to = isPresent ? open : shut;
+        stopped.current = null;
+        const side = fold(el);
         el.style.overflow = "hidden";
-        el.style.height = "0px";
-        el.style.opacity = "0";
+        el.style.height = `${from.height}px`;
+        el.style.opacity = `${from.opacity}`;
         if (side != null) {
-            el.style[side] = `${-LINE_GAP}px`;
+            el.style[side] = `${from.gap}px`;
         }
+        const fade = { duration: MOTION.durMicro, ease: MOTION.easeFluid };
         const runs = [
-            animateStyle(el, "height", 0, full, MOTION.spring),
-            animateStyle(el, "opacity", 0, 1, { duration: MOTION.durMicro, ease: MOTION.easeFluid }, ""),
+            animateStyle(el, "height", from.height, to.height, MOTION.spring),
+            animateStyle(el, "opacity", from.opacity, to.opacity, fade, ""),
             ...(side != null
-                ? [animateStyle(el, side === "marginTop" ? "margin-top" : "margin-bottom", -LINE_GAP, 0, MOTION.spring)]
+                ? [
+                      animateStyle(
+                          el,
+                          side === "marginTop" ? "margin-top" : "margin-bottom",
+                          from.gap,
+                          to.gap,
+                          MOTION.spring
+                      ),
+                  ]
                 : []),
         ];
         let over = false;
         const end = () => {
-            if (!over) {
-                over = true;
+            if (over) {
+                return;
+            }
+            over = true;
+            opens.current = false;
+            if (isPresent) {
                 rest();
+            } else {
+                safeToRemove?.();
             }
         };
         void Promise.all(runs.map((run) => run.finished)).then(end, end);
         return () => {
+            if (over) {
+                return;
+            }
+            over = true;
             for (const run of runs) {
                 run.stop();
             }
-            end();
-        };
-    }, []);
-    useEffect(() => {
-        const el = ref.current;
-        if (isPresent) {
-            return;
-        }
-        if (el == null || reduce) {
-            safeToRemove?.();
-            return;
-        }
-        const full = el.getBoundingClientRect().height;
-        const side = fold(el);
-        el.style.overflow = "hidden";
-        const runs = [
-            animate(el, { height: [full, 0] }, MOTION.spring),
-            animate(el, { opacity: [1, 0] }, { duration: MOTION.durMicro, ease: MOTION.easeFluid }),
-            ...(side != null ? [animate(el, { [side]: [0, -LINE_GAP] }, MOTION.spring)] : []),
-        ];
-        void Promise.all(runs.map((run) => run.finished)).then(
-            () => safeToRemove?.(),
-            () => safeToRemove?.()
-        );
-        return () => {
-            for (const run of runs) {
-                run.stop();
-            }
+            stopped.current = {
+                height: parseFloat(el.style.height),
+                gap: side != null ? parseFloat(el.style[side]) : 0,
+                opacity: parseFloat(el.style.opacity),
+            };
         };
     }, [isPresent]);
     return (
-        <div ref={ref} data-chat-working className="flex flex-none items-center gap-2 text-[12px] text-muted">
+        <div ref={ref} data-chat-working="" className="flex flex-none items-center gap-2 text-[12px] text-muted">
             {children}
         </div>
     );
@@ -1422,6 +1433,13 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     // a conversation with no message yet but one on its way (the task a session was launched on, most often): that
     // message is what the pane shows, under it what the harness is doing
     const opening = (loading || empty) && showsPending;
+    // what the turn that just ended re-billed for a missed prompt cache (cache-core.ts, shared with the arc mod's band in
+    // the TUI), a strip over the box until the next turn starts; not on a fork that still shows its source's turns
+    const showsMiss = agent.state === "idle" && !showsPending && !readsFork;
+    const cacheMiss = useMemo(
+        () => (showsMiss && lines != null ? cacheMissFromLines(lines) : null),
+        [showsMiss, lines]
+    );
     const startingView = opening && !asleep ? chatEmptyView(agent) : null;
     const startingTitle = startingView?.phase === "starting" ? startingView.title : undefined;
     const line = pendingLine(pending, startingTitle);
@@ -1916,6 +1934,9 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         {/* the account's usage-limit warning, above the chips (it is about the account,
                             not the turn); only a Claude agent shown in Chat has one */}
                         <ChatLimitStrip key={`limit:${agent.id}`} model={model} agent={agent} />
+                        {/* the last turn's cache miss, under the account's warning and over the box (the held working
+                            line still stands for the turn that comes next) */}
+                        <ChatCacheMissStrip key={`miss:${agent.id}`} notice={shownWorking == null ? cacheMiss : null} />
                         <ChatComposer
                             key={agent.id}
                             model={model}

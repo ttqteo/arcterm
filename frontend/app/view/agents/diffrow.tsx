@@ -1,23 +1,24 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// One numbered diff row, as the rail's Changes tab draws it (diffhunks.tsx). Ported from the kaeltran16 fork, where it
-// lives in tooldetailbody.tsx beside the transcript's own diffs.
+// One numbered diff row, as the rail's Changes tab draws it (diffhunks.tsx), with its line number on each side where the
+// card is wide enough for two. Ported from the kaeltran16 fork, where it lives in tooldetailbody.tsx beside the transcript's
+// own diffs.
 
 import { cn } from "@/util/util";
 import { Plus } from "lucide-react";
 import { memo, useState } from "react";
 import type { DiffLine } from "./agentsviewmodel";
 import type { CommentSide } from "./diffcomments";
-import { highlightLine } from "./highlight";
+import type { CodeToken } from "./highlight";
 
 export const CODE_TEXT = "text-[12.5px]";
 
 // the tokens of a line do not change with the row's hover, so a row that redraws for one does not tokenize again
-const HighlightedCode = memo(function HighlightedCode({ text }: { text: string }) {
+const HighlightedCode = memo(function HighlightedCode({ tokens }: { tokens: CodeToken[] }) {
     return (
         <>
-            {highlightLine(text).map((tk, k) => (
+            {tokens.map((tk, k) => (
                 <span key={k} className={tk.cls}>
                     {tk.t}
                 </span>
@@ -44,17 +45,21 @@ export interface RowCommenting {
     onDragEnter: () => void;
 }
 
-// the shared diff look (tailwindsetup.css) marks the side, the gutter holds the line's number (the new side's, a
-// removed line's old one), or its sign when the diff carries no numbers
+// The shared diff look (tailwindsetup.css) marks the side. The gutter holds the line's number: the new side's, and in a
+// narrow card a removed line's old one. A wide card (its container, 460px) has the old side's in a column of its own.
 export function DiffRow({
     line,
-    numbered,
+    tokens,
+    twoNumbers,
     wrap,
     cited,
     commenting,
 }: {
     line: DiffLine;
-    numbered: boolean;
+    // its text in colour (highlight.ts highlightRows)
+    tokens: CodeToken[];
+    // the file has an old side: a new file's rows keep the one column at any width
+    twoNumbers: boolean;
     wrap: string;
     // the row of the line a citation names: its number draws bold in accent-soft, the band is the diff's own
     cited?: boolean;
@@ -64,7 +69,6 @@ export function DiffRow({
 }) {
     const [hovered, setHovered] = useState(false);
     const tint = line.sign === "+" ? "diff-line-added" : line.sign === "-" ? "diff-line-removed" : undefined;
-    const gutter = numbered ? (line.sign === "-" ? line.oldNo : (line.newNo ?? line.oldNo)) : line.sign;
     return (
         <div
             data-diff-line={line.sign}
@@ -89,16 +93,23 @@ export function DiffRow({
             {commenting?.marked ? (
                 <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-accent" />
             ) : null}
+            {twoNumbers ? (
+                <span
+                    data-diff-old-no
+                    className="hidden w-[40px] shrink-0 select-none pr-2 text-right text-ink-faint @[460px]:block"
+                >
+                    {line.oldNo}
+                </span>
+            ) : null}
             <span
                 data-diff-no
                 className={cn(
-                    "shrink-0 select-none text-right",
+                    "w-[42px] shrink-0 select-none pr-3.5 text-right",
                     cited ? "font-bold text-accent-soft" : "text-ink-faint",
-                    numbered ? "w-[42px] pr-3.5" : "w-[22px] pr-2",
                     commenting != null && "relative"
                 )}
             >
-                {gutter}
+                {line.newNo ?? <span className={cn(twoNumbers && "@[460px]:hidden")}>{line.oldNo}</span>}
                 {commenting != null && hovered ? (
                     <button
                         type="button"
@@ -123,7 +134,7 @@ export function DiffRow({
             </span>
             {/* the gutter stays put, so a wrapped line hangs under its own text */}
             <span data-diff-code={commenting != null ? "" : undefined} className={cn("min-w-0 pr-3.5", wrap)}>
-                <HighlightedCode text={line.text} />
+                <HighlightedCode tokens={tokens} />
             </span>
         </div>
     );

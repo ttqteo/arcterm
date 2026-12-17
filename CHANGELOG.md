@@ -33,7 +33,131 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
-## 1.19.2 — 2026-12-16
+### Added
+
+- The Changes tab beside an agent shows the lines a diff leaves out: click "41 unmodified lines" between two changes, or
+  "Rest of the file" under the last one. A wide panel numbers the old and the new side, and each file takes the colours of
+  its own type, markdown included.
+
+### Changed
+
+- Chat lists the files a finished turn changed in a card under its answer, a row each with its folder and its +/− lines.
+  A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
+- New agent has a new look: projects in a list at the left, and the task in a card with Launch, the model and the
+  effort inside it. The model menu stays open while you pick, and shows the effort you saved for each model.
+- An agent's header is one row in the window's top bar, and Chat gains the height it took. The project, the initiative,
+  the run and Close moved into its ⋯ menu, which has nine rows at most, and Float is off in the header until Settings →
+  Appearance → Agent header turns it on. From 1536px wide the free RAM, CPU and quota figures sit in the footer.
+- A markdown file opened in its own window has the outline on its right edge, as the File tab has, and keeps its text
+  to a centred reading column with roomier lines, so a wide window no longer runs each line across the whole screen.
+- When an agent talks with another Claude session (another agent, or a chat in Claude Desktop), Chat shows each
+  message with its text and who it came from or went to, in place of a folded "Task" card or a hidden step. A message
+  that arrived while the agent was idle shows too, and one that could not be sent says "Not sent".
+
+### Fixed
+
+- The Boards header in the Brainstorm tab stays in view while a long "Decided so far" list is open. It used to scroll out
+  of sight under the list.
+- A file opened in its own window shows at arcterm's zoom, and follows it when you zoom the main window.
+- A project you gave a display name now shows by that name everywhere, not only in the sidebar and the project switcher:
+  the New agent dialog (its filter finds the name too), the agent header and rail, Jarvis, Setup, Code, Library and the
+  other places that named it by its folder.
+- An initiative's chunk count on the agent header, a split cell and the rail no longer counts deferred chunks as done:
+  the rail reads `10/17 · 6 deferred` where it read 16/17.
+
+## 1.19.7 — 2026-12-17
+
+### Added
+
+- The Sidebar panel (the Agent list's mode button in the app bar) has an Other machines part: a switch for each of your
+  other machines shows or hides its agents at the end of the list. It shows only when arcterm knows another machine.
+- Click a commit in the Changes tab and its whole message now shows above its files: four lines, then Show more.
+
+### Fixed
+
+- A click on a commit in the Changes tab lists its files sooner, above all in a large repository: the read starts when
+  the pointer rests on the row, and its parts run together.
+- "Branch vs …" in the Changes tab lists a very large branch's files first and says it is counting their lines, then
+  shows the counts. Before, it waited for the count, and could show +0 −0 on every file.
+- The Sidebar panel has a switch for each of your other machines, which shows or hides its agents at the end of the list.
+- Ctrl+\ (⌘\ on a Mac) folds the agent list and shows it again, from inside the terminal and Chat too.
+
+### Changed
+
+- The app bar's Agent list button is now two icons with no words: one folds the list, the other opens the Sidebar panel.
+  The mode (By work, By project) is in its tooltip and in the panel.
+- The agent list now folds and opens at once, with no slide.
+- In the Sidebar panel, the apps you hid and your other machines share one part, Also in the list, with a switch each.
+- A `wsh detach` command that stopped now leaves the Agent tree by itself after 5 minutes. Its × still closes it sooner.
+- A message in Chat that is only a long paste now shows its text, with Show more under the first lines, instead of a
+  "Pasted · 21 lines" chip. A paste sent with words you typed is still a chip.
+
+### Fixed
+
+- The shortcut list shows Ctrl+` and Ctrl+\ as those keys, not as `c{Backquote}` and `c{Backslash}`.
+- The file tree no longer loses an ignored folder at the top of a project that has thousands of ignored files deeper
+  down.
+
+## 1.19.6 — 2026-12-17
+
+### Changed
+
+- Chat's line under the message box no longer shows the permission mode, in any mode. To change it, press Shift+Tab in
+  the agent's terminal.
+
+## 1.19.5 — 2026-12-17
+
+### Changed
+
+- The file tree beside an open file now shows and hides at once, with no slide.
+
+### Fixed
+
+- A project you rename in the project switcher now shows its new name in the Agent sidebar too: on its folder, beside
+  each row in No grouping and By work, in the folded sidebar's peek card and in the palette.
+
+## 1.19.4 — 2026-12-17
+
+### Changed
+
+- Chat's cache miss notice ("Cache miss: 51k re-billed, 133m idle") is now a strip above the message box, under the
+  usage-limit warning, instead of a line under the reply. It still goes when the next turn starts.
+- The Agent list's mode button in the app bar now opens a Sidebar panel: Group by, Auto sort, which fields an agent row shows, the apps you hid, and Review sidebar at its foot. The Review button left the app bar; while a review waits behind an agent you opened, the mode button carries a dot and the panel reads Back to review.
+- Chat's footer no longer shows the permission mode while an agent runs in Bypass permissions; any other mode still shows its chip.
+- The English only switch under the message box is now a small ENG badge: the accent pill while it is on, grey and outlined while it is off. Its tip still says the rest (off for today, until 18:00, your level).
+
+## 1.19.3 — 2026-12-17
+
+### Fixed
+
+- Pausing, archiving, unarchiving, pinning or unpinning an initiative changes its row at the press. It used to wait a second or more for the whole Brief to load again.
+- Retry, Skip, Approve, Send back, Merge and Escalate on a run's task say they are on their way (Retrying…) until the engine answers, in Needs you, on the Brief, on the run's card and in its graph, and no longer read as failed while a busy engine still carries them out.
+- Reopening a closed agent (Ctrl+Shift+T) no longer reads every past conversation on disk first, so its tab opens about half a second sooner.
+- Show earlier in Chat keeps your place with a "Worked for …" stretch open: the view no longer jumps up by the height of the stretch, the stretch does not fold and open again on the press, and a scroll you make while the earlier turns load is not pulled back.
+
+### Changed
+
+- In the Agent tree a conductor's row now holds the runs it started, nested under it, and shows its progress: a runs
+  chip (`3 runs`) that folds them, and under it the initiative's chunk count (`48/59 chunks`), which opens the
+  initiative.
+
+## 1.19.2 — 2026-12-17
+
+### Changed
+
+- A file link's right-click menu no longer has Open in Zed, Open folder in Zed and Show change in Zed.
+
+### Added
+
+- Chat says when a Claude turn missed the prompt cache, under its reply as the terminal does: how much was re-billed, and
+  why when it is known ("Cache miss: 51k re-billed, 133m idle"). It goes when you send the next message.
+
+### Fixed
+
+- Chat's working line no longer stays invisible when a turn starts again just as the last one ends.
+- Closing an agent no longer turns the whole window blank when another agent reports at the same moment.
+
+## 1.19.1 — 2026-12-16
 
 ### Changed
 
@@ -41,47 +165,40 @@ and a picture given to a line that is not big.
   app bar again, and the footer with its key hints, Servers, bug report, shortcuts and version is back. A narrower window
   stays compact, and the search box stays gone: Ctrl+P opens the palette.
 
-## 1.19.1 — 2026-12-16
-
-### Changed
-
-- The app bar always shows your 5-hour quota, at every width, and the footer and the search box are gone: Ctrl+P opens
-  the palette, where Servers, Báo lỗi arcterm, Keyboard shortcuts and About arcterm (the version) now live. RAM, the job
-  queue, the remote and servers with no owner show in one warning chip only when something is wrong.
+## 1.19.0 — 2026-12-16
 
 ### Fixed
 
 - The agent header's buttons (Chat, Terminal, Pair, Close) turned into icons although there was room once the right panel left its Overview tab, and stayed so until the window got wider; they keep their words now.
 - Closing an agent or a terminal takes its row away at once and marks the one you go to next, where the list used to
   stand still for about half a second; a whole run's rows go together, and the close key pressed twice closes two.
-- A turn in Chat that ended on a tool after a compaction no longer leaves a blank gap under its "Worked for …" line.
-- Opening a long "Worked for …" line in Chat no longer springs every row at once: only the rows near your view move, and the rest are drawn when they are done.
-- Jarvis's quiet card reads "Nothing waiting on you" whole again beside the stay pin and the Hide button, instead of
-  cutting it to "Nothing waiting o…".
-- Sprout, the walking Jarvis, walks again: since 2026-12-10 he stood where he was and only moved a step when something
-  changed (a bubble, a click, a new agent), never rested or turned on his own, and a posture did not walk him off a
-  terminal.
-- After you frame a region in the bug box (Báo lỗi arcterm), the text box has the focus again, so typing and Ctrl+Enter
-  work without a click.
-- Closing the palette or a dialog opened over Chat's message box puts the cursor back where it was, so a `/` menu you
-  had open comes back instead of staying shut.
-- New agent's agent chips wear the Christmas hat again while the Christmas decor shows.
-
-## 1.19.0 — 2026-12-16
-
-### Fixed
-
 - Chat keeps the turns you drew with Show earlier: back on the agent they are all drawn again, a new turn no longer drops one from the top, and each press leaves the turn you were reading where it was.
 - A stretch of tools you opened in Chat stays open when you press Show earlier, and a click on a quote still goes to its own turn while earlier turns load; before, the stretch closed and the same one ten turns up opened.
+- A turn in Chat that ended on a tool after a compaction no longer leaves a blank gap under its "Worked for …" line.
+- Opening a long "Worked for …" line in Chat no longer springs every row at once: only the rows near your view move, and the rest are drawn when they are done.
+
 ### Changed
 
+- The app bar always shows your 5-hour quota, at every width, and the footer and the search box are gone: Ctrl+P opens
+  the palette, where Servers, Báo lỗi arcterm, Keyboard shortcuts and About arcterm (the version) now live. RAM, the job
+  queue, the remote and servers with no owner show in one warning chip only when something is wrong.
 - A terminal's row in the Agent list has a × while you point at it, which closes the terminal.
 - In Chat the row of buttons with the time (Copy, Fork and the rest) shows only under the last text of an agent's turn.
   Right-click any other text to copy it or fork from it.
 
 ### Fixed
 
+- Jarvis's quiet card reads "Nothing waiting on you" whole again beside the stay pin and the Hide button, instead of
+  cutting it to "Nothing waiting o…".
+- Sprout, the walking Jarvis, walks again: since 2026-12-10 he stood where he was and only moved a step when something
+  changed (a bubble, a click, a new agent), never rested or turned on his own, and a posture did not walk him off a
+  terminal.
 - A cancelled run counts only the tasks it finished: one cancelled before any work reads 0/7 with a dim strip, not 7/7.
+- After you frame a region in the bug box (Báo lỗi arcterm), the text box has the focus again, so typing and Ctrl+Enter
+  work without a click.
+- Closing the palette or a dialog opened over Chat's message box puts the cursor back where it was, so a `/` menu you
+  had open comes back instead of staying shut.
+- New agent's agent chips wear the Christmas hat again while the Christmas decor shows.
 - Cancelling a run also closes its plan reviewer and final verifier, and a lead that had no tasks yet; their rows used
   to stay under the cancelled run.
 - A run's final stage no longer starts over when arcterm restarts in the middle of it: a Check and Verify that already

@@ -19,6 +19,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Provider } from "jotai";
 import { createRoot } from "react-dom/client";
 import { hlog, installTauriApi, type InitData } from "./api";
+import { followZoom } from "./chrome";
 import "./tailwind.css";
 
 // WebKit's stack is frames only, without the message line Chromium's starts with.
@@ -49,6 +50,7 @@ async function boot(): Promise<void> {
         const init = await invoke<InitData>("get_init");
         installTauriApi(init);
         setPlatform(init.platform as NodeJS.Platform);
+        followZoom();
         loadFonts();
         const query = new URLSearchParams(window.location.search);
         const target = parseFileWindowQuery(window.location.search);

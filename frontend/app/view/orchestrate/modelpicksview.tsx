@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useWaveObjectValue } from "@/app/store/wos";
-import { RpcApi } from "@/app/store/wshclientapi";
-import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { cn } from "@/util/util";
 import { useState } from "react";
+import { sendDagAction } from "./dagsend";
 import { dagActionError, useDagGroup } from "./dagstore";
 import { leadModelsPayload, pickRows, picksBanner, setModelPayload, type PickModel } from "./modelpicks";
 import { routeFace, workersRoute } from "./taskroute";
@@ -30,7 +29,7 @@ export function ModelPicksBanner({ dagOref, runId }: { dagOref: string; runId: s
     const { group } = src;
     const allToLead = () => {
         setBulkError(null);
-        RpcApi.DagActionCommand(TabRpcClient, leadModelsPayload(group)).catch((e) => {
+        sendDagAction(leadModelsPayload(group)).catch((e) => {
             setBulkError(e instanceof Error ? e.message : String(e));
         });
     };
@@ -70,7 +69,7 @@ export function TaskModelPick({ group, owner, task }: { group: TaskGroup; owner:
     const lead = leadShort(group, owner);
     const setModel = (model: PickModel) => {
         setError(null);
-        RpcApi.DagActionCommand(TabRpcClient, setModelPayload(group, row.id, model)).catch((e) => {
+        sendDagAction(setModelPayload(group, row.id, model)).catch((e) => {
             setError(dagActionError("setmodel", row.id, e));
         });
     };

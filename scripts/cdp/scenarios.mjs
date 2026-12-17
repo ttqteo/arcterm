@@ -93,9 +93,11 @@ import chatUnreadTurnsScenarios from "./scenarios-chat-unread-turns.mjs";
 import chatUnreadUnfocusedScenarios from "./scenarios-chat-unread-unfocused.mjs";
 import chatSwitchBackScenarios from "./scenarios-chat-switch-back.mjs";
 import chatStepsScenarios from "./scenarios-chat-steps.mjs";
+import chatCacheMissScenarios from "./scenarios-chat-cache-miss.mjs";
 import chatCalmWorkScenarios from "./scenarios-chat-calm-work.mjs";
 import chatPairBlocksScenarios from "./scenarios-chat-pair-blocks.mjs";
 import chatSectionsScenarios from "./scenarios-chat-sections.mjs";
+import chatPeerMessagesScenarios from "./scenarios-chat-peer-messages.mjs";
 import chatPairRelayScenarios from "./scenarios-chat-pair-relay.mjs";
 import chatPairWorkerScenarios from "./scenarios-chat-pair-worker.mjs";
 import chatJudgeReplyScenarios from "./scenarios-chat-judge-reply.mjs";
@@ -127,7 +129,6 @@ import chatRedesignScenarios from "./scenarios-chat-redesign.mjs";
 import chatCodeBoxScenarios from "./scenarios-chat-code-box.mjs";
 import chatQuoteCommandScenarios from "./scenarios-chat-quote-command.mjs";
 import chatQuoteSourceScenarios from "./scenarios-chat-quote-source.mjs";
-import zedFileLinkScenarios from "./scenarios-zed-file-link.mjs";
 import chatMemlintScenarios from "./scenarios-chat-memlint.mjs";
 import saveLaterScenarios from "./scenarios-save-later.mjs";
 import laterCardScenarios from "./scenarios-later-card.mjs";
@@ -166,6 +167,7 @@ import boardNewShapesScenarios from "./scenarios-board-new-shapes.mjs";
 import boardCleanLookScenarios from "./scenarios-board-clean-look.mjs";
 import agentReadingsScenarios from "./scenarios-agent-readings.mjs";
 import agentCloseSmoothScenarios from "./scenarios-agent-close-smooth.mjs";
+import pendingActionScenarios from "./scenarios-pending-actions.mjs";
 import askingJumpScenarios from "./scenarios-asking-jump.mjs";
 import codeBlameDraftScenarios from "./scenarios-code-blame-draft.mjs";
 import codeFixesSessionScenarios from "./scenarios-code-fixes-session.mjs";
@@ -211,6 +213,7 @@ import conductorStartScenarios from "./scenarios-conductor-start.mjs";
 import conductorBandScenarios from "./scenarios-conductor-band.mjs";
 import conductorWaitingScenarios from "./scenarios-conductor-waiting.mjs";
 import conductorCardScenarios from "./scenarios-conductor-card.mjs";
+import conductorTreeScenarios from "./scenarios-conductor-tree.mjs";
 import conductorReviewScenarios from "./scenarios-conductor-review.mjs";
 import cockpitLeadStreamScenarios from "./scenarios-cockpit-lead-stream.mjs";
 import cockpitRunPicksScenarios from "./scenarios-cockpit-run-picks.mjs";
@@ -256,7 +259,6 @@ const PEEK_BIT = MOD_BIT;
 const PEEK_KEY = ON_MAC
     ? { key: "Meta", code: "MetaLeft", windowsVirtualKeyCode: 91 }
     : { key: "Control", code: "ControlLeft", windowsVirtualKeyCode: 17 };
-const PEEK_GLYPH = `Space · ${ON_MAC ? "⌘-click" : "Ctrl+click"}`;
 // key labels as keysym.ts draws them: Mac glyphs on a Mac, words on Windows (DESIGN.md "Shortcut labels")
 const ENTER_LABEL = ON_MAC ? "⏎" : "Enter";
 const MOD_ENTER_LABEL = ON_MAC ? "⌘⏎" : "Ctrl+Enter";
@@ -269,7 +271,8 @@ import { CHRISTMAS_ASKER, SCENARIOS as COCKPIT_FIXTURES } from "../cockpit-fixtu
 const skipStep = (step, detail) => ({ step, skip: true, detail });
 
 // Clicks the agent header's Float button (data-agent-header-float). False when the header has none (a plain terminal's pane
-// head), where Shift+F from the nav floats it instead.
+// head, or an agent's header with the button off, which is its default: Settings → Appearance → Agent header, otherwise the
+// ⋯ menu's View), where Shift+F from the nav floats it instead.
 async function clickHeaderFloat(h) {
     return h.ev(`(() => {
         const b = document.querySelector("[data-agent-header-float]");
@@ -277,6 +280,21 @@ async function clickHeaderFloat(h) {
         b.click();
         return true;
     })()`);
+}
+
+// A window below 1536 CSS px (widewindow.ts), where the status figures stand in the app bar (each provider's 5h figure, and one
+// warning chip for the rest) and there is no footer. From 1536 the footer draws free RAM, CPU, every plan window and the Jobs chip
+// and the bar draws none of them, which app-bar-narrow reads; a scenario that judges the bar's own figures or the warning chip
+// (worker-capacity, consumers-popover, jobqueue-chip) runs in this one. The override is in window px and the page has its own
+// zoom, so it is measured first. The harness puts its pinned viewport back after the scenario.
+async function belowFooterWidth(h, css = 1400) {
+    const pin = { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false };
+    await h.cdp("Emulation.setDeviceMetricsOverride", pin);
+    await h.ev("new Promise((r) => setTimeout(r, 300))");
+    const inner = await h.ev("window.innerWidth");
+    const zoom = inner > 0 ? pin.width / inner : 1;
+    await h.cdp("Emulation.setDeviceMetricsOverride", { ...pin, width: Math.ceil(css * zoom) });
+    await h.ev("new Promise((r) => setTimeout(r, 400))");
 }
 
 const workerOf = (phase) => phase && phase.workerorefs && phase.workerorefs[0];
@@ -15694,6 +15712,40 @@ const routePickerFlat = {
             `((document.querySelector('[data-testid="route-picker"]')||{}).textContent||'').trim()`
         );
         rec("face shows the chosen model", !face.includes("· capable"), `face="${face}"`);
+
+        // RP-settings (board RunModel, its menu outside the dialog): a row is chosen now, so the menu opens with a selected
+        // row and, the picker scoping itself to the chosen route's harness on every open (routepicker.tsx), that harness's chip
+        // active, never All; selection is grey (surface-selected) everywhere the menu is used, never accent, and the selected
+        // row carries its check
+        await h.ev(`document.querySelector('[data-testid="route-picker"]')?.click()`);
+        await polishWaitFor(h, `!!document.querySelector('[data-testid^="route-option-"][aria-pressed="true"]')`, 4000);
+        await settle(400);
+        const grey = await h.ev(`(() => {
+            const cls = (el) => el?.getAttribute('class') ?? '';
+            const accent = (c) => /(^|\\s)(bg|text|border)-accent/.test(c);
+            const row = document.querySelector('[data-testid^="route-option-"][aria-pressed="true"]');
+            const chip = document.querySelector('[data-testid^="route-harness-"][aria-pressed="true"]');
+            const check = row?.querySelector('svg.lucide-check');
+            const chipId = chip ? (chip.getAttribute('data-testid') ?? '') : null;
+            const rowId = row?.getAttribute('data-testid') ?? '';
+            return {
+                row: !!row,
+                rowGrey: /(^|\\s)bg-surface-selected(\\s|$)/.test(cls(row)) && !accent(cls(row)),
+                check: !!check && /text-primary/.test(check.getAttribute('class') ?? ''),
+                chip: chipId,
+                // the open picker scopes itself to the chosen route's harness: the pressed chip is that harness, not All
+                chipIsRowHarness: chipId != null && chipId !== 'route-harness-all' && rowId.startsWith('route-option-' + chipId.slice('route-harness-'.length) + '-'),
+                chipGrey: chip ? /(^|\\s)bg-surface-selected(\\s|$)/.test(cls(chip)) && !accent(cls(chip)) : null,
+            };
+        })()`);
+        await h.shot("cdp-shots/route-picker-flat-grey.png");
+        await pressKey("Escape", 27);
+        await settle(100);
+        rec(
+            "RP-settings. the route menu in Settings draws its selected row and its active filter chip in grey, not accent, with the check on the row",
+            grey.row && grey.rowGrey && grey.check && grey.chipIsRowHarness && grey.chipGrey === true,
+            JSON.stringify(grey)
+        );
         return steps;
     },
 };
@@ -20919,15 +20971,16 @@ const drmLoaded = (h) =>
     docReviewWait(h, `${DRM_PANE}?.querySelector("[data-p], [data-doc-review-gone]")`, 8000);
 
 const DRM_HEADER_GROUP = `document.querySelector('[data-agent-header] [role="group"]')`;
+// the view switch is icons only (viewswitch.tsx): an option's name is its aria-label, its words are not drawn
 const drmHeaderOptions = (h) =>
     h.ev(`[...(${DRM_HEADER_GROUP}?.querySelectorAll("button") ?? [])].map((b) => ({
-        text: (b.textContent || "").trim(),
+        text: (b.getAttribute("aria-label") || b.textContent || "").trim(),
         pressed: b.getAttribute("aria-pressed") === "true",
         dot: !!b.querySelector('[aria-label="waiting on you"]'),
     }))`);
 const drmClickOption = (h, label) =>
     h.ev(`(() => {
-        const b = [...(${DRM_HEADER_GROUP}?.querySelectorAll("button") ?? [])].find((x) => (x.textContent || "").trim() === ${JSON.stringify(label)});
+        const b = [...(${DRM_HEADER_GROUP}?.querySelectorAll("button") ?? [])].find((x) => (x.getAttribute("aria-label") || x.textContent || "").trim() === ${JSON.stringify(label)});
         if (!b) return false;
         b.click();
         return true;
@@ -21561,7 +21614,8 @@ const docReviewMode = {
         await drmClickOption(h, "Review");
         await nap(300);
         const back13 = await h.ev(`({ canvas: !!document.querySelector("[data-canvas-pane]"), review: !!${DRM_PANE} })`);
-        const amber13 = await h.ev(`[...document.querySelectorAll("[data-agent-header] button")].some((b) => b.textContent.trim() === "Doc review")`);
+        // the amber button is the header's review item (agentheader.tsx), named by its aria-label when its words give way
+        const amber13 = await h.ev(`[...document.querySelectorAll('[data-agent-header] [data-header-item="review"]')].some((b) => (b.getAttribute("aria-label") || b.textContent).trim() === "Doc review")`);
         rec(
             "13b. with a canvas the header has one Chat | Terminal | Canvas | Review group; Canvas puts the review back and Review the canvas; no amber review button",
             reveal13 == null &&
@@ -21673,7 +21727,7 @@ const docReviewMode = {
         await docReviewWait(h, `!${DRM_PANE}`, 5000);
         const cleared15 = await h.ev(`({
             pane: !!${DRM_PANE},
-            review: [...document.querySelectorAll("[data-agent-header] button")].some((b) => (b.textContent || "").trim() === "Review"),
+            review: !!document.querySelector('[data-agent-header] [data-view-option="review"]'),
             host: !(${HOST}?.classList.contains("hidden") ?? true),
         })`);
         await shot("15b-ask-cleared");
@@ -21694,7 +21748,7 @@ const docReviewMode = {
         await h.ev(`window.__reloadDevMockRoster?.()`);
         // back in the terminal its xterm has focus, so the new ask doesn't pull the user into it; the header's
         // Review option opens it
-        await docReviewWait(h, `[...(${DRM_HEADER_GROUP}?.querySelectorAll("button") ?? [])].some((b) => b.textContent.trim() === "Review")`, 5000);
+        await docReviewWait(h, `!!${DRM_HEADER_GROUP}?.querySelector('[data-view-option="review"]')`, 5000);
         await drmClickOption(h, "Review");
         await docReviewWait(h, `${DRM_PANE}?.querySelector("[data-p]")`, 8000);
         const round16 = await h.ev(`(() => {
@@ -28073,11 +28127,12 @@ const newRunWindow = {
     },
 };
 
-// --- launcher: the one New dialog for agents and runs (docs/superpowers/specs/2026-10-08-new-launcher-design.md,
-// decluttered by 2026-10-28-new-launcher-declutter-design.md, whose folded Start chip was dropped 2026-10-29: the Start
-// column is always shown and every row draws its key; since 2026-10-30-new-agent-next-design.md the Task or Goal box
-// sits above the columns and has focus on opening).
-// One step per board of the design canvas, plus the keys, the error line, the Prototype chip and the kept draft.
+// --- launcher: the one New dialog for agents and runs (docs/superpowers/specs/2026-10-08-new-launcher-design.md; its look
+// since 2026-12-17-new-agent-task-card-design.md: the projects in a list at the left, the task in a card at the right with
+// Launch, the model and the effort inside it, the agent chips and the routes under the card).
+// One step per board of the design canvas (L-main… L-small, ids as the plan names them), plus the keys, the error line, the
+// Prototype chip and the kept draft. The steps with an id are written against the code, as every step here is, and the
+// Final's run is their first.
 const LAUNCHER = NEW_RUN;
 const LAUNCHER_PROJECT = "verify-launcher";
 const LAUNCHER_PROJECT_B = "verify-launcher-b";
@@ -28107,8 +28162,15 @@ const launcherState = `(async () => {
         task: d.querySelector('#launcher-task') ? globalStore.get(L.launcherTaskAtom) : null,
         goal: d.querySelector('textarea[aria-label="Goal"]')?.value ?? null,
         primary: primary ? { text: flat(primary), disabled: primary.disabled } : null,
-        footer: flat(d.querySelector('[data-launcher-footer]')),
-        footerError: d.querySelector('[data-launcher-footer]')?.getAttribute('data-launcher-footer') === 'error',
+        // the card's words (its status line first, then the muted line beside the button); the title row's account name
+        // is not one of them
+        footer: flat(d.querySelector('[data-launcher-task-row] [data-launcher-footer]')),
+        footerError: d.querySelector('[data-launcher-task-row] [data-launcher-footer]')?.getAttribute('data-launcher-footer') === 'error',
+        // the card's status line (an error, held, or the low-memory line) and the model label's two words
+        status: d.querySelector('[data-launcher-status]') ? flat(d.querySelector('[data-launcher-status]')) : null,
+        statusKind: d.querySelector('[data-launcher-status]')?.getAttribute('data-launcher-status') ?? null,
+        modelName: d.querySelector('[data-launcher-model-name]') ? flat(d.querySelector('[data-launcher-model-name]')) : null,
+        effortName: d.querySelector('[data-launcher-effort-name]') ? flat(d.querySelector('[data-launcher-effort-name]')) : null,
     };
 })()`;
 
@@ -28145,6 +28207,7 @@ const LAUNCHER_KEYS = {
     ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
     ArrowRight: { code: "ArrowRight", keyCode: 39 },
     "-": { code: "Minus", keyCode: 189 },
+    "/": { code: "Slash", keyCode: 191 },
 };
 // Input.dispatchKeyEvent's modifiers bits for Alt and Shift
 const CDP_ALT = 1;
@@ -28221,6 +28284,27 @@ async function launcherPickStart(h, id) {
     return launcherClickStart(h, id);
 }
 
+// Opens the dialog afresh: shut first when it is open, its kept draft dropped when asked, then Mod+N, and `start` (a Start row
+// id) picked; null leaves the pick as the dialog opened. Resolves to whether the pick took.
+async function launcherReopen(h, start = "claude", { clear = false } = {}) {
+    if (await h.ev(`!!${LAUNCHER}`)) {
+        await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
+        await polishWaitFor(h, `!${LAUNCHER}`, 3000);
+    }
+    if (clear) {
+        await h.ev(`(async () => {
+            ${agentPageFixtures.PAGE_LIB}
+            const L = await mod("app/view/agents/launcherstore.ts");
+            L.clearLauncherDraft();
+            return true;
+        })()`);
+    }
+    await h.ev(OPEN_NEW_AGENT);
+    await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
+    await polishNap(400);
+    return start == null ? true : launcherPickStart(h, start);
+}
+
 // Clicks a Start row; resolves when it is the checked one and focus is back in the dialog (a pick can unmount what had
 // it, and the dialog moves it to the project chips a frame later)
 async function launcherClickStart(h, id) {
@@ -28262,33 +28346,55 @@ async function launcherRestoreCatalog(h, ctx) {
     ctx.harnessSnapshot = null;
 }
 
-// the three columns' geometry, rounded to whole pixels
-const launcherBandExpr = `(() => {
+// The dialog's parts as boxes in whole pixels (2026-12-17-new-agent-task-card-design.md, section 1): the left column (the
+// project list, or in the resume step the sessions), the card with its button row and Launch, the agent chips and the routes
+// under it, and a run's rows
+const launcherBoxExpr = `(() => {
     const d = ${LAUNCHER};
     if (!d) return null;
     const box = (el) => {
         if (!el) return null;
         const r = el.getBoundingClientRect();
-        return { w: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), top: Math.round(r.top) };
+        return { w: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) };
     };
     return {
-        start: box(d.querySelector('[data-launcher-column="start"]')),
-        project: box(d.querySelector('[data-launcher-column="project"]')),
+        dialog: box(d.closest('[role="dialog"]') ?? d),
+        list: box(d.querySelector('[data-launcher-column="project"]')),
         third: box(d.querySelector('[data-launcher-column="third"]')),
+        card: box(d.querySelector('[data-launcher-task-row]')),
+        actions: box(d.querySelector('[data-launcher-card-actions]')),
+        primary: box(d.querySelector('[data-launcher-primary]')),
+        agents: box(d.querySelector('[data-launcher-agents]')),
+        routes: box(d.querySelector('[data-launcher-routes]')),
+        rows: box(d.querySelector('[data-launcher-run-rows]')),
     };
 })()`;
-// No Start column since 2026-12-01-new-agent-slim-design.md: the project chips span the dialog, at most three rows
-// (28px chips, 6px gaps, the group's padding), and a run's or a tool's band sits under them, as wide
-const chipsBand = (g) => g?.start == null && g?.project != null && g.project.h <= 140;
-const pickBand = (g) => chipsBand(g) && g.third != null && Math.abs(g.third.w - g.project.w) <= 2 && g.third.top > g.project.top;
+// the list is the left column, 226px wide, and the card starts where it ends
+const listLeftOfCard = (g) =>
+    g?.list != null && g.card != null && Math.abs(g.list.w - 226) <= 2 && g.card.left >= g.list.right - 1;
+// a box lies inside another (a pixel of slack for rounding)
+const boxInside = (inner, outer) =>
+    inner != null &&
+    outer != null &&
+    inner.left >= outer.left - 1 &&
+    inner.right <= outer.right + 1 &&
+    inner.top >= outer.top - 1 &&
+    inner.bottom <= outer.bottom + 1;
+// a run's rows are drawn under the card
+const rowsUnderCard = (g) => g?.rows != null && g.card != null && g.rows.top >= g.card.bottom - 1;
 
-// every row of every column, checked for its drawn key: a font-mono keycap holding a digit, or a tool's letter
-const launcherKeycapExpr = `(() => {
+// every project row and No folder checked for its drawn digit (a font-mono figure); the agent chips and routes draw no key,
+// their Alt digit is the end of their title
+const launcherKeysExpr = `(() => {
     const d = ${LAUNCHER};
     if (!d) return null;
-    const rows = [...d.querySelectorAll('[data-start-row], [data-project-row], [data-launcher-home], [data-resume-new], [data-launcher-tool]')];
     const key = (r) => (r.querySelector('.font-mono')?.textContent ?? '').trim();
-    return { rows: rows.length, keys: rows.map((r) => [r.getAttribute('data-start-row') ?? r.getAttribute('data-project-row') ?? (r.hasAttribute('data-launcher-home') ? 'home' : r.hasAttribute('data-resume-new') ? 'new' : 'tool'), key(r)]) };
+    const titleKey = (r) => /\\(([^()]*\\d)\\)$/.exec(r.getAttribute('title') ?? '')?.[1] ?? '';
+    return {
+        starts: [...d.querySelectorAll('[data-start-row]')].map((r) => [r.getAttribute('data-start-row'), titleKey(r), key(r)]),
+        projects: [...d.querySelectorAll('[data-project-row]')].map((r) => [r.getAttribute('data-project-row'), key(r)]),
+        home: d.querySelector('[data-launcher-home]') ? key(d.querySelector('[data-launcher-home]')) : null,
+    };
 })()`;
 
 const launcherScenario = {
@@ -28301,6 +28407,16 @@ const launcherScenario = {
             for (const name of [LAUNCHER_PROJECT, LAUNCHER_PROJECT_B]) {
                 const dir = mkdtempSync(join(tmpdir(), `${name}-`));
                 ctx.dirs.push(dir);
+                // a repository with two branches besides the checked-out one, so the branch row's list (L-branch) has rows
+                const git = (...args) => execFileSync("git", ["-c", "user.email=v@v", "-c", "user.name=v", ...args], { cwd: dir, stdio: "pipe" });
+                try {
+                    git("init", "-q");
+                    git("commit", "--allow-empty", "-q", "-m", "init");
+                    git("branch", "verify/a");
+                    git("branch", "verify/b");
+                } catch (e) {
+                    ctx.gitError = String(e?.message ?? e);
+                }
                 await h.rpc("createproject", { name, path: dir });
                 ctx.projects.push(name);
                 await waitForProjectInConfig(h, name);
@@ -28362,25 +28478,25 @@ const launcherScenario = {
 
         // before any draft exists, so no Clear button of a restored note sits before the Task box, the dialog's first stop
         const onTask = `document.activeElement?.id === 'launcher-task'`;
+        const focusedName = `(() => { const a = document.activeElement; return a?.getAttribute('data-launcher-column') ?? a?.id ?? a?.getAttribute('title') ?? a?.tagName; })()`;
         await launcherPress(h, "Tab", { shift: true });
-        const back = await state();
+        const back = await h.ev(focusedName);
         await launcherPress(h, "Tab");
         const wrapped = await h.ev(onTask);
         rec(
-            "2. Shift+Tab from the Task box wraps to the primary button, and Tab from there wraps back to the Task box",
-            !s.restored && back?.focusPrimary === true && wrapped,
-            JSON.stringify({ restored: s.restored, back: back?.focusPrimary, wrapped })
+            "2. Shift+Tab from the Task box goes to the project list and Tab from there comes back to the Task box: the dialog has two fields, and Launch is not a Tab stop",
+            !s.restored && back === "project" && wrapped,
+            JSON.stringify({ restored: s.restored, back, wrapped })
         );
 
-        // Tab from the Task box goes to the project chips, past the Task row's buttons and the agent chips (Alt+digit
-        // picks them), and Shift+Tab comes back to the box
-        const focusedName = `(() => { const a = document.activeElement; return a?.getAttribute('data-launcher-column') ?? a?.id ?? a?.getAttribute('title') ?? a?.tagName; })()`;
+        // Tab from the Task box goes to the project list, past the card's icons, the model label and Launch and the agent chips
+        // (Alt+digit picks them), and Shift+Tab comes back to the box
         await launcherPress(h, "Tab");
         const toProject = await h.ev(focusedName);
         await launcherPress(h, "Tab", { shift: true });
         const backToTask = await h.ev(onTask);
         rec(
-            "2b. Tab from the Task box goes to the project chips, past + Flag, Worktree, Command and the agent chips; Shift+Tab returns to the box",
+            "2b. Tab from the Task box goes to the project list, past the card's icons, the model label and the agent chips; Shift+Tab returns to the box",
             toProject === "project" && backToTask,
             JSON.stringify({ toProject, backToTask })
         );
@@ -28403,11 +28519,12 @@ const launcherScenario = {
             }
             await polishWaitFor(h, `document.activeElement?.getAttribute('data-launcher-column') === 'project'`, 3000);
             const altPicked = await state();
-            const noTask = await h.ev(`(${LAUNCHER}?.querySelector('[data-launcher-no-task]')?.textContent ?? '').trim()`);
+            // a terminal takes no task: the card's body says it opens a plain shell, and holds no Task box
+            const noTask = await h.ev(`(${LAUNCHER}?.querySelector('[data-launcher-card-body]')?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
             await h.shot("cdp-shots/launcher-1b-alt-terminal.png");
             rec(
-                "2c. Alt+digit in the Task box picks Terminal: the box at the top says a terminal takes no task, focus on the project chips",
-                altPicked?.start === "terminal" && altPicked.focus === "project" && altPicked.task === null && /no task/.test(noTask),
+                "2c. Alt+digit in the Task box picks Terminal: the card says it opens a plain shell, with no Task box, and focus goes to the project list",
+                altPicked?.start === "terminal" && altPicked.focus === "project" && altPicked.task === null && /plain shell/.test(noTask),
                 JSON.stringify({ ...altPicked, noTask })
             );
             await launcherPickStart(h, fromStart);
@@ -28416,37 +28533,39 @@ const launcherScenario = {
         await h.ev(focusColumn("project"));
         await polishNap(200);
         s = await state();
-        let band = await h.ev(launcherBandExpr);
+        let band = await h.ev(launcherBoxExpr);
         await h.shot("cdp-shots/launcher-1c-columns.png");
         rec(
-            "3. no Start or Session column: the project chips span the dialog under the Task box, and an agent has no band under them",
-            chipsBand(band) && band.third == null,
+            "3. the project list is a 226px column at the left of the card, Launch is inside the card, and an agent has no third column",
+            listLeftOfCard(band) && boxInside(band.primary, band.card) && band.third == null,
             JSON.stringify({ start: s.start, focus: s.focus, ...band })
         );
-        const keycaps = await h.ev(launcherKeycapExpr);
-        const startKeys = keycaps?.keys.filter(([id]) => s.startRows.includes(id)).map(([, k]) => k) ?? [];
-        const projectKeys = keycaps?.keys.filter(([id]) => s.projects.includes(id)).map(([, k]) => k) ?? [];
+        const keycaps = await h.ev(launcherKeysExpr);
+        // the agent chips and routes draw no key (it is in their title); a project row draws its digit, and No folder 0
+        const startKeys = keycaps?.starts.map(([, k]) => k) ?? [];
+        const projectKeys = keycaps?.projects.map(([, k]) => k) ?? [];
         rec(
-            "3b. every agent chip and footer route draws its Alt digit, 1 up; every project chip its digit, and No folder 0",
+            "3b. every agent chip and route carries its Alt digit, 1 up, in its title and draws none; every project row draws its digit, and No folder 0",
             startKeys.length > 0 &&
+                keycaps.starts.every(([, , drawn]) => !/\d/.test(drawn)) &&
                 startKeys.every((k, i) => (i < 9 ? k.endsWith(String(i + 1)) : k === "")) &&
                 projectKeys.length > 0 &&
                 projectKeys.every((k, i) => k === (i < 9 ? String(i + 1) : "")) &&
-                (keycaps.keys.find(([id]) => id === "home")?.[1] ?? "0") === "0",
+                (keycaps.home ?? "0") === "0",
             JSON.stringify(keycaps)
         );
 
-        await launcherPress(h, "ArrowRight");
-        const projRight = await state();
-        await launcherPress(h, "ArrowLeft");
-        const projLeft = await state();
+        await launcherPress(h, "ArrowDown");
+        const projDown = await state();
+        await launcherPress(h, "ArrowUp");
+        const projUp = await state();
         rec(
-            "5. in the project chips, → moves the pick to the next project and ← puts it back, focus staying there",
-            projRight?.project === LAUNCHER_PROJECT_B &&
-                projLeft?.project === LAUNCHER_PROJECT &&
-                projRight.focus === "project" &&
-                projLeft.focus === "project",
-            JSON.stringify({ right: [projRight?.project, projRight?.focus], left: [projLeft?.project, projLeft?.focus] })
+            "5. in the project list, ↓ moves the pick to the next project and ↑ puts it back, focus staying there",
+            projDown?.project === LAUNCHER_PROJECT_B &&
+                projUp?.project === LAUNCHER_PROJECT &&
+                projDown.focus === "project" &&
+                projUp.focus === "project",
+            JSON.stringify({ down: [projDown?.project, projDown?.focus], up: [projUp?.project, projUp?.focus] })
         );
 
         const terminalPicked = await launcherPickStart(h, "terminal");
@@ -28457,7 +28576,7 @@ const launcherScenario = {
         })`);
         await h.shot("cdp-shots/launcher-2-terminal.png");
         rec(
-            "6. a click on the Terminal chip picks it, focus on the project chips: Open terminal, no task field, and the command shows open with no Command › toggle",
+            "6. a click on the Terminal chip picks it, focus on the project list: Open terminal, no task field, and the command shows open with no Command button",
             terminalPicked &&
                 s.start === "terminal" &&
                 s.focus === "project" &&
@@ -28471,13 +28590,14 @@ const launcherScenario = {
         const quickClicked = await launcherClickStart(h, "quick");
         await polishNap(200);
         s = await state();
-        band = await h.ev(launcherBandExpr);
+        band = await h.ev(launcherBoxExpr);
         rec(
-            "7. a click on the footer's Quick run picks it: the title turns New run, its fields sit in a band under the project chips, and with no goal Start run waits on Write the goal",
+            "7. a click on the route row's Quick run picks it: the title turns New run, its rows sit under the card, and with no goal Start run waits on Write the goal",
             quickClicked &&
                 s.start === "quick" &&
                 s.title === "New run" &&
-                pickBand(band) &&
+                rowsUnderCard(band) &&
+                boxInside(band.primary, band.card) &&
                 s.primary?.disabled === true &&
                 s.footer === "Write the goal",
             JSON.stringify({ ...s, ...band })
@@ -28487,7 +28607,7 @@ const launcherScenario = {
         await launcherPress(h, "Enter");
         s = await state();
         rec(
-            "8. Enter from Project on a run that cannot start goes to the goal field and starts nothing",
+            "8. Enter from the project list on a run that cannot start goes to the goal field and starts nothing",
             s != null && s.focus === "launcher-goal",
             JSON.stringify(s)
         );
@@ -28505,26 +28625,27 @@ const launcherScenario = {
         const councilClicked = await launcherClickStart(h, "council");
         await polishNap(200);
         s = await state();
-        band = await h.ev(launcherBandExpr);
-        const councilNote = await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-council-note]')`);
+        band = await h.ev(launcherBoxExpr);
+        const councilNote = await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-task-row] [data-launcher-council-note]')`);
         await h.shot("cdp-shots/launcher-3b-council.png");
         rec(
-            "10. the Council pick puts its note under the project chips, with no band",
-            councilClicked && s.start === "council" && councilNote && chipsBand(band) && band.third == null,
+            "10. the Council pick puts its note in the card, with no rows under it",
+            councilClicked && s.start === "council" && councilNote && band.rows == null && band.third == null,
             JSON.stringify({ start: s.start, councilNote, ...band })
         );
 
         const orchestratePicked = await launcherPickStart(h, "orchestrator");
         await polishNap(300);
         s = await state();
-        band = await h.ev(launcherBandExpr);
-        const startFrom = await h.ev(`!!${LAUNCHER}?.querySelector('[role="group"][aria-label="Start from"]')`);
+        band = await h.ev(launcherBoxExpr);
+        // Start from is the goal/plan switch in the card's button row; Workers at once and the models are rows under the card
+        const startFrom = await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-task-row] [role="group"][aria-label="Start from"]')`);
         await h.shot("cdp-shots/launcher-4-orchestrate.png");
         rec(
-            "11. Orchestrate picks it, keeps the goal, and shows Start from, Workers at once and the three models in the band under the chips",
+            "11. Orchestrate picks it, keeps the goal, and shows Start from in the card's button row with the models, Approvals and Workers at once in the rows under it",
             orchestratePicked &&
                 s.start === "orchestrator" &&
-                pickBand(band) &&
+                rowsUnderCard(band) &&
                 startFrom &&
                 s.goal === "verify launcher: do nothing" &&
                 s.footer.startsWith("Orchestrator × ") &&
@@ -28610,22 +28731,26 @@ const launcherScenario = {
             JSON.stringify({ taskBefore, ...s })
         );
         await h.ev(setTaskExpr(taskBefore));
-        await h.ev(`[...(${LAUNCHER}?.querySelectorAll('button') ?? [])].find((b) => /^Launch agent/.test((b.textContent ?? '').trim()))?.focus()`);
+        // the dialog's two fields are its Tab stops (the card's buttons are for the pointer): Tab from the project list
+        // lands in the Task box at the top
+        await h.ev(focusColumn("project"));
         await launcherPress(h, "Tab");
         const tabbedTo = (await state()).focus;
         const FLAG_BUTTON = `${LAUNCHER}?.querySelector('[data-launcher-task-row] button[title="Add a flag"]')`;
+        // the flag list is a popover portaled to the body (CardPopover), outside [data-launcher]
+        const FLAG_POPOVER = `document.querySelector('[data-launcher-popover="flags"]')`;
         await h.ev(setTaskExpr("verify launcher: kept draft"));
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
         const hasFlags = await h.ev(`!!${FLAG_BUTTON}`);
         await h.ev(`${FLAG_BUTTON}?.click()`);
-        await polishNap(400);
+        await polishWaitFor(h, `!!${FLAG_POPOVER}`, 3000);
         s = await state();
-        // 18 and 18c record a failure naming the agent when its Task row has no Add a flag button, never nothing
-        const noFlags = `${s?.start ?? agentRow} offers no flags: the Task row has no "Add a flag" button (catalog loaded: ${catalogLoaded}, claude seeded: ${seededClaude})`;
+        // 18 and 18c record a failure naming the agent when its card has no Add a flag button, never nothing
+        const noFlags = `${s?.start ?? agentRow} offers no flags: the card has no "Add a flag" button (catalog loaded: ${catalogLoaded}, claude seeded: ${seededClaude})`;
         const worktree = await h.ev(`${LAUNCHER}?.querySelector('button[role="switch"]')?.getAttribute('aria-checked')`);
         await h.shot("cdp-shots/launcher-8-agent-options.png");
         rec(
-            "17. on an agent row, Tab from the launch button wraps to the Task box at the top; a task, the worktree switch and the flag menu all take",
+            "17. on an agent, Tab from the project list lands in the Task box at the top; a task, the worktree switch and the flag menu all take",
             tabbedTo === "launcher-task" && s.task === "verify launcher: kept draft" && worktree === "true",
             JSON.stringify({ tabbedTo, worktree, hasFlags, agentRow, ...s })
         );
@@ -28634,32 +28759,42 @@ const launcherScenario = {
         // close, Escape would close the dialog, so that case records its failure without pressing it.
         if (hasFlags) {
             await launcherPress(h, "Escape");
+            await polishWaitFor(h, `!${FLAG_POPOVER}`, 3000);
             const menu = await h.ev(
-                `({ open: !!${LAUNCHER}, expanded: ${FLAG_BUTTON}?.getAttribute('aria-expanded'), focus: document.activeElement?.id || null })`
+                `({ open: !!${LAUNCHER}, expanded: ${FLAG_BUTTON}?.getAttribute('aria-expanded'), popover: !!${FLAG_POPOVER}, focus: document.activeElement?.id || null })`
             );
             rec(
                 "18. Escape in the Task box with the flag menu open closes the menu, not the dialog",
-                menu.open && menu.expanded === "false",
+                menu.open && menu.expanded === "false" && !menu.popover,
                 JSON.stringify(menu)
             );
         } else {
             rec("18. Escape in the Task box with the flag menu open closes the menu, not the dialog", false, noFlags);
         }
 
-        // the Task row: the field, then the Flag, Worktree and Command › icons, on the field's own line
+        // the card: the Task field above, and under it the button row (Attach, Flag, Worktree, Command, then the model label and
+        // Launch) on one line
         const taskRow = `(() => {
             const d = ${LAUNCHER};
             const row = d?.querySelector('[data-launcher-task-row]');
             if (!row) return null;
             const field = row.querySelector('#launcher-task');
-            const top = field?.getBoundingClientRect().top ?? 0;
-            const offset = (el) => (el ? Math.round(el.getBoundingClientRect().top - top) : null);
+            const actions = row.querySelector('[data-launcher-card-actions]');
+            const mid = (el) => {
+                const r = el?.getBoundingClientRect();
+                return r ? Math.round(r.top + r.height / 2) : null;
+            };
+            // each part's centre against Launch's: one line is within a few pixels
+            const base = mid(row.querySelector('[data-launcher-primary]'));
+            const offset = (el) => (el && base != null ? mid(el) - base : null);
             const toggle = row.querySelector('[data-launcher-command-toggle]');
             return {
-                field: offset(field),
+                above: field && actions ? Math.round(actions.getBoundingClientRect().top - field.getBoundingClientRect().bottom) : null,
+                attach: offset(row.querySelector('[data-launcher-attach]')),
                 flag: offset(row.querySelector('button[title="Add a flag"]')),
                 worktree: offset(row.querySelector('button[role="switch"]')),
                 command: offset(toggle),
+                label: offset(row.querySelector('[data-launcher-model]')),
                 commandText: toggle?.getAttribute('aria-label') ?? '',
                 expanded: toggle?.getAttribute('aria-expanded') ?? null,
                 chips: [...row.querySelectorAll('[data-launcher-flag-chip]')].map((c) => c.getAttribute('data-launcher-flag-chip')),
@@ -28671,12 +28806,15 @@ const launcherScenario = {
         const row = await h.ev(taskRow);
         await h.shot("cdp-shots/launcher-8b-task-row.png");
         rec(
-            "18b. the Task row holds the field and the Flag, Worktree and Command › icons on one line, the command folded",
+            "18b. the card holds the Task field above one button row: Attach, Flag, Worktree and Command, the model label and Launch on one line, the command folded",
             row != null &&
-                row.field === 0 &&
+                row.above != null &&
+                row.above >= -1 &&
+                onLine(row.attach) &&
                 (!hasFlags || onLine(row.flag)) &&
                 onLine(row.worktree) &&
                 onLine(row.command) &&
+                (row.label == null || onLine(row.label)) &&
                 row.commandText === "Command" &&
                 row.expanded === "false" &&
                 !row.strip &&
@@ -28684,47 +28822,99 @@ const launcherScenario = {
             JSON.stringify({ hasFlags, ...row })
         );
 
-        // a flag turned on in the menu shows as a chip under the field, while Command stays folded; its ✕ there turns it off
+        // L-flags (boards FlagMenu): the flag list is a popover under its button, inside the window, and a tick keeps it open;
+        // the flag then shows as a chip under the field with Command folded (18c), and its ✕ there turns it off
         const CHIP_STEP = "18c. an enabled flag shows as a chip under the Task field with Command folded, and its ✕ takes it off";
+        const FLAGS_STEP = "L-flags. the flag list is a popover inside the window with Remember these flags in it, and ticking a flag keeps it open";
         if (!hasFlags) {
+            rec(FLAGS_STEP, false, noFlags);
             rec(CHIP_STEP, false, noFlags);
         } else {
             await h.ev(`${FLAG_BUTTON}?.click()`);
-            await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('input[type="checkbox"]')`, 3000);
-            const flagName = await h.ev(`(() => {
-                const box = ${LAUNCHER}?.querySelector('input[type="checkbox"]');
-                if (!box) return null;
-                if (!box.checked) box.click();
-                return (box.parentElement?.querySelector('.font-mono')?.textContent ?? '').trim();
+            await polishWaitFor(h, `!!${FLAG_POPOVER}?.querySelector('input[type="checkbox"]')`, 3000);
+            // the reveal grows the popover from its corner: its box is read once it has settled
+            await polishNap(400);
+            const popover = await h.ev(`(() => {
+                const p = ${FLAG_POPOVER};
+                const r = p?.getBoundingClientRect();
+                const b = ${FLAG_BUTTON}?.getBoundingClientRect();
+                return {
+                    box: r ? { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), w: Math.round(r.width) } : null,
+                    inWindow: !!r && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+                    // it hangs from its button: under it, or over it when the room below is short
+                    byButton: !!r && !!b && (Math.abs(r.top - b.bottom) <= 12 || Math.abs(r.bottom - b.top) <= 12),
+                    boxes: p?.querySelectorAll('input[type="checkbox"]').length ?? 0,
+                    remember: /Remember these flags/.test(p?.textContent ?? ''),
+                    // the dialog does not clip it: it is no descendant of [data-launcher]
+                    outside: !!p && !${LAUNCHER}?.contains(p),
+                };
             })()`);
-            await polishNap(250);
+            await h.shot("cdp-shots/launcher-8a-flag-menu.png");
+            const ticked = await h.ev(`(() => {
+                const box = ${FLAG_POPOVER}?.querySelector('input[type="checkbox"]');
+                if (!box) return null;
+                const was = box.checked;
+                if (!was) box.click();
+                return { was, name: (box.parentElement?.querySelector('.font-mono')?.textContent ?? '').trim() };
+            })()`);
+            await polishNap(300);
+            const kept = await h.ev(
+                `({ open: !!${FLAG_POPOVER}, expanded: ${FLAG_BUTTON}?.getAttribute('aria-expanded'), checked: ${FLAG_POPOVER}?.querySelector('input[type="checkbox"]')?.checked ?? null })`
+            );
+            rec(
+                FLAGS_STEP,
+                popover.inWindow &&
+                    popover.byButton &&
+                    popover.outside &&
+                    popover.boxes >= 2 &&
+                    popover.remember &&
+                    ticked != null &&
+                    kept.open &&
+                    kept.expanded === "true" &&
+                    kept.checked === true,
+                JSON.stringify({ popover, ticked, kept })
+            );
+            const flagName = ticked?.name ?? "";
+            // shut the list with its button, then read the card
             await h.ev(`${FLAG_BUTTON}?.click()`);
+            await polishWaitFor(h, `!${FLAG_POPOVER}`, 3000);
             await polishNap(300);
             const withFlag = await h.ev(taskRow);
             await h.shot("cdp-shots/launcher-8c-flag-chip.png");
-            await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[aria-label=${JSON.stringify(`Remove ${flagName}`)}]')?.click()`);
-            await polishNap(250);
+            // a flag the profile already had on stays on: only the one this step ticked is taken off
+            if (ticked != null && !ticked.was) {
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[aria-label=${JSON.stringify(`Remove ${flagName}`)}]')?.click()`);
+                await polishNap(250);
+            }
             const removed = await h.ev(taskRow);
             rec(
                 CHIP_STEP,
                 !!flagName &&
-                    withFlag?.chips.length === 1 &&
-                    withFlag.chips[0] === flagName &&
+                    withFlag?.chips.includes(flagName) &&
                     !withFlag.strip &&
-                    removed?.chips.length === 0,
-                JSON.stringify({ flagName, withFlag, removed })
+                    (ticked?.was ? removed?.chips.includes(flagName) : !removed?.chips.includes(flagName)),
+                JSON.stringify({ flagName, ticked, withFlag, removed })
             );
         }
 
+        // 18d and L-command (board CommandOpen): the Command button opens the strip under the text with the agent's command
+        // (editable here), and folds it again
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-command-toggle]')?.click()`);
         await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('#launcher-cmd')`, 3000);
+        await polishNap(300);
         const opened = await h.ev(taskRow);
         await h.shot("cdp-shots/launcher-8d-command.png");
+        // typed in: the strip is a field of the card, and its words are the command the agent starts with
+        const typedCmd = `${opened?.cmd ?? ""} --verify-launcher`;
+        await h.ev(setFieldExpr(`${LAUNCHER}?.querySelector('#launcher-cmd')`, typedCmd));
+        await polishNap(200);
+        const typed = await h.ev(taskRow);
+        await h.ev(setFieldExpr(`${LAUNCHER}?.querySelector('#launcher-cmd')`, opened?.cmd ?? ""));
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-command-toggle]')?.click()`);
-        await polishNap(250);
+        await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-command]')`, 3000);
         const refolded = await h.ev(taskRow);
         rec(
-            "18d. Command › opens the command strip under the row with the agent's command, and folds it again",
+            "18d. the Command button opens the command strip under the text with the agent's command, and folds it again",
             opened?.expanded === "true" &&
                 opened.strip &&
                 typeof opened.cmd === "string" &&
@@ -28732,6 +28922,52 @@ const launcherScenario = {
                 refolded?.expanded === "false" &&
                 !refolded.strip,
             JSON.stringify({ agentRow, opened, refolded })
+        );
+        rec(
+            "L-command. the command strip in the card can be typed in",
+            typed?.cmd === typedCmd,
+            JSON.stringify({ typedCmd, typed: typed?.cmd })
+        );
+
+        // L-branch (board BranchList): with Worktree on, the branch row opens under the text; its field is typed in, and its
+        // list is a popover under the field, inside the window (the scenario's projects are git repositories, so there are branches)
+        const BRANCH_POPOVER = `document.querySelector('[data-launcher-popover="branches"]')`;
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-branch-row]')`, 3000);
+        // a window in the background fires no focus events: the page is made to read as focused, so the field's focus opens its list
+        await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+        await h.ev(`${LAUNCHER}?.querySelector('#launcher-branch')?.focus()`);
+        const branchUp = await polishWaitFor(h, `!!${BRANCH_POPOVER}?.querySelector('[role="option"]')`, 5000);
+        await polishNap(400);
+        const branchList = await h.ev(`(() => {
+            const p = ${BRANCH_POPOVER};
+            const r = p?.getBoundingClientRect();
+            // the list hangs from the box around the input (branchFieldRef in launcheragentfields.tsx), not from the input
+            const f = ${LAUNCHER}?.querySelector('#launcher-branch')?.parentElement?.getBoundingClientRect();
+            return {
+                options: p?.querySelectorAll('[role="option"]').length ?? 0,
+                inWindow: !!r && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+                byField: !!r && !!f && (Math.abs(r.top - f.bottom) <= 12 || Math.abs(r.bottom - f.top) <= 12),
+                outside: !!p && !${LAUNCHER}?.contains(p),
+            };
+        })()`);
+        await h.shot("cdp-shots/launcher-8e-branch-list.png");
+        await h.ev(setFieldExpr(`${LAUNCHER}?.querySelector('#launcher-branch')`, "verify/typed-branch"));
+        await polishNap(250);
+        const branchTyped = await h.ev(`({ value: ${LAUNCHER}?.querySelector('#launcher-branch')?.value ?? null, hint: (${LAUNCHER}?.querySelector('[data-launcher-branch-hint]')?.textContent ?? '').trim() })`);
+        // the field's own chevron shuts the list
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-branch-row] button[aria-label="Show branches"]')?.click()`);
+        await polishWaitFor(h, `!${BRANCH_POPOVER}`, 3000);
+        await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
+        rec(
+            "L-branch. the branch row's list is a popover inside the window with the project's branches, and the branch field can be typed in",
+            branchUp &&
+                branchList.options >= 2 &&
+                branchList.inWindow &&
+                branchList.byField &&
+                branchList.outside &&
+                branchTyped.value === "verify/typed-branch" &&
+                branchTyped.hint !== "",
+            JSON.stringify({ branchUp, branchList, branchTyped })
         );
         // steps 19 onward see the catalog this machine has
         await launcherRestoreCatalog(h, ctx);
@@ -28742,13 +28978,40 @@ const launcherScenario = {
         await h.ev(
             `[...(${LAUNCHER}?.querySelectorAll('button') ?? [])].find((b) => /^Launch agent/.test(b.textContent.trim()))?.click()`
         );
-        await polishNap(300);
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-status="error"]')`, 3000);
+        await polishNap(400);
         s = await state();
         await h.shot("cdp-shots/launcher-9-error.png");
         rec(
-            "19. Launch agent with the worktree on and no branch puts the error in the footer and starts nothing",
+            "19. Launch agent with the worktree on and no branch puts the error in the card's status line and starts nothing",
             s != null && s.footerError && s.footer === "Enter a branch name or turn off the worktree option.",
             JSON.stringify(s)
+        );
+        // L-error (board LaunchError): the status line is its own line above the button row, in the error colour's alert role,
+        // and the task is kept
+        const errorLine = await h.ev(`(() => {
+            const d = ${LAUNCHER};
+            const line = d?.querySelector('[data-launcher-status="error"]');
+            const actions = d?.querySelector('[data-launcher-card-actions]');
+            const lr = line?.getBoundingClientRect();
+            const ar = actions?.getBoundingClientRect();
+            return {
+                role: line?.getAttribute('role') ?? null,
+                above: !!lr && !!ar && lr.bottom <= ar.top + 1,
+                inCard: !!line?.closest('[data-launcher-task-row]'),
+                muted: d?.querySelector('[data-launcher-task-row] [data-launcher-footer="line"]') == null || (d.querySelector('[data-launcher-task-row] [data-launcher-footer="line"]').textContent ?? '') !== (line?.textContent ?? ''),
+            };
+        })()`);
+        rec(
+            "L-error. data-launcher-status holds the error in a line over the card's button row, and the task is kept",
+            s?.statusKind === "error" &&
+                s.status === "Enter a branch name or turn off the worktree option." &&
+                s.task === "verify launcher: kept draft" &&
+                errorLine.role === "alert" &&
+                errorLine.above &&
+                errorLine.inCard &&
+                errorLine.muted,
+            JSON.stringify({ statusKind: s?.statusKind, status: s?.status, task: s?.task, errorLine })
         );
 
         await h.ev(focusColumn("project"));
@@ -28899,14 +29162,664 @@ const launcherScenario = {
             JSON.stringify({ ...appBar, ...s })
         );
 
-        // 29. the model pick (docs/superpowers/specs/2026-12-01-launcher-model-pick-design.md): Claude Code's title row has
-        // the chat footer's Model menu on Default (the four current models, Effort and More models), Alt+M cycles it and
-        // wraps, 2 picks Opus 5.5 while it is open, its Effort submenu picks High, another agent hides it and keeps the
-        // picks, and the launched block's agent:baseargs carry --model claude-opus-5-5 --effort high. The launch runs
-        // `claude --version` with no task, so no agent works. The menu is portaled out of the dialog, which would clip it,
-        // so its parts are found on the document.
+        // --- the boards of the new look (L-main … L-small). Each step opens the dialog afresh on Claude Code, with the harness
+        // catalog seeded as at step 17 and settings.json pinned to what its words name (window.__setClaudeSettings), so no
+        // step depends on this machine's own file, and puts back what it changed. A step that throws is recorded as failed and
+        // the next one runs. The kinds' own boards (Terminal, Council, the runs) come after the model and account ones.
+        const lstep = async (id, fn) => {
+            try {
+                const r = await fn();
+                rec(id, !!r.ok, typeof r.detail === "string" ? r.detail : JSON.stringify(r.detail ?? {}));
+            } catch (e) {
+                rec(id, false, `the step threw: ${String(e?.message ?? e)}`);
+            }
+        };
+        const LSETTINGS = {
+            model: "claude-opus-5-5",
+            effortLevel: "xhigh",
+            modelEfforts: { "claude-opus-5-5": "high", "claude-sonnet-5-5": "xhigh" },
+        };
+        const seededForBoards = await launcherSeedClaude(h, ctx);
+        await h.ev(`window.__setClaudeSettings?.(${JSON.stringify(LSETTINGS)})`);
+        const MODEL_BUTTON = `${LAUNCHER}?.querySelector('[data-launcher-model]')`;
+        const MODEL_MENU = `document.querySelector('[data-launcher-model-menu]')`;
+        // the label's two words, whether its menu is open, and the project the dialog has picked
+        const labelWords = () =>
+            h.ev(`({
+                model: ${LAUNCHER}?.querySelector('[data-launcher-model-name]')?.textContent?.trim() ?? null,
+                effort: ${LAUNCHER}?.querySelector('[data-launcher-effort-name]')?.textContent?.trim() ?? null,
+                open: !!${MODEL_MENU},
+                expanded: ${MODEL_BUTTON}?.getAttribute('aria-expanded') ?? null,
+                project: ${LAUNCHER}?.querySelector('[data-project-row][aria-checked="true"]')?.getAttribute('data-project-row') ?? null,
+            })`);
+        const wordsWhen = async (ok, ms = 3000) => {
+            const end = Date.now() + ms;
+            let w = await labelWords();
+            while (!ok(w) && Date.now() < end) {
+                await polishNap(100);
+                w = await labelWords();
+            }
+            return w;
+        };
+        const openModelMenu = async () => {
+            await h.ev(`${MODEL_BUTTON}?.click()`);
+            const up = await polishWaitFor(h, `!!${MODEL_MENU}`, 3000);
+            await polishNap(300);
+            return up;
+        };
+        const clickModel = (id) => h.ev(`document.querySelector('[data-launcher-model-item="${id}"]')?.click()`);
+        const clickEffort = (level) => h.ev(`document.querySelector('[data-launcher-effort-item="${level}"]')?.click()`);
+        const tickFirstFlag = `(() => {
+            const box = ${FLAG_POPOVER}?.querySelector('input[type="checkbox"]');
+            if (!box) return null;
+            const was = box.checked;
+            if (!was) box.click();
+            return { was, name: (box.parentElement?.querySelector('.font-mono')?.textContent ?? '').trim() };
+        })()`;
+
+        await lstep(
+            "L-main. the project list stands left of the card, Launch is inside the card, the label names a model and an effort, and the focus is in the text",
+            async () => {
+                const picked = await launcherReopen(h, "claude", { clear: true });
+                await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-model-name]')`, 5000);
+                const g = await h.ev(launcherBoxExpr);
+                const st = await state();
+                await h.shot("cdp-shots/launcher-L-main.png");
+                return {
+                    ok:
+                        picked &&
+                        listLeftOfCard(g) &&
+                        boxInside(g.primary, g.card) &&
+                        st.focus === "launcher-task" &&
+                        st.modelName === "Opus 5.5" &&
+                        st.effortName === "High" &&
+                        !st.restored,
+                    detail: { picked, seededForBoards, g, focus: st.focus, model: st.modelName, effort: st.effortName, restored: st.restored },
+                };
+            }
+        );
+
+        await lstep(
+            "L-filled. a card with a flag, a worktree branch row and a task keeps them: the chip and the branch row show, and the reopened dialog says draft restored",
+            async () => {
+                await launcherReopen(h, "claude", { clear: true });
+                await h.ev(setTaskExpr("verify launcher: a filled card"));
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
+                await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-branch-row]')`, 3000);
+                let ticked = null;
+                if (await h.ev(`!!${FLAG_BUTTON}`)) {
+                    await h.ev(`${FLAG_BUTTON}?.click()`);
+                    await polishWaitFor(h, `!!${FLAG_POPOVER}?.querySelector('input[type="checkbox"]')`, 3000);
+                    ticked = await h.ev(tickFirstFlag);
+                    await h.ev(`${FLAG_BUTTON}?.click()`);
+                    await polishWaitFor(h, `!${FLAG_POPOVER}`, 3000);
+                }
+                await polishNap(400);
+                const filled = await h.ev(taskRow);
+                const branchRow = await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-branch-row]')`);
+                await h.shot("cdp-shots/launcher-L-filled.png");
+                // shut and reopen: every close keeps the draft
+                await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
+                await polishWaitFor(h, `!${LAUNCHER}`, 3000);
+                await h.ev(OPEN_NEW_AGENT);
+                await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
+                await polishNap(500);
+                const again = await state();
+                const restoredText = await h.ev(`(${LAUNCHER}?.querySelector('[data-launcher-restored]')?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
+                const branchAgain = await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-branch-row]')`);
+                // put back what this step set: the flag it ticked, the worktree, the draft
+                if (ticked != null && !ticked.was && ticked.name) {
+                    await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[aria-label=${JSON.stringify(`Remove ${ticked.name}`)}]')?.click()`);
+                }
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
+                await h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-launcher-restored] button') ?? [])].find((b) => b.textContent.trim() === 'Clear')?.click()`);
+                await polishNap(300);
+                return {
+                    ok:
+                        branchRow &&
+                        filled?.chips.length > 0 &&
+                        again?.restored === true &&
+                        /draft restored/.test(restoredText) &&
+                        again.task === "verify launcher: a filled card" &&
+                        branchAgain,
+                    detail: { ticked, chips: filled?.chips, branchRow, restored: again?.restored, restoredText, task: again?.task, branchAgain },
+                };
+            }
+        );
+
+        await lstep(
+            "L-model. the label's menu keeps its Model, More models and Effort rows open while each is picked: Sonnet 5.5 reads Extra high, Low and High take, High stays through Fable 5.2, Esc shuts the menu and not the dialog, and key 2 picks Opus 5.5 with the menu open; the word Default is nowhere",
+            async () => {
+                await launcherReopen(h, "claude", { clear: true });
+                const start = await labelWords();
+                const up = await openModelMenu();
+                await h.shot("cdp-shots/launcher-L-model-menu.png");
+                const menuText = await h.ev(`(document.querySelector('[data-launcher-model-box]')?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
+                const items = await h.ev(
+                    `[...document.querySelectorAll('[data-launcher-model-menu] [data-launcher-model-item]')].map((b) => b.getAttribute('data-launcher-model-item'))`
+                );
+                await clickModel("claude-sonnet-5-5");
+                const sonnet = await wordsWhen((w) => w.model === "Sonnet 5.5" && w.effort === "Extra high");
+                await clickEffort("low");
+                const low = await wordsWhen((w) => w.effort === "Low");
+                await clickEffort("high");
+                await clickModel("claude-fable-5-2");
+                const fable = await wordsWhen((w) => w.model === "Fable 5.2" && w.effort === "High");
+                const seen = [start, sonnet, low, fable].map((w) => `${w.model ?? ""} ${w.effort ?? ""}`).join(" | ");
+                // Esc with focus in the dialog shuts the menu and leaves the dialog open
+                await h.ev(focusColumn("project"));
+                await launcherPress(h, "Escape");
+                const shut = await polishWaitFor(h, `!${MODEL_MENU}`, 3000);
+                const dialogStays = await h.ev(`!!${LAUNCHER}`);
+                // 2 picks the second model while the menu is open, and the menu stays
+                await openModelMenu();
+                const projectBefore = (await labelWords()).project;
+                await launcherPress(h, "2");
+                const digit = await wordsWhen((w) => w.model === "Opus 5.5");
+                await h.ev(focusColumn("project"));
+                await launcherPress(h, "Escape");
+                await polishWaitFor(h, `!${MODEL_MENU}`, 3000);
+                return {
+                    ok:
+                        start.model === "Opus 5.5" &&
+                        start.effort === "High" &&
+                        up &&
+                        !/default/i.test(menuText) &&
+                        !/default/i.test(seen) &&
+                        items.length >= 4 &&
+                        sonnet.open &&
+                        sonnet.effort === "Extra high" &&
+                        low.open &&
+                        low.effort === "Low" &&
+                        fable.open &&
+                        fable.effort === "High" &&
+                        shut &&
+                        dialogStays &&
+                        digit.open &&
+                        digit.model === "Opus 5.5" &&
+                        digit.effort === "High" &&
+                        digit.project === projectBefore,
+                    detail: { start, items, seen, sonnet, low, fable, shut, dialogStays, digit, projectBefore, noDefault: !/default/i.test(menuText) },
+                };
+            }
+        );
+
+        await lstep(
+            "L-account. the label's menu has an Account row that opens a list: a pick keeps the menu open and names the account in the title row, and the first one put back takes the name away",
+            async () => {
+                await agentPageFixtures.agentPage(
+                    h,
+                    `const R = await mod("app/view/agents/ratelimitstore.ts");
+                    window.__launcherAccountPrev = globalStore.get(R.claudeIdentityAtom);
+                    R.setClaudeIdentity({ loginEmail: "frost@example.com", accounts: [{ id: "a-frost", label: "Frost work", email: "work@example.com" }] });
+                    return true;`
+                );
+                try {
+                    await launcherReopen(h, "claude", { clear: true });
+                    const named = (sel) => h.ev(`(${LAUNCHER}?.querySelector('[data-launcher-footer="account"]')?.textContent ?? '').trim()`);
+                    const before = await named();
+                    await openModelMenu();
+                    await h.ev(`document.querySelector('[data-launcher-opens-sub="account"]')?.click()`);
+                    const sub = await polishWaitFor(h, `!!document.querySelector('[data-launcher-submenu="account"]')`, 3000);
+                    await polishNap(300);
+                    await h.shot("cdp-shots/launcher-L-account-menu.png");
+                    const items = await h.ev(`[...document.querySelectorAll('[data-launcher-account-item]')].map((b) => ({
+                        pick: b.getAttribute('data-launcher-account-item'),
+                        on: b.getAttribute('aria-checked') === 'true',
+                        text: (b.textContent ?? '').replace(/\\s+/g, ' ').trim(),
+                    }))`);
+                    const other = items.find((i) => !i.on);
+                    const first = items.find((i) => i.on);
+                    if (other != null) {
+                        await h.ev(`document.querySelector('[data-launcher-account-item="${other.pick}"]')?.click()`);
+                        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-footer="account"]')`, 3000);
+                    }
+                    const after = await named();
+                    const menuStays = await h.ev(`!!${MODEL_MENU}`);
+                    if (first != null) {
+                        await h.ev(`document.querySelector('[data-launcher-account-item="${first.pick}"]')?.click()`);
+                        await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-footer="account"]')`, 3000);
+                    }
+                    const back = await named();
+                    // the label closes the menu the picks left open
+                    await h.ev(`${MODEL_BUTTON}?.click()`);
+                    await polishWaitFor(h, `!${MODEL_MENU}`, 3000);
+                    return {
+                        ok:
+                            before === "" &&
+                            sub &&
+                            items.length >= 2 &&
+                            other != null &&
+                            first != null &&
+                            after !== "" &&
+                            other.text.includes(after) &&
+                            menuStays &&
+                            back === "",
+                        detail: { before, items, after, menuStays, back },
+                    };
+                } finally {
+                    await agentPageFixtures.agentPage(
+                        h,
+                        `const R = await mod("app/view/agents/ratelimitstore.ts");
+                        if (window.__launcherAccountPrev) globalStore.set(R.claudeIdentityAtom, window.__launcherAccountPrev);
+                        delete window.__launcherAccountPrev;
+                        return true;`
+                    );
+                }
+            }
+        );
+
+        await lstep(
+            "L-ram. on a machine that is not busy and has little free RAM the card's status line holds the low-memory words in the warning tone, and Launch stays a Launch",
+            async () => {
+                await launcherReopen(h, "claude", { clear: true });
+                await h.ev(`window.__arcMachineBusy?.set(null)`);
+                const mocked = await installCapacityMock(h, CAPACITY_LOW);
+                try {
+                    // the poll that reads the capacity runs every 5 s
+                    const up = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-status="ram"]')`, 20000);
+                    await polishNap(400);
+                    const st = await state();
+                    const line = await h.ev(`(() => {
+                        const el = ${LAUNCHER}?.querySelector('[data-launcher-status="ram"]');
+                        return { warn: el?.hasAttribute('data-ram-warn') ?? false, warning: !!el?.className?.includes('text-warning'), primary: ${LAUNCHER}?.querySelector('[data-launcher-primary]')?.getAttribute('data-launcher-primary') ?? null };
+                    })()`);
+                    await h.shot("cdp-shots/launcher-L-ram.png");
+                    return {
+                        ok:
+                            (mocked === "installed" || mocked === "already-installed") &&
+                            up &&
+                            st.statusKind === "ram" &&
+                            /free of .*may make the machine lag/.test(st.status ?? "") &&
+                            line.warn &&
+                            line.warning &&
+                            line.primary === "start",
+                        detail: { mocked, up, status: st.status, kind: st.statusKind, ...line },
+                    };
+                } finally {
+                    await removeCapacityMock(h);
+                    await h.ev(`window.__arcMachineBusy?.set(undefined)`);
+                }
+            }
+        );
+
+        await lstep(
+            "L-terminal. a terminal's card has no model label and says it opens a plain shell",
+            async () => {
+                const picked = await launcherReopen(h, "terminal", { clear: true });
+                const st = await state();
+                const text = await h.ev(`(${LAUNCHER}?.querySelector('[data-launcher-card-body]')?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
+                const label = await h.ev(`!!${MODEL_BUTTON}`);
+                await h.shot("cdp-shots/launcher-L-terminal.png");
+                return { ok: picked && st.start === "terminal" && !label && /plain shell/.test(text), detail: { picked, start: st.start, label, text } };
+            }
+        );
+
+        await lstep("L-council. a council's card holds its one text and Set up council, with no model label", async () => {
+            const picked = await launcherReopen(h, "council", { clear: true });
+            const st = await state();
+            const text = await h.ev(`(${LAUNCHER}?.querySelector('[data-launcher-task-row] [data-launcher-council-note]')?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
+            const label = await h.ev(`!!${MODEL_BUTTON}`);
+            // the card's button is Set up council (the state's primary reader knows only the agent and run buttons)
+            const button = await h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-launcher-task-row] button') ?? [])].map((b) => (b.textContent ?? '').replace(/\\s+/g, ' ').trim()).find((t) => /^Set up council/.test(t)) ?? null`);
+            await h.shot("cdp-shots/launcher-L-council.png");
+            return {
+                ok: picked && st.start === "council" && !label && /Setup opens in the Agent surface/.test(text) && button != null,
+                detail: { picked, start: st.start, label, text, button },
+            };
+        });
+
+        // L-search (board ProjectSearch): / in the project list opens a box over its header; typing narrows the rows and the
+        // count reads N of M; Esc brings the list back
+        await lstep("L-search. / in the project list opens a search box, typing narrows the projects with an N of M count, and Esc brings the full list back", async () => {
+            await launcherReopen(h, "claude", { clear: true });
+            const rowsOf = () => h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-project-row]') ?? [])].map((r) => r.getAttribute('data-project-row'))`);
+            const before = await rowsOf();
+            await h.ev(focusColumn("project"));
+            await launcherPress(h, "/", { type: true });
+            const box = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-search="project"] input')`, 3000);
+            await h.ev(setFieldExpr(`${LAUNCHER}?.querySelector('[data-launcher-search="project"] input')`, LAUNCHER_PROJECT_B));
+            await polishNap(300);
+            const narrowed = await rowsOf();
+            const hint = await h.ev(`(${LAUNCHER}?.querySelector('[data-launcher-search="project"]')?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
+            await h.shot("cdp-shots/launcher-L-search.png");
+            await launcherPress(h, "Escape");
+            await polishNap(300);
+            const after = await rowsOf();
+            const open = await h.ev(`!!${LAUNCHER}`);
+            const boxGone = await h.ev(`!${LAUNCHER}?.querySelector('[data-launcher-search="project"]')`);
+            return {
+                ok:
+                    box &&
+                    narrowed.includes(LAUNCHER_PROJECT_B) &&
+                    before.length >= 2 &&
+                    narrowed.length < before.length &&
+                    /\b\d+ of \d+\b/.test(hint) &&
+                    open &&
+                    boxGone &&
+                    after.length === before.length,
+                detail: { before: before.length, narrowed, hint, after: after.length, open, boxGone },
+            };
+        });
+
+        // L-quick, L-runmodel, L-orchestrate and L-plan (boards QuickRun, RunModel, Orchestrate, OrchestratePlan)
+        await lstep("L-quick. a Quick run's card asks What should it do?, and under it the Model and When rows each have a label", async () => {
+            await launcherReopen(h, "quick", { clear: true });
+            const read = await h.ev(`(() => {
+                const d = ${LAUNCHER};
+                const card = d?.querySelector('[data-launcher-task-row]');
+                const rows = d?.querySelector('[data-launcher-run-rows]');
+                // the label is its own span: the rows' joined text reads "ModelClaude Code …", with no word edge after it
+                const label = [...(rows?.querySelectorAll('span') ?? [])].find((s) => (s.textContent ?? '').trim() === 'Model');
+                return {
+                    placeholder: card?.querySelector('#launcher-goal')?.getAttribute('placeholder') ?? null,
+                    model: !!label,
+                    when: !!rows?.querySelector('[data-launcher-when]'),
+                    pickers: rows?.querySelectorAll('[data-testid="route-picker"]').length ?? 0,
+                };
+            })()`);
+            const g = await h.ev(launcherBoxExpr);
+            await h.shot("cdp-shots/launcher-L-quick.png");
+            return { ok: read.placeholder === "What should it do?" && read.model && read.when && read.pickers === 1 && rowsUnderCard(g), detail: { ...read, rows: g?.rows, card: g?.card } };
+        });
+        await lstep("L-runmodel. the Model row's picker opens a menu of models whose selected row and filter chip are grey, with the check on the row", async () => {
+            await launcherReopen(h, "quick", { clear: true });
+            const PICKER = `${LAUNCHER}?.querySelector('[data-launcher-run-rows] [data-testid="route-picker"]')`;
+            await h.ev(`${PICKER}?.click()`);
+            let up = await polishWaitFor(h, `!!document.querySelector('[data-testid^="route-option-"]')`, 5000);
+            await polishNap(400);
+            // a lead route nobody has picked has no selected row: the first one is picked, and the menu opened again
+            if (up && !(await h.ev(`!!document.querySelector('[data-testid^="route-option-"][aria-pressed="true"]')`))) {
+                await h.ev(`document.querySelector('[data-testid^="route-option-"]')?.click()`);
+                await polishWaitFor(h, `!document.querySelector('[data-testid^="route-option-"]')`, 3000);
+                await h.ev(`${PICKER}?.click()`);
+                up = await polishWaitFor(h, `!!document.querySelector('[data-testid^="route-option-"][aria-pressed="true"]')`, 5000);
+                await polishNap(400);
+            }
+            const read = await h.ev(`(() => {
+                const cls = (el) => el?.getAttribute('class') ?? '';
+                const row = document.querySelector('[data-testid^="route-option-"][aria-pressed="true"]');
+                const chip = document.querySelector('[data-testid^="route-harness-"][aria-pressed="true"]');
+                const accent = (c) => /(^|\\s)(bg|text|border)-accent/.test(c);
+                const check = row?.querySelector('svg.lucide-check');
+                return {
+                    rows: document.querySelectorAll('[data-testid^="route-option-"]').length,
+                    row: !!row,
+                    rowGrey: /bg-surface-selected/.test(cls(row)) && !accent(cls(row)),
+                    check: !!check && /text-primary/.test(check.getAttribute('class') ?? ''),
+                    chip: chip ? /bg-surface-selected/.test(cls(chip)) && !accent(cls(chip)) : null,
+                };
+            })()`);
+            await h.shot("cdp-shots/launcher-L-runmodel.png");
+            await launcherPress(h, "Escape");
+            return { ok: up && read.rows > 0 && read.row && read.rowGrey && read.check && read.chip !== false, detail: read };
+        });
+        await lstep(
+            "L-orchestrate. Orchestrate's rows under the card: the four models in two columns, Approvals, Workers at once and When, with the light reviewers' face reading Sonnet",
+            async () => {
+                await launcherReopen(h, "orchestrator", { clear: true });
+                await h.ev(setFieldExpr(`${LAUNCHER}?.querySelector('textarea[aria-label="Goal"]')`, "verify launcher: orchestrate rows"));
+                const read = await h.ev(`(() => {
+                    const d = ${LAUNCHER};
+                    const rows = d?.querySelector('[data-launcher-run-rows]');
+                    const text = (rows?.textContent ?? '').replace(/\\s+/g, ' ');
+                    const pickers = [...(rows?.querySelectorAll('[data-testid="route-picker"]') ?? [])];
+                    const lefts = new Set(pickers.map((p) => Math.round(p.getBoundingClientRect().left)));
+                    const light = rows?.querySelector('[data-light-reviewers-row] [data-testid="route-picker"]');
+                    return {
+                        labels: ['Lead', 'Workers', 'Reviewers', 'Light reviewers', 'Approvals', 'Workers at once'].map((l) => [l, text.includes(l)]),
+                        pickers: pickers.length,
+                        columns: lefts.size,
+                        approvals: !!rows?.querySelector('[data-launcher-approvals]'),
+                        when: !!rows?.querySelector('[data-launcher-when]'),
+                        lightFace: (light?.textContent ?? '').replace(/\\s+/g, ' ').trim(),
+                    };
+                })()`);
+                const g = await h.ev(launcherBoxExpr);
+                await h.shot("cdp-shots/launcher-L-orchestrate.png");
+                return {
+                    ok:
+                        read.labels.every(([, ok]) => ok) &&
+                        read.pickers === 4 &&
+                        read.columns === 2 &&
+                        read.approvals &&
+                        read.when &&
+                        !/\(default\)/.test(read.lightFace) &&
+                        rowsUnderCard(g),
+                    detail: read,
+                };
+            }
+        );
+        await lstep("L-plan. a plan file puts its path and the table of its tasks in the card, and the switch in the card's foot goes back to a goal", async () => {
+            await launcherReopen(h, "orchestrator", { clear: true });
+            await h.ev(
+                `[...(${LAUNCHER}?.querySelectorAll('[data-launcher-start-switch] button') ?? [])].find((b) => b.textContent.trim() === 'A plan file')?.click()`
+            );
+            await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-task-row] [data-jarvis-plan-path]')`, 3000);
+            await h.ev(setFieldExpr(`${LAUNCHER}?.querySelector('[data-jarvis-plan-path]')`, MODELS_PLAN));
+            const ready = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-task-row] [data-jarvis-plan-preview="ready"]')`, 10000);
+            const plan = await h.ev(NEW_RUN_PLAN);
+            const inCard = await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-task-row] [data-launcher-start-switch]')`);
+            await h.shot("cdp-shots/launcher-L-plan.png");
+            await h.ev(
+                `[...(${LAUNCHER}?.querySelectorAll('[data-launcher-start-switch] button') ?? [])].find((b) => b.textContent.trim() === 'A goal')?.click()`
+            );
+            const back = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-task-row] textarea[aria-label="Goal"]')`, 3000);
+            return { ok: ready && plan?.rows?.length === 3 && inCard && back, detail: { ready, rows: plan?.rows?.length, inCard, back } };
+        });
+
+        // L-motion (board Motion): Worktree opens the branch row on the spring, so the dialog's height passes through values
+        // between where it started and where it ends, and the Task editor is the same node before and after
+        await lstep("L-motion. the dialog's height rides a spring when the branch row opens, and the Task editor stays the same element", async () => {
+            await launcherReopen(h, "claude", { clear: true });
+            const run = await h.ev(`(async () => {
+                const d = document.querySelector('[data-launcher]');
+                const task = document.getElementById('launcher-task');
+                const sw = d?.querySelector('[data-launcher-task-row] button[role="switch"]');
+                if (!d || !task || !sw) return null;
+                const seen = [d.getBoundingClientRect().height];
+                sw.click();
+                const end = performance.now() + 1200;
+                await new Promise((res) => {
+                    const tick = () => {
+                        seen.push(d.getBoundingClientRect().height);
+                        if (performance.now() < end) requestAnimationFrame(tick);
+                        else res();
+                    };
+                    requestAnimationFrame(tick);
+                });
+                const first = seen[0];
+                const last = seen[seen.length - 1];
+                const lo = Math.min(first, last);
+                const hi = Math.max(first, last);
+                return {
+                    first: Math.round(first),
+                    last: Math.round(last),
+                    between: seen.some((v) => v > lo + 1 && v < hi - 1),
+                    frames: seen.length,
+                    hidden: document.hidden,
+                    same: document.getElementById('launcher-task') === task,
+                };
+            })()`);
+            // put the worktree back off
+            await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
+            await polishNap(400);
+            return {
+                ok: run != null && run.last > run.first && run.between && run.same,
+                detail: { ...run, note: "Resume… on the same editor is R-resume's card (launcher-resume)" },
+            };
+        });
+
+        // L-small (board Main at the smallest window): at 1100×700 the button row and the route row are inside the dialog for
+        // every kind; the list, the text or the rows scroll
+        await lstep("L-small. at 1100×700 the card's button row and the route row are inside the dialog, for every kind", async () => {
+            const base = { width: 1100, height: 700, deviceScaleFactor: 1, mobile: false };
+            await h.cdp("Emulation.setDeviceMetricsOverride", base);
+            const cssW = await h.ev("window.innerWidth");
+            const cssH = await h.ev("window.innerHeight");
+            // the app's zoom makes a window narrower in CSS px than its device px: the override is widened to 1100×700 CSS px
+            await h.cdp("Emulation.setDeviceMetricsOverride", {
+                ...base,
+                width: Math.ceil(base.width * (base.width / cssW)),
+                height: Math.ceil(base.height * (base.height / cssH)),
+            });
+            await polishNap(300);
+            const per = {};
+            try {
+                for (const id of ["claude", "terminal", "quick", "orchestrator", "tool", "council"]) {
+                    const picked = await launcherReopen(h, id, { clear: true });
+                    await polishNap(600);
+                    const g = await h.ev(launcherBoxExpr);
+                    per[id] = {
+                        picked,
+                        actions: boxInside(g?.actions, g?.dialog),
+                        primary: boxInside(g?.primary, g?.dialog),
+                        routes: boxInside(g?.routes, g?.dialog),
+                        dialogInWindow: !!g?.dialog && g.dialog.top >= 0 && g.dialog.bottom <= (await h.ev("window.innerHeight")),
+                    };
+                    if (id === "orchestrator") await h.shot("cdp-shots/launcher-L-small.png");
+                }
+            } finally {
+                await h.cdp("Emulation.setDeviceMetricsOverride", MODELS_VIEWPORT);
+                await polishNap(300);
+            }
+            return {
+                ok: Object.values(per).every((p) => p.picked && p.actions && p.primary && p.routes && p.dialogInWindow),
+                detail: { window: [cssW, cssH], per },
+            };
+        });
+
+        // L-many (board ManyProjects): ten more projects in use make nine digits, the pick when older a row of its own with no
+        // digit, and the rest "N more". They are registered here and removed in teardown, so it comes after every board that
+        // reads the dialog's height or the project list (L-motion, L-small): ten rows make the left column the tallest part.
+        await lstep(
+            "L-many. with more projects in use than a digit picks the list shows nine digits, an older pick as a row with no digit, and an N more row that opens the search",
+            async () => {
+                const now = Date.now();
+                const names = Array.from({ length: 10 }, (_, i) => `${LAUNCHER_PROJECT}-m${i}`);
+                ctx.manyPrev = {
+                    recent: await h.ev(`localStorage.getItem(${JSON.stringify(RECENT_PROJECTS_KEY)})`),
+                    times: await h.ev(`localStorage.getItem("agent.launch.recentprojecttimes")`),
+                };
+                for (const name of names) {
+                    const dir = mkdtempSync(join(tmpdir(), `${name}-`));
+                    ctx.dirs.push(dir);
+                    await h.rpc("createproject", { name, path: dir });
+                    ctx.projects.push(name);
+                    await waitForProjectInConfig(h, name);
+                }
+                // the ten first and in use (launched into just now), the first scenario project older than them
+                const recent = [...names, LAUNCHER_PROJECT, LAUNCHER_PROJECT_B, ...JSON.parse(ctx.manyPrev.recent ?? "[]")];
+                const times = Object.fromEntries(names.map((n, i) => [n, now - i * 1000]));
+                await h.ev(`localStorage.setItem(${JSON.stringify(RECENT_PROJECTS_KEY)}, ${JSON.stringify(JSON.stringify(recent))})`);
+                await h.ev(`localStorage.setItem("agent.launch.recentprojecttimes", ${JSON.stringify(JSON.stringify(times))})`);
+                await polishReload(h);
+                await h.goto("cockpit");
+                // the reload dropped the seeds: the catalog is read again and settings.json pinned again
+                await polishWaitFor(h, `(window.__getHarnesses?.() ?? []).length > 0`, 30000);
+                await launcherSeedClaude(h, ctx);
+                await h.ev(`window.__setClaudeSettings?.(${JSON.stringify(LSETTINGS)})`);
+                await launcherReopen(h, "claude", { clear: true });
+                // an older pick: the first scenario project, past the nine
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-search-open="project"]')?.click()`);
+                await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-search="project"] input')`, 3000);
+                await h.ev(setFieldExpr(`${LAUNCHER}?.querySelector('[data-launcher-search="project"] input')`, LAUNCHER_PROJECT));
+                await polishNap(300);
+                await h.ev(`${LAUNCHER}?.querySelector('[data-project-row="${LAUNCHER_PROJECT}"]')?.click()`);
+                await polishNap(200);
+                await launcherPress(h, "Escape");
+                await polishNap(400);
+                const read = await h.ev(`(() => {
+                    const d = ${LAUNCHER};
+                    const key = (r) => (r.querySelector('.font-mono')?.textContent ?? '').trim();
+                    const rows = [...(d?.querySelectorAll('[data-project-row]') ?? [])].map((r) => [r.getAttribute('data-project-row'), key(r), r.getAttribute('aria-checked') === 'true']);
+                    const more = d?.querySelector('[data-launcher-more-projects]');
+                    // the row draws an aria-hidden "/" before its words (launcherprojects.tsx): the text is read without it
+                    const moreClone = more?.cloneNode(true);
+                    moreClone?.querySelectorAll('[aria-hidden]').forEach((n) => n.remove());
+                    return { rows, more: more ? Number(more.getAttribute('data-launcher-more-projects')) : 0, moreText: (moreClone?.textContent ?? '').replace(/\\s+/g, ' ').trim() };
+                })()`);
+                await h.shot("cdp-shots/launcher-L-many.png");
+                const digits = read.rows.filter(([, k]) => k !== "");
+                const bare = read.rows.filter(([, k]) => k === "");
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-more-projects]')?.click()`);
+                const searchOpened = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-search="project"] input')`, 3000);
+                await launcherPress(h, "Escape");
+                return {
+                    ok:
+                        digits.length === 9 &&
+                        digits.every(([, k], i) => k === String(i + 1)) &&
+                        bare.length === 1 &&
+                        bare[0][0] === LAUNCHER_PROJECT &&
+                        bare[0][2] === true &&
+                        read.more > 0 &&
+                        new RegExp(`^${read.more} more$`).test(read.moreText) &&
+                        searchOpened,
+                    detail: { digits: digits.length, bare, more: read.more, moreText: read.moreText, searchOpened },
+                };
+            }
+        );
+
+        // L-decor (the Christmas decor keeps its places): hats on every agent chip and route, lights on the dialog's top edge.
+        // The preset is stored, so teardown puts it back and reloads. It is the last of the boards: the reload drops the seeds.
+        await lstep(
+            "L-decor. with the Christmas preset picked every agent chip and every route wears the rail's hat and the dialog has its string of lights",
+            async () => {
+                ctx.prevTheme = {
+                    preset: await h.ev(`localStorage.getItem(${JSON.stringify(XMAS_KEYS.preset)})`),
+                    effectsOff: await h.ev(`localStorage.getItem(${JSON.stringify(XMAS_KEYS.effectsOff)})`),
+                };
+                await h.ev(`localStorage.removeItem(${JSON.stringify(XMAS_KEYS.effectsOff)})`);
+                await h.goto("settings");
+                await spOpen(h, "appearance");
+                const picked = await xmasPickPreset(h, "Christmas");
+                await xmasNap(500);
+                await h.goto("cockpit");
+                await launcherReopen(h, "claude", { clear: true });
+                await polishWaitFor(h, `!!${LAUNCHER}?.closest('[role="dialog"]')?.querySelector('[data-decor-lights="dialog"]')`, 5000);
+                await polishNap(400);
+                const read = await h.ev(`(() => {
+                    const root = ${LAUNCHER};
+                    const panel = root?.closest('[role="dialog"]');
+                    const lights = panel?.querySelector('[data-decor-lights="dialog"]');
+                    const rows = [...(root?.querySelectorAll('[data-start-row]') ?? [])].map((r) => {
+                        const hat = r.querySelector('svg[data-rail-hat]')?.getBoundingClientRect();
+                        return { id: r.getAttribute('data-start-row'), hat: hat != null && hat.width > 0 };
+                    });
+                    return { lights: !!lights, bulbs: lights?.querySelectorAll('[data-bulb]').length ?? 0, rows };
+                })()`);
+                await h.shot("cdp-shots/launcher-L-decor.png");
+                const agents = await h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-launcher-agents] [data-start-row]') ?? [])].length`);
+                const routes = await h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-launcher-routes] [data-start-row]') ?? [])].length`);
+                return {
+                    ok: picked && read.lights && read.bulbs > 0 && read.rows.length === agents + routes && agents > 0 && routes > 0 && read.rows.every((r) => r.hat),
+                    detail: { picked, ...read, agents, routes },
+                };
+            }
+        );
+        // the preset goes back (the page is reloaded in teardown), and the seeds the boards used go with this page's state
+        await h.ev(`window.__setClaudeSettings?.(null)`);
+        await launcherRestoreCatalog(h, ctx);
+        if (ctx.prevTheme != null) {
+            const put = (key, v) =>
+                h.ev(v == null ? `localStorage.removeItem(${JSON.stringify(key)})` : `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(v)})`);
+            await put(XMAS_KEYS.preset, ctx.prevTheme.preset);
+            await put(XMAS_KEYS.effectsOff, ctx.prevTheme.effectsOff);
+            ctx.prevTheme = null;
+            await polishReload(h);
+            await h.goto("cockpit");
+        }
+
+        // 29. the model pick (docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md, section 4, which replaced
+        // 2026-12-01-launcher-model-pick-design.md): Claude Code's card has the model label beside Launch, Alt+M steps through
+        // the models of its menu and wraps, 2 picks Opus 5.5 while the menu is open (L-model), another agent hides the label and
+        // keeps the picks, and the launched block's agent:baseargs carry --model claude-opus-5-5 --effort high. settings.json
+        // is pinned to name Sonnet 5.5, so the Opus 5.5 pick differs from it and is a flag. The launch runs `claude --version`
+        // with no task, so no agent works. The menu is portaled out of the dialog, which would clip it, so its parts are found
+        // on the document.
         await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
         await polishWaitFor(h, `!${LAUNCHER}`, 3000);
+        await h.ev(`window.__setClaudeSettings?.(${JSON.stringify({ model: "claude-sonnet-5-5", effortLevel: "", modelEfforts: {} })})`);
         await h.ev(OPEN_NEW_AGENT);
         await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
         await polishNap(400);
@@ -28922,45 +29835,46 @@ const launcherScenario = {
             `[...document.querySelectorAll('[data-launcher-model-menu] [data-launcher-model-item]')].map((b) => b.getAttribute('data-launcher-model-item'))`
         );
         await h.shot("cdp-shots/launcher-14-model-menu.png");
-        // 29a. Default names the model ~/.claude/settings.json gives it (GetClaudeSettingsModelCommand, re-read as the menu
-        // opens): the button reads "Model: Default · Opus 5.5" and the Default row's note "Opus 5.5 · settings.json", or a
-        // bare Default and "Claude Code decides" when the file names none. The file is whatever this machine's is, so the
-        // words are checked against the read that landed; a forced empty read then shows the no-model words on the button.
+        // 29a. With no pick the word Default is gone: the label and the menu show what the launch will run on. settings.json is
+        // pinned (window.__setClaudeSettings), so the words do not depend on this machine's file: a pinned Sonnet 5.5 is the
+        // label, the checked row and the row noted settings.json; a pinned file with no model reads Claude Code decides, with
+        // no effort beside it, on the first row.
         await polishNap(300);
-        const defaultWords = () =>
-            h.ev(`(async () => {
-                ${agentPageFixtures.PAGE_LIB}
-                const L = await mod("app/view/agents/launcherstore.ts");
-                const M = await mod("app/view/agents/launchermodel.ts");
-                const settings = globalStore.get(L.claudeSettingsModelAtom);
+        const pinned = (settings) => h.ev(`window.__setClaudeSettings?.(${JSON.stringify(settings)})`);
+        const menuWords = () =>
+            h.ev(`(() => {
                 const btn = ${LAUNCHER}?.querySelector('[data-launcher-model]');
+                const flat = (el) => (el?.textContent ?? '').replace(/\\s+/g, ' ').trim();
+                const checked = document.querySelector('[data-launcher-model-menu] [data-launcher-model-item][aria-checked="true"]');
                 return {
-                    settings,
-                    button: btn?.querySelector('span')?.textContent ?? null,
-                    wantButton: "Model: " + M.launchModelLabel("default", settings),
-                    note: document.querySelector('[data-launcher-model-menu] [data-launcher-model-item="default"]')?.textContent ?? null,
-                    wantNote: "Default" + M.defaultModelNote(settings),
+                    model: flat(btn?.querySelector('[data-launcher-model-name]')),
+                    effort: btn?.querySelector('[data-launcher-effort-name]') ? flat(btn.querySelector('[data-launcher-effort-name]')) : null,
+                    checked: checked?.getAttribute('data-launcher-model-item') ?? null,
+                    checkedText: flat(checked),
+                    first: document.querySelector('[data-launcher-model-menu] [data-launcher-model-item]')?.getAttribute('data-launcher-model-item') ?? null,
+                    all: flat(document.querySelector('[data-launcher-model-box]')),
                 };
             })()`);
-        const withSettings = await defaultWords();
+        const withSettings = await menuWords();
+        await pinned({ model: "", effortLevel: "", modelEfforts: {} });
+        await polishNap(400);
+        const noModel = await menuWords();
+        await pinned({ model: "claude-sonnet-5-5", effortLevel: "", modelEfforts: {} });
+        await polishNap(300);
         await launcherPress(h, "Escape");
         await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
-        const noModel = await h.ev(`(async () => {
-            ${agentPageFixtures.PAGE_LIB}
-            const L = await mod("app/view/agents/launcherstore.ts");
-            const before = globalStore.get(L.claudeSettingsModelAtom);
-            globalStore.set(L.claudeSettingsModelAtom, "");
-            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-            const button = ${LAUNCHER}?.querySelector('[data-launcher-model] span')?.textContent ?? null;
-            globalStore.set(L.claudeSettingsModelAtom, before);
-            return { button };
-        })()`);
         rec(
-            "29a. Default names settings.json's model on the button (Model: Default · <name>) and in its row's note, and a bare Default with none",
-            withSettings.button === withSettings.wantButton &&
-                withSettings.note === withSettings.wantNote &&
-                (withSettings.settings === "" ? withSettings.button === "Model: Default" : withSettings.button.startsWith("Model: Default · ")) &&
-                noModel.button === "Model: Default",
+            "29a. With no pick the label and the menu show what settings.json names, and never the word Default: Sonnet 5.5 checked with its note, and Claude Code decides, with no effort, when the file names no model",
+            withSettings.model === "Sonnet 5.5" &&
+                withSettings.checked === "claude-sonnet-5-5" &&
+                /settings\.json/.test(withSettings.checkedText) &&
+                withSettings.effort === "Medium" &&
+                !/default/i.test(withSettings.all) &&
+                noModel.model === "Claude Code decides" &&
+                noModel.effort === null &&
+                noModel.checked === "default" &&
+                noModel.first === "default" &&
+                !/default/i.test(noModel.all),
             JSON.stringify({ withSettings, noModel })
         );
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
@@ -28968,27 +29882,27 @@ const launcherScenario = {
         await launcherPress(h, "Escape");
         const menuShut = await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
         const dialogStays = await h.ev(`!!${LAUNCHER}`);
+        // Alt+M steps through the menu's rows from the checked one (Sonnet 5.5) and wraps
         const cycled = [];
         const cycledWords = [];
         for (let i = 0; i < 6; i++) {
             await launcherPress(h, "m", { alt: true });
             cycled.push(await modelNow());
-            cycledWords.push(await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model] span')?.textContent ?? null`));
+            cycledWords.push(await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model-name]')?.textContent ?? null`));
         }
-        // the open menu's 2 picks the second current model, and shuts it
+        // the open menu's 2 picks the second current model, which keeps the menu open (L-model)
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
         await polishWaitFor(h, `!!document.querySelector('[data-launcher-model-menu]')`, 2000);
         await launcherPress(h, "2");
         const digitPick = await modelNow();
-        const digitShut = await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
-        // Effort opens to the menu's left; High is picked and named on the button
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
-        await polishWaitFor(h, `!!document.querySelector('[data-launcher-model-menu]')`, 2000);
-        await h.ev(`document.querySelector('[data-launcher-opens-sub="effort"]')?.click()`);
-        const effortShown = await polishWaitFor(h, `!!document.querySelector('[data-launcher-submenu="effort"]')`, 2000);
+        const digitOpen = await polishWaitFor(h, `!!document.querySelector('[data-launcher-model-menu]')`, 2000);
+        // the effort is a row of small buttons in the menu; High is picked and named on the label
         await polishNap(300);
         await h.shot("cdp-shots/launcher-15-model-effort.png");
-        await h.ev(`document.querySelector('[data-launcher-submenu="effort"] [data-chat-effort-choice="high"]')?.click()`);
+        await h.ev(`document.querySelector('[data-launcher-effort-item="high"]')?.click()`);
+        await polishNap(300);
+        await h.ev(focusColumn("project"));
+        await launcherPress(h, "Escape");
         await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
         const effortNow = () => h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.getAttribute('data-launcher-effort') ?? null`);
         const effortPicked = await effortNow();
@@ -28998,24 +29912,23 @@ const launcherScenario = {
         const keptPick = await modelNow();
         const keptEffort = await effortNow();
         rec(
-            "29. Claude Code's title row shows the Model menu on Default with Default and the four current models; Esc shuts it, not the dialog; Alt+M cycles them (each named, Default with settings.json's model) and wraps; 2 picks Opus 5.5; Effort picks High; Terminal hides it and Claude Code brings both picks back",
+            "29. Claude Code's card shows the model label with the four current models in its menu and settings.json's Sonnet 5.5 checked; Esc shuts the menu, not the dialog; Alt+M steps through them from the checked one (each named) and wraps; 2 picks Opus 5.5 with the menu open; the effort row picks High; Terminal hides the label and Claude Code brings both picks back",
             modelOpened === "default" &&
                 JSON.stringify(menuItems) ===
-                    JSON.stringify(["default", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) &&
+                    JSON.stringify(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) &&
                 menuShut &&
                 dialogStays &&
                 JSON.stringify(cycled) ===
-                    JSON.stringify(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "default", "claude-fable-5-2"]) &&
+                    JSON.stringify(["claude-haiku-5-5", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]) &&
                 JSON.stringify(cycledWords) ===
-                    JSON.stringify(["Model: Fable 5.2", "Model: Opus 5.5", "Model: Sonnet 5.5", "Model: Haiku 5.5", withSettings.wantButton, "Model: Fable 5.2"]) &&
+                    JSON.stringify(["Haiku 5.5", "Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2"]) &&
                 digitPick === "claude-opus-5-5" &&
-                digitShut &&
-                effortShown &&
+                digitOpen &&
                 effortPicked === "high" &&
                 hiddenOnTerminal &&
                 keptPick === "claude-opus-5-5" &&
                 keptEffort === "high",
-            JSON.stringify({ modelOpened, menuItems, menuShut, dialogStays, cycled, cycledWords, digitPick, digitShut, effortShown, effortPicked, hiddenOnTerminal, keptPick, keptEffort })
+            JSON.stringify({ modelOpened, menuItems, menuShut, dialogStays, cycled, cycledWords, digitPick, digitOpen, effortPicked, hiddenOnTerminal, keptPick, keptEffort })
         );
 
         await h.ev(`(async () => {
@@ -29050,7 +29963,7 @@ const launcherScenario = {
         const reopenedModel = await modelNow();
         const reopenedEffort = await effortNow();
         rec(
-            "30. Launch agent on Opus 5.5 at High starts a block whose agent:baseargs hold --model claude-opus-5-5 --effort high, and the next open starts on Default",
+            "30. Launch agent on Opus 5.5 at High (settings.json pinned to Sonnet 5.5, so both picks differ from it) starts a block whose agent:baseargs hold --model claude-opus-5-5 --effort high, and the next open starts with no pick",
             modelLaunchClosed &&
                 launchedMeta?.cmd === "claude" &&
                 at >= 0 &&
@@ -29061,6 +29974,8 @@ const launcherScenario = {
                 reopenedEffort === "default",
             JSON.stringify({ modelLaunchClosed, modelAdded, cmd: launchedMeta?.cmd, baseArgs, reopenedModel, reopenedEffort })
         );
+        // settings.json is read again from the file, and the dialog closed
+        await h.ev(`window.__setClaudeSettings?.(null)`);
         await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
         return steps;
     },
@@ -29075,6 +29990,30 @@ const launcherScenario = {
         };
         // the catalog step 17 seeded, when a step threw before the put-back after 18d
         await step("restore the harness catalog", () => launcherRestoreCatalog(h, ctx));
+        // the boards' seeds: settings.json pinned, the machine's busy reading, the capacity mock, the viewport and the preset
+        await step("unpin settings.json", () => h.ev(`window.__setClaudeSettings?.(null)`));
+        await step("let the machine's busy reading go", () => h.ev(`window.__arcMachineBusy?.set(undefined)`));
+        await step("remove the capacity mock", () => removeCapacityMock(h));
+        await step("put the viewport back", () => h.cdp("Emulation.setDeviceMetricsOverride", MODELS_VIEWPORT));
+        if (ctx.prevTheme != null) {
+            for (const [key, v] of [
+                [XMAS_KEYS.preset, ctx.prevTheme.preset],
+                [XMAS_KEYS.effectsOff, ctx.prevTheme.effectsOff],
+            ]) {
+                await step(`put the theme key ${key} back`, () =>
+                    h.ev(v == null ? `localStorage.removeItem(${JSON.stringify(key)})` : `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(v)})`)
+                );
+            }
+        }
+        if (ctx.manyPrev != null) {
+            await step("put the recent project times back", () =>
+                h.ev(
+                    ctx.manyPrev.times == null
+                        ? `localStorage.removeItem("agent.launch.recentprojecttimes")`
+                        : `localStorage.setItem("agent.launch.recentprojecttimes", ${JSON.stringify(ctx.manyPrev.times)})`
+                )
+            );
+        }
         // the terminal step 26 started: its block goes before the reload, so no shell outlives the scenario
         for (const blockid of ctx.terminalBlocks ?? []) {
             await step(`delete the launched terminal ${blockid}`, () => h.rpc("deleteblock", { blockid }));
@@ -29139,6 +30078,13 @@ const launcherEmpty = {
             return steps;
         }
         await h.goto("cockpit");
+        // the dialog keeps its pick while the page lives, and a fix round runs parked-launch, which picks No folder, first
+        await h.ev(`(async () => {
+            ${agentPageFixtures.PAGE_LIB}
+            const L = await mod("app/view/agents/launcherstore.ts");
+            L.pickLauncherProject("", globalStore.get(L.launcherProjectAtom));
+            return true;
+        })()`);
         await h.ev(OPEN_NEW_AGENT);
         await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
         await polishNap(400);
@@ -29146,22 +30092,54 @@ const launcherEmpty = {
             const d = ${LAUNCHER};
             if (!d) return null;
             const flat = (el) => (el?.textContent ?? '').replace(/\\s+/g, ' ').trim();
+            // Launch is the button of the card's row whose words are the agent's (the dialog may open on another kind)
+            const primary = [...d.querySelectorAll('[data-launcher-primary]')][0];
             return {
                 note: flat(d.querySelector('[data-launcher-empty]')),
                 register: [...d.querySelectorAll('button')].some((b) => flat(b) === 'Register a project'),
                 rows: d.querySelectorAll('[data-project-row]').length,
-                footer: flat(d.querySelector('[data-launcher-footer]')),
+                footer: flat(d.querySelector('[data-launcher-task-row] [data-launcher-footer]')),
+                launchOff: primary ? primary.disabled : null,
             };
         })()`);
         await h.shot("cdp-shots/launcher-empty-1.png");
         rec(
-            "1. with no project registered the column says No projects yet, offers Register a project, and the footer asks for one",
+            "1. with no project registered the list says No projects yet, offers Register a project, and the card asks for one: Pick a project beside a Launch that is off",
             empty != null &&
                 empty.note === "No projects yet. Agents and runs start in a project folder." &&
                 empty.register &&
                 empty.rows === 0 &&
-                empty.footer === "Pick a project",
+                empty.footer === "Pick a project" &&
+                empty.launchOff === true,
             JSON.stringify(empty)
+        );
+
+        // E-empty (board NoProjects): No folder is no project, and still works: its row at the list's foot turns Launch on
+        const homeUp = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-home]')`, 10000);
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-home]')?.click()`);
+        await polishNap(400);
+        const withHome = await h.ev(`(() => {
+            const d = ${LAUNCHER};
+            const flat = (el) => (el?.textContent ?? '').replace(/\\s+/g, ' ').trim();
+            const primary = d?.querySelector('[data-launcher-primary]');
+            return {
+                picked: d?.querySelector('[data-launcher-home]')?.getAttribute('aria-checked') ?? null,
+                launchOff: primary?.disabled ?? null,
+                line: flat(d?.querySelector('[data-launcher-task-row] [data-launcher-footer]')),
+            };
+        })()`);
+        await h.shot("cdp-shots/launcher-empty-1b-no-folder.png");
+        rec(
+            "E-empty. with no project the card reads Pick a project with Launch off, Register a project is offered, and No folder at the foot of the list turns Launch on",
+            empty != null &&
+                empty.launchOff === true &&
+                empty.footer === "Pick a project" &&
+                empty.register &&
+                homeUp &&
+                withHome.picked === "true" &&
+                withHome.launchOff === false &&
+                withHome.line !== "Pick a project",
+            JSON.stringify({ empty, homeUp, withHome })
         );
 
         await h.ev(
@@ -29202,8 +30180,10 @@ const launcherResumeState = `(() => {
     return {
         startRows: [...d.querySelectorAll('[data-start-row]')].map((r) => r.getAttribute('data-start-row')),
         start: d.querySelector('[data-start-row][aria-checked="true"]')?.getAttribute('data-start-row') ?? null,
-        // the footer's Resume…: null when not drawn (a run, a tool, a council), else whether it is live
+        // the route row's Resume…: null when not drawn (a run, a tool, a council), else whether it is live, and its title (which
+        // says why it is off)
         resumeOpen: resumeOpen ? !resumeOpen.disabled : null,
+        resumeTitle: resumeOpen?.getAttribute('title') ?? null,
         focus: active?.getAttribute('data-launcher-column') ?? (active?.id || (active?.hasAttribute?.('data-jarvis-plan-path') ? 'plan' : null)),
         // the resume step draws no project chips: the title's crumb names the project
         project:
@@ -29218,14 +30198,18 @@ const launcherResumeState = `(() => {
         })),
         focusRow: active?.hasAttribute('data-resume-new') ? 'new' : (active?.getAttribute('data-resume-id') ?? null),
         primary: primary ? { text: flat(primary), disabled: primary.disabled } : null,
-        footer: flat(d.querySelector('[data-launcher-footer]')),
-        // the command input is drawn only while Command › is open (launcherOpenCommand)
+        footer: flat(d.querySelector('[data-launcher-task-row] [data-launcher-footer]')),
+        // the command input is drawn only while Command is open (launcherOpenCommand)
         cmd: d.querySelector('#launcher-cmd')?.value ?? null,
         cmdReadOnly: d.querySelector('#launcher-cmd')?.readOnly ?? null,
         taskHint: d.querySelector('[data-launcher-task-hint]')?.getAttribute('data-launcher-task-hint') ?? null,
+        // the empty box shows a short placeholder; the wrapper's text holds it while the box is empty
+        placeholder: flat(d.querySelector('[data-launcher-task-hint]')),
+        modelName: d.querySelector('[data-launcher-model-name]') ? flat(d.querySelector('[data-launcher-model-name]')) : null,
+        effortName: d.querySelector('[data-launcher-effort-name]') ? flat(d.querySelector('[data-launcher-effort-name]')) : null,
         worktreeSwitch: !!d.querySelector('[data-launcher-task-row] button[role="switch"]'),
-        // a picked Claude session replaces the three columns with the resume step: the sessions at 272px and the
-        // session's Quick look beside them, Back in the footer (the Transcript button is the columns' own)
+        // a picked Claude session is the resume step: the sessions take the project list's place at the left (226px),
+        // the session's messages read above the card at the right, and Back is in the card
         step: !!d.querySelector('[data-launcher-step="resume"]'),
         peek: d.querySelector('[data-launcher-peek]')?.getAttribute('data-peek-session') ?? null,
         peekState: d.querySelector('[data-launcher-peek]')?.getAttribute('data-peek-state') ?? null,
@@ -29342,15 +30326,27 @@ const launcherResume = {
             ctx.sessionId = randomUUID();
             ctx.transcriptDir = join(homedir(), ".claude", "projects", learnSlug(ctx.dirs[0]));
             mkdirSync(ctx.transcriptDir, { recursive: true });
+            // the prompt, and a reply from Sonnet 5.5: the scan reads the session's model off the last assistant record
+            // (SessionInfo.model), which a resume's label names (R-resume)
             writeFileSync(
                 join(ctx.transcriptDir, `${ctx.sessionId}.jsonl`),
                 JSON.stringify({
                     type: "user",
                     cwd: ctx.dirs[0],
                     gitBranch: "verify-resume-branch",
-                    timestamp: new Date().toISOString(),
+                    timestamp: new Date(Date.now() - 2000).toISOString(),
                     message: { role: "user", content: LAUNCHER_RESUME_TASK },
-                }) + "\n"
+                }) +
+                    "\n" +
+                    JSON.stringify({
+                        type: "assistant",
+                        uuid: randomUUID(),
+                        cwd: ctx.dirs[0],
+                        gitBranch: "verify-resume-branch",
+                        timestamp: new Date(Date.now() - 1000).toISOString(),
+                        message: { role: "assistant", model: "claude-sonnet-5-5", content: [{ type: "text", text: "verify resume reply" }] },
+                    }) +
+                    "\n"
             );
             // recent-first puts the first project on top; put the developer's own list back in teardown
             ctx.prevRecent = await h.ev(`localStorage.getItem(${JSON.stringify(RECENT_PROJECTS_KEY)})`);
@@ -29412,7 +30408,7 @@ const launcherResume = {
         let s = await state();
         await h.shot("cdp-shots/launcher-resume-1-list.png");
         rec(
-            "1. New agent opens with focus in the Task box (on the project chips for a terminal); with Claude picked there is no session list, only Resume… in the footer, live",
+            "1. New agent opens with focus in the Task box (on the project list for a terminal); with Claude picked there is no session list, only Resume… under the card, live",
             (opened.start === "terminal" ? opened.focus === "project" : opened.focus === "launcher-task") &&
                 s.start === "claude" &&
                 s.project === LAUNCHER_RESUME_PROJECT &&
@@ -29448,28 +30444,36 @@ const launcherResume = {
         // the peek reads the session's last messages: its text holds the task the transcript's one prompt carries
         await polishWaitFor(h, `(${LAUNCHER}?.querySelector('[data-launcher-peek]')?.textContent ?? '').includes(${JSON.stringify(LAUNCHER_RESUME_TASK)})`, 8000);
         s = await state();
-        const band = await h.ev(launcherBandExpr);
+        const band = await h.ev(launcherBoxExpr);
         const stepBand = await h.ev(`(() => {
             const d = ${LAUNCHER};
             const box = (el) => {
                 if (!el) return null;
                 const r = el.getBoundingClientRect();
-                return { w: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), top: Math.round(r.top) };
+                return { w: Math.round(r.width), h: Math.round(r.height), left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) };
             };
-            return { third: box(d?.querySelector('[data-launcher-step="resume"] [data-launcher-column="third"]')), peek: box(d?.querySelector('[data-launcher-step="resume"] [data-launcher-peek]')) };
+            return {
+                third: box(d?.querySelector('[data-launcher-step="resume"][data-launcher-column="third"]')),
+                peek: box(d?.querySelector('[data-launcher-peek]')),
+                card: box(d?.querySelector('[data-launcher-task-row]')),
+            };
         })()`);
         await h.shot("cdp-shots/launcher-resume-2-picked.png");
-        // the step is the sessions at 272px and the read beside them, as tall as one another; the agent chips and the
-        // projects are not drawn, and the title's two chips name them
+        // the step is the sessions in the project list's place at the left (226px), and at the right the session's messages
+        // above the card, which holds Back and Resume agent; the project list and the agent chips are not drawn (the boards
+        // Resume, ResumeReading and ResumeError draw none), and the title row's two crumbs name the agent and the project
         rec(
-            "1c. the resume step: the sessions at 272px and the session's Quick look beside them, the project chips gone, the title's chips naming the agent and project",
+            "1c. the resume step: the sessions at 226px at the left in the project list's place, the session's Quick look above the card at the right, the project list and the agent chips gone, the title row's crumbs naming the agent and project",
             s.picked === ctx.sessionId &&
                 s.step &&
-                band.project == null &&
-                stepBand.third?.w === 272 &&
+                band.list == null &&
+                band.agents == null &&
+                stepBand.third?.w === 226 &&
                 stepBand.peek != null &&
-                stepBand.peek.left >= stepBand.third.left + stepBand.third.w - 1 &&
-                Math.abs(stepBand.peek.h - stepBand.third.h) <= 1 &&
+                stepBand.card != null &&
+                stepBand.peek.left >= stepBand.third.right - 1 &&
+                stepBand.card.left >= stepBand.third.right - 1 &&
+                stepBand.peek.bottom <= stepBand.card.top + 2 &&
                 s.peek === ctx.sessionId &&
                 s.peekText.includes(LAUNCHER_RESUME_TASK) &&
                 s.crumbs.length === 2 &&
@@ -29490,8 +30494,9 @@ const launcherResume = {
             JSON.stringify({ newFooter, picked: s.footer })
         );
 
-        // a second account with a long email puts the account picker beside the crumbs: the title row's parts truncate,
-        // none is drawn over the next, and the footer's routes and buttons fit on one line
+        // a second account with a long email, picked in the label's menu, puts its name beside the crumbs in the title row (it
+        // shows only when the launch is not on the account it would use anyway): the title row's parts truncate, none is drawn
+        // over the next, and the card's button row (Back, the model label, Resume agent) and the route row fit on one line
         const longEmail = "verify.launcher.long.account.name@example.com";
         await agentPageFixtures.agentPage(
             h,
@@ -29500,8 +30505,21 @@ const launcherResume = {
             globalStore.set(R.claudeIdentityAtom, { ...window.__launcherResumePrevIdentity, loginEmail: ${JSON.stringify(longEmail)}, accounts: [{ id: "averify", label: ${JSON.stringify(longEmail)} }] });
             return true;`
         );
-        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('button[data-launcher-footer="account"]')`, 3000);
-        await polishNap(200);
+        const menuUp = `!!document.querySelector('[data-launcher-model-menu]')`;
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
+        await polishWaitFor(h, menuUp, 3000);
+        await h.ev(`document.querySelector('[data-launcher-opens-sub="account"]')?.click()`);
+        await polishWaitFor(h, `!!document.querySelector('[data-launcher-submenu="account"] [data-launcher-account-item]')`, 3000);
+        const accountItems = await h.ev(`[...document.querySelectorAll('[data-launcher-account-item]')].map((b) => ({ pick: b.getAttribute('data-launcher-account-item'), on: b.getAttribute('aria-checked') === 'true' }))`);
+        const otherAccount = accountItems.find((i) => !i.on);
+        if (otherAccount != null) {
+            await h.ev(`document.querySelector('[data-launcher-account-item="${otherAccount.pick}"]')?.click()`);
+        }
+        // the label closes the menu
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
+        await polishWaitFor(h, `!${menuUp.slice(2)}`, 3000);
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-footer="account"]')`, 3000);
+        await polishNap(300);
         const fit = await h.ev(`(() => {
             const d = ${LAUNCHER};
             const q = (sel) => d.querySelector(sel);
@@ -29511,12 +30529,23 @@ const launcherResume = {
             };
             const routes = q('[data-launcher-routes]');
             return {
-                title: [q('h2'), q('[data-launcher-crumb="start"]'), q('[data-launcher-crumb="project"]'), q('button[data-launcher-footer="account"]'), q('[data-launcher-model]'), q('[aria-label="Close"]')].map(edge),
+                title: [q('[data-launcher-crumb="start"]'), q('[data-launcher-crumb="project"]'), q('[data-launcher-footer="account"]'), q('[aria-label="Close"]')].map(edge),
                 routesCut: routes.scrollWidth - routes.clientWidth,
-                footer: [routes, q('[data-launcher-back]'), q('[data-launcher-primary]')].map(edge),
+                actions: [q('[data-launcher-back]'), q('[data-launcher-model]'), q('[data-launcher-primary]')].map(edge),
             };
         })()`);
         await h.shot("cdp-shots/launcher-resume-2b-long-account.png");
+        // put the account back, then the identity
+        const firstAccount = accountItems.find((i) => i.on);
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
+        await polishWaitFor(h, menuUp, 3000);
+        await h.ev(`document.querySelector('[data-launcher-opens-sub="account"]')?.click()`);
+        await polishWaitFor(h, `!!document.querySelector('[data-launcher-submenu="account"] [data-launcher-account-item]')`, 3000);
+        if (firstAccount != null) {
+            await h.ev(`document.querySelector('[data-launcher-account-item="${firstAccount.pick}"]')?.click()`);
+        }
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
+        await polishWaitFor(h, `!${menuUp.slice(2)}`, 3000);
         await agentPageFixtures.agentPage(
             h,
             `const R = await mod("app/view/agents/ratelimitstore.ts");
@@ -29526,9 +30555,110 @@ const launcherResume = {
         );
         const inOrder = (parts) => parts.every((p, i) => p != null && p.r > p.l && (i === 0 || p.l >= parts[i - 1].r));
         rec(
-            "1f. with a long account name no part of the step's title row is drawn over another, and the footer's routes and buttons are whole, each on one line",
-            inOrder(fit.title) && fit.title[0].h < 30 && inOrder(fit.footer) && fit.routesCut <= 0 && fit.footer[1].h < 40 && fit.footer[2].h < 40,
+            "1f. with a long account name no part of the step's title row is drawn over another, and the card's Back, model label and Resume agent and the route row are whole, each on one line",
+            otherAccount != null &&
+                inOrder(fit.title) &&
+                fit.title[0].h < 30 &&
+                inOrder(fit.actions) &&
+                fit.routesCut <= 0 &&
+                fit.actions[0].h < 40 &&
+                fit.actions[2].h < 40,
             JSON.stringify(fit)
+        );
+
+        // R-resume (board Resume): the resume step's label names the model the session was saved on, not the one settings.json
+        // names (Opus 5.5, pinned), its row says so, and a pick changes it; the card asks for the next message and has no
+        // Worktree; the agent and the project in the title row each take the step back to the project list
+        const settingsPin = (v) => h.ev(`window.__setClaudeSettings?.(${JSON.stringify(v)})`);
+        let rResume;
+        try {
+            await settingsPin({ model: "claude-opus-5-5", effortLevel: "", modelEfforts: {} });
+            await polishNap(300);
+            const first = await state();
+            await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
+            await polishWaitFor(h, menuUp, 3000);
+            await polishNap(300);
+            await h.shot("cdp-shots/launcher-resume-2c-model-menu.png");
+            const rows = await h.ev(`[...document.querySelectorAll('[data-launcher-model-menu] [data-launcher-model-item]')].map((b) => ({
+                id: b.getAttribute('data-launcher-model-item'),
+                on: b.getAttribute('aria-checked') === 'true',
+                text: (b.textContent ?? '').replace(/\\s+/g, ' ').trim(),
+            }))`);
+            await h.ev(`document.querySelector('[data-launcher-model-item="claude-opus-5-5"]')?.click()`);
+            await polishNap(300);
+            const picked = await state();
+            await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
+            await polishWaitFor(h, `!${menuUp.slice(2)}`, 3000);
+            const crumbTitles = await h.ev(`({
+                start: ${LAUNCHER}?.querySelector('[data-launcher-crumb="start"]')?.textContent?.trim() ?? null,
+                project: ${LAUNCHER}?.querySelector('[data-launcher-crumb="project"]')?.textContent?.trim() ?? null,
+            })`);
+            // each crumb is a way back to a new session: the project list is drawn again, and Resume… opens the step again
+            const backTo = async (crumb) => {
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-crumb="${crumb}"]')?.click()`);
+                const listBack = await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]') && !!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
+                await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
+                return listBack;
+            };
+            const viaAgent = await backTo("start");
+            const viaProject = await backTo("project");
+            rResume = { first, rows, picked, crumbTitles, viaAgent, viaProject };
+        } finally {
+            await settingsPin(null);
+        }
+        const sessionRow = rResume.rows.find((r) => r.id === "claude-sonnet-5-5");
+        rec(
+            "R-resume. in the resume step the label names the session's model (Sonnet 5.5) with its row noted this session and no row noted settings.json, a pick of Opus 5.5 changes it, the card asks for the next message with Back and Resume agent in it and no Worktree, and the title row's agent and project each go back to the project list",
+            rResume.first.modelName === "Sonnet 5.5" &&
+                sessionRow?.on === true &&
+                /this session/.test(sessionRow.text) &&
+                rResume.rows.every((r) => !/settings\.json/.test(r.text)) &&
+                rResume.picked.modelName === "Opus 5.5" &&
+                rResume.first.primary?.text.startsWith("Resume agent") &&
+                rResume.first.back &&
+                /Write the next message, or leave it empty/.test(rResume.first.placeholder) &&
+                !rResume.first.worktreeSwitch &&
+                rResume.crumbTitles.start !== "" &&
+                rResume.crumbTitles.project === LAUNCHER_RESUME_PROJECT &&
+                rResume.viaAgent &&
+                rResume.viaProject,
+            JSON.stringify(rResume)
+        );
+
+        // R-tight (the narrowest row): with Extra high in the label nothing in the card's button row (Back, the label, Resume
+        // agent, the icons and the muted words) overlaps another or leaves the card. The pick is the one R-resume made.
+        await settingsPin({ model: "claude-opus-5-5", effortLevel: "", modelEfforts: { "claude-opus-5-5": "xhigh", "claude-sonnet-5-5": "xhigh" } });
+        await polishNap(400);
+        const tight = await h.ev(`(() => {
+            const d = ${LAUNCHER};
+            const card = d?.querySelector('[data-launcher-task-row]')?.getBoundingClientRect();
+            const row = d?.querySelector('[data-launcher-card-actions]');
+            const parts = [...(row?.querySelectorAll('button, [data-launcher-footer="line"]') ?? [])]
+                .map((el) => ({ name: el.getAttribute('data-launcher-back') != null ? 'back' : el.getAttribute('data-launcher-model') != null ? 'label' : el.getAttribute('data-launcher-primary') != null ? 'primary' : (el.getAttribute('aria-label') ?? el.getAttribute('data-launcher-footer') ?? el.tagName), r: el.getBoundingClientRect() }))
+                .filter((p) => p.r.width > 0 && p.r.height > 0);
+            const overlaps = [];
+            for (let i = 0; i < parts.length; i++) {
+                for (let j = i + 1; j < parts.length; j++) {
+                    const a = parts[i].r;
+                    const b = parts[j].r;
+                    if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) overlaps.push([parts[i].name, parts[j].name]);
+                }
+            }
+            return {
+                effort: d?.querySelector('[data-launcher-effort-name]')?.textContent?.trim() ?? null,
+                parts: parts.map((p) => p.name),
+                overlaps,
+                outside: parts.filter((p) => !card || p.r.left < card.left - 1 || p.r.right > card.right + 1).map((p) => p.name),
+                cut: row ? row.scrollWidth - row.clientWidth : null,
+            };
+        })()`);
+        await h.shot("cdp-shots/launcher-resume-2d-tight.png");
+        await settingsPin(null);
+        rec(
+            "R-tight. with Extra high in the label no two parts of the card's button row overlap or leave the card, Back and Resume agent included",
+            tight.effort === "Extra high" && tight.parts.includes("back") && tight.parts.includes("label") && tight.parts.includes("primary") && tight.overlaps.length === 0 && tight.outside.length === 0 && tight.cut <= 0,
+            JSON.stringify(tight)
         );
 
         const cmdShown = await launcherOpenCommand(h);
@@ -29550,15 +30680,16 @@ const launcherResume = {
         await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]') && !!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
         await polishNap(300);
         s = await state();
+        const backBand = await h.ev(launcherBoxExpr);
         await h.shot("cdp-shots/launcher-resume-3-back.png");
         rec(
-            "3a. Back shows the chips again: Claude and the first project checked, the session dropped, Launch agent, no Back, focus on the chips",
-            !s.step && s.start === "claude" && s.project === LAUNCHER_RESUME_PROJECT && s.picked === null &&
+            "3a. Back shows the chips again: the agent chips are drawn (step 1c had none), Claude and the first project checked, the session dropped, Launch agent, no Back, focus on the chips",
+            !s.step && backBand?.agents != null && s.start === "claude" && s.project === LAUNCHER_RESUME_PROJECT && s.picked === null &&
                 !s.back && s.focus === "project" && s.primary?.text.startsWith("Launch agent"),
-            JSON.stringify(s)
+            JSON.stringify({ ...s, agents: backBand?.agents ?? null })
         );
 
-        await launcherPress(h, "ArrowRight");
+        await launcherPress(h, "ArrowDown");
         await polishNap(300);
         s = await stateWhen((st) => st?.project === LAUNCHER_RESUME_PROJECT_B && st.resumeOpen === false);
         rec(
@@ -29566,8 +30697,14 @@ const launcherResume = {
             s.project === LAUNCHER_RESUME_PROJECT_B && s.resumeOpen === false && !s.step && s.primary?.text.startsWith("Launch agent"),
             JSON.stringify(s)
         );
+        // R-off (board Main): the project with no session leaves Resume… off, and its title says why
+        rec(
+            "R-off. in a project with no session of this agent Resume… is off and its title says No session of this agent here yet",
+            s.project === LAUNCHER_RESUME_PROJECT_B && s.resumeOpen === false && s.resumeTitle === "No session of this agent here yet",
+            JSON.stringify({ project: s.project, resumeOpen: s.resumeOpen, title: s.resumeTitle })
+        );
 
-        await launcherPress(h, "ArrowLeft");
+        await launcherPress(h, "ArrowUp");
         await polishNap(300);
         // the round trip scans the project's sessions again
         s = await stateWhen((st) => st?.project === LAUNCHER_RESUME_PROJECT && st.resumeOpen === true);
@@ -29601,27 +30738,29 @@ const launcherResume = {
             JSON.stringify({ down, up })
         );
 
-        // New session with the worktree on: the branch row opens under the Task row (board NewSession)
+        // New session with the worktree on: the branch row opens in the card under the text (board NewSession)
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
         await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-branch-row]')`, 3000);
-        await polishNap(300);
+        await polishNap(400);
         const branchRow = await h.ev(`(() => {
             const d = ${LAUNCHER};
-            const task = d?.querySelector('[data-launcher-task-row]')?.getBoundingClientRect();
+            const text = d?.querySelector('#launcher-task')?.getBoundingClientRect();
+            const actions = d?.querySelector('[data-launcher-card-actions]')?.getBoundingClientRect();
             const row = d?.querySelector('[data-launcher-branch-row]');
             const r = row?.getBoundingClientRect();
             return {
                 on: d?.querySelector('[data-launcher-task-row] button[role="switch"]')?.getAttribute('aria-checked') ?? null,
                 row: !!row,
-                below: !!task && !!r && r.top >= task.bottom - 0.5,
+                inCard: !!row?.closest('[data-launcher-task-row]'),
+                below: !!text && !!actions && !!r && r.top >= text.bottom - 0.5 && r.bottom <= actions.top + 1,
                 branch: !!row?.querySelector('input[aria-label="Branch"]'),
                 hint: (d?.querySelector('[data-launcher-branch-hint]')?.textContent ?? '').trim(),
             };
         })()`);
         await h.shot("cdp-shots/launcher-resume-4c-worktree.png");
         rec(
-            "4c. New session with Worktree on shows the branch row, with its field and hint, under the Task row",
-            branchRow.on === "true" && branchRow.row && branchRow.below && branchRow.branch && branchRow.hint !== "",
+            "4c. New session with Worktree on shows the branch row, with its field and hint, in the card between the text and the button row",
+            branchRow.on === "true" && branchRow.row && branchRow.inCard && branchRow.below && branchRow.branch && branchRow.hint !== "",
             JSON.stringify(branchRow)
         );
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
@@ -29644,6 +30783,89 @@ const launcherResume = {
         const closed = await polishWaitFor(h, `!${LAUNCHER}`, 3000);
         rec("5c. Escape from the project chips closes the dialog", closed, `closed=${closed}`);
 
+        // R-codex (board Resume without messages): Codex's sessions have no messages to show, so the step is the list at the
+        // left and the card at its normal height, with no message pane. Its sessions are answered in the page for
+        // getrecentsessions (RpcApi's mock client, as installCapacityMock does), so the step never depends on this machine's.
+        const CODEX_MOCK = "__arcCodexSessionsMock";
+        let rCodex = null;
+        try {
+            await agentPageFixtures.agentPage(
+                h,
+                `const { RpcApi } = await mod("app/store/wshclientapi.ts");
+                if (window.${CODEX_MOCK}) return "already";
+                const prev = RpcApi.mockClient ?? null;
+                const dir = ${JSON.stringify(ctx.dirs[0])};
+                const mk = (id, task, ago) => ({ id, runtime: "codex", projectpath: dir, projectname: ${JSON.stringify(LAUNCHER_RESUME_PROJECT)}, branch: "main", task, model: "", tokenstotal: 0, lastactivets: Date.now() - ago, resumecommand: "codex resume " + id, transcriptpath: dir + "/" + id + ".jsonl" });
+                RpcApi.setMockRpcClient({
+                    mockWshRpcCall(client, command, data, opts) {
+                        if (command === "getrecentsessions" && data?.runtime === "codex") {
+                            return Promise.resolve({ sessions: [mk("verify-codex-a", "verify codex session A", 60000), mk("verify-codex-b", "verify codex session B", 3600000)], nextcursor: "" });
+                        }
+                        return prev ? prev.mockWshRpcCall(client, command, data, opts) : client.wshRpcCall(command, data, opts);
+                    },
+                    mockWshRpcStream(client, command, data, opts) {
+                        return prev ? prev.mockWshRpcStream(client, command, data, opts) : client.wshRpcStream(command, data, opts);
+                    },
+                });
+                window.${CODEX_MOCK} = { api: RpcApi, prev };
+                return "ok";`
+            );
+            await h.ev(OPEN_NEW_AGENT);
+            await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
+            await polishNap(400);
+            const offered = await launcherStartRows(h);
+            if (!(await launcherPickStart(h, "codex"))) {
+                rCodex = { offered };
+            } else {
+                await polishWaitFor(h, `${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.disabled === false`, 20000);
+                const before = await h.ev(launcherBoxExpr);
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
+                await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
+                await polishNap(500);
+                const inStep = await stateWhen((st) => (st?.rows?.length ?? 0) >= 2, 10000);
+                const after = await h.ev(launcherBoxExpr);
+                await h.shot("cdp-shots/launcher-resume-5d-codex.png");
+                rCodex = {
+                    offered,
+                    rows: inStep?.rows?.map((r) => r.id),
+                    step: inStep?.step,
+                    peek: !!(await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-peek]')`)),
+                    // the step draws no agent chips, for an agent with no messages as for Claude Code (before: the chips were there)
+                    chipsBefore: before?.agents != null,
+                    chips: after?.agents != null,
+                    list: after?.third != null && after.third.w === 226 && after.card != null && after.card.left >= after.third.right - 1,
+                    cardBefore: before?.card?.h ?? null,
+                    cardAfter: after?.card?.h ?? null,
+                };
+            }
+        } catch (e) {
+            rCodex = { threw: String(e?.message ?? e) };
+        } finally {
+            await agentPageFixtures.agentPage(
+                h,
+                `const f = window.${CODEX_MOCK};
+                if (!f) return "absent";
+                f.api.setMockRpcClient(f.prev);
+                delete window.${CODEX_MOCK};
+                return "restored";`
+            );
+            await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
+            await polishWaitFor(h, `!${LAUNCHER}`, 3000);
+        }
+        rec(
+            "R-codex. a Codex session list opens the step with the sessions at the left, no message pane and no agent chips, and the card as tall as for a new agent",
+            rCodex?.step === true &&
+                (rCodex.rows ?? []).length === 2 &&
+                rCodex.peek === false &&
+                rCodex.chipsBefore === true &&
+                rCodex.chips === false &&
+                rCodex.list === true &&
+                rCodex.cardBefore != null &&
+                rCodex.cardAfter != null &&
+                rCodex.cardAfter >= rCodex.cardBefore - 3,
+            JSON.stringify(rCodex)
+        );
+
         // 6. Open asleep (from Quick look's header): a new agent on the roster, asleep, its conversation and the
         // box under it in its cell, and no process started (the server lists it as sleeping, which it does only for a
         // block with no running shell). Safe to press: nothing runs until a Wake, which this never sends. Its tab is
@@ -29663,7 +30885,7 @@ const launcherResume = {
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
         await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-resume-id="${ctx.sessionId}"]')`, 5000);
         await h.ev(`${LAUNCHER}?.querySelector('[data-resume-id="${ctx.sessionId}"]')?.click()`);
-        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"] [data-launcher-peek]')`, 20000);
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-peek][data-peek-session="${ctx.sessionId}"]')`, 20000);
         await polishNap(300);
         const footer = await h.ev(`(() => {
             const d = ${LAUNCHER};
@@ -29680,7 +30902,7 @@ const launcherResume = {
         })()`);
         await h.shot("cdp-shots/launcher-resume-6-asleep-button.png");
         rec(
-            "6a. a picked Claude session reads in the resume step with its Quick look beside Resume and Back; the dialog has no Open asleep or Transcript button (the session is opened asleep from a project Overview's History menu)",
+            "6a. a picked Claude session reads in the resume step with its Quick look above the card, which holds Resume agent and Back; the dialog has no Open asleep or Transcript button (the session is opened asleep from a project Overview's History menu)",
             footer?.picked === ctx.sessionId &&
                 footer.peek === "Quick look" &&
                 footer.peekSession === ctx.sessionId &&
@@ -29850,11 +31072,15 @@ const launcherResume = {
 // --- launcher-session-peek: Quick look on a Claude session in New agent
 // (docs/superpowers/specs/2026-11-06-launcher-session-peek-design.md). Six transcripts in one project, A newest to F
 // oldest by mtime, read through the real getsessionpeek: A (7 turns with tool, meta, sidechain and narration records),
-// B (long messages, so its panel scrolls), C (emptied once listed), D (capped with none), E (capped with 2 found) and F
-// (deleted once listed). Like launcher-resume it never presses Launch or Resume.
+// B (long messages, so its panel scrolls), C (emptied once listed), D (a prompt, then over 8 MB of tool results: its first
+// read finds no message, so the pane reads on by itself to the session's start), E (the same cap with 2 messages after it:
+// the pane reads on to the start for the rest) and F (deleted once listed). The machine is pinned as not busy, so the
+// card's height does not depend on its load. Like launcher-resume it never presses Launch or Resume.
 const PEEK_PROJECT = "verify-launcher-peek";
 const PEEK_EMPTY_TEXT = "This session has no messages yet.";
-const PEEK_CAPPED_TEXT = "No messages in the last 8 MB. Open asleep to read the whole session.";
+// the line at the top of the messages (launcherpeek.ts PEEK_READING_OLDER, PEEK_START)
+const PEEK_READING_OLDER_TEXT = "Reading older messages…";
+const PEEK_START_TEXT = "Start of the session";
 // a tool-result line past the reader's 256 KB skip, and how much of them D and E hold: past its 8 MB scan cap
 const PEEK_LONG_LINE = 300 * 1024;
 const PEEK_LONG_TOTAL = 9.6 * 1024 * 1024;
@@ -29901,35 +31127,41 @@ const peekStateExpr = `(() => {
     const box = (el) => {
         if (!el) return null;
         const r = el.getBoundingClientRect();
-        return { top: Math.round(r.top), h: Math.round(r.height) };
+        return { top: Math.round(r.top), h: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right), bottom: Math.round(r.bottom) };
     };
     const p = d.querySelector('[data-launcher-peek]');
-    const toggle = d.querySelector('[data-launcher-peek-toggle]');
     const sc = p?.querySelector('[data-peek-scroll]');
     const msgs = [...(p?.querySelectorAll('[data-peek-msg]') ?? [])];
-    const note = p?.querySelector('[data-peek-note]');
-    const asleep = p?.querySelector('[data-peek-asleep]');
+    // the line at the top of the messages: Reading older messages…, Start of the session, or why an older page failed
+    const note = p?.querySelector('[data-peek-top]');
     const primary = [...d.querySelectorAll('button')].find((b) => /^(Launch agent|Resume agent)/.test(flat(b)));
     return {
         rows: [...d.querySelectorAll('[data-launcher-resume] [data-resume-id]')].map((r) => r.getAttribute('data-resume-id')),
         picked: d.querySelector('[data-launcher-resume] [data-resume-id][aria-checked="true"]')?.getAttribute('data-resume-id') ?? null,
         newPicked: d.querySelector('[data-resume-new]')?.getAttribute('aria-checked') === 'true',
-        toggle: toggle ? { text: flat(toggle), pressed: toggle.getAttribute('aria-pressed') } : null,
+        // the step's messages open with the step: no toggle, no close button, no Open asleep or Transcript button
+        toggle: !!d.querySelector('[data-launcher-peek-toggle]'),
+        closeButton: !!p?.querySelector('[data-peek-close]'),
         footerAsleep: !!d.querySelector('[data-launcher-asleep]'),
         transcript: !!d.querySelector('[data-launcher-transcript]'),
+        step: !!d.querySelector('[data-launcher-step="resume"]'),
+        projectList: !!d.querySelector('[data-launcher-column="project"]'),
         open: !!p,
         session: p?.getAttribute('data-peek-session') ?? null,
         state: p?.getAttribute('data-peek-state') ?? null,
         panelH: p ? Math.round(p.getBoundingClientRect().height) : null,
+        peekBottom: p ? Math.round(p.getBoundingClientRect().bottom) : null,
         msgs: msgs.map((m) => ({ role: m.getAttribute('data-role'), text: flat(m) })),
         note: note ? flat(note) : null,
         noteAboveOldest: !!note && msgs.length > 0 && !!(note.compareDocumentPosition(msgs[0]) & Node.DOCUMENT_POSITION_FOLLOWING),
         empty: p?.querySelector('[data-peek-empty]') ? flat(p.querySelector('[data-peek-empty]')) : null,
         error: p?.querySelector('[data-peek-error]') ? flat(p.querySelector('[data-peek-error]')) : null,
         reading: !!p?.querySelector('[data-peek-reading]'),
-        asleep: asleep ? { disabled: !!asleep.disabled || asleep.getAttribute('aria-disabled') === 'true' } : null,
         scroll: sc ? { top: Math.round(sc.scrollTop), client: sc.clientHeight, height: sc.scrollHeight } : null,
         task: box(d.querySelector('#launcher-task')),
+        card: box(d.querySelector('[data-launcher-task-row]')),
+        dialog: box(d.closest('[role="dialog"]') ?? d),
+        primaryBox: box(d.querySelector('[data-launcher-primary]')),
         sessionCol: box(d.querySelector('[data-launcher-column="third"]')),
         primary: primary ? { text: flat(primary), disabled: primary.disabled } : null,
     };
@@ -29937,6 +31169,23 @@ const peekStateExpr = `(() => {
 
 const peekAtBottom = (s) => s?.scroll != null && s.scroll.top + s.scroll.client >= s.scroll.height - 2;
 const peekSame = (a, b) => a != null && b != null && Math.abs(a - b) <= 1;
+// Resolves to whether the room of the pane's scroller and the card's height have stood still for 3 reads 120 ms apart: a
+// row opening in the card runs on a spring, and the pane gives up the room as the card takes it
+async function peekSettled(h) {
+    let last = null;
+    let still = 0;
+    for (let i = 0; i < 40 && still < 3; i++) {
+        const now = await h.ev(`(() => {
+            const sc = ${LAUNCHER}?.querySelector('[data-launcher-peek] [data-peek-scroll]');
+            const card = ${LAUNCHER}?.querySelector('[data-launcher-task-row]');
+            return sc && card ? sc.clientHeight + ':' + Math.round(card.getBoundingClientRect().height) : null;
+        })()`);
+        still = now != null && now === last ? still + 1 : 0;
+        last = now;
+        await polishNap(120);
+    }
+    return still >= 3;
+}
 const peekClick = (h, id) => h.ev(`${LAUNCHER}?.querySelector('[data-resume-id="${id}"]')?.click()`);
 const peekFocus = (h, id) => h.ev(`${LAUNCHER}?.querySelector('[data-resume-id="${id}"]')?.focus()`);
 // resolves when the panel shows `id` in one of `states`
@@ -30096,6 +31345,9 @@ const launcherSessionPeek = {
         const state = () => h.ev(peekStateExpr);
         await h.cdp("Emulation.setDeviceMetricsOverride", MODELS_VIEWPORT);
         await h.goto("cockpit");
+        // the machine reads calm for the whole scenario (teardown lets it go): a busy one opens the status line's "will be held"
+        // words in the card, and the card's height would depend on this machine's load
+        const pinned = await h.ev(`(() => { window.__arcMachineBusy?.set(null); return !!window.__arcMachineBusy; })()`);
 
         await h.ev(OPEN_NEW_AGENT);
         await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
@@ -30106,34 +31358,38 @@ const launcherSessionPeek = {
             return steps;
         }
         await launcherPickStart(h, "claude");
+        // the sessions are the resume step's list: Resume… opens the step on the newest session, A
+        await polishWaitFor(h, `${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.disabled === false`, 20000);
+        const beforeStep = await state();
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
         await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-resume-id="${F}"]')`, 10000);
         await polishNap(300);
 
-        // 1. a picked Claude session offers Quick look, not pressed, in place of Open asleep
-        await peekClick(h, A);
+        // 1. the step shows the newest session's messages with no toggle: Resume… picks A, and its messages read above the card
+        await peekWait(h, A, ["ready"]);
         await polishNap(300);
         let s = await state();
         await h.shot("cdp-shots/launcher-session-peek-1-offered.png");
         const order = [A, B, C, D, E, F];
         rec(
-            "1. with A picked the footer offers Quick look, not pressed, and no Open asleep; the list is A to F",
-            s?.picked === A &&
+            "1. Resume… opens the step on A, the newest: the list is A to F, A's Quick look reads above the card with no toggle, close button, Open asleep or Transcript button",
+            beforeStep != null &&
+                !beforeStep.open &&
+                s?.picked === A &&
                 JSON.stringify(s.rows.filter((id) => order.includes(id))) === JSON.stringify(order) &&
-                /^Quick look/.test(s.toggle?.text ?? "") &&
-                s.toggle.pressed !== "true" &&
+                s.open &&
+                s.card != null &&
+                s.peekBottom != null &&
+                s.peekBottom <= s.card.top + 2 &&
+                !s.toggle &&
+                !s.closeButton &&
                 !s.footerAsleep &&
-                !s.open,
+                !s.transcript,
             JSON.stringify(s)
         );
-        const before = s;
 
-        // 2. Shift+Enter on A's row opens the panel on A's last five messages
-        await peekFocus(h, A);
-        await launcherPress(h, "Enter", { shift: true });
-        await peekWait(h, A, ["ready"]);
-        await polishNap(250);
-        s = await state();
-        await h.shot("cdp-shots/launcher-session-peek-2-open.png");
+        // 2. A's last messages: the newest last, no tool, meta, sidechain or narration text, scrolled to the newest. The first
+        // read is the last 5; an older page reads on by itself while the messages do not fill the pane, so the pane may hold more
         const wantA = [
             ["assistant", "A-ans-5"],
             ["user", "A-ask-6"],
@@ -30141,22 +31397,63 @@ const launcherSessionPeek = {
             ["user", "A-ask-7"],
             ["assistant", "A-ans-7"],
         ];
+        const lastFive = (st) => (st?.msgs ?? []).slice(-5);
+        await h.shot("cdp-shots/launcher-session-peek-2-open.png");
         rec(
-            "2. Shift+Enter opens Quick look on A: its last 5 messages, newest last, no tool, meta, sidechain or narration text; the toggle pressed, scrolled to the newest, the Task box and Session column unmoved",
+            "2. A's messages read newest last: its last 5 are A-ans-5 to A-ans-7, no tool, meta, sidechain or narration text, scrolled to the newest",
             s?.session === A &&
                 s.state === "ready" &&
-                s.msgs.length === 5 &&
-                wantA.every(([role, text], i) => s.msgs[i]?.role === role && s.msgs[i].text.includes(text)) &&
+                s.msgs.length >= 5 &&
+                wantA.every(([role, text], i) => lastFive(s)[i]?.role === role && lastFive(s)[i].text.includes(text)) &&
                 s.msgs.every((m) => PEEK_FORBIDDEN.every((f) => !m.text.includes(f))) &&
-                s.toggle?.pressed === "true" &&
-                peekAtBottom(s) &&
-                peekSame(s.task?.top, before.task?.top) &&
-                peekSame(s.task?.h, before.task?.h) &&
-                peekSame(s.sessionCol?.top, before.sessionCol?.top),
-            JSON.stringify({ before: { task: before.task, sessionCol: before.sessionCol }, ...s })
+                peekAtBottom(s),
+            JSON.stringify(s)
         );
 
-        // 3. ↓ to B: the panel follows, keeps its height, and starts at B's newest message though A was scrolled up
+        // 2b. the pane stands at A's newest message when its own height changes. The dialog is as tall as its window allows
+        // (A's messages are more than fit), so a row opening in the card takes its room from the pane: the Command strip
+        // (34px and its 8px margin) opens under the text on a spring, and the pane must be shorter and still at its end,
+        // open and folded again. The pane is its scroller: the box whose end is checked
+        // the room is read again once it stands still, right before the click: an older page landing after step 2's read would
+        // otherwise hide the shrink (step 2's value stays in the detail)
+        const clientStep2 = s?.scroll?.client ?? null;
+        const stripToggle = `${LAUNCHER}?.querySelector('[data-launcher-command-toggle]')`;
+        const restSettled = await peekSettled(h);
+        const beforeStrip = await state();
+        const clientA = beforeStrip?.scroll?.client ?? null;
+        await h.ev(`${stripToggle}?.click()`);
+        const stripOpen = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-command] #launcher-cmd')`, 3000);
+        const openSettled = await peekSettled(h);
+        const withStrip = await state();
+        await h.shot("cdp-shots/launcher-session-peek-2b-command-strip.png");
+        await h.ev(`${stripToggle}?.click()`);
+        const stripFolded = await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-command]')`, 3000);
+        const foldSettled = await peekSettled(h);
+        const refolded = await state();
+        const paneOf = (st) => st && { session: st.session, client: st.scroll?.client, top: st.scroll?.top, height: st.scroll?.height, card: st.card?.h, panelH: st.panelH };
+        rec(
+            "2b. the Command strip opens in the card under A's messages: the pane is at least 20px shorter and still at the newest message, and it still is when the strip folds again",
+            pinned === true &&
+                restSettled &&
+                stripOpen &&
+                stripFolded &&
+                openSettled &&
+                foldSettled &&
+                clientA != null &&
+                beforeStrip?.session === A &&
+                peekAtBottom(beforeStrip) &&
+                withStrip?.session === A &&
+                withStrip.scroll != null &&
+                clientA - withStrip.scroll.client >= 20 &&
+                peekAtBottom(withStrip) &&
+                refolded?.session === A &&
+                peekAtBottom(refolded),
+            JSON.stringify({ pinned, restSettled, stripOpen, stripFolded, openSettled, foldSettled, clientStep2, beforeStrip: paneOf(beforeStrip), withStrip: paneOf(withStrip), refolded: paneOf(refolded) })
+        );
+        // step 3 measures from the pane as it is with the strip folded
+        s = await state();
+
+        // 3. ↓ to B: the messages follow, and start at B's newest message though A was scrolled up
         const heightA = s?.panelH;
         await h.ev(`(() => {
             const sc = ${LAUNCHER}?.querySelector('[data-launcher-peek] [data-peek-scroll]');
@@ -30169,15 +31466,14 @@ const launcherSessionPeek = {
         s = await state();
         await h.shot("cdp-shots/launcher-session-peek-3-follow.png");
         rec(
-            "3. ↓ to B: the panel follows to B's 5 messages (the newest last), its height unchanged, scrolled to the bottom",
+            "3. ↓ to B: the messages follow to B's (the newest last), scrolled to the bottom though A was scrolled up",
             s?.picked === B &&
                 s.session === B &&
-                s.msgs.length === 5 &&
-                s.msgs[4]?.text.includes("B-ans-3") &&
-                s.msgs[0]?.text.includes("B-ans-1") &&
-                peekSame(s.panelH, heightA) &&
+                s.msgs.length >= 5 &&
+                s.msgs[s.msgs.length - 1]?.text.includes("B-ans-3") &&
+                s.msgs.some((m) => m.text.includes("B-ans-1")) &&
                 s.scroll != null &&
-                s.scroll.height > s.scroll.client &&
+                s.scroll.height >= s.scroll.client &&
                 peekAtBottom(s),
             JSON.stringify({ heightA, ...s })
         );
@@ -30208,6 +31504,7 @@ const launcherSessionPeek = {
                     session: p?.getAttribute('data-peek-session') ?? null,
                     state: p?.getAttribute('data-peek-state') ?? null,
                     reading: !!p?.querySelector('[data-peek-reading]'),
+                    readingText: p?.querySelector('[data-peek-reading]')?.textContent?.trim() ?? null,
                     msgs: p?.querySelectorAll('[data-peek-msg]').length ?? 0,
                 };
             };
@@ -30220,14 +31517,16 @@ const launcherSessionPeek = {
         })()`);
         await h.shot("cdp-shots/launcher-session-peek-4-reading.png");
         await removePeekDelay(h);
+        // K-reading (board ResumeReading): the line where the messages go says Reading… only once the read has taken its delay
         rec(
-            "4. picking C (an unread session, its read held back 1 s): the header at once with no messages and no Reading… at ~50 ms, Reading… by ~400 ms",
+            "K-reading. picking C (an unread session, its read held back 1 s): the header at once with no messages and no Reading… at ~50 ms, and the line Reading… where the messages go by ~400 ms",
             delay === "ok" &&
                 timing?.early.session === C &&
                 timing.early.msgs === 0 &&
                 !timing.early.reading &&
                 timing.late.session === C &&
-                timing.late.reading,
+                timing.late.reading &&
+                timing.late.readingText === "Reading…",
             JSON.stringify({ delay, ...timing })
         );
 
@@ -30241,150 +31540,188 @@ const launcherSessionPeek = {
             JSON.stringify(s)
         );
 
-        // 6. D: none found in the last 8 MB
+        // 6. D: its first read finds no message in the last 8 MB, so the pane has nothing to show and reads on by itself (a pane its
+        // messages do not fill reads older pages until they do, or to the session's start). Both reads are held back 1.5 s, so the
+        // moment between them is long enough to read: no message, the state capped, "Reading older messages…" at the top. The
+        // delay then goes, and the pane reaches the session's start, with D's prompt its only message under "Start of the session"
+        const delayD = ctx.modules?.urls
+            ? await installPeekDelay(h, ctx.modules.urls.api, 1500)
+            : `no-module-url (${ctx.modules?.error})`;
         await peekClick(h, D);
         await peekWait(h, D, ["capped", "ready", "empty", "error"], 8000);
+        const readingOlderD = await state();
+        await h.shot("cdp-shots/launcher-session-peek-6-reading-older.png");
+        await removePeekDelay(h);
+        // the older read already on its way keeps its hold, so it lands within 1.5 s; the pane then has D's start
+        await polishWaitFor(
+            h,
+            `(() => {
+                const p = ${LAUNCHER}?.querySelector('[data-launcher-peek]');
+                return p?.getAttribute('data-peek-session') === ${JSON.stringify(D)} &&
+                    p.querySelector('[data-peek-top]')?.textContent?.trim() === ${JSON.stringify(PEEK_START_TEXT)};
+            })()`,
+            12000
+        );
         s = await state();
-        await h.shot("cdp-shots/launcher-session-peek-6-capped-none.png");
+        await h.shot("cdp-shots/launcher-session-peek-6-start.png");
         rec(
-            "6. D: capped with none found, the capped line",
-            s?.session === D && s.state === "capped" && s.msgs.length === 0 && s.empty === PEEK_CAPPED_TEXT,
-            JSON.stringify(s)
+            "6. D (a prompt, then over 8 MB of tool results): its first read finds no message, so the pane says Reading older messages… with none; the pane then reads on by itself to the session's start: D's prompt is its only message, under Start of the session",
+            delayD === "ok" &&
+                readingOlderD?.session === D &&
+                readingOlderD.state === "capped" &&
+                readingOlderD.msgs.length === 0 &&
+                readingOlderD.note === PEEK_READING_OLDER_TEXT &&
+                s?.session === D &&
+                s.state === "ready" &&
+                s.msgs.length === 1 &&
+                s.msgs[0].role === "user" &&
+                s.msgs[0].text.includes("verify peek D") &&
+                s.note === PEEK_START_TEXT &&
+                s.noteAboveOldest,
+            JSON.stringify({ delayD, readingOlderD: readingOlderD && { session: readingOlderD.session, state: readingOlderD.state, msgs: readingOlderD.msgs.length, note: readingOlderD.note }, ...s })
         );
 
-        // 7. E: 2 found before the cap, the note above the oldest
+        // 7. E: its first read finds its last 2 messages before the cap; the pane reads on by itself to the session's start
+        // for the rest, with the note above the oldest
         await peekClick(h, E);
-        await peekWait(h, E, ["capped", "ready", "empty", "error"], 8000);
+        await polishWaitFor(
+            h,
+            `(() => {
+                const p = ${LAUNCHER}?.querySelector('[data-launcher-peek]');
+                return p?.getAttribute('data-peek-session') === ${JSON.stringify(E)} &&
+                    p.querySelector('[data-peek-top]')?.textContent?.trim() === ${JSON.stringify(PEEK_START_TEXT)};
+            })()`,
+            12000
+        );
         s = await state();
-        await h.shot("cdp-shots/launcher-session-peek-7-capped-note.png");
+        await h.shot("cdp-shots/launcher-session-peek-7-start-note.png");
         rec(
-            "7. E: its last prompt and answer, with the capped note above the oldest",
+            "7. E (2 messages after the 8 MB cap): the pane reads on by itself to the session's start: its first message is E's prompt, its last two are the last prompt and answer, with Start of the session above the oldest",
             s?.session === E &&
-                s.state === "capped" &&
-                s.msgs.length === 2 &&
-                s.msgs[0]?.role === "user" &&
-                s.msgs[0].text.includes("E-ask-last") &&
-                s.msgs[1]?.role === "assistant" &&
-                s.msgs[1].text.includes("E-ans-last") &&
-                !!s.note &&
+                s.state === "ready" &&
+                s.msgs.length >= 3 &&
+                s.msgs[0].role === "user" &&
+                s.msgs[0].text.includes("verify peek E") &&
+                s.msgs[s.msgs.length - 2].role === "user" &&
+                s.msgs[s.msgs.length - 2].text.includes("E-ask-last") &&
+                s.msgs[s.msgs.length - 1].role === "assistant" &&
+                s.msgs[s.msgs.length - 1].text.includes("E-ans-last") &&
+                s.note === PEEK_START_TEXT &&
                 s.noteAboveOldest,
             JSON.stringify(s)
         );
 
-        // 8. F, deleted after the list loaded: the read error, and Open asleep and Resume still enabled
+        // 8 and K-error (board ResumeError): F, deleted after the list loaded. The line where the messages go is an alert with the
+        // real error, and the card's Resume agent stays enabled (the launch reads nothing of the transcript the pane could not)
         rmSync(ctx.files.F, { force: true });
         await peekClick(h, F);
         await peekWait(h, F, ["error", "ready", "empty", "capped"], 6000);
         s = await state();
         await h.shot("cdp-shots/launcher-session-peek-8-error.png");
+        const errorAlert = await h.ev(`(() => {
+            const el = ${LAUNCHER}?.querySelector('[data-launcher-peek] [data-peek-error]');
+            const msgs = ${LAUNCHER}?.querySelector('[data-launcher-peek] [data-peek-scroll]');
+            const r = el?.getBoundingClientRect();
+            const m = msgs?.getBoundingClientRect();
+            return { role: el?.getAttribute('role') ?? null, inMessages: !!r && !!m && r.top >= m.top - 1 && r.bottom <= m.bottom + 1 };
+        })()`);
         rec(
-            "8. F (its file gone): the error line with the real error, Open asleep and Resume enabled",
+            "K-error. F (its file gone): the line where the messages go is an alert with the real error, and Resume agent is enabled",
             s?.session === F &&
                 s.state === "error" &&
                 (s.error ?? "") !== "" &&
-                s.asleep != null &&
-                !s.asleep.disabled &&
+                /^Can't read this session: /.test(s.error) &&
+                errorAlert.role === "alert" &&
+                errorAlert.inMessages &&
                 /^Resume agent/.test(s.primary?.text ?? "") &&
-                !s.primary.disabled,
-            JSON.stringify(s)
+                !s.primary.disabled &&
+                !s.footerAsleep,
+            JSON.stringify({ ...s, errorAlert })
         );
 
-        // 9. the close button closes it; Shift+Enter (on A) opens it again
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-peek] [data-peek-close]')?.click()`);
+        // 9. Back, in the card, returns to the project list and drops the pick; Resume… opens the step again, on A
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
+        await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]') && !!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
         await polishNap(300);
-        const closedByButton = await state();
-        await peekClick(h, A);
-        await peekFocus(h, A);
-        await launcherPress(h, "Enter", { shift: true });
+        const closedByBack = await state();
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
         await peekWait(h, A, ["ready"]);
         await polishNap(250);
         s = await state();
         await h.shot("cdp-shots/launcher-session-peek-9-reopened.png");
         rec(
-            "9. the panel's close button closes it and unpresses the toggle; Shift+Enter opens it again",
-            closedByButton != null &&
-                !closedByButton.open &&
-                closedByButton.toggle?.pressed !== "true" &&
-                s?.open &&
+            "9. Back in the card closes the step (the project list is back, no messages, nothing picked) and Resume… opens it again on A",
+            closedByBack != null &&
+                !closedByBack.step &&
+                closedByBack.projectList &&
+                !closedByBack.open &&
+                closedByBack.picked === null &&
+                s?.step &&
+                s.open &&
                 s.session === A &&
-                s.toggle?.pressed === "true",
-            JSON.stringify({ closedByButton, reopened: s })
+                s.picked === A,
+            JSON.stringify({ closedByBack: closedByBack && { step: closedByBack.step, projectList: closedByBack.projectList, open: closedByBack.open, picked: closedByBack.picked }, reopened: s })
         );
 
-        // 10. ↑ from A to New session closes it
+        // 10. ↑ from A to New session closes the step
         await peekFocus(h, A);
         await launcherPress(h, "ArrowUp");
         await polishNap(300);
         s = await state();
         await h.shot("cdp-shots/launcher-session-peek-10-new-session.png");
-        rec("10. ↑ to New session closes the panel", s?.newPicked && !s.open, JSON.stringify(s));
+        rec(
+            "10. ↑ from A to New session closes the step: the project list is back and the messages are gone",
+            s != null && !s.step && s.projectList && !s.open && s.picked === null,
+            JSON.stringify(s)
+        );
 
-        // 11. a short window: shorten it until the panel gives height up, then the panel is the only thing that did
-        await peekClick(h, A);
-        await peekFocus(h, A);
-        await launcherPress(h, "Enter", { shift: true });
+        // 11. a short window: the messages take the room the card leaves, so in a short window they are what gives height up;
+        // the card keeps its height and the dialog its place inside the window, with Resume agent inside it
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
         await peekWait(h, A, ["ready"]);
         await polishNap(250);
-        // measure the panel at full height in a window tall enough that nothing squeezes it
+        // measure the messages at full height in a window tall enough that nothing squeezes them
         await h.cdp("Emulation.setDeviceMetricsOverride", { ...MODELS_VIEWPORT, height: 1300 });
-        await polishNap(300);
-        const fullH = (await state())?.panelH ?? null;
+        await polishNap(400);
+        const tallState = await state();
+        const fullH = tallState?.panelH ?? null;
         let height = null;
-        let shrunk = null;
+        let shortState = null;
         for (let vh = 1300 - 40; vh >= 400; vh -= 40) {
             await h.cdp("Emulation.setDeviceMetricsOverride", { ...MODELS_VIEWPORT, height: vh });
-            await polishNap(250);
-            shrunk = await state();
-            if (shrunk?.panelH != null && fullH != null && shrunk.panelH < fullH - 8) {
+            await polishNap(300);
+            shortState = await state();
+            if (shortState?.panelH != null && fullH != null && shortState.panelH < fullH - 8) {
                 height = vh;
                 break;
             }
         }
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-peek] [data-peek-close]')?.click()`);
-        await polishNap(300);
-        const shortClosed = await state();
-        await peekFocus(h, A);
-        await launcherPress(h, "Enter", { shift: true });
-        await peekWait(h, A, ["ready"]);
-        await polishNap(250);
-        const shortOpen = await state();
         await h.shot("cdp-shots/launcher-session-peek-11-short-window.png");
+        const windowH = await h.ev("window.innerHeight");
         await h.cdp("Emulation.setDeviceMetricsOverride", MODELS_VIEWPORT);
         await polishNap(300);
+        const inside = (inner, outer) =>
+            inner != null && outer != null && inner.left >= outer.left - 1 && inner.right <= outer.right + 1 && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
         rec(
-            "11. in a tall window the panel is 170px; in a short window it shrinks first (under 170px, still about two messages tall); the Task box and the Session column sit as with it closed",
+            "11. in a short window the messages shrink first (they scroll in the room left), the card keeps its height, and Resume agent and the dialog stay inside the window",
             height != null &&
                 fullH != null &&
-                Math.abs(fullH - 170) <= 8 &&
-                shortClosed != null &&
-                !shortClosed.open &&
-                shortOpen?.open &&
-                shortOpen.panelH < 170 &&
-                shortOpen.panelH >= 56 &&
-                peekSame(shortOpen.task?.top, shortClosed.task?.top) &&
-                peekSame(shortOpen.task?.h, shortClosed.task?.h) &&
-                peekSame(shortOpen.sessionCol?.top, shortClosed.sessionCol?.top),
-            JSON.stringify({
-                fullH,
-                height,
-                closed: { task: shortClosed?.task, sessionCol: shortClosed?.sessionCol },
-                open: { panelH: shortOpen?.panelH, task: shortOpen?.task, sessionCol: shortOpen?.sessionCol },
-            })
+                shortState?.open &&
+                shortState.panelH < fullH &&
+                shortState.panelH >= 56 &&
+                peekSame(shortState.card?.h, tallState?.card?.h) &&
+                inside(shortState.primaryBox, shortState.dialog) &&
+                shortState.dialog != null &&
+                shortState.dialog.bottom <= windowH + 1,
+            JSON.stringify({ fullH, height, windowH, tall: { card: tallState?.card }, short: { panelH: shortState?.panelH, card: shortState?.card, dialog: shortState?.dialog, primary: shortState?.primaryBox } })
         );
 
-        // 12. Esc closes the panel first, then the dialog
+        // 12. Esc in the list closes the dialog: the messages are no panel of their own to close first
         await peekFocus(h, A);
         await launcherPress(h, "Escape");
-        await polishNap(300);
-        const afterEsc = await state();
-        await h.shot("cdp-shots/launcher-session-peek-12-esc.png");
-        await launcherPress(h, "Escape");
         const closed = await polishWaitFor(h, `!${LAUNCHER}`, 3000);
-        rec(
-            "12. Esc closes Quick look and the dialog stays; a second Esc closes the dialog",
-            afterEsc != null && !afterEsc.open && closed,
-            JSON.stringify({ afterEsc: afterEsc && { open: afterEsc.open, picked: afterEsc.picked }, closed })
-        );
+        await h.shot("cdp-shots/launcher-session-peek-12-esc.png");
+        rec("12. Esc in the session list closes the dialog", closed, `closed=${closed}`);
         return steps;
     },
     async teardown(h, ctx) {
@@ -30396,6 +31733,7 @@ const launcherSessionPeek = {
             }
         };
         await step("remove the read delay", () => removePeekDelay(h));
+        await step("let the machine's busy reading go", () => h.ev(`window.__arcMachineBusy?.set(undefined)`));
         await h.ev(PEEKS_ESC).catch(() => {});
         await step("restore the viewport", () => h.cdp("Emulation.setDeviceMetricsOverride", MODELS_VIEWPORT));
         if (ctx.transcriptDir) {
@@ -30561,7 +31899,7 @@ function removeTrashedSession(id) {
 const LAUNCHER_OLDER_PROJECT = "verify-launcher-older";
 const LAUNCHER_OLDER_PROJECT_B = "verify-launcher-older-b";
 const LAUNCHER_OLDER_NEW = 40;
-// wide words, so the title runs past the ~650px Session column whatever the font
+// wide words, so the title runs past the 226px session list whatever the font
 const LAUNCHER_OLDER_LONG = "verify lazy 1 WWW MMM wide headline words that make this session title run far past the row WWWW MMMM WWWW";
 
 // The Session column as the page draws it: its rows, the hint beside its label, whether its last row is the loading row,
@@ -30732,11 +32070,11 @@ const launcherResumeOlder = {
                 JSON.stringify({ sawLoading, rows: s.ids.length, last: s.ids.at(-1), loading: s.loading, hint: s.hint })
             );
 
-            // 3. a project with no sessions: Back to the chips, the next project, Resume… off, and nothing is asked for
+            // 3. a project with no sessions: Back to the project list, the next project (↓), Resume… off, and nothing is asked for
             await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
             await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
             await h.ev(focusColumn("project"));
-            await launcherPress(h, "ArrowRight");
+            await launcherPress(h, "ArrowDown");
             await polishWaitFor(
                 h,
                 `!${LAUNCHER}?.querySelector('[data-launcher-resume]') && ${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.disabled === true`,
@@ -30759,8 +32097,8 @@ const launcherResumeOlder = {
                 JSON.stringify({ project: rs.project, list: s.list, loading: s.loading, note: s.note, callsBefore, callsAfter })
             );
 
-            // 4. back: page 1 again, each session once
-            await launcherPress(h, "ArrowLeft");
+            // 4. back: page 1 again, each session once (↑ in the project list steps back to the first project)
+            await launcherPress(h, "ArrowUp");
             await openStep();
             await polishNap(500);
             s = await state();
@@ -31090,8 +32428,9 @@ const historyOlder = {
 const LAUNCHER_IMAGES_PROJECT = "verify-launcher-images";
 const LAUNCHER_IMAGES_CAP_BYTES = 3.5 * 1024 * 1024; // MAX_UPLOAD_BYTES (uploadfile.ts)
 const LAUNCHER_PRIMARY_LABEL = "/^(Launch agent|Resume agent|Open terminal|Start run|Starting…)/";
-// the Task box empty: three lines of 13px at the editor's 1.9 line height (TASK_MIN_H, launcheragentfields.tsx)
-const LAUNCHER_TASK_MIN_H = 74;
+// the Task box empty: the editor's minimum height in the card (TASK_MIN_H, launcheragentfields.tsx), room for three lines
+// of its 15px text
+const LAUNCHER_TASK_MIN_H = 92;
 
 // page side: a PNG File (a flat colour, or random pixels PNG cannot shrink), a plain file, and the two events. paste and
 // drop return dispatchEvent's answer: false means a handler took the event (preventDefault), true means it was left.
@@ -31161,7 +32500,8 @@ const launcherImagesState = `(async () => {
         boxH: Math.round(box?.getBoundingClientRect().height ?? 0),
         rowH: Math.round(d.querySelector('[data-launcher-task-row]')?.getBoundingClientRect().height ?? 0),
         primary: primary ? { text: flat(primary), disabled: primary.disabled } : null,
-        footer: flat(d.querySelector('[data-launcher-footer]')),
+        // the muted words beside the button, where what blocks a start is said (the status line over the row is another thing)
+        footer: flat(d.querySelector('[data-launcher-task-row] [data-launcher-footer="line"]')),
         slash: !!document.querySelector('[data-chat-slash]'),
     };
 })()`;
@@ -31183,7 +32523,7 @@ const pendingProbeExpr = `(async () => {
     let seen = null;
     for (const t0 = performance.now(); performance.now() - t0 < 1000; ) {
         if (d.querySelector('[data-attachment-chip="uploading"]')) {
-            seen = { primaryDisabled: primary()?.disabled ?? null, footer: flat(d.querySelector('[data-launcher-footer]')) };
+            seen = { primaryDisabled: primary()?.disabled ?? null, footer: flat(d.querySelector('[data-launcher-task-row] [data-launcher-footer="line"]')) };
             break;
         }
         await new Promise((r) => setTimeout(r, 4));
@@ -31365,7 +32705,7 @@ const launcherImages = {
             JSON.stringify({ first, s })
         );
         rec(
-            `1b. the empty Task field is three lines (${LAUNCHER_TASK_MIN_H}px), and grows with longer text and an attachment`,
+            `1b. the empty Task field is ${LAUNCHER_TASK_MIN_H}px high, and the card grows with longer text and an attachment`,
             empty.boxH === LAUNCHER_TASK_MIN_H &&
                 lines.boxH > LAUNCHER_TASK_MIN_H &&
                 lines.rowH > empty.rowH &&
@@ -34173,10 +35513,11 @@ const pressCanvasKey = async (h, { key, code, keyCode }) => {
     await polishNap(500);
 };
 
+// the switch is icons only (viewswitch.tsx): an option is found by its view, `data-view-option` ("Canvas" → canvas), which every
+// option carries; its name is its aria-label
 const clickCanvasSwap = (h, label) =>
     h.ev(`(() => {
-        const b = [...(${CANVAS_SWAP}?.querySelectorAll("button") ?? [])]
-            .find((x) => (x.textContent || "").trim() === ${JSON.stringify(label)});
+        const b = ${CANVAS_SWAP}?.querySelector('[data-view-option="${String(label).toLowerCase()}"]');
         if (!b) return false;
         b.click();
         return true;
@@ -34262,7 +35603,7 @@ const canvasSwap = {
         const paneUp = await polishWaitFor(h, `!!${CANVAS_PANE}`, 3000);
         const swap = await h.ev(`(() => {
             const g = ${CANVAS_SWAP};
-            return g ? [...g.querySelectorAll("button")].map((b) => (b.textContent || "").trim()) : null;
+            return g ? [...g.querySelectorAll("button")].map((b) => (b.getAttribute("aria-label") || b.textContent || "").trim()) : null;
         })()`);
         const treeKept = await h.ev(`!!document.querySelector("[data-agent-tree]")`);
         rec("1b. the header's Canvas button shows the canvas pane in the terminal's place", paneUp, `pane=${paneUp}`);
@@ -44427,7 +45768,8 @@ function rccFixture(base) {
     git(repo, 0, "worktree", "add", "-q", "-b", "feat/x", wt);
     commit(wt, 10, "f1.txt", "f1\n", "add f1");
     commit(repo, 20, "m1.txt", "m1\n", "add m1 on main");
-    commit(wt, 30, "f2.txt", "f2\n", "add f2");
+    // a message longer than the card's four lines
+    commit(wt, 30, "f2.txt", "f2\n", `add f2\n\n${[1, 2, 3, 4, 5, 6].map((i) => `- reason ${i}`).join("\n")}`);
     git(wt, 40, "merge", "-q", "--no-edit", "main");
     // the one uncommitted file
     put(wt, "f1.txt", "f1\nf1 again\n");
@@ -44580,16 +45922,16 @@ function rchFixture(base) {
         });
     const lines = (n, tag) => Array.from({ length: n }, (_, i) => `const ${tag}${i} = ${i};`).join("\n") + "\n";
     writeFileSync(join(repo, "README.md"), "# demo\n\nA small repo.\n");
-    writeFileSync(join(repo, "src", "app.ts"), lines(60, "a"));
+    writeFileSync(join(repo, "src", "app.ts"), lines(240, "a"));
     writeFileSync(join(repo, "src", "util.ts"), "export function add(a: number, b: number) {\n    return a + b;\n}\n");
     git("init", "-q", "--initial-branch=main");
     git("add", ".");
     git("commit", "-q", "-m", "seed");
     // the agent's work, uncommitted: two hunks far apart in app.ts, one in util.ts, the README, a new lib file
-    const app = lines(60, "a").split("\n");
+    const app = lines(240, "a").split("\n");
     app[2] = "const a2 = 200; // changed";
-    app[50] = "const a50 = 5000; // changed";
-    app.splice(51, 0, "const extra = true;");
+    app[150] = "const a150 = 5000; // changed";
+    app.splice(151, 0, "const extra = true;");
     writeFileSync(join(repo, "src", "app.ts"), app.join("\n"));
     writeFileSync(
         join(repo, "src", "util.ts"),
@@ -44717,6 +46059,119 @@ const agentRailChangesHunks = {
             await press("W", "KeyW", 87);
             rec("5. Shift+W turns Hide whitespace on", ws === "true", { ariaPressed: ws });
             rec("6. no patch read failed", (await h.ev(rchSnap)).failed == null, null);
+
+            // 7. the unmodified lines (railfolds.ts): app.ts's two changes have a bar between them and one for the rest of the
+            // file, none over the first (its hunk starts at line 1); a click opens the lines in place, numbered on both sides
+            const APP7 = `[data-changes-file="src/app.ts"]`;
+            const READ7 = `(() => {
+                const file = ${rccSel(APP7)};
+                const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+                const rows = [...(file?.querySelectorAll("[data-diff-line]") ?? [])];
+                const old = file?.querySelector("[data-diff-old-no]");
+                return {
+                    bars: [...(file?.querySelectorAll("[data-changes-fold]") ?? [])].map(flat),
+                    failed: flat(file?.querySelector("[data-changes-fold-failed]")) || null,
+                    news: rows.filter((r) => r.getAttribute("data-diff-line") !== "-").map((r) => Number(flat(r.querySelector("[data-diff-no]")))),
+                    last: rows.length === 0 ? null : { old: flat(rows.at(-1).querySelector("[data-diff-old-no]")), now: flat(rows.at(-1).querySelector("[data-diff-no]")) },
+                    oldShown: old == null ? null : old.getClientRects().length > 0,
+                    width: Math.round(file?.getBoundingClientRect().width ?? 0),
+                    overflow: file == null ? null : file.scrollWidth > file.clientWidth + 1,
+                };
+            })()`;
+            if (!(await h.ev(`!!${rccSel(`${APP7}[data-changes-open]`)}`))) await click(`${APP7} button`);
+            await polishWaitFor(h, `(${READ7}).bars.length === 2`, 8000);
+            await h.ev(`${rccSel(`${APP7} [data-changes-fold]`)}?.scrollIntoView({ block: "center" })`);
+            await polishNap(300);
+            const s7 = await h.ev(READ7);
+            await shot("7-folds");
+            rec(
+                "7. src/app.ts draws its two changes with a bar between them reading its unmodified lines and one reading Rest of the file, none over the first change",
+                s7.bars.length === 2 && s7.bars[0].startsWith("141 unmodified lines") && s7.bars[1].startsWith("Rest of the file"),
+                s7
+            );
+            // one click opens 20 lines at each end of the first, 40 under the last change
+            await click(`${APP7} [data-changes-fold]`);
+            await polishWaitFor(h, `(${READ7}).bars[0]?.startsWith("101 ")`, 8000);
+            await h.ev(`${rccAll(`${APP7} [data-changes-fold]`)}.at(-1)?.click()`);
+            await polishWaitFor(h, `/^\\d/.test((${READ7}).bars[1] ?? "")`, 8000);
+            const s7a = await h.ev(READ7);
+            await shot("7-part");
+            rec(
+                "7a. a click on the bar between opens 20 lines at each end and leaves 101, one on the last opens 40 and leaves 46",
+                s7a.failed == null && s7a.bars.length === 2 && s7a.bars[0].startsWith("101 unmodified lines") && s7a.bars[1] === "46 unmodified lines" &&
+                    s7a.news.includes(26) && !s7a.news.includes(27) && !s7a.news.includes(127) && s7a.news.includes(128),
+                s7a
+            );
+            // 8. Shift+N lands on the second change, not on the 20 lines opened above it
+            for (let i = 0; i < 5; i++) {
+                if ((await h.ev(rchSnap)).counter === "4/5") break;
+                await press("N", "KeyN", 78);
+            }
+            const landed8 = await h.ev(`(() => {
+                const body = ${rccSel("[data-rail-changes]")};
+                const row = [...(body?.querySelectorAll('${APP7} [data-diff-line="+"]') ?? [])].find((r) => r.textContent.includes("a150"));
+                return row == null ? null : Math.round(row.getBoundingClientRect().top - body.getBoundingClientRect().top);
+            })()`);
+            await shot("8-step");
+            rec(
+                "8. stepping with Shift+N to 4/5 lands on the second change: its row is near the top of the tab, under the sticky rows",
+                landed8 != null && landed8 > 90 && landed8 < 260,
+                { landed8, ...(await h.ev(rchSnap)) }
+            );
+            // the rest, bar by bar
+            for (let i = 0; i < 6 && (await h.ev(`(${READ7}).bars.length`)) > 0; i++) {
+                await click(`${APP7} [data-changes-fold]`);
+                await polishNap(300);
+            }
+            const s7b = await h.ev(READ7);
+            await shot("7-opened");
+            rec(
+                "7b. clicked on, the bars open every line of the file once, 1 to 241, in order, the last one 240 on the old side (a line was added above it), and no bar is left",
+                s7b.bars.length === 0 && s7b.failed == null && JSON.stringify(s7b.news) === JSON.stringify(Array.from({ length: 241 }, (_, i) => i + 1)) &&
+                    s7b.last?.now === "241" && s7b.last?.old === "240",
+                { ...s7b, news: s7b.news.length, wrong: s7b.news.findIndex((n, i) => n !== i + 1) }
+            );
+            // 9. two number columns where the card is wide enough, one in a narrow card; no sideways overflow in either
+            const setWidth = (px) =>
+                AC.agentPage(h, `const S = await mod("app/view/agents/agentrailstore.ts"); globalStore.set(S.railWidthAtoms.wide, ${px}); return true;`);
+            const width9 = await AC.agentPage(h, `const S = await mod("app/view/agents/agentrailstore.ts"); return globalStore.get(S.railWidthAtoms.wide);`);
+            let wide9 = null;
+            let narrow9 = null;
+            try {
+                await setWidth(640);
+                await polishNap(600);
+                wide9 = await h.ev(READ7);
+                await shot("9-wide");
+                await setWidth(420);
+                await polishNap(600);
+                narrow9 = await h.ev(READ7);
+                await shot("9-narrow");
+            } finally {
+                await setWidth(width9);
+            }
+            rec(
+                "9. a wide card draws the old and the new line number, a narrow one hides the old, and neither overflows sideways",
+                wide9?.oldShown === true && narrow9?.oldShown === false && !wide9.overflow && !narrow9.overflow,
+                { width9, wide9: { ...wide9, news: undefined }, narrow9: { ...narrow9, news: undefined } }
+            );
+            // 10. markdown takes its own colours: the README's title is one coloured token, its sentence is plain text
+            const md10 = await h.ev(`(() => {
+                const file = ${rccSel('[data-changes-file="README.md"]')};
+                return file == null ? null : !!file.querySelector("[data-changes-open], [data-diff-line]");
+            })()`);
+            if (!md10) await click(`[data-changes-file="README.md"] button`);
+            const seen10 = `[...(${rccSel('[data-changes-file="README.md"]')}?.querySelectorAll("[data-diff-line]") ?? [])].map((r) => [...r.lastElementChild.querySelectorAll("span")].map((e) => [e.textContent, e.className]))`;
+            await polishWaitFor(h, `(${seen10}).length > 2`, 8000);
+            const s10 = await h.ev(seen10);
+            await h.ev(`${rccSel('[data-changes-file="README.md"]')}?.scrollIntoView({ block: "center" })`);
+            await polishNap(300);
+            await shot("10-markdown");
+            rec(
+                "10. README.md is coloured as markdown: its title one coloured token, its sentence plain",
+                JSON.stringify(s10[0]) === JSON.stringify([["# demo", "text-syntax-function"]]) &&
+                    s10.some((r) => r.length === 1 && r[0][0] === "A small repo, now with a lib." && r[0][1] === "text-syntax-ident"),
+                s10
+            );
         } catch (e) {
             rec("a call threw before the scenario finished", false, String(e?.message ?? e));
         }
@@ -44935,6 +46390,43 @@ const agentRailChangesCommits = {
                 { backTab, skeleton, failed, failure, changesBar, retried, recovered }
             );
 
+            // --- 6b. Branch lists its files while their lines are counted ---------------------------------------------------
+            const counts6 = () => h.ev(`(() => {
+                const aside = ${RWF_ASIDE};
+                return {
+                    line: aside?.querySelector("[data-rail-changes-line]")?.textContent ?? null,
+                    files: aside?.querySelectorAll("[data-changes-file]").length ?? 0,
+                    rowCounts: [...(aside?.querySelectorAll("[data-changes-toggle]") ?? [])].filter((b) => /\\+\\d/.test(b.textContent)).length,
+                    ticks: aside?.querySelectorAll("[data-rail-review-tick]").length ?? 0,
+                };
+            })()`);
+            // another branch's counts in between, so W's are not the ones already on screen
+            const otherBranch = async () => (await rwfShow(h, RCC_AGENT_M)) && (await rccOpenChanges(h, "[data-changes-file]"));
+            const away6 = await otherBranch();
+            await polishWaitFor(h, `!${rccSel("[data-rail-changes-counting]")}`, 8000);
+            await h.ev(`window.__branchCountsFault = "hang"`);
+            await rwfShow(h, RCC_AGENT_W);
+            const counting6 = await polishWaitFor(h, `!!${rccSel("[data-rail-changes-counting]")} && ${rccCount("[data-changes-file]")} === 2`, 15000);
+            const during6 = await counts6();
+            await shot("6b-branch-counting");
+            await h.ev(`window.__branchCountsFault = undefined`);
+            await otherBranch();
+            await polishWaitFor(h, `!${rccSel("[data-rail-changes-counting]")}`, 8000);
+            await h.ev(`window.__branchCountsFault = "error"`);
+            await rwfShow(h, RCC_AGENT_W);
+            const failed6 = await polishWaitFor(h, `!!${rccSel("[data-rail-changes-count-failed]")} && ${rccCount("[data-changes-file]")} === 2`, 15000);
+            await shot("6b-branch-count-failed");
+            await h.ev(`window.__branchCountsFault = undefined`);
+            await rccClick(h, "[data-rail-changes-count-retry]");
+            const counted6 = await polishWaitFor(h, `!${rccSel("[data-rail-changes-count-failed]")} && !${rccSel("[data-rail-changes-counting]")}`, 8000);
+            const after6 = await counts6();
+            rec(
+                "6b. Branch lists its files with no +N −N while their lines are counted; a failed count says so, and Retry brings the counts",
+                away6 && counting6 && during6.files === 2 && during6.rowCounts === 0 && during6.ticks === 0 &&
+                    failed6 && counted6 && /\+3\s*−0/.test(after6.line ?? "") && after6.rowCounts === 2 && after6.ticks === 2,
+                { away6, counting6, during6, failed6, counted6, after6 }
+            );
+
             // --- 7. a click on a commit row selects it: the tab shows that commit alone ----------------------------------
             // Branch's rows, newest first, are the merge, f2 and f1. The merge's first parent is f2, so what the merge
             // changed is m1.txt (what main brought in); the Branch list itself is f1.txt and f2.txt.
@@ -45024,6 +46516,33 @@ const agentRailChangesCommits = {
                 { rowF2, skeleton7f, s7f }
             );
 
+            // --- 7f'. the commit's whole message, four lines until Show more; it does not wait for the files --------------
+            const cardText = `${rccSel("[data-rail-commit-text]")}`;
+            const card7 = () => h.ev(`(() => {
+                const card = ${cardText};
+                const text = card?.firstElementChild;
+                const button = card?.querySelector("[data-rail-commit-text-toggle]");
+                return card == null ? null : {
+                    text: text.textContent,
+                    lines: Math.round(text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)),
+                    button: button?.textContent ?? null,
+                };
+            })()`);
+            const folded7 = await card7();
+            await rccClick(h, "[data-rail-commit-text-toggle]");
+            const opened7 = await polishWaitFor(h, `${rccSel("[data-rail-commit-text-toggle]")}?.textContent === "Show less"`, 5000);
+            const open7 = await card7();
+            await shot("7f2-commit-message-open");
+            await rccClick(h, "[data-rail-commit-text-toggle]");
+            const refolded7 = await polishWaitFor(h, `${rccSel("[data-rail-commit-text-toggle]")}?.textContent === "Show more"`, 5000);
+            rec(
+                "7f'. the selected commit's whole message shows in a card: four lines with Show more, all of it after, Show less folds it",
+                folded7 != null && folded7.lines === 4 && folded7.button === "Show more" &&
+                    folded7.text.startsWith("add f2") && folded7.text.endsWith("- reason 6") &&
+                    opened7 && open7.lines === 7 && refolded7,
+                { folded7, open7, refolded7 }
+            );
+
             // --- 7g. a failed read names git's message, and Retry lists the files ---------------------------------------------
             // the held read is overtaken by the next commit's (f1, row 2), which the hook now fails
             const rowF1 = await rccRowSha(h, 2);
@@ -45048,7 +46567,7 @@ const agentRailChangesCommits = {
         } catch (e) {
             rec("a call threw before the scenario finished", false, String(e?.message ?? e));
         } finally {
-            await h.ev("window.__commitChangesFault = undefined").catch(() => {});
+            await h.ev("window.__commitChangesFault = undefined; window.__branchCountsFault = undefined").catch(() => {});
         }
         return steps;
     },
@@ -45525,10 +47044,11 @@ const CAPACITY_LOW_CHIP = "0.4 GB free";
 const CAPACITY_HOT_CPU = { ...CAPACITY_FULL, cpupct: 95.2 };
 const CAPACITY_MOCK_KEY = "__arcCapacityMock";
 
-// The app bar is the same at every width now (the Jobs and RAM chips left it, and the 5h meter is always there), so a
-// scenario no longer needs a wide window to see a chip. This stays for a scenario that wants the window at a known 1600
-// CSS px, whatever the app's 1.1 zoom (chrome.ts DefaultZoom makes verify.mjs's 1600px window about 1454 CSS px);
-// verify.mjs puts its own viewport back after each scenario.
+// The app bar keeps the 5h meter at every width and its warning chip below 1536 CSS px; the Jobs and RAM figures left it for
+// the footer (from 1536, widewindow.ts), so a scenario that judges the bar's own figures runs below that (belowFooterWidth),
+// and none needs a wide window to see a chip. This stays for a scenario that wants the window at a known 1600 CSS px,
+// whatever the app's 1.1 zoom (chrome.ts DefaultZoom makes verify.mjs's 1600px window about 1454 CSS px); verify.mjs puts its
+// own viewport back after each scenario.
 const APP_BAR_CHIPS_WIDTH = 1600;
 async function widenForAppBarChips(h) {
     const base = { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false };
@@ -45575,14 +47095,16 @@ const removeCapacityMock = (h) =>
     })()`);
 
 // Worker capacity on the app bar: wavesrv answers GetWorkerCapacityCommand, and the bar draws the free RAM only as its
-// warning chip (`ram`, compactalert.ts), on low free RAM and not on +0: it draws no RAM chip at rest (that one is on Float's
-// ledge, which float-ledge-tabs reads). Step 4 mocks +0 with 1 GB free and sees no chip, step 5 mocks 0.4 GB free and sees
+// warning chip (`ram`, compactalert.ts, a window below 1536px), on low free RAM and not on +0: it draws no RAM chip at rest
+// (that one is on Float's ledge, which float-ledge-tabs reads, and in a wide window's footer, which app-bar-narrow reads). Step 4 mocks +0 with 1 GB free and sees no chip, step 5 mocks 0.4 GB free and sees
 // `0.4 GB free` in the warning tone, step 6 mocks a hot CPU alone and sees none. The Consumers panel carries the free RAM
 // the chip's tooltip carried, which the palette's Usage & RAM row opens.
 const workerCapacity = {
     name: "worker-capacity",
     surface: "cockpit",
-    async arrange() {
+    async arrange(h) {
+        // the warning chip is the narrow window's: from 1536px the footer draws the figures and no chip (belowFooterWidth)
+        await belowFooterWidth(h);
         return {};
     },
     async assert(h) {
@@ -45597,11 +47119,16 @@ const workerCapacity = {
             JSON.stringify(cap)
         );
 
-        // the RAM chip on the bar is gone: nothing of it draws at rest, whatever the machine reads
+        // the RAM chip on the bar is gone: nothing of it draws at rest, whatever the machine reads. In the narrow window this runs
+        // in the page draws none at all; a wide window's footer draws the one (app-bar-narrow reads it there)
         const bar2 = await h.ev(
-            `(() => ({ inBar: !!document.querySelector("[data-app-bar] [data-worker-capacity]"), any: document.querySelectorAll("[data-worker-capacity]").length }))()`
+            `(() => ({ inBar: !!document.querySelector("[data-app-bar] [data-worker-capacity]"), any: document.querySelectorAll("[data-worker-capacity]").length, wide: window.innerWidth >= 1536 }))()`
         );
-        rec("2. the app bar draws no RAM chip at rest", !bar2.inBar && bar2.any === 0, JSON.stringify(bar2));
+        rec(
+            "2. the app bar draws no RAM chip at rest (and, below 1536px, nothing of it anywhere)",
+            !bar2.inBar && (bar2.wide ? bar2.any === 1 : bar2.any === 0),
+            JSON.stringify(bar2)
+        );
 
         // the Consumers panel opens by the palette's Usage & RAM row and carries the machine's free RAM. Its header is
         // CompactHeader where the Resource Manager is supported (Windows: "N GB free", the total only in its title) and
@@ -45846,6 +47373,9 @@ const consumersPopover = {
     async arrange(h) {
         const ctx = { prevRate: await h.ev(`localStorage.getItem(${JSON.stringify(CONSUMERS_RATE_KEY)})`) };
         try {
+            // the panel opens from the bar's usage button and is measured against the bar's bottom: a window below 1536px, where
+            // the bar has it (from there it is the footer's, and the panel opens upward from it: app-bar-narrow reads that)
+            await belowFooterWidth(h);
             // a real terminal tab in the page's workspace stands in for a live agent (step 18 stops it). It is on ctx
             // as soon as it exists, so teardown closes it whatever fails after
             const bootTab = String(await h.ev("window.TabRpcClient.routeId")).replace(/^tab:/, "");
@@ -47252,7 +48782,7 @@ const agentSleep = {
 // the roster. Steps 17-19 follow the keyboard out of the chat: an Alt-drop's @mention lands in the chat box of a cell
 // showing Chat (and in the PTY of one showing Terminal), and the float note closing hands focus back to the box. Steps 20-26
 // are the chat's second round: a message sent while Claude works (the Queued bubble, the hold behind a permission card, ↑
-// recall), the `/` menu, the footer's mode chip and the card's second choice (Claude Code's captured screens, from
+// recall), the `/` menu, the footer and the card's second choice (Claude Code's captured screens, from
 // tuiscreen.fixtures.json, written to the fixture terminal), a tool in flight, and Copy. Steps 40-44 are the inline visual
 // (docs/superpowers/specs/2026-11-10-chat-inline-visuals-design.md): a reply's ```arc-visual block names an HTML page in a folder of
 // the scenario's own (window.__chatVisualsDir, set in arrange; the pages are written by acWriteVisuals), drawn as a frame in the
@@ -47810,7 +49340,7 @@ const acHeader = (h) =>
         const viewOf = ${AC_VIEW_OF};
         const g = ${acHeaderGroup};
         return g
-            ? { label: g.getAttribute("aria-label"), buttons: [...g.querySelectorAll("button")].map((b) => ({ view: viewOf(b), text: b.textContent.trim(), pressed: b.getAttribute("aria-pressed") === "true" })) }
+            ? { label: g.getAttribute("aria-label"), buttons: [...g.querySelectorAll("button")].map((b) => ({ view: viewOf(b), text: (b.getAttribute("aria-label") || b.textContent).trim(), pressed: b.getAttribute("aria-pressed") === "true" })) }
             : null;
     })()`);
 // presses a view option of the header ("chat" or "terminal"), by its view and not by its words
@@ -47960,19 +49490,37 @@ async function acFrameRect(h, id, file) {
     return last;
 }
 // A left click through the real input path at (dx, dy) in a visual's frame, scrolled to the middle first. The press focuses the
-// frame, and the chat takes a prompt only while its frame is the active element. Answers where and when it clicked.
+// frame, and the chat takes a prompt only while its frame is the active element. Answers where and when it clicked, and whether
+// the page drew its frames before the press (`drawn`).
+// The visual is a page of another origin, in another process, and Chromium routes a press by the last frame it drew. A press made
+// before the scrolled view is drawn goes to the page around the visual: the visual gets the release but not the press, so there
+// is no click (6 of 48 on a test page; none in 60 with two frames drawn first). So three frames are awaited between the settled
+// box and the press, for 5 s at most by a timer in the same page expression, and the press is made either way.
 async function acClickFrame(h, id, file, dx, dy) {
     if (!(await acShowVisual(h, id, file))) return null;
     const r = await acFrameRect(h, id, file);
     if (r == null) return null;
+    const drawn = await h.ev(`new Promise((resolve) => {
+        let n = 0;
+        const timer = setTimeout(() => resolve(false), 5000);
+        const tick = () => {
+            if (++n < 3) return requestAnimationFrame(tick);
+            clearTimeout(timer);
+            resolve(true);
+        };
+        requestAnimationFrame(tick);
+    })`);
     const x = Math.round(r.x + dx);
     const y = Math.round(r.y + dy);
     await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
     for (const type of ["mousePressed", "mouseReleased"]) {
         await h.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     }
-    return { x, y, at: Date.now() };
+    return { x, y, at: Date.now(), drawn };
 }
+// The gap the chat keeps between two prompts from one frame: a prompt inside it goes into the box instead of being sent
+// (PROMPT_GAP_MS in frontend/app/view/agents/chatvisual.ts). Step 42's second click has to come inside it.
+const AC_PROMPT_GAP_MS = 1500;
 
 // One line of the transcript Claude Code writes for a message queued while it works and taken in mid-turn
 const acQueuedLine =(dir, prompt) =>
@@ -48274,7 +49822,7 @@ const agentChat = {
             const codex = await h.ev(`(() => ({
                 layer: !!${acLayer(C)},
                 xterm: !!${acCell(C)}?.querySelector(".xterm"),
-                chatButton: [...document.querySelectorAll("[data-agent-header] button")].some((b) => b.textContent.trim() === "Chat"),
+                chatButton: !!document.querySelector('[data-agent-header] [data-view-option="chat"]'),
                 mode: window.__arcChatMode.get(${JSON.stringify(C)}),
             }))()`);
             await h.shot("cdp-shots/agent-chat-1-codex.png");
@@ -48347,8 +49895,8 @@ const agentChat = {
                 return w == null ? null : {
                     words: w.querySelector(".shimmer-jarvis")?.textContent.trim() ?? null,
                     text: w.textContent.replace(/\\s+/g, " ").trim(),
-                    // the turn under way (the last one) has no line of its files yet and is not folded (no "Worked for" line of its own):
-                    // only the first turn's one-file line shows, and its fold line
+                    // the turn under way (the last one) has no card of its files yet and is not folded (no "Worked for" line of its own):
+                    // only the first turn's one-file card shows, and its fold line
                     cards: [...(${acLayer(A)}?.querySelectorAll("[data-chat-turn-files]") ?? [])].map((c) => c.getAttribute("data-chat-turn-files")),
                     folds: ${acLayer(A)}?.querySelectorAll("[data-chat-turn-fold]").length ?? null,
                 };
@@ -48380,7 +49928,7 @@ const agentChat = {
             const stopped = await polishWaitFor(h, `window.${AC_MOCK_KEY}.calls.some((c) => c.command === "controllerinput" && c.data.input === "\\x1b")`, 3000);
             const afterStop = (await acInputs(h, blockA)).slice(stopsBefore);
             rec(
-                "4. with the agent working, the working line reads Working and names neither its activity (Reading chatpane.tsx) nor a running call; the turn under way is not folded and shows no line of its files (only the first turn's one-file line is drawn, and only its fold line: the one turn that finished); Stop sends Esc",
+                "4. with the agent working, the working line reads Working and names neither its activity (Reading chatpane.tsx) nor a running call; the turn under way is not folded and shows no card of its files (only the first turn's one-file card is drawn, and only its fold line: the one turn that finished); Stop sends Esc",
                 working && workingLine4?.words === "Working" && !workingLine4.text.includes(AC_ACTIVITY) &&
                     /^Working ?(?:\(.*\))?$/.test(workingLine4.text) && JSON.stringify(workingLine4.cards) === JSON.stringify(["1"]) &&
                     workingLine4.folds === 1 &&
@@ -48476,9 +50024,8 @@ const agentChat = {
 
             // 5c. a finished stretch of one described command is its box alone, the row reading its description (a line
             // over it said the same words), inside its turn's closed "Worked for" line; each finished turn that edited files ends in
-            // the light line of the files its edits changed (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md section 6): the
-            // first turn's one file as its name and counts (no ›), the last turn's two as Changed client.ts, retry-notes.md with the
-            // summed counts, whose › opens a row each in the order first touched with its folder and its +N, then See all
+            // the card of the files its edits changed (chatturnfiles.tsx): a row each in the order first touched, with its folder
+            // and its +N, the first turn's one file and the last turn's two; neither has files enough to fold any
             // with the agent idle, so its last turn is finished; working again after, as the steps below expect
             const W5c = `[...(${acLayer(A)}?.querySelectorAll("[data-chat-work]") ?? [])][2]`;
             await AC.setRoster(h, acRoster(ctx));
@@ -48491,23 +50038,26 @@ const agentChat = {
                 const f = ${W5c}?.querySelector("[data-fold]");
                 const flat = (el) => el?.textContent.replace(/\\s+/g, " ").trim() ?? null;
                 const t = (el, sel) => flat(el?.querySelector(sel));
-                // the turn's answer comes before its line of files
+                // the turn's answer comes before its card of files
                 const afterAnswer = (c, text) => {
                     const p = [...(layer?.querySelectorAll("[data-chat-prose]") ?? [])].find((e) => e.textContent.includes(text));
                     return p != null && (p.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
                 };
-                // the light line of n files: no border or box, the names it gives and the totals, and whether its list is open
-                const line = (n, answer) => {
+                // the card of n files: its border, its rows, and whether it folds any
+                const card = (n, answer) => {
                     const c = layer?.querySelector('[data-chat-turn-files="' + n + '"]');
                     if (c == null) return null;
                     const cs = getComputedStyle(c);
                     return {
-                        names: [...c.querySelectorAll("[data-chat-turn-files-name]")].map((e) => ({ path: e.getAttribute("data-chat-turn-files-name"), text: flat(e), button: e.tagName === "BUTTON" })),
-                        more: c.querySelector("[data-chat-turn-files-more]") != null,
-                        total: t(c, "[data-chat-turn-files-total]"),
-                        toggle: c.querySelector("[data-chat-turn-files-toggle]")?.getAttribute("aria-expanded") ?? null,
-                        list: c.querySelector("[data-chat-turn-files-list]") != null,
-                        borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
+                        rows: [...c.querySelectorAll("[data-chat-turn-file]")].map((r) => ({
+                            path: r.getAttribute("data-chat-turn-file"),
+                            name: t(r, "[data-chat-turn-file-name]"),
+                            folder: t(r, "[data-chat-turn-file-folder]"),
+                            counts: t(r, "[data-chat-turn-files-counts]"),
+                            button: r.tagName === "BUTTON",
+                        })),
+                        toggle: c.querySelector("[data-chat-turn-files-toggle]") != null,
+                        borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].map(parseFloat),
                         afterAnswer: afterAnswer(c, answer),
                     };
                 };
@@ -48531,73 +50081,36 @@ const agentChat = {
                         failed: t(last, "[data-worked-failed]"),
                         inWork: last.closest("[data-chat-work]") != null,
                     },
-                    one: line(1, ${JSON.stringify(AC_PROSE_2)}),
-                    two: line(2, "The client retries, and the note says how."),
+                    one: card(1, ${JSON.stringify(AC_PROSE_2)}),
+                    two: card(2, "The client retries, and the note says how."),
                     cards: layer?.querySelectorAll("[data-chat-turn-files]").length ?? 0,
                 };
             })()`);
             await h.ev(`${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')?.scrollIntoView({ block: "center" })`);
             await polishNap(250);
             await h.shot("cdp-shots/agent-chat-5c-turn-files.png");
-            // the › opens the two files as rows under the line; pressed again, it folds them
-            const toggle5c = `${acLayer(A)}?.querySelector('[data-chat-turn-files="2"] [data-chat-turn-files-toggle]')`;
-            const list5c = `${acLayer(A)}?.querySelector('[data-chat-turn-files="2"] [data-chat-turn-files-list]')`;
-            await h.ev(`${toggle5c}?.click()`);
-            const listUp5c = await polishWaitFor(h, `!!${list5c}`, AC_WAIT_MS);
-            await polishNap(450);
-            const rows5c = await h.ev(`(() => {
-                const c = ${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]');
-                const flat = (el) => el?.textContent.replace(/\\s+/g, " ").trim() ?? null;
-                const t = (el, sel) => flat(el?.querySelector(sel));
-                return {
-                    expanded: c?.querySelector("[data-chat-turn-files-toggle]")?.getAttribute("aria-expanded") ?? null,
-                    rows: [...(c?.querySelectorAll("[data-chat-turn-file]") ?? [])].map((r) => ({
-                        path: r.getAttribute("data-chat-turn-file"),
-                        name: t(r, "[data-chat-turn-file-name]"),
-                        folder: t(r, "[data-chat-turn-file-folder]"),
-                        counts: t(r, "[data-chat-turn-files-counts]"),
-                        button: r.tagName === "BUTTON",
-                    })),
-                    all: t(c, "[data-chat-turn-files-all]"),
-                    allButton: c?.querySelector("[data-chat-turn-files-all]")?.tagName === "BUTTON",
-                };
-            })()`);
-            await h.ev(`${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')?.scrollIntoView({ block: "center" })`);
-            await polishNap(250);
-            await h.shot("cdp-shots/agent-chat-5c-turn-files-open.png");
-            await h.ev(`${toggle5c}?.click()`);
-            const listGone5c = await polishWaitFor(h, `!${list5c}`, AC_WAIT_MS);
             await AC.setRoster(h, acRoster(ctx, { state: "working", activity: AC_ACTIVITY, activeMs: 30_000, idleSince: undefined }));
             // a path as the page holds it (a Windows one with backslashes) is compared as a slash path in lower case
             const norm5c = (p) => (p ?? "").replace(/\\/g, "/").toLowerCase();
             const wantPaths5c = [ctx.files.edited, ctx.files.notes].map(norm5c);
             const COUNTS5c = /^\+\d+(\s*[−-]\d+)?$/;
-            const adds5c = (s) => Number(/^\+(\d+)/.exec(s ?? "")?.[1] ?? NaN);
-            const sum5c = (rows5c.rows ?? []).reduce((n, r) => n + adds5c(r.counts), 0);
-            const noBox5c = (l) => l.borders.every((b) => b === "0px");
-            // a name as the line writes it, without the comma that follows it
-            const nameOf5c = (n) => n.text.replace(/,\s*$/, "");
+            // a card holding exactly these files, each [path, name, folder], as rows that open, boxed, under its turn's answer
+            const card5c = (c, want) =>
+                c != null && c.afterAnswer && !c.toggle && c.borders.every((b) => b > 0) && c.rows.length === want.length &&
+                want.every(([path, name, folder], i) => {
+                    const r = c.rows[i];
+                    return norm5c(r.path) === path && r.name === name && r.folder === folder && COUNTS5c.test(r.counts ?? "") && r.button;
+                });
+            const client5c = [wantPaths5c[0], "client.ts", "src/sync"];
+            const notes5c = [wantPaths5c[1], "retry-notes.md", "docs"];
             rec(
-                "5c. the finished one-command stretch is its box alone, with no folded line over it, its one row reading Checked the working tree after the edit, inside its turn's closed fold; that turn is one closed \"Worked for\" line with its +N, no red and \"1 failed\", and the first turn ends in a light one-file line (client.ts and its +N, no ›, no border); the last turn ends in a light line reading Changed client.ts, retry-notes.md with the summed +N, no border, after its answer; its › opens client.ts in src/sync then retry-notes.md in docs, each with its +N, then See all, and folds them again",
+                "5c. the finished one-command stretch is its box alone, with no folded line over it, its one row reading Checked the working tree after the edit, inside its turn's closed fold; that turn is one closed \"Worked for\" line with its +N, no red and \"1 failed\", and the first turn ends in a bordered card of one row (client.ts in src/sync and its +N); the last turn ends, after its answer, in a bordered card of client.ts in src/sync then retry-notes.md in docs, each with its +N, and neither card folds a file",
                 idle5c && folded5c && turn5c.fold === null && turn5c.single && turn5c.rows === 1 && turn5c.row === AC_STATUS_DESCRIPTION &&
                     turn5c.inFold && turn5c.rects === 0 &&
                     turn5c.turn?.count === 2 && turn5c.turn.expanded === "false" && !turn5c.turn.inWork && turn5c.turn.text.startsWith("Worked") &&
                     COUNTS5c.test(turn5c.turn.counts ?? "") && (turn5c.turn.failed ?? "").includes("1 failed") &&
-                    turn5c.cards === 2 &&
-                    turn5c.one != null && turn5c.one.names.length === 1 && norm5c(turn5c.one.names[0].path) === wantPaths5c[0] &&
-                    nameOf5c(turn5c.one.names[0]) === "client.ts" && turn5c.one.names[0].button && !turn5c.one.more &&
-                    COUNTS5c.test(turn5c.one.total ?? "") && turn5c.one.toggle === null && !turn5c.one.list && noBox5c(turn5c.one) && turn5c.one.afterAnswer &&
-                    turn5c.two != null && JSON.stringify(turn5c.two.names.map((n) => norm5c(n.path))) === JSON.stringify(wantPaths5c) &&
-                    JSON.stringify(turn5c.two.names.map(nameOf5c)) === JSON.stringify(["client.ts", "retry-notes.md"]) && turn5c.two.names.every((n) => n.button) &&
-                    !turn5c.two.more && COUNTS5c.test(turn5c.two.total ?? "") && turn5c.two.toggle === "false" && !turn5c.two.list && noBox5c(turn5c.two) && turn5c.two.afterAnswer &&
-                    listUp5c && rows5c.expanded === "true" &&
-                    JSON.stringify(rows5c.rows.map((r) => norm5c(r.path))) === JSON.stringify(wantPaths5c) &&
-                    JSON.stringify(rows5c.rows.map((r) => r.name)) === JSON.stringify(["client.ts", "retry-notes.md"]) &&
-                    JSON.stringify(rows5c.rows.map((r) => r.folder)) === JSON.stringify(["src/sync", "docs"]) &&
-                    rows5c.rows.every((r) => COUNTS5c.test(r.counts ?? "") && r.button) &&
-                    (rows5c.all ?? "").startsWith("See all") && rows5c.allButton &&
-                    sum5c > 0 && adds5c(turn5c.two.total) === sum5c && listGone5c,
-                { idle5c, folded5c, turn5c, listUp5c, rows5c, listGone5c, sum5c }
+                    turn5c.cards === 2 && card5c(turn5c.one, [client5c]) && card5c(turn5c.two, [client5c, notes5c]),
+                { idle5c, folded5c, turn5c }
             );
 
             // 6. picking Terminal: the layer is gone, the xterm is the same element with focus, the rail has its Transcript
@@ -48665,7 +50178,7 @@ const agentChat = {
             // the cell with the grid bar, and the one whose header is its bar
             const X = split.switches[0]?.[0] ?? B;
             const Y = X === A ? B : A;
-            await h.ev(`[...document.querySelectorAll('[data-agent-chat-switch="${X}"] button')].find((b) => b.textContent.trim() === "Terminal")?.click()`);
+            await h.ev(`document.querySelector('[data-agent-chat-switch="${X}"] [data-view-option="terminal"]')?.click()`);
             await polishWaitFor(h, `!${acLayer(X)}`, 3000);
             const flipped = await h.ev(`(() => ({
                 x: document.querySelector('[data-agent-chat-switch="${X}"]')?.getAttribute("data-chat-mode"),
@@ -48673,7 +50186,7 @@ const agentChat = {
                 layerY: !!${acLayer(Y)},
             }))()`);
             await h.shot("cdp-shots/agent-chat-8-split.png");
-            await h.ev(`[...document.querySelectorAll('[data-agent-chat-switch="${X}"] button')].find((b) => b.textContent.trim() === "Chat")?.click()`);
+            await h.ev(`document.querySelector('[data-agent-chat-switch="${X}"] [data-view-option="chat"]')?.click()`);
             await polishWaitFor(h, `!!${acLayer(X)}`, 3000);
             await AC.agentPage(h, `const G = await mod("app/view/agents/gridstore.ts"); G.endSplit(agentsModel()); return true;`);
             await showAgent(A);
@@ -48958,7 +50471,7 @@ const agentChat = {
                     onePane: cover?.getAttribute("data-agent-chat") === ${JSON.stringify(F)},
                     view: [...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].map((b) => ({
                         view: ${AC_VIEW_OF}(b),
-                        text: b.textContent.trim(),
+                        text: (b.getAttribute("aria-label") || b.textContent).trim(),
                         pressed: b.getAttribute("aria-pressed") === "true",
                         disabled: b.disabled,
                         asleepMark: b.hasAttribute("data-chat-view-asleep"),
@@ -48987,7 +50500,7 @@ const agentChat = {
             // brainstorm (it was disabled once, which left a sleeping agent shown on its brainstorm with no way back to the
             // chat). The step gives F a canvas (nothing detaches one but a click; it is taken off at the end): Alt+C walks
             // Chat → Canvas → Chat, and a click on Chat from the Canvas goes back too; neither changes the stored chat mode
-            const AC_VIEW_NOW = `[...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].map((b) => b.textContent.trim() + (b.getAttribute("aria-pressed") === "true" ? "*" : "") + (b.disabled ? "!" : "")).join("|")`;
+            const AC_VIEW_NOW = `[...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].map((b) => (b.getAttribute("aria-label") || b.textContent).trim() + (b.getAttribute("aria-pressed") === "true" ? "*" : "") + (b.disabled ? "!" : "")).join("|")`;
             await AC.agentPage(
                 h,
                 `const C = await mod("app/view/agents/canvasstore.ts");
@@ -49007,7 +50520,7 @@ const agentChat = {
                 `const V = await mod("app/view/agents/agentview.ts"); V.setAgentView(${JSON.stringify(F)}, "canvas", Date.now()); return true;`
             );
             await polishWaitFor(h, `(${AC_VIEW_NOW}) === "Chat|Terminal!|Canvas*"`, 4000);
-            await h.ev(`[...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === "Chat")?.click()`);
+            await h.ev(`${acHeaderGroup}?.querySelector('[data-view-option="chat"]')?.click()`);
             await polishWaitFor(h, `(${AC_VIEW_NOW}) === "Chat*|Terminal!|Canvas"`, 4000);
             const afterClick14a = await h.ev(AC_VIEW_NOW);
             const mode14a = await h.ev(`window.__arcChatMode.get(${JSON.stringify(F)})`);
@@ -49061,7 +50574,7 @@ const agentChat = {
                         bar: s ? "cell-bar" : "header",
                         mode: g.getAttribute("data-chat-mode"),
                         asleepMark: g.hasAttribute("data-chat-view-asleep") || bs.some((b) => b.hasAttribute("data-chat-view-asleep")),
-                        texts: bs.map((b) => b.textContent.trim()),
+                        texts: bs.map((b) => (b.getAttribute("aria-label") || b.textContent).trim()),
                         pressed: bs.map((b) => b.getAttribute("aria-pressed") === "true"),
                         disabled: bs.map((b) => b.disabled),
                         opacity: Number(getComputedStyle(g).opacity),
@@ -49377,9 +50890,8 @@ const agentChat = {
                 { slashUp, items23, picked23, box23, fetched23: fetched23.length, live23: live23.length, filled23, sentEarly23, flipped23, header23, sentModel }
             );
 
-            // 24. the footer shows the model chip and the context as a ring with its percent; once the fixture terminal shows the
-            // captured plan-mode screen a chip names the mode, and a click on it opens its menu, typing nothing into the block
-            // (picking a mode, which types Shift+Tab, is step 29's)
+            // 24. the footer shows the model chip and the context as a ring with its percent, and no permission mode: not even with
+            // the captured plan-mode screen on the fixture terminal, read past the footer's 1s poll
             await AC.setRoster(h, acRoster(ctx, { ...workingA, usage: { contextpct: 42 } }));
             const footerUp = await polishWaitFor(h, `${acLayer(A)}?.querySelector("[data-chat-footer] [data-chat-context]")?.getAttribute("data-chat-context") === "42"`, 5000);
             const footerText = await h.ev(`${acLayer(A)}?.querySelector("[data-chat-footer]")?.textContent.replace(/\\s+/g, " ").trim() ?? null`);
@@ -49387,24 +50899,15 @@ const agentChat = {
                 const r = ${acLayer(A)}?.querySelector("[data-chat-footer] [data-chat-context]");
                 return { text: r?.textContent.trim() ?? null, title: r?.getAttribute("title") ?? null, svg: !!r?.querySelector("svg") };
             })()`);
-            const chipBefore = await h.ev(`!!${acLayer(A)}?.querySelector("button[data-chat-mode]")`);
             const screen24 = await acWriteScreen(h, blockA, AC_SCREENS.mode3);
-            const chipUp = await polishWaitFor(h, `!!${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')`, 6000);
+            await polishNap(1500);
+            const modeChip24 = await h.ev(`!!${acLayer(A)}?.querySelector("button[data-chat-mode]")`);
             await h.shot("cdp-shots/agent-chat-24-footer.png");
-            const beforeTab = (await acSettled(h, blockA)).length;
-            await h.ev(`${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.click()`);
-            const menuUp24 = await polishWaitFor(h, `${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.getAttribute("aria-expanded") === "true" && !!${acMenu("Permission mode")}`, 3000);
-            const typed24 = (await acInputs(h, blockA)).slice(beforeTab);
-            await acKey(h, acKeys.escape);
-            const menuDown24 = await polishWaitFor(h, `${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.getAttribute("aria-expanded") === "false" && !${acMenu("Permission mode")}`, 3000);
-            // Escape closes the menu and nothing else: it must not also send the Agent surface back to the Cockpit
-            const stayed24 = await h.ev(acOnScreen(A));
             rec(
-                "24. the footer shows the model chip and the context as a ring reading 42% (title Context 42%); with the captured plan-mode screen on the terminal a chip with data-chat-mode=plan appears, and clicking it opens the mode menu and types nothing into the block; Escape closes the menu and the chat stays on screen",
+                "24. the footer shows the model chip and the context as a ring reading 42% (title Context 42%), and no permission-mode chip, also with the captured plan-mode screen on the terminal",
                 footerUp && /opus/i.test(footerText ?? "") && ring24.text === "42%" && ring24.title === "Context 42%" && ring24.svg &&
-                    !/ctx/.test(footerText ?? "") && chipBefore === false && screen24?.ok === true && chipUp &&
-                    menuUp24 && typed24.length === 0 && menuDown24 && stayed24,
-                { footerText, ring24, chipBefore, screen24, chipUp, menuUp24, typed24, menuDown24, stayed24 }
+                    !/ctx/.test(footerText ?? "") && screen24?.ok === true && modeChip24 === false,
+                { footerText, ring24, screen24, modeChip24 }
             );
 
             // 25. with the captured Bash dialog on the terminal and its request pending, the card offers the dialog's option 2
@@ -49801,49 +51304,6 @@ const agentChat = {
                 { reported28c, chipText28c, attr28c, bare28c }
             );
 
-            // 29. the mode chip opens a menu of the four modes with a note each and the current one checked; Escape closes it; picking
-            // another presses Shift+Tab once (the fixture's screen never redraws, so the mode never changes), and Claude Code not
-            // offering it within the reads is a toast
-            const screen29 = await acWriteScreen(h, blockA, AC_SCREENS.mode3);
-            const chip29 = await polishWaitFor(h, `!!${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')`, 6000);
-            await h.ev(`${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.click()`);
-            const up29 = await polishWaitFor(h, `${acMenuRows("Permission mode")}.length === 4`, 3000);
-            const menu29 = await h.ev(`(() => ({
-                // the menu's last line: Shift+Tab is the terminal's key, the box does not forward it
-                foot: ${acMenu("Permission mode")}?.lastElementChild?.textContent.trim() ?? null,
-                rows: ${acMenuRows("Permission mode")}.map((r) => {
-                    // the row's first span holds the label and the note, in that order
-                    const words = r.querySelector(":scope > span:first-child");
-                    return {
-                        mode: r.getAttribute("data-chat-mode-choice"),
-                        checked: r.getAttribute("aria-checked"),
-                        label: words?.children[0]?.textContent.trim() ?? null,
-                        note: words?.children[1]?.textContent.trim() ?? null,
-                    };
-                }),
-            }))()`);
-            await h.shot("cdp-shots/agent-chat-29-mode-menu.png");
-            await acKey(h, acKeys.escape);
-            const closed29 = await polishWaitFor(h, `!${acMenu("Permission mode")}`, 3000);
-            const stayed29 = await h.ev(acOnScreen(A));
-            const before29 = (await acInputs(h, blockA)).length;
-            await h.ev(`${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.click()`);
-            await polishWaitFor(h, `${acMenuRows("Permission mode")}.length === 4`, 3000);
-            await h.ev(`${acMenu("Permission mode")}?.querySelector('[data-chat-mode-choice="acceptEdits"]')?.click()`);
-            const closedAfter29 = await polishWaitFor(h, `!${acMenu("Permission mode")}`, 3000);
-            const toast29 = await polishWaitFor(h, consumersToastExpr("did not offer", "Accept edits"), 6000);
-            const typed29 = (await acInputs(h, blockA)).slice(before29);
-            await h.shot("cdp-shots/agent-chat-29-mode-not-offered.png");
-            rec(
-                "29. the mode chip opens a menu of Default, Accept edits, Plan and Auto with a note each and the shown mode (Plan) checked, ending with the line `Shift+Tab in the terminal cycles them too`, Escape closes it and the chat stays on screen, and picking Accept edits presses Shift+Tab once and then a toast says Claude Code did not offer it",
-                screen29?.ok === true && chip29 && up29 && menu29.foot === "Shift+Tab in the terminal cycles them too" &&
-                    JSON.stringify(menu29.rows.map((r) => r.mode)) === JSON.stringify(["default", "acceptEdits", "plan", "auto"]) &&
-                    JSON.stringify(menu29.rows.map((r) => r.label)) === JSON.stringify(["Default", "Accept edits", "Plan", "Auto"]) &&
-                    menu29.rows.every((r) => (r.note ?? "").length > 0) &&
-                    menu29.rows.filter((r) => r.checked === "true").map((r) => r.mode).join() === "plan" &&
-                    closed29 && stayed29 && closedAfter29 && toast29 && JSON.stringify(typed29) === JSON.stringify(["\x1b[Z"]),
-                { screen29, chip29, menu29, closed29, stayed29, closedAfter29, toast29, typed29 }
-            );
             // the captured screen holds Claude Code's box, empty: a send now waits for its text to show there and, the
             // fixture never echoing it, gives up with no Enter (agentsubmit.ts waitForEcho). Clear it, so the later sends
             // read no box and press Enter at once, as they do before step 24
@@ -49905,8 +51365,6 @@ const agentChat = {
                 })()`,
                 5000
             );
-            const screen32 = await acWriteScreen(h, ctx.tabs.asleep.blockId, AC_SCREENS.mode3);
-            const mode32 = screen32?.ok === true ? await polishWaitFor(h, `!!document.querySelector('[data-verify-mark="woken"] button[data-chat-mode="plan"]')`, 6000) : null;
             const woken32 = await h.ev(`(() => {
                 const el = document.querySelector('[data-verify-mark="woken"]');
                 const pane = el?.closest("[data-agent-chat]");
@@ -49919,7 +51377,6 @@ const agentChat = {
                     model: !!el?.querySelector("[data-chat-model]"),
                     label: !!el?.querySelector("[data-chat-model-label]"),
                     asleepNote: !!el?.querySelector("[data-chat-asleep]"),
-                    modeChip: !!el?.querySelector("button[data-chat-mode]"),
                 };
             })()`);
             await h.shot("cdp-shots/agent-chat-32-woken.png");
@@ -49927,10 +51384,10 @@ const agentChat = {
             const slept32 = await polishWaitFor(h, `!!document.querySelector('[data-verify-mark="woken"][data-sleeping-composer="${F}"] [data-chat-asleep]')`, 5000);
             await h.ev(`document.querySelector('[data-verify-mark="woken"]')?.removeAttribute("data-verify-mark")`);
             rec(
-                "32. waking the asleep agent keeps the same message box element (no longer the sleeping composer) with the attach and the model chip in, no model label and no Asleep note, the pane no longer a sleeping cover and the mode chip back once the terminal shows a mode; sleeping it again puts the wake box back on the same element",
+                "32. waking the asleep agent keeps the same message box element (no longer the sleeping composer) with the attach and the model chip in, no model label and no Asleep note, the pane no longer a sleeping cover; sleeping it again puts the wake box back on the same element",
                 sleepingUp32 && woke32 && woken32.same && woken32.sleepingAttr === false && woken32.paneSleeping === false && woken32.paneIsF &&
-                    woken32.attach && woken32.model && !woken32.label && !woken32.asleepNote && (mode32 === null || (mode32 && woken32.modeChip)) && slept32,
-                { sleepingUp32, woke32, screen32, mode32, woken32, slept32 }
+                    woken32.attach && woken32.model && !woken32.label && !woken32.asleepNote && slept32,
+                { sleepingUp32, woke32, woken32, slept32 }
             );
 
             // 33. the transitions: the header's view control has one sliding fill, which moves from the Chat option to the Terminal one
@@ -50231,7 +51688,7 @@ const agentChat = {
             // drawn by the send itself. Waiting for the text to reach the block instead timed the terminal's echo, which a
             // loaded machine stretched past the gap (3.1 s in one Final, against 0.15-0.45 s otherwise). The Enter is waited
             // for after the second click
-            await polishWaitFor(h, `${pendingOfA(ASK)}.length >= 1`, 3000);
+            const bubble42 = await polishWaitFor(h, `${pendingOfA(ASK)}.length >= 1`, 3000);
             const click42b = await acClickFrame(h, A, "chart.html", 76, 34);
             const sent42 = await acUntil(async () => {
                 const typed = (await typedSince(blockA, before42)).join("");
@@ -50242,10 +51699,21 @@ const agentChat = {
             const box42 = await boxValue(A);
             const pending42 = await polishWaitFor(h, `${pendingOfA(ASK)}.length >= 1`, 5000);
             await h.shot("cdp-shots/agent-chat-42-visual-send.png");
+            const gapMs42 = click42 && click42b ? click42b.at - click42.at : null;
+            // What a failure of this step means, for whoever reads the detail: a first click that sent nothing (the frames were not
+            // drawn, or they were and the click still sent nothing), or a second click made past the app's gap, where it is right to
+            // send, so the pair did not test the rule. null when neither applies
+            const why42 = !bubble42
+                ? !click42?.drawn
+                    ? "the page drew nothing, the click may not have landed"
+                    : "the click landed and nothing was sent"
+                : gapMs42 != null && gapMs42 >= AC_PROMPT_GAP_MS
+                  ? "the second click came 1.5 s or more after the first, past the app's gap (PROMPT_GAP_MS), where sending is right, so the pair did not test the rule"
+                  : null;
             rec(
                 "42. a click on #ask types Explain the retry policy into the main agent's block with Enter and shows its pending bubble; a second click at once puts it into the box (which ends with it) and types nothing more",
                 click42 != null && sent42 === `${ASK}\r` && pending42 && click42b != null && typed42 === `${ASK}\r` && (box42 ?? "").endsWith(ASK),
-                { click42, sent42, pending42, click42b, typed42, box42, gapMs: click42 && click42b ? click42b.at - click42.at : null }
+                { click42, bubble42, sent42, pending42, click42b, typed42, box42, gapMs: gapMs42, why: why42 }
             );
 
             // 43. a page's own prompt without a click is dropped; a tall page shows at its whole height (the chat scrolls past it,
@@ -50290,8 +51758,9 @@ const agentChat = {
             );
 
             // 44. a visual in a sleeping agent's chat: its prompt goes down the wake path, so the agent wakes with it as the message
-            // (the mock records agentswake and never wakes anything). The page may not have loaded when the click lands (the height
-            // map already holds chart.html's), so a click that sent nothing is made again after the 1.5 s gap
+            // (the mock records agentswake and never wakes anything). acClickFrame waits for drawn frames before it presses, because
+            // a press made before the scrolled visual is drawn is routed to the page around it and sends nothing; but a window that
+            // draws no frame within its 5 s still gets the press, so a click that sent nothing is made again after the 1.5 s gap
             acAppend(ctx.files.asleep, AC.assistantText(fence(`${vd}/chart.html`), stamp40()));
             await showAgent(F);
             const sleeping44 = await polishWaitFor(h, `!!${acCell(F)}?.querySelector('[data-sleeping-composer="${F}"] [data-chat-asleep]')`, AC_WAIT_MS);
@@ -50698,6 +52167,34 @@ const agentChat = {
                     opened63 && open63.paste?.expanded === "true" && open63.paste.body.includes("line two") &&
                     open63.paste.header === "Pasted · 3 lines",
                 { tagged63, closed63, opened63, open63 }
+            );
+
+            // 63b. A message that is only a paste Chat folded (from="chat") reads as its text, clamped with Show more, not as
+            // a Pasted card; Show more opens the whole of it
+            const lone63b = Array.from({ length: 21 }, (_, i) => (i === 0 ? "Lone paste key, the first line." : `- Point ${i} of the pasted note.`)).join("\n");
+            acAppend(ctx.files.main, AC.userText(`<pasted_content from="chat">\n${lone63b}\n</pasted_content>`, sentBy));
+            const you63b = acYouWith(A, "Lone paste key");
+            const drawn63b = await polishWaitFor(h, `!!(${you63b})`, 15000);
+            await acScrollTo(h, you63b);
+            // the new row opens on a spring: wait it out, so the shot shows the bubble whole
+            await polishNap(1200);
+            const readLone = () =>
+                h.ev(`(() => {
+                    const you = ${you63b};
+                    const b = [...(you?.querySelectorAll("button[aria-expanded]") ?? [])].find((x) => /^Show (more|less)$/.test(x.textContent.trim()));
+                    return you ? { cards: you.querySelectorAll("[data-chat-tag]").length, fold: b?.textContent.trim() ?? null, height: you.getBoundingClientRect().height, tag: you.textContent.includes("pasted_content") } : null;
+                })()`);
+            const shut63b = await readLone();
+            await h.shot("cdp-shots/agent-chat-63b-lone-paste.png");
+            await h.ev(`[...(${you63b}).querySelectorAll("button[aria-expanded]")].find((x) => x.textContent.trim() === "Show more")?.click()`);
+            await polishNap(900);
+            const open63b = await readLone();
+            await h.shot("cdp-shots/agent-chat-63b-lone-paste-open.png");
+            rec(
+                "63b. a message that is only a folded paste shows its text clamped with Show more and no Pasted card; Show more opens all of it",
+                drawn63b && shut63b?.cards === 0 && !shut63b.tag && shut63b.fold === "Show more" &&
+                    open63b?.fold === "Show less" && open63b.height > shut63b.height + 100,
+                { drawn63b, shut63b, open63b }
             );
 
             // 70. "Typing": a file picked from the `@` list is a pill in the box, not `@../alpha.ts` text. The fixture agent has no
@@ -51583,9 +53080,11 @@ const agentChat = {
             let lastClick85 = null;
             // What the page holds as --arc-background, as the text it sends. Two prompts from one frame inside the 1.5 s gap would put
             // the second into the box, so each click waits the gap out. A click that sent nothing is made again, as step 44 does for
-            // its click (a run on a loaded machine lost the one made after the theme switch, with the box empty and the click on the
-            // button); `tries` keeps what each lost click left (the box, whether the frame had the focus), so a retry that hides
-            // something shows in the detail. A page that sent a value, even the old one, is not retried: that value is the answer
+            // its click: a press made before the scrolled visual is drawn is routed to the page around it, and a run lost the one made
+            // after the theme switch that way (the box empty, the frame the active element, the click on the button), which
+            // acClickFrame now waits frames for but cannot rule out in a window that draws none; `tries` keeps what each lost click
+            // left (the box, whether the frame had the focus), so a retry that hides something shows in the detail. A page that sent
+            // a value, even the old one, is not retried: that value is the answer
             const pageBg85 = async () => {
                 const tries = [];
                 const end = Date.now() + 20_000;
@@ -51711,12 +53210,10 @@ const agentChat = {
                 { refs87, idRefs87, want87, written87 }
             );
 
-            // 88. The light file line opens the file and the Diff (spec section 6, chatturnfiles.tsx): its › opens the rows, a click
-            // on the client.ts row opens that file in the agent's File tab in the rail and stays on the Agent surface
-            // (84a727091: "a turn's file card opens the file in the rail", chatconversation.tsx openTurnDiff); with the
-            // fixture folder a git repo whose client.ts has changed since its commit, See all switches to the Diff on agent A's
-            // working tree. The rows and See all are drawn only while the list is open (its open state is the line's own, so a
-            // remount folds it), which is why each press below opens it first
+            // 88. A row of the file card opens the file (chatturnfiles.tsx): a click on the client.ts row opens that file in the
+            // agent's File tab in the rail and stays on the Agent surface (84a727091: "a turn's file card opens the file in the
+            // rail", chatconversation.tsx openTurnDiff); the fixture folder is a git repo whose client.ts has changed since its
+            // commit. Open Diff shows only on a card that folds files, which this one does not
             // a git that fails says how (a Final once saw `git init -q` fail with no output), and is tried once more
             let git88 = null;
             for (let i = 0; i < 2 && git88 !== "ok"; i++) {
@@ -51740,14 +53237,6 @@ const agentChat = {
                     const scope = globalStore.get(model.diffScopeAtom);
                     return { surface: globalStore.get(model.surfaceAtom), origin: scope?.repo?.origin ?? null, file: globalStore.get(G.selectedFileAtom) };`
                 );
-            const diffUntil88 = async (ok) => {
-                let got = await diffState88();
-                for (let i = 0; i < 40 && !ok(got); i++) {
-                    await polishNap(250);
-                    got = await diffState88();
-                }
-                return got;
-            };
             const wantFile88 = JSON.stringify(ctx.files.edited.split("\\").join("/").toLowerCase());
             // step 5b left client.ts open in a File tab: close every file tab first, so only this click can bring the file up
             let clean88 = false;
@@ -51756,16 +53245,8 @@ const agentChat = {
                 await polishNap(150);
                 clean88 = await h.ev(`!${RAIL_ASIDE}?.querySelector("[data-rail-file]") && !${RAIL_ASIDE}?.querySelector("[data-rail-file-close]")`);
             }
-            // the › opens the list of the card's files (two files or more); true once the list is drawn
-            const list88 = `${card88}?.querySelector("[data-chat-turn-files-list]")`;
-            const openList88 = async () => {
-                if (await h.ev(`!!${list88}`)) return true;
-                await h.ev(`${card88}?.querySelector("[data-chat-turn-files-toggle]")?.click()`);
-                return polishWaitFor(h, `!!${list88}`, AC_WAIT_MS);
-            };
-            // the list's row for client.ts, found by its path as the page holds it (backslashes on Windows) in lower case
-            const rowOf88 = `[...(${list88}?.querySelectorAll("[data-chat-turn-file]") ?? [])].find((r) => (r.getAttribute("data-chat-turn-file") ?? "").split("\\\\").join("/").toLowerCase() === ${wantFile88})`;
-            const listUp88 = await openList88();
+            // the card's row for client.ts, found by its path as the page holds it (backslashes on Windows) in lower case
+            const rowOf88 = `[...(${card88}?.querySelectorAll("[data-chat-turn-file]") ?? [])].find((r) => (r.getAttribute("data-chat-turn-file") ?? "").split("\\\\").join("/").toLowerCase() === ${wantFile88})`;
             const rowUp88 = await polishWaitFor(h, `!!(${rowOf88})`, AC_WAIT_MS);
             const rowClicked88 = await h.ev(`(() => { const r = ${rowOf88}; r?.scrollIntoView({ block: "center" }); r?.click(); return !!r; })()`);
             const file88 = await polishWaitFor(
@@ -51775,19 +53256,10 @@ const agentChat = {
             );
             const row88 = await diffState88();
             await h.shot("cdp-shots/agent-chat-88-card-row-file.png");
-            await showAgent(A);
-            await polishWaitFor(h, `!!${card88}`, AC_WAIT_MS);
-            const listAgain88 = await openList88();
-            const allUp88 = await polishWaitFor(h, `!!${card88}?.querySelector("[data-chat-turn-files-all]")`, AC_WAIT_MS);
-            const allClicked88 = await h.ev(`(() => { const r = ${card88}?.querySelector("[data-chat-turn-files-all]"); r?.scrollIntoView({ block: "center" }); r?.click(); return !!r; })()`);
-            const all88 = await diffUntil88((s) => s?.surface === "files");
-            await h.goto("agent");
             rec(
-                "88. the light file line's › opens its rows; a click on the client.ts row opens that file in the agent's File tab in the rail and leaves the Agent surface as it was; See all opens the Diff on agent A's working tree",
-                git88 === "ok" && cardUp88 && clean88 && listUp88 && rowUp88 && rowClicked88 && file88 && row88?.surface === "agent" &&
-                    listAgain88 && allUp88 && allClicked88 &&
-                    all88?.surface === "files" && all88.origin?.kind === "agent" && all88.origin.id === A,
-                { git88, cardUp88, clean88, listUp88, rowUp88, rowClicked88, file88, row88, listAgain88, allUp88, allClicked88, all88 }
+                "88. a click on the file card's client.ts row opens that file in the agent's File tab in the rail and leaves the Agent surface as it was",
+                git88 === "ok" && cardUp88 && clean88 && rowUp88 && rowClicked88 && file88 && row88?.surface === "agent",
+                { git88, cardUp88, clean88, rowUp88, rowClicked88, file88, row88 }
             );
         } catch (e) {
             rec("the scenario ran to its end", false, String(e?.message ?? e));
@@ -57304,11 +58776,11 @@ const chatCanvasPeek = {
             const seen = await h.ev(`(() => {
                 const c = ${card};
                 if (!c) return null;
-                // the turn's light line of the files it edited (the Chat's only one: the fixture has one turn); it may sit outside the
+                // the turn's card of the files it edited (the Chat's only one: the fixture has one turn); it may sit outside the
                 // agent's row, so it is looked for in the whole Chat
                 const files = c.closest("[data-agent-chat]")?.querySelector("[data-chat-turn-files]");
                 return {
-                    filesLine: files?.getAttribute("data-chat-turn-files") ?? null,
+                    filesCard: files?.getAttribute("data-chat-turn-files") ?? null,
                     topic: c.getAttribute("data-chat-canvaspeek"),
                     tiles: [...c.querySelectorAll("[data-chat-canvaspeek-tile]")].map((t) => t.getAttribute("data-chat-canvaspeek-tile")),
                     titles: [...c.querySelectorAll("[data-chat-canvaspeek-tile]")].map((t) => t.textContent.trim()),
@@ -57318,10 +58790,10 @@ const chatCanvasPeek = {
             })()`);
             await h.shot("cdp-shots/chat-canvas-peek-card.png");
             rec(
-                "1. the turn ends in a Canvas card over the light line of the 3 files it edited (Changed …, no box): the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, both drawn (Main on its boot message, Panel after the grace), and Look at all 2",
+                "1. the turn ends in a Canvas card over the card of the 3 files it edited: the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, both drawn (Main on its boot message, Panel after the grace), and Look at all 2",
                 shown &&
                     drawn &&
-                    seen?.filesLine === "3" &&
+                    seen?.filesCard === "3" &&
                     seen?.topic === CPK_TOPIC &&
                     JSON.stringify(seen?.tiles) === JSON.stringify(["Main.dc.html", "Panel.dc.html"]) &&
                     seen?.titles?.[0]?.startsWith("Wide window") &&
@@ -59188,8 +60660,9 @@ const capacityWarn = {
 // the usage meters (5h and wk bars, the countdown) pushed Close past the right edge and "All projects" wrapped onto two
 // lines. On 2026-12-16 a 1366px window (1242 CSS px at the app's 1.1 zoom) lost Close again. So the widths between are
 // walked too, in CSS px (the page's own width, the zoom taken out), with a saved plan reading so the meter draws.
-// From 1536 CSS px (widewindow.ts) the bar draws the Jobs chip, the free RAM and every plan meter, the footer is mounted and
-// there is no warning chip. Below it: each provider's 5h figure always shows (its logo, 5h and a percent, no bar), the
+// From 1536 CSS px (widewindow.ts) the footer is mounted and draws the Jobs chip, the free RAM and CPU and each provider's
+// plan windows as plain text before its Servers chip (spec 2026-12-17-agent-header-compact, section 5), the bar draws none
+// of them and there is no warning chip. Below it: each provider's 5h figure always shows on the bar (its logo, 5h and a percent, no bar), the
 // search box, the Jobs chip and the RAM chip are not drawn, and one warning chip stands in for everything else, only while
 // something warns (low RAM, remote down, a long job wait, a non-Claude weekly window past 85%, a held or paused queue, Arc
 // busy, servers with no owner). The readings are pinned, so the machine's own state cannot raise a warning: a calm capacity
@@ -59292,7 +60765,9 @@ const removeAppBarMock = (h) =>
         return "restored";
     })()`);
 // what the bar draws, in the page: which status chip shows (getClientRects is empty for one CSS hides), the 5h meter's
-// text, logos and percents, the warning chip's kind, text and logo, and whether every button ends inside the window
+// text, logos and percents, the warning chip's kind, text and logo, and whether every button ends inside the window. From
+// 1536 CSS px the bar draws none of the figures and the footer does (spec 2026-12-17-agent-header-compact, section 5), so
+// the `foot*` fields read the same chips in the footer, in their order, and `figures` counts each of them on the whole page
 const APP_BAR_STATUS = `(() => {
     const bar = document.querySelector("[data-app-bar]");
     if (!bar) return null;
@@ -59302,7 +60777,36 @@ const APP_BAR_STATUS = `(() => {
     const rights = buttons.map((b) => b.getBoundingClientRect().right);
     const meters = bar.querySelector("[data-app-usage] [data-usage-meters]");
     const meterText = (meters?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const foot = document.querySelector("[data-hints-footer]");
+    const fShown = (sel) => { const el = foot?.querySelector(sel); return el != null && el.getClientRects().length > 0; };
+    const fJobs = foot?.querySelector("[data-job-queue-chip]");
+    const fRam = foot?.querySelector("[data-worker-capacity]");
+    const fUsage = foot?.querySelector("[data-app-usage]");
+    const fMeters = foot?.querySelector("[data-app-usage] [data-usage-meters]");
+    const fServers = foot?.querySelector("[data-machine-servers-chip]");
+    const fMeterText = (fMeters?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const follows = (a, b) => a != null && b != null && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const fStyle = fUsage ? getComputedStyle(fUsage) : null;
     return {
+        footJobs: fShown("[data-job-queue-chip]"),
+        footJobsWarns: fJobs?.querySelector("[data-job-queue-warn]") != null,
+        footRam: fShown("[data-worker-capacity]"),
+        footRamText: (fRam?.textContent ?? "").replace(/\\s+/g, " ").trim(),
+        footRamWarns: fRam?.classList.contains("text-warning") ?? false,
+        footUsage: fShown("[data-app-usage]"),
+        footMeterText: fMeterText,
+        footPcts: [...fMeterText.matchAll(/(\\d+)%/g)].map((m) => Number(m[1])),
+        footFiveHours: (fMeterText.match(/5h/g) ?? []).length,
+        footWeeks: (fMeterText.match(/wk/g) ?? []).length,
+        footLogos: [...(fMeters?.querySelectorAll("img") ?? [])].map((i) => i.alt),
+        footBars: foot ? foot.querySelectorAll("[data-usage-bar], [role='progressbar']").length : 0,
+        // plain text: no border and no fill on the button
+        footPlain: fStyle != null && fStyle.borderTopWidth === "0px" && fStyle.backgroundColor === "rgba(0, 0, 0, 0)",
+        // Jobs, then the RAM and CPU, then the plan windows, then the servers chip
+        footOrder: follows(fJobs, fRam) && follows(fRam, fMeters) && follows(fMeters, fServers),
+        figures: ["[data-app-usage]", "[data-worker-capacity]", "[data-job-queue-chip]"].map(
+            (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length > 0).length
+        ),
         width: window.innerWidth,
         overflow: bar.scrollWidth - bar.clientWidth,
         lastRight: Math.round(Math.max(...rights)),
@@ -59455,7 +60959,9 @@ const appBarNarrow = {
             const bar = document.querySelector("[data-app-bar]");
             if (!bar) return null;
             const right = (el) => Math.round(el.getBoundingClientRect().right);
-            const left = bar.firstElementChild;
+            // the mark and the project switcher: the group inside the bar's left part, which on the Agent surface is the
+            // sidebar's width and as high as the bar
+            const left = bar.querySelector("[data-xmas-start]");
             const close = bar.querySelector('button[aria-label="Close"]');
             return {
                 width: window.innerWidth,
@@ -59487,10 +60993,18 @@ const appBarNarrow = {
             walked.push(await h.ev(APP_BAR_STATUS));
             if (width === 1242) await h.shot("cdp-shots/app-bar-1242.png");
         }
+        // the figures change place at 1536 (widewindow.ts statusPlace): the bar's 5h meter below it, the footer's usage button
+        // from it, and never both
         steps.push({
-            step: "from 1200 to 1600 CSS px every button ends inside the window, and the 5h meter draws at every width",
-            ok: walked.every((w) => w != null && w.overflow <= 0 && w.lastRight <= w.width && w.usage),
-            detail: JSON.stringify(walked.map((w) => w && [w.width, w.overflow, w.lastRight, w.usage])),
+            step: "from 1200 to 1600 CSS px every button ends inside the window, and the 5h figures show at every width: on the app bar below 1536, in the footer from 1536, never in both",
+            ok: walked.every(
+                (w) =>
+                    w != null &&
+                    w.overflow <= 0 &&
+                    w.lastRight <= w.width &&
+                    (w.width >= 1536 ? w.footUsage && !w.usage && w.footer === 1 : w.usage && !w.footUsage && w.footer === 0)
+            ),
+            detail: JSON.stringify(walked.map((w) => w && [w.width, w.overflow, w.lastRight, w.usage, w.footUsage])),
         });
 
         // --- at rest: the 5h meter and nothing else in a narrow window, the full status and the footer in a wide one ---
@@ -59516,18 +61030,30 @@ const appBarNarrow = {
             /codex/i.test(s.logos[1]) &&
             s.pcts.length === 2 &&
             /5h\s*\d+%/.test(s.meterText);
+        // from 1536 CSS px the bar draws no RAM, CPU, plan figure or Jobs chip and no warning chip, and the footer draws them
+        // as plain text before its servers chip: Jobs, the RAM and CPU, each provider's logo with its 5h and wk windows
         const wideRest = (s) =>
             s != null &&
             !s.search &&
-            s.jobs &&
-            s.ram &&
+            !s.jobs &&
+            !s.ram &&
+            !s.usage &&
             s.alert == null &&
-            s.usage &&
-            s.fiveHours === 2 &&
-            s.weeks === 2 &&
-            s.bars >= 4 &&
+            s.bars === 0 &&
             s.footer === 1 &&
             s.footerHas.every(Boolean) &&
+            s.footJobs &&
+            s.footRam &&
+            s.footUsage &&
+            s.footFiveHours === 2 &&
+            s.footWeeks === 2 &&
+            s.footLogos.length === 2 &&
+            /claude/i.test(s.footLogos[0]) &&
+            /codex/i.test(s.footLogos[1]) &&
+            s.footBars === 0 &&
+            s.footPlain &&
+            s.footOrder &&
+            s.figures.every((n) => n === 1) &&
             s.overflow <= 0 &&
             s.lastRight <= s.width;
         const rests = {};
@@ -59542,26 +61068,67 @@ const appBarNarrow = {
             detail: JSON.stringify({ pinned, mocked, calmCapacity, rest: rests[APP_BAR_COMPACT] }),
         });
         steps.push({
-            step: `at ${APP_BAR_WIDE}px at rest: the Jobs chip, the free RAM and a 5h and a wk bar per provider, the footer with Servers, bug report and shortcuts, no search button and no warning chip`,
+            step: `at ${APP_BAR_WIDE}px at rest: the app bar draws no Jobs chip, RAM, CPU, plan figure, search button or warning chip; the footer draws, as plain text before its Servers chip, the Jobs chip, the free RAM and CPU and each provider's logo with 5h and wk, no box and no bar, once on the page, with Servers, bug report and shortcuts after them`,
             ok: wideRest(rests[APP_BAR_WIDE]),
             detail: JSON.stringify(rests[APP_BAR_WIDE]),
         });
-        // one bar along the bottom of every surface: the footer, or on the Cockpit its own hints bar with the same status
+        // one bar along the bottom of every surface: the footer, or on the Cockpit its own hints bar with the same status.
+        // The figures (the usage button, the RAM and CPU, the Jobs chip) show once on each, in that bar. With Ctrl held the
+        // key hints footer shows on every surface: on the Cockpit under its own bar, which keeps the figures (the hints
+        // footer leaves them out there), on the others in the place of the footer at rest
+        const FOOTERS = `[data-hints-footer], [data-cockpit-hints], [data-office-bar]`;
+        const readFooters = () =>
+            h.ev(`(() => {
+                const vis = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length > 0);
+                const bars = vis(${JSON.stringify(FOOTERS)});
+                const b = bars[0]?.getBoundingClientRect();
+                const last = bars[bars.length - 1]?.getBoundingClientRect();
+                const holders = vis("[data-app-usage]").map((e) => {
+                    const bar = e.closest(${JSON.stringify(FOOTERS)});
+                    return ["data-hints-footer", "data-cockpit-hints", "data-office-bar"].find((n) => bar?.hasAttribute(n)) ?? null;
+                });
+                return {
+                    n: bars.length,
+                    bug: bars[0]?.querySelector("[data-bug-report-button]") != null,
+                    atBottom: b != null && Math.abs(b.bottom - window.innerHeight) <= 1,
+                    lastAtBottom: last != null && Math.abs(last.bottom - window.innerHeight) <= 1,
+                    usage: vis("[data-app-usage]").length,
+                    ram: vis("[data-worker-capacity]").length,
+                    jobs: vis("[data-job-queue-chip]").length,
+                    holders,
+                };
+            })()`);
+        const holdCtrl = (down) =>
+            h.ev(
+                `window.dispatchEvent(new KeyboardEvent(${JSON.stringify(down ? "keydown" : "keyup")}, { key: ${JSON.stringify(ON_MAC ? "Meta" : "Control")}, code: ${JSON.stringify(ON_MAC ? "MetaLeft" : "ControlLeft")}, bubbles: true }))`
+            );
         const wideBars = {};
+        const wideBarsHeld = {};
         for (const surface of SMOKE_SURFACES) {
             await h.goto(surface);
             await settle(300);
-            wideBars[surface] = await h.ev(`(() => {
-                const bars = [...document.querySelectorAll("[data-hints-footer], [data-cockpit-hints], [data-office-bar]")].filter((b) => b.getClientRects().length > 0);
-                const b = bars[0]?.getBoundingClientRect();
-                return { n: bars.length, bug: bars[0]?.querySelector("[data-bug-report-button]") != null, atBottom: b != null && Math.abs(b.bottom - window.innerHeight) <= 1 };
-            })()`);
+            wideBars[surface] = await readFooters();
             await h.shot(`cdp-shots/app-bar-wide-${surface}.png`);
+            // Ctrl on its own for the hint delay (300 ms): the held hints show
+            await holdCtrl(true);
+            await settle(700);
+            wideBarsHeld[surface] = await readFooters();
+            await holdCtrl(false);
+            await settle(300);
         }
+        const onceIn = (b) => b.usage === 1 && b.ram === 1 && b.jobs === 1 && b.holders.length === 1;
         steps.push({
-            step: `at ${APP_BAR_WIDE}px every surface ends in one footer at the window's bottom, with the bug button in it`,
-            ok: Object.values(wideBars).every((b) => b.n === 1 && b.bug && b.atBottom),
-            detail: JSON.stringify(wideBars),
+            step: `at ${APP_BAR_WIDE}px every surface ends in one footer at the window's bottom, with the bug button in it, and the usage button, the RAM and CPU and the Jobs chip show once there; with Ctrl held the figures still show once, and on the Cockpit only in its own bar`,
+            ok:
+                Object.values(wideBars).every((b) => b.n === 1 && b.bug && b.atBottom && onceIn(b)) &&
+                Object.entries(wideBarsHeld).every(
+                    ([surface, b]) =>
+                        b.bug &&
+                        b.lastAtBottom &&
+                        onceIn(b) &&
+                        (surface === "cockpit" ? b.n === 2 && b.holders[0] === "data-cockpit-hints" : b.n === 1)
+                ),
+            detail: JSON.stringify({ rest: wideBars, ctrlHeld: wideBarsHeld }),
         });
         await h.goto("agent");
         await settle(500);
@@ -59585,6 +61152,116 @@ const appBarNarrow = {
             ok: footServers != null && footServers.bottom <= footServers.footTop && footServers.top >= 0 && footServers.right >= 0,
             detail: JSON.stringify(footServers),
         });
+
+        // the figures in the footer open the panels the bar's did, upward. A reading with a CPU share and plenty of free RAM, so
+        // the plain text reads as at rest ("11.3 GB free · 11% CPU") and no warning tone is on
+        const closeFootPanel = async (sel) => {
+            await h.ev(PEEKS_ESC);
+            return polishWaitFor(h, `!document.querySelector(${JSON.stringify(sel)})`, 2000);
+        };
+        await setAppBarMock(h, { capacity: { ...CAPACITY_FULL, availablebytes: 11.3 * 2 ** 30, cpupct: 11 } });
+        await refreshReadings();
+        await settle(900);
+        const footRead = await h.ev(APP_BAR_STATUS);
+        await h.ev(`document.querySelector("[data-hints-footer] [data-worker-capacity]")?.click()`);
+        const footRamOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 3000);
+        await settle(400);
+        const footRamAt = await h.ev(aboveFooter("[data-consumers-panel]"));
+        await h.shot("cdp-shots/app-bar-wide-footer-ram.png");
+        const footRamClosed = await closeFootPanel("[data-consumers-panel]");
+        steps.push({
+            step: `at ${APP_BAR_WIDE}px the footer's RAM reads "11.3 GB free · 11% CPU" as plain text with no warning tone, and a click on it opens Consumers ranked by RAM above the footer`,
+            ok:
+                footRead != null &&
+                /^11\.3 GB free\s*·\s*11% CPU$/.test(footRead.footRamText) &&
+                !footRead.footRamWarns &&
+                footRead.footPlain &&
+                footRamOpen &&
+                footRamAt != null &&
+                footRamAt.bottom <= footRamAt.footTop &&
+                footRamAt.top >= 0 &&
+                footRamClosed,
+            detail: JSON.stringify({ footRamText: footRead?.footRamText, footRamWarns: footRead?.footRamWarns, footPlain: footRead?.footPlain, footRamOpen, footRamAt, footRamClosed }),
+        });
+
+        // the quota: each provider's logo with its 5h window and the time it has left, then its wk window; a click anywhere
+        // but on the RAM ranks Consumers by tokens
+        await h.ev(`document.querySelector("[data-hints-footer] [data-usage-meters]")?.click()`);
+        const footTokensOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000);
+        await settle(400);
+        const footTokensAt = await h.ev(aboveFooter("[data-consumers-panel]"));
+        await h.shot("cdp-shots/app-bar-wide-footer-quota.png");
+        const footTokensClosed = await closeFootPanel("[data-consumers-panel]");
+        steps.push({
+            step: `at ${APP_BAR_WIDE}px the footer's quota shows each provider's logo with "5h 5% · <time left>" and "wk <percent>" as plain text, and a click on it opens Consumers ranked by tokens above the footer`,
+            ok:
+                footRead != null &&
+                footRead.footLogos.length === 2 &&
+                footRead.footFiveHours === 2 &&
+                footRead.footWeeks === 2 &&
+                /5h\s*\d+%\s*·\s*\S+/.test(footRead.footMeterText) &&
+                footRead.footBars === 0 &&
+                footTokensOpen &&
+                footTokensAt != null &&
+                footTokensAt.bottom <= footTokensAt.footTop &&
+                footTokensClosed,
+            detail: JSON.stringify({ footMeterText: footRead?.footMeterText, footLogos: footRead?.footLogos, footBars: footRead?.footBars, footTokensOpen, footTokensAt, footTokensClosed }),
+        });
+
+        // the Jobs chip is the first of the figures, and a click opens the Jobs popover above the footer
+        await h.ev(`document.querySelector("[data-hints-footer] [data-job-queue-chip]")?.click()`);
+        const footJobsOpen = await polishWaitFor(h, `!!document.querySelector("[data-job-queue-panel]")`, 2000);
+        await settle(400);
+        const footJobsAt = await h.ev(aboveFooter("[data-job-queue-panel]"));
+        await h.shot("cdp-shots/app-bar-wide-footer-jobs.png");
+        const footJobsClosed = await closeFootPanel("[data-job-queue-panel]");
+        steps.push({
+            step: `at ${APP_BAR_WIDE}px the footer's Jobs chip comes first of the figures, and a click on it opens the Jobs popover above the footer`,
+            ok:
+                footRead != null &&
+                footRead.footJobs &&
+                footRead.footOrder &&
+                footJobsOpen &&
+                footJobsAt != null &&
+                footJobsAt.bottom <= footJobsAt.footTop &&
+                footJobsClosed,
+            detail: JSON.stringify({ footJobs: footRead?.footJobs, footOrder: footRead?.footOrder, footJobsOpen, footJobsAt, footJobsClosed }),
+        });
+
+        // the palette's Usage & RAM hangs the Consumers panel from the footer's usage button, upward: its bottom above the
+        // button, its right edge within 8 px of the button's
+        const wideUsageRun = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
+        const wideUsageOpen = wideUsageRun.listed && (await polishWaitFor(h, `!!document.querySelector("[data-consumers-panel]")`, 2000));
+        await settle(500);
+        const wideUsageAt = await h.ev(`(() => {
+            const p = document.querySelector("[data-consumers-panel]");
+            const u = document.querySelector("[data-hints-footer] [data-app-usage]");
+            const f = document.querySelector("[data-hints-footer]");
+            if (!p || !u || !f) return null;
+            const r = p.getBoundingClientRect();
+            const ur = u.getBoundingClientRect();
+            return {
+                bottom: Math.round(r.bottom),
+                usageTop: Math.round(ur.top),
+                footTop: Math.round(f.getBoundingClientRect().top),
+                right: Math.round(window.innerWidth - r.right),
+                usageRight: Math.round(window.innerWidth - ur.right),
+            };
+        })()`);
+        await h.shot("cdp-shots/app-bar-wide-palette-usage.png");
+        steps.push({
+            step: `at ${APP_BAR_WIDE}px the palette's Usage & RAM opens the Consumers panel hanging above the footer's usage button, its right edge within 8 px of the button's`,
+            ok:
+                wideUsageOpen &&
+                wideUsageAt != null &&
+                wideUsageAt.bottom <= wideUsageAt.usageTop &&
+                Math.abs(wideUsageAt.right - wideUsageAt.usageRight) <= 8,
+            detail: JSON.stringify({ wideUsageRun, wideUsageAt }),
+        });
+        await closeFootPanel("[data-consumers-panel]");
+        // the calm reading back for the warnings below
+        await setAppBarMock(h, { capacity: CAPACITY_FULL });
+        await refreshReadings();
 
         // --- each warning, stubbed through the app's own store, read at both widths where it says so ---
         await setWidth(APP_BAR_COMPACT);
@@ -59620,8 +61297,17 @@ const appBarNarrow = {
         const ramClosed = await closePanel("[data-consumers-panel]");
         const ramOk = (s) => s?.alert === "ram" && s.alertText === CAPACITY_LOW_CHIP && s.alertWarns && s.overflow <= 0 && s.lastRight <= s.width;
         steps.push({
-            step: `stubbed low RAM: the chip shows ${CAPACITY_LOW_CHIP} in a narrow window and a click opens Consumers by RAM; a wide one has the RAM on the bar and no chip`,
-            ok: ramOk(ram1240) && ram1600?.alert == null && ram1600?.ram && ramOpen && ramAt != null && ramAt.top >= ramAt.barBottom && ramClosed,
+            step: `stubbed low RAM: the chip shows ${CAPACITY_LOW_CHIP} in a narrow window and a click opens Consumers by RAM; a wide one has the RAM in the footer, in the warning tone, and no chip on the bar`,
+            ok:
+                ramOk(ram1240) &&
+                ram1600?.alert == null &&
+                !ram1600?.ram &&
+                ram1600?.footRam &&
+                ram1600.footRamWarns &&
+                ramOpen &&
+                ramAt != null &&
+                ramAt.top >= ramAt.barBottom &&
+                ramClosed,
             detail: JSON.stringify({ ram1240, ram1600, ramOpen, ramAt, ramClosed }),
         });
         await setAppBarMock(h, { capacity: CAPACITY_FULL });
@@ -59851,11 +61537,12 @@ const appBarNarrow = {
         await setWidth(APP_BAR_WIDE);
         await settle(700);
         const wide = await h.ev(APP_BAR_STATUS);
-        const jobsWarn = await h.ev(`document.querySelector("[data-app-bar] [data-job-queue-chip] [data-job-queue-warn]") != null`);
+        // the Jobs chip is the footer's now: its warning tone is read there, and the bar has none
+        const jobsWarn = await h.ev(`document.querySelector("[data-hints-footer] [data-job-queue-chip] [data-job-queue-warn]") != null`);
         await h.shot("cdp-shots/app-bar-wide.png");
         steps.push({
-            step: `at ${APP_BAR_WIDE} CSS px a job waiting past 5 minutes turns the Jobs chip to its warning tone, with no warning chip beside it`,
-            ok: wide != null && wide.jobs && jobsWarn && !wide.search && wide.ram && wide.usage && wide.alert == null && wide.overflow <= 0,
+            step: `at ${APP_BAR_WIDE} CSS px a job waiting past 5 minutes turns the footer's Jobs chip to its warning tone, with no Jobs chip or warning chip on the bar`,
+            ok: wide != null && wide.footJobs && wide.footJobsWarns && jobsWarn && !wide.jobs && !wide.search && wide.footRam && wide.footUsage && !wide.ram && !wide.usage && wide.alert == null && wide.overflow <= 0,
             detail: JSON.stringify({ wide, jobsWarn }),
         });
         return steps;
@@ -63952,6 +65639,9 @@ const jobqueueChip = {
     async arrange(h) {
         const ctx = { cwd: mkdtempSync(join(tmpdir(), "verify-jobqueue-")) };
         try {
+            // the bar's warning chip is the narrow window's: from 1536px the Jobs chip is the footer's and shows its warning in its
+            // own tone (belowFooterWidth)
+            await belowFooterWidth(h);
             const settingsBefore = (await h.rpc("getfullconfig", null))?.settings ?? {};
             ctx.slotsBefore = settingsBefore["jobs:slots"] ?? null;
             ctx.modeBefore = settingsBefore["jobs:mode"] ?? null;
@@ -69225,11 +70915,11 @@ const toolsApp = {
         await polishNap(300);
         const inDialog = await h.ev(`({
             unused: ${TT_FLAT}(${LAUNCHER}?.querySelector("[data-launcher-project-unused]")),
-            footer: ${TT_FLAT}(${LAUNCHER}?.querySelector("[data-launcher-footer]")),
+            footer: ${TT_FLAT}(${LAUNCHER}?.querySelector('[data-launcher-task-row] [data-launcher-footer="line"]')),
         })`);
         await h.shot("cdp-shots/tools-app-8-new-dialog.png");
         rec(
-            "9. in the New dialog an app's Project column reads Not used and the footer opens it in the app's own folder",
+            "9. in the New dialog an app's project list reads Not used and the words beside the button open it in the app's own folder",
             dialogUp &&
                 inDialog.unused === "Not used: arc-app runs in its own folder." &&
                 inDialog.footer.toLowerCase().includes(join(ctx.root, "app").toLowerCase()),
@@ -71264,17 +72954,32 @@ const toolsPicker = {
     },
 };
 
-// --- tools-launcher: the New dialog's Tool row (board Launcher). Picking it by its digit (in the Start column the chip
-// opens) retitles the dialog Open a tool and folds the column, the Tool list taking the rest; Tab from Project reaches
-// the Tool list, a letter picks a row and the primary button (its text carries the enter key's hint) reads Open <tool>;
-// All tools in Setup closes the dialog and shows the library.
+// --- tools-launcher: the New dialog's Tool route (boards Tool, ToolReading, ToolError; docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md,
+// section 8). Picking it (the route row's Tool, or its Alt digit) retitles the dialog Open a tool and puts the Tool list at
+// the card's left, the picked tool's words and its command at the card's right, All tools in Setup last in the list; → from
+// the project list steps over to the Tool list and ← comes back, Tab reaches it too, a letter picks a row and the primary
+// button reads Open <tool>; the list's loading and error words stand in the list, with the button off; a tool that runs in
+// its own folder dims the project list and says why; All tools in Setup closes the dialog and shows the library.
+const TL_OWN_DIR_TOOL = "arc-own-dir";
 const toolsLauncher = {
     name: "tools-launcher",
     surface: "cockpit",
     async arrange(h) {
         const ctx = {};
         try {
-            await ttArrange(h, ctx);
+            // T-own: a user tool with a folder of its own (through ttArrange's overrides, which write tools.json entries and
+            // remove them in teardown); the folder only has to exist
+            await ttArrange(h, ctx, {
+                overrides: {
+                    [TL_OWN_DIR_TOOL]: {
+                        name: TL_OWN_DIR_TOOL,
+                        command: "node",
+                        args: `-e "setInterval(()=>{},1000)"`,
+                        dir: tmpdir(),
+                        purpose: "Verification fixture: it runs in a folder of its own.",
+                    },
+                },
+            });
         } catch (e) {
             ctx.arrangeError = String(e?.message ?? e);
         }
@@ -71287,11 +72992,18 @@ const toolsLauncher = {
         rec("0. the fixture agent and the tools are arranged", arranged, ctx.arrangeError ?? JSON.stringify({ inRoster: ctx.inRoster }));
         if (!arranged) return steps;
         await h.goto("cockpit");
+        // the card's Open button (its words are Open <tool>, or Open a tool with none picked) and the muted words beside it
         const primary = `(() => {
-            const d = ${LAUNCHER};
-            const b = [...(d?.querySelectorAll("button") ?? [])].find((x) => /^Open /.test(${TT_FLAT}(x)));
+            const b = ${LAUNCHER}?.querySelector('[data-launcher-primary]');
             return b ? { text: ${TT_FLAT}(b), disabled: b.disabled } : null;
         })()`;
+        const blockerLine = `${TT_FLAT}(${LAUNCHER}?.querySelector('[data-launcher-task-row] [data-launcher-footer="line"]'))`;
+        const toolStore = (body) =>
+            h.ev(`(async () => {
+                ${agentPageFixtures.PAGE_LIB}
+                const S = await mod("app/view/agents/toolsstore.ts");
+                ${body}
+            })()`);
 
         await h.ev(OPEN_NEW_AGENT);
         const up = await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
@@ -71302,18 +73014,58 @@ const toolsLauncher = {
         const tool = await polishWaitFor(h, `${LAUNCHER}?.querySelector('[data-start-row="tool"]')?.getAttribute("aria-checked") === "true"`, 3000);
         await polishWaitFor(h, `!!${LAUNCHER}?.querySelector("[data-launcher-tool]")`, 5000);
         const state = await h.ev(launcherState);
-        const band = await h.ev(launcherBandExpr);
-        const listIn = await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-column="third"] [data-launcher-tool-list]')`);
+        const band = await h.ev(launcherBoxExpr);
+        const listIn = await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-task-row] [data-launcher-column="third"] [data-launcher-tool-list]')`);
         await h.shot("cdp-shots/tools-launcher-1-tool-row.png");
         rec(
-            "1. title: the Tool start row, picked by its digit, retitles the dialog Open a tool",
+            "1. title: the Tool route, picked from the route row, retitles the dialog Open a tool",
             up && digit > 0 && tool && state.title === "Open a tool",
             JSON.stringify({ up, startRows: rows, digit, title: state.title })
         );
         rec(
-            "1b. the Tool list sits in the band under the project chips",
-            tool && listIn && pickBand(band),
+            "1b. the Tool list sits in the card, at its left, and the project list stays at the dialog's left",
+            tool && listIn && listLeftOfCard(band) && band.third != null && boxInside(band.third, band.card) && boxInside(band.primary, band.card),
             JSON.stringify({ listIn, ...band })
+        );
+
+        // T-tool (board Tool): the picked tool's name, words, where it runs and its command are at the card's right, and
+        // All tools in Setup is the last row of the list
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-tool="arc-fixture"]')?.click()`);
+        await polishNap(300);
+        const toolCard = await h.ev(`(() => {
+            const card = ${LAUNCHER}?.querySelector('[data-launcher-task-row]');
+            const col = card?.querySelector('[data-launcher-column="third"]');
+            const about = card?.querySelector('[data-launcher-tool-about]');
+            const cmd = card?.querySelector('[data-launcher-tool-command]');
+            const all = card?.querySelector('[data-launcher-tool-all]');
+            const rows = [...(card?.querySelectorAll('[data-launcher-tool]') ?? [])];
+            const r = (el) => el?.getBoundingClientRect();
+            const last = rows.length ? r(rows[rows.length - 1]) : null;
+            return {
+                rows: rows.length,
+                aboutText: ${TT_FLAT}(about),
+                command: ${TT_FLAT}(cmd),
+                listLeftOfAbout: !!col && !!about && r(col).right <= r(about).left + 1,
+                aboutInCard: !!about && !!card && r(about).right <= r(card).right + 1 && r(about).top >= r(card).top - 1,
+                commandBelowAbout: !!cmd && !!about && r(cmd).top >= r(about).bottom - 1,
+                allLast: !!all && !!last && r(all).top >= last.bottom - 1 && r(all).bottom <= r(col).bottom + 1,
+                allText: ${TT_FLAT}(all),
+            };
+        })()`);
+        await h.shot("cdp-shots/tools-launcher-1c-tool-card.png");
+        rec(
+            "T-tool. the card holds the Tool list at its left and the picked tool's name, words, where it runs and command at its right, with All tools in Setup the list's last row",
+            toolCard.rows > 0 &&
+                toolCard.listLeftOfAbout &&
+                toolCard.aboutInCard &&
+                toolCard.commandBelowAbout &&
+                toolCard.aboutText.includes("arc-fixture") &&
+                toolCard.aboutText.includes("Verification fixture") &&
+                toolCard.aboutText.includes("Runs in the project's root") &&
+                toolCard.command.includes("node") &&
+                toolCard.allLast &&
+                toolCard.allText === "All tools in Setup",
+            JSON.stringify(toolCard)
         );
 
         // from Project, the Tool list is the next stop
@@ -71337,6 +73089,122 @@ const toolsLauncher = {
             "2. Tab from Project reaches the Tool list, a letter picks its row and the primary reads Open <tool>",
             inList && picked.selected === 0 && first?.text.startsWith("Open ") && fixture?.text.startsWith("Open arc-fixture") && fixture.disabled === false,
             JSON.stringify({ inList, picked, first, letter, fixture })
+        );
+
+        // → from the project list steps over to the Tool list and ← comes back (the keys of the task card's list)
+        await launcherPress(h, "ArrowLeft");
+        const backOnProject = await h.ev(`document.activeElement?.getAttribute("data-launcher-column") ?? null`);
+        await launcherPress(h, "ArrowRight");
+        const onList = await h.ev(`document.activeElement?.hasAttribute("data-launcher-tool-list") === true`);
+        rec(
+            "2b. ← in the Tool list comes back to the project list, and → there steps over to the Tool list again",
+            backOnProject === "project" && onList,
+            JSON.stringify({ backOnProject, onList })
+        );
+
+        // T-reading (board ToolReading): until the first read answers the list says Reading the tool list… in its own place,
+        // the muted words beside the button say it too, and the button is off. The status read itself is held, then failed for
+        // T-error: the store reads again on a window focus or a config event, and a real answer would put the list back
+        await toolStore(`
+            const { RpcApi } = await mod("app/store/wshclientapi.ts");
+            await S.loadTools();
+            const hold = { orig: RpcApi.ToolsStatusCommand, waiting: [], failing: false };
+            window.__arcToolsHold = hold;
+            RpcApi.ToolsStatusCommand = () => new Promise((_, reject) => {
+                const fail = () => reject(new Error("verify: the status read failed"));
+                if (hold.failing) fail();
+                else hold.waiting.push(fail);
+            });
+            globalStore.set(S.toolsStatusAtom, null);
+            globalStore.set(S.toolsErrorAtom, null);
+            return true;`);
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector("[data-launcher-tool-status]")`, 3000);
+        await polishNap(300);
+        const reading = await h.ev(`({
+            status: ${TT_FLAT}(${LAUNCHER}?.querySelector("[data-launcher-tool-status]")),
+            role: ${LAUNCHER}?.querySelector("[data-launcher-tool-status]")?.getAttribute("role") ?? null,
+            rows: ${LAUNCHER}?.querySelectorAll("[data-launcher-tool]").length ?? 0,
+            about: ${TT_FLAT}(${LAUNCHER}?.querySelector("[data-launcher-tool-about]")),
+            command: !!${LAUNCHER}?.querySelector("[data-launcher-tool-command]"),
+            blocker: ${blockerLine},
+            primary: (() => { const b = ${LAUNCHER}?.querySelector("[data-launcher-primary]"); return b ? { disabled: b.disabled } : null; })(),
+            all: !!${LAUNCHER}?.querySelector("[data-launcher-tool-all]"),
+        })`);
+        await h.shot("cdp-shots/tools-launcher-2b-reading.png");
+        rec(
+            "T-reading. with no read answered the list says Reading the tool list… with no rows, the card has the one muted line and no command, the words beside the button agree and the button is off",
+            reading.status === "Reading the tool list…" &&
+                reading.role !== "alert" &&
+                reading.rows === 0 &&
+                reading.about === "Pick a tool to read what it does." &&
+                !reading.command &&
+                reading.blocker === "Reading the tool list…" &&
+                reading.primary?.disabled === true &&
+                reading.all,
+            JSON.stringify(reading)
+        );
+
+        // T-error (board ToolError): a failed read is an alert in the list with the real error; the button stays off
+        await toolStore(`
+            const hold = window.__arcToolsHold;
+            hold.failing = true;
+            hold.waiting.splice(0).forEach((fail) => fail());
+            await S.loadTools();
+            return true;`);
+        await polishWaitFor(h, `${LAUNCHER}?.querySelector("[data-launcher-tool-status]")?.getAttribute("role") === "alert"`, 3000);
+        await polishNap(300);
+        const failed = await h.ev(`({
+            status: ${TT_FLAT}(${LAUNCHER}?.querySelector("[data-launcher-tool-status]")),
+            role: ${LAUNCHER}?.querySelector("[data-launcher-tool-status]")?.getAttribute("role") ?? null,
+            rows: ${LAUNCHER}?.querySelectorAll("[data-launcher-tool]").length ?? 0,
+            blocker: ${blockerLine},
+            primary: (() => { const b = ${LAUNCHER}?.querySelector("[data-launcher-primary]"); return b ? { disabled: b.disabled } : null; })(),
+        })`);
+        await h.shot("cdp-shots/tools-launcher-2c-error.png");
+        // read the tools again: the list is back, with its rows, and the error is gone
+        await toolStore(`
+            const { RpcApi } = await mod("app/store/wshclientapi.ts");
+            RpcApi.ToolsStatusCommand = window.__arcToolsHold.orig;
+            await S.loadTools();
+            return true;`);
+        const listBack = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector("[data-launcher-tool]") && !${LAUNCHER}?.querySelector("[data-launcher-tool-status]")`, 8000);
+        rec(
+            "T-error. a failed read is an alert in the list naming the real error, with no rows, the muted words say Could not read the tool list and the button is off; reading the tools again brings the list back",
+            failed.role === "alert" &&
+                failed.status === "Could not read the tool list: verify: the status read failed" &&
+                failed.rows === 0 &&
+                failed.blocker === "Could not read the tool list" &&
+                failed.primary?.disabled === true &&
+                listBack,
+            JSON.stringify({ failed, listBack })
+        );
+
+        // T-own (board Tool, list dimmed): a tool that runs in its own folder uses no project, so the project list dims and says why
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-tool="${TL_OWN_DIR_TOOL}"]')?.click()`);
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector("[data-launcher-project-unused]")`, 3000);
+        await polishNap(300);
+        const own = await h.ev(`(() => {
+            const col = ${LAUNCHER}?.querySelector('[data-launcher-column="project"]');
+            const rows = col?.querySelector('[data-project-row]')?.parentElement;
+            return {
+                unused: ${TT_FLAT}(${LAUNCHER}?.querySelector("[data-launcher-project-unused]")),
+                dimmed: !!rows && Number(getComputedStyle(rows).opacity) < 0.7,
+                magnifier: !!col?.querySelector('[data-launcher-search-open="project"]'),
+                about: ${TT_FLAT}(${LAUNCHER}?.querySelector("[data-launcher-tool-about]")),
+                blocker: ${blockerLine},
+            };
+        })()`);
+        await h.shot("cdp-shots/tools-launcher-2d-own-folder.png");
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-tool="arc-fixture"]')?.click()`);
+        const undimmed = await polishWaitFor(h, `!${LAUNCHER}?.querySelector("[data-launcher-project-unused]")`, 3000);
+        rec(
+            "T-own. a tool with a folder of its own dims the project list, with Not used: <tool> runs in its own folder. over it and no search button, and picking another tool puts the list back",
+            own.unused === `Not used: ${TL_OWN_DIR_TOOL} runs in its own folder.` &&
+                own.dimmed &&
+                !own.magnifier &&
+                /Runs in its own folder/.test(own.about) &&
+                undimmed,
+            JSON.stringify({ ...own, undimmed })
         );
 
         await ttClick(h, "[data-launcher-tool-all]");
@@ -75456,13 +77324,17 @@ const LINK_C1 = "First link chunk";
 const LINK_C2 = "Second link chunk";
 const tabEffort = async (h, tabId) =>
     (await waveService(h, "object", "GetObject", [`tab:${tabId}`]))?.meta?.["session:effort"] ?? null;
-// these agents report as Claude, so their cell opens in Chat; an agent with no initiative shows "/ + initiative" after its
-// project, with no keycap (its title says i), and no ◇ link
+// these agents report as Claude, so their cell opens in Chat. The header has no initiative chip any more (agentheader.tsx,
+// docs/superpowers/specs/2026-12-17-agent-header-compact-design.md section 4): an agent that can be linked has its ⋯ button as
+// the link's anchor, carrying its agent's id in `data-initiative-link`, and the ⋯ menu holds the row: "Link to an initiative…"
+// (key i) with no initiative, the initiative's own row (its title and progress) once there is one
 const LINK_BTN = `document.querySelector("[data-agent-header] [data-initiative-link]")`;
+const LINK_MORE = `document.querySelector("[data-agent-header] [data-agent-header-more]")`;
 const LINK_PICKER = `document.querySelector("[data-initiative-picker]")`;
-// once linked: the header's ◇ chip (and the title inside it) and the Initiative tab's pane of an agent
-const LINK_CHIP = `document.querySelector("[data-agent-header] [data-initiative-link-open]")`;
-const LINK_CHIP_TITLE = `document.querySelector("[data-agent-header] [data-initiative-link-open] [data-initiative-link-title]")`;
+// the open ⋯ menu's rows (a row's kind is its action's, the submenus' their id), and one row of them by kind
+const LINK_ROWS = `[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((r) => ({ kind: r.getAttribute("data-header-menu"), label: r.getAttribute("data-menu-item"), text: (r.innerText || "").replace(/\\s+/g, " ").trim() }))`;
+const LINK_ROW = (kind) => `document.querySelector('[data-context-menu] [data-header-menu="${kind}"]')`;
+// the Initiative tab's pane of an agent
 const LINK_PANE = (id) => `document.querySelector('aside[aria-label="Agent details"] [data-rail-initiative="${id}"]')`;
 
 const initiativeLink = {
@@ -75493,21 +77365,36 @@ const initiativeLink = {
         try {
             // --- 1. an agent with no initiative offers to link one --------------------------------------------------------------
             const offered = await polishWaitFor(h, `!!${LINK_BTN}`, INIT_WAIT_MS);
-            const chip = await h.ev(`(() => {
+            const anchor = await h.ev(`(() => {
                 const el = ${LINK_BTN};
-                return el ? { text: el.textContent.replace(/\\s+/g, " ").trim(), keycap: !!el.querySelector("kbd") || [...el.querySelectorAll("span")].some((s) => /^i$/i.test(s.textContent.trim())), title: el.title } : null;
+                return el ? { more: el.hasAttribute("data-agent-header-more"), id: el.getAttribute("data-initiative-link"), name: el.getAttribute("aria-label") } : null;
             })()`);
-            const noMenuRow = await h.ev(`!document.querySelector("[data-agent-header] [data-initiative-link-menu]")`);
-            const noLink = await h.ev(`!document.querySelector("[data-agent-header] [data-initiative-link-open]") && !document.querySelector("[data-rail-initiative]") && !document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="initiative"]')`);
+            await initClick(h, LINK_BTN);
+            const menuUp = await polishWaitFor(h, `!!${LINK_ROW("link")}`, 4000);
+            const rows1 = menuUp ? await h.ev(LINK_ROWS) : [];
+            const linkRow = rows1.find((r) => r.kind === "link");
+            const noInitiative = await h.ev(`!document.querySelector("[data-agent-header] [data-initiative-link-open]") && !document.querySelector("[data-rail-initiative]") && !document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="initiative"]')`);
             rec(
-                '1. in Chat the header of an agent with no initiative shows "+ initiative" after its project (no keycap, its title naming i), no "…" menu row for it, no ◇ link and no Initiative tab on the rail',
-                offered === true && chip?.text === "initiative" && chip.keycap === false && /\(i\)/.test(chip.title ?? "") && noMenuRow === true && noLink === true,
-                { offered, chip, noMenuRow, noLink }
+                '1. in Chat an agent with no initiative has no chip in its header: its ⋯ button carries the agent\'s id as the link\'s anchor, and the menu it opens has "Link to an initiative…" with its key i and no initiative row; no ◇ link and no Initiative tab on the rail',
+                offered === true &&
+                    anchor?.more === true &&
+                    anchor.id === ctx.agentA.tabId &&
+                    menuUp === true &&
+                    linkRow?.label === "Link to an initiative…" &&
+                    linkRow.text.length > linkRow.label.length &&
+                    !rows1.some((r) => r.kind === "initiative") &&
+                    noInitiative === true,
+                { offered, anchor, menuUp, rows1, noInitiative }
             );
 
-            // --- 2. the chip opens the picker, listing the initiative ----------------------------------------------------------------
-            await initClick(h, LINK_BTN);
+            // --- 2. the menu's row opens the picker under the ⋯ button, listing the initiative ----------------------------------------
+            await initClick(h, LINK_ROW("link"));
             const pickerUp = await polishWaitFor(h, `!!${LINK_PICKER}`, 4000);
+            const hangs = await h.ev(`(() => {
+                const p = ${LINK_PICKER}?.getBoundingClientRect();
+                const m = ${LINK_MORE}?.getBoundingClientRect();
+                return p && m ? { top: Math.round(p.top), moreBottom: Math.round(m.bottom), left: Math.round(p.left), moreRight: Math.round(m.right) } : null;
+            })()`);
             const row = `document.querySelector('[data-initiative-picker] [data-picker-row="effort:${ctx.oid}"]')`;
             // an initiative of another project sits behind "others"; this one is the agent's own project's
             const listed = await polishWaitFor(h, `!!${row}`, INIT_WAIT_MS);
@@ -75519,55 +77406,67 @@ const initiativeLink = {
             await polishNap(400);
             await h.shot("cdp-shots/initiative-link-2-picker.png");
             rec(
-                "2. the chip opens the picker, which lists the initiative and offers a new one",
-                pickerUp === true && listed === true && picker?.filter === true && picker.newRow === true,
-                { pickerUp, listed, picker }
+                "2. the menu's row opens the picker under the ⋯ button, which lists the initiative and offers a new one",
+                pickerUp === true &&
+                    listed === true &&
+                    picker?.filter === true &&
+                    picker.newRow === true &&
+                    hangs != null &&
+                    hangs.top >= hangs.moreBottom - 2 &&
+                    hangs.left <= hangs.moreRight,
+                { pickerUp, listed, picker, hangs }
             );
 
-            // --- 3. picking it sets the tab's session:effort and the header's ◇ chip takes the link's place ------------------------------
+            // --- 3. picking it sets the tab's session:effort; the ⋯ button stops being a link anchor and its menu names the initiative ------
             await initClick(h, row);
             const set = await initUntil(async () => (await tabEffort(h, ctx.agentA.tabId)) === `effort:${ctx.oid}`, 8000);
-            const linked = await polishWaitFor(h, `${LINK_CHIP_TITLE}?.textContent === ${JSON.stringify(LINK_TITLE)}`, INIT_WAIT_MS);
-            const gone = await polishWaitFor(h, `!${LINK_PICKER} && !${LINK_BTN}`, 3000);
+            const gone = await polishWaitFor(h, `!${LINK_PICKER} && !${LINK_BTN}`, INIT_WAIT_MS);
             // it also puts the agent on the initiative's first pending chunk, so that chunk reads as its work
             const attached = await initUntil(
                 async () => ((await initChunk(h, ctx.oid, LINK_C1))?.workrefs ?? []).some((w) => w.oref === `agent:${ctx.agentA.tabId}`),
                 5000
             );
-            // the chip reads "<title> · done/total", and the rail has the Initiative tab now and shows it: an agent whose rail
-            // tab the person has not set opens on its initiative (contextPanel, 22600bbcf), and this agent's was never set
-            const chip3 = await h.ev(`(() => {
-                const el = document.querySelector("[data-agent-header] [data-initiative-link-open]");
+            // the ⋯ menu's initiative row reads "<title>" with its done/total, once the initiative has loaded; until then "Initiative"
+            // (the menu is built as it opens, so it is reopened until the title is there)
+            let rows3 = [];
+            for (let n = 0; n < 8; n++) {
+                await initClick(h, LINK_MORE);
+                await polishWaitFor(h, `!!document.querySelector("[data-context-menu] [data-menu-item]")`, 3000);
+                rows3 = await h.ev(LINK_ROWS);
+                await initPress(h, "Escape");
+                await polishWaitFor(h, `!document.querySelector("[data-context-menu]")`, 3000);
+                if (rows3.find((r) => r.kind === "initiative")?.label === LINK_TITLE) break;
+                await polishNap(500);
+            }
+            const iniRow = rows3.find((r) => r.kind === "initiative");
+            // the rail has the Initiative tab now and shows it: an agent whose rail tab the person has not set opens on its
+            // initiative (contextPanel, 22600bbcf), and this agent's was never set
+            const tab3 = await h.ev(`(() => {
                 const tab = document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="initiative"]');
-                return { chip: (el?.textContent ?? "").replace(/\\s+/g, " ").trim(), tab: !!tab, selected: tab?.getAttribute("aria-selected") ?? null };
+                return { tab: !!tab, selected: tab?.getAttribute("aria-selected") ?? null };
             })()`);
             rec(
-                "3. picking the initiative sets the tab's session:effort, the header's ◇ chip (its title and done/total) takes the link chip's place, the rail gets an Initiative tab and opens on it (the person had set no tab), and the agent is attached to its first pending chunk",
-                // the title and the count are two spans a flex gap apart: no space between them in the text
-                set === true && linked === true && gone === true && attached === true && chip3.chip.replace(/\s*·\s*/, " · ") === `${LINK_TITLE} · 0/2` && chip3.tab === true && chip3.selected === "true",
-                { set, linked, gone, attached, chip3 }
+                "3. picking the initiative sets the tab's session:effort, the ⋯ button stops being a link anchor and its menu has the initiative's row (its title, 0/2) in place of the link row, the rail gets an Initiative tab and opens on it (the person had set no tab), and the agent is attached to its first pending chunk",
+                set === true &&
+                    gone === true &&
+                    attached === true &&
+                    iniRow?.label === LINK_TITLE &&
+                    /0\/2$/.test(iniRow.text) &&
+                    !rows3.some((r) => r.kind === "link") &&
+                    tab3.tab === true &&
+                    tab3.selected === "true",
+                { set, gone, attached, rows3, tab3 }
             );
 
-            // --- 3b. the peek gesture on the chip peeks the initiative and leaves the rail's tab alone -----------------------------------
-            // The link opened the Initiative tab by itself (step 3), so there is nothing a peek could fail to select: a click on
-            // Overview is the person's own pick (it ends the automatic one), and the peek must leave the rail on it.
+            // --- 3b. the peek click on the chip is gone with the chip: a menu row has none --------------------------------------------------
+            // What it left behind is the setup of 3c: the link opened the Initiative tab by itself (step 3), and Alt+I from a shown
+            // Initiative tab steps back, so the rail is put on Overview first, as the person's own pick.
             await initClick(h, `document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="overview"]')`);
-            const onOverview = await polishWaitFor(
+            await polishWaitFor(
                 h,
                 `document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="initiative"]')?.getAttribute("aria-selected") === "false"`,
                 3000
             );
-            await initClick(h, LINK_CHIP, { mods: PEEK_BIT });
-            const peeked = await polishWaitFor(h, `!!document.querySelector('[data-pet-peek-item="effort"]')`, INIT_WAIT_MS);
-            const peekText = await h.ev(`document.querySelector('[data-pet-peek-item="effort"]')?.innerText.includes(${JSON.stringify(LINK_TITLE)}) ?? false`);
-            const tabAfterPeek = await h.ev(`document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="initiative"]')?.getAttribute("aria-selected") ?? null`);
-            rec(
-                `3b. ${PEEK_GLYPH.split(" · ")[1]} on the header's ◇ chip peeks the initiative in Sprout's popup and does not select the Initiative tab (the rail having been put on Overview first)`,
-                onOverview === true && peeked === true && peekText === true && tabAfterPeek === "false",
-                { onOverview, peeked, peekText, tabAfterPeek }
-            );
-            await h.ev(`document.querySelector('[data-pet-peek] button[aria-label="Close Jarvis panel"]')?.click()`);
-            await polishWaitFor(h, `!document.querySelector("[data-pet-peek]")`, 3000);
 
             // --- 3c. Alt+I opens the Initiative tab, with the initiative and the chunk the agent is on -----------------------------------
             // (the agent is in Chat, where the bare `i` types into the message box; the rail is on Overview from step 3b)
@@ -75609,7 +77508,7 @@ const initiativeLink = {
             // --- 4. the second agent: Alt+I opens the picker, and a new initiative is made from the session ---------------------------
             await initFocusAgent(h, ctx.agentB);
             const offeredB = await polishWaitFor(h, `!!${LINK_BTN}`, INIT_WAIT_MS);
-            const nameB = await h.ev(`document.querySelector("[data-agent-header] .font-semibold")?.textContent.trim() ?? ""`);
+            const nameB = await h.ev(`document.querySelector("[data-agent-header] [data-header-name]")?.textContent.trim() ?? ""`);
             await h.ev(`document.activeElement?.blur?.(); document.querySelector("[data-cockpit-surface-wrap]")?.focus()`);
             await initPressAlt(h, "i");
             const pickerB = await polishWaitFor(h, `!!document.querySelector("[data-initiative-picker] [data-picker-new]")`, 4000);
@@ -75625,13 +77524,21 @@ const initiativeLink = {
             // tracked now, so teardown deletes the idea it made
             if (newOref != null) ctx.oids.push(newOref.replace(/^effort:/, ""));
             const idea = newOref != null ? await initEffort(h, newOref.replace(/^effort:/, "")) : null;
-            // the chip reads "initiative" for an idea made from the session (its title is the session's own name, headermodel.ts's
-            // initiativeTitle); with no chunk it has no count
-            const linkedB = await polishWaitFor(h, `${LINK_CHIP_TITLE}?.textContent === "initiative"`, INIT_WAIT_MS);
-            const chipB = await h.ev(`(() => {
-                const el = ${LINK_CHIP};
-                return { chip: (el?.textContent ?? "").replace(/\\s+/g, " ").trim(), progress: !!el?.querySelector("[data-initiative-link-progress]") };
-            })()`);
+            // the ⋯ menu's initiative row names an idea made from the session by the session's own name (its title; "Initiative" until
+            // it has loaded), and with no chunk it has no count: the menu is built as it opens, so it is reopened until the name is there
+            let rowsB = [];
+            for (let n = 0; n < 8; n++) {
+                await initClick(h, LINK_MORE);
+                await polishWaitFor(h, `!!document.querySelector("[data-context-menu] [data-menu-item]")`, 3000);
+                rowsB = await h.ev(LINK_ROWS);
+                await initPress(h, "Escape");
+                await polishWaitFor(h, `!document.querySelector("[data-context-menu]")`, 3000);
+                if (rowsB.find((r) => r.kind === "initiative")?.label === nameB) break;
+                await polishNap(500);
+            }
+            const rowB = rowsB.find((r) => r.kind === "initiative");
+            const linkedB = rowB != null && rowB.label === nameB;
+            const chipB = { label: rowB?.label ?? null, count: rowB != null && rowB.text !== rowB.label };
             // Alt+I on it opens the tab, which shows the idea with no chunk to pick. The link opened the tab by itself (the person
             // had set none on this agent: contextPanel, 22600bbcf), and from a shown Initiative tab the key steps back, so the
             // rail is put on Overview first, as the person's own pick.
@@ -75641,9 +77548,9 @@ const initiativeLink = {
             await initPressAlt(h, "i");
             const tabB = await polishWaitFor(h, `!!${LINK_PANE(ctx.agentB.tabId)}`, 4000);
             rec(
-                '4. on the second agent Alt+I opens the picker; "+ New initiative from this session" makes an idea titled with the agent\'s name, sets session:effort to it, the header\'s ◇ chip reads "initiative" (no count: it has no chunk), and Alt+I (from Overview) then opens its Initiative tab',
+                '4. on the second agent Alt+I opens the picker; "+ New initiative from this session" makes an idea titled with the agent\'s name, sets session:effort to it, the ⋯ menu\'s initiative row is named by the agent (no count: it has no chunk), and Alt+I (from Overview) then opens its Initiative tab',
                 offeredB === true && pickerB === true && nameB !== "" && idea?.title === nameB && (idea.chunks ?? []).length === 0 && linkedB === true &&
-                    chipB.chip === "initiative" && chipB.progress === false && tabB === true,
+                    chipB.count === false && tabB === true,
                 { offeredB, pickerB, nameB, newOref, title: idea?.title, chunks: (idea?.chunks ?? []).length, linkedB, chipB, tabB }
             );
         } catch (e) {
@@ -83525,6 +85432,7 @@ export const SCENARIOS = [
     ...conductorBandScenarios(JARVIS_KIT),
     ...conductorWaitingScenarios(JARVIS_KIT),
     ...conductorCardScenarios(JARVIS_KIT),
+    ...conductorTreeScenarios(JARVIS_KIT),
     ...conductorReviewScenarios(JARVIS_KIT),
     ...cockpitRunPicksScenarios(RUN_PICKS_KIT),
     ...cockpitLeadStreamScenarios(RUN_PICKS_KIT),
@@ -83574,6 +85482,7 @@ export const SCENARIOS = [
     ...chatUnreadUnfocusedScenarios(RT_KIT),
     ...chatSwitchBackScenarios(RT_KIT),
     ...chatStepsScenarios(RT_KIT),
+    ...chatCacheMissScenarios(RT_KIT),
     ...chatCalmWorkScenarios(RT_KIT),
     ...chatPairBlocksScenarios(RT_KIT),
     ...chatJudgeCardScenarios(RT_KIT),
@@ -83630,6 +85539,7 @@ export const SCENARIOS = [
     agentTreePinnedFolder,
     chatMath,
     ...chatSectionsScenarios(RT_KIT),
+    ...chatPeerMessagesScenarios(RT_KIT),
     chatDiagram,
     chatRefBadges,
     chatReplyRefs,
@@ -83640,7 +85550,6 @@ export const SCENARIOS = [
     ...chatCodeBoxScenarios(CR_KIT),
     ...chatQuoteCommandScenarios(CR_KIT),
     ...chatQuoteSourceScenarios(CR_KIT),
-    ...zedFileLinkScenarios(CR_KIT),
     ...chatMemlintScenarios(CR_KIT),
     ...railBrainstormInitiativeScenarios(CR_KIT),
     ...chatBrainstormReviewScenarios(CBR_KIT),
@@ -83673,6 +85582,7 @@ export const SCENARIOS = [
     ...boardNewShapesScenarios(CR_KIT),
     ...boardCleanLookScenarios(CR_KIT),
     ...agentCloseSmoothScenarios(RT_KIT),
+    ...pendingActionScenarios({ ...JARVIS_KIT, fstGitInit }),
     ...askingJumpScenarios(CR_KIT),
     ...agentReadingsScenarios(CR_KIT),
     ...boardsModelScenarios(CR_KIT),

@@ -564,23 +564,70 @@ function christmasOffice(now) {
     ];
 }
 
-// the agent-header scenario's roster (scripts/cdp/scenarios-agent-header.mjs, docs/superpowers/specs/2026-11-16-agent-header-
-// redesign-design.md): one agent per case of the header's board. `links` holds what the scenario made for it: the lead's
-// real run, the worker's run (seeded in the page with a dag that names its task) and the Chat agent's initiative. Without
-// them (`npm run cockpit:fixtures -- agent-header`) the lead and the worker read as plain sessions. The worker sits before
-// the lead, so the run's lineage is built from the worker's dag, which names its task.
+// the agent-header scenario's roster (scripts/cdp/scenarios-agent-header.mjs, docs/superpowers/specs/2026-12-17-agent-header-
+// compact-design.md): one agent per case of the header's boards. `links` holds what the scenario made for it: the lead's
+// real run, the worker's run (seeded in the page with a dag that names its task), the Chat agent's initiative, the busy
+// agent's initiative and the one run it started, and the lead run a finished worker belongs to. Without them
+// (`npm run cockpit:fixtures -- agent-header`) the lead and the worker read as plain sessions, and the busy agent and the
+// finished worker are left out. The worker sits before the lead, so the run's lineage is built from the worker's dag,
+// which names its task.
+//   plain   idle, two runs it started (the run menu)      busy    working, an initiative and one run (Menus-working)
+//   chat    working, an initiative                        ship    idle, edited: Ship (the scenario reads its repo as dirty)
+//   worker  a run's worker with a heavy command queued    done    idle, its last turn committed: ✓ Close
+//   lead    asking, a run's lead                          review  asking a Spec review: the amber review button
+//   failed  its start failed                              asleep  its process freed
+//   canvas  holds a canvas (the Canvas option)            ended   a done task's worker: no terminal (Menus-ended)
 export const AGENT_HEADER_IDS = {
     plain: "fx-hdr-plain",
     chat: "fx-hdr-chat",
     worker: "fx-hdr-worker",
     lead: "fx-hdr-lead",
     failed: "fx-hdr-failed",
+    busy: "fx-hdr-busy",
+    ship: "fx-hdr-ship",
+    done: "fx-hdr-done",
+    review: "fx-hdr-review",
+    asleep: "fx-hdr-asleep",
+    canvas: "fx-hdr-canvas",
 };
+// the finished worker's id is its lead run's: ended:<run>:<task> (frontend/app/view/agents/runlineage.ts endedWorkerId)
+export const AGENT_HEADER_ENDED_TASK = "T4";
+export const AGENT_HEADER_REVIEW_DOC = "docs/superpowers/specs/2026-12-17-agent-header-compact-design.md";
 export function agentHeader(now, links = {}) {
     const said = (text) => [{ kind: "message", text }];
     const blk = (id) => `fx-blk-${id.slice(3)}`;
     const ctx = (contextpct) => ({ contextpct, contextmax: 200000 });
-    const { plain, chat, worker, lead, failed } = AGENT_HEADER_IDS;
+    const { plain, chat, worker, lead, failed, busy, ship, done, review, asleep, canvas } = AGENT_HEADER_IDS;
+    const more = [
+        ...(links.busyEffortId != null
+            ? [{ id: busy, name: "Quiet hours for notifications", project: "mit-thesis", task: "Quiet hours", state: "working", agent: "claude", model: "opus 4.5", usage: ctx(33), activeMs: 150_000, activity: "editing notify.ts", blockId: blk(busy), previousInfo: said("Adding the quiet hours."), effortId: links.busyEffortId }]
+            : []),
+        { id: ship, name: "Rewrite the evaluation chapter and rerun every experiment", project: "mit-thesis", task: "Rewrite the evaluation", state: "idle", agent: "claude", model: "sonnet 4.5", usage: ctx(48), idleSince: now - 45_000, edited: true, blockId: blk(ship), previousInfo: said("Rewrote the evaluation.") },
+        { id: done, name: "Update the changelog", project: "mit-thesis", task: "Update the changelog", state: "idle", agent: "claude", model: "opus 4.5", usage: ctx(27), idleSince: now - 20_000, committed: true, blockId: blk(done), previousInfo: said("Committed the changelog.") },
+        {
+            id: review,
+            name: "Write the header spec",
+            project: "mit-thesis",
+            task: "Write the header spec",
+            state: "asking",
+            agent: "claude",
+            model: "opus 4.5",
+            usage: ctx(55),
+            blockedMs: 40_000,
+            blockId: blk(review),
+            previousInfo: said("The spec is written."),
+            ask: {
+                askId: "fx-hdr-review-ask",
+                oref: `block:${blk(review)}`,
+                questions: [{ header: "Spec review", question: [AGENT_HEADER_REVIEW_DOC, "One row in the top bar.", "- 1. Place", "- 3. The header row"].join("\n"), options: [{ label: "Approve" }, { label: "Request changes" }] }],
+            },
+        },
+        { id: asleep, name: "Plan the ASIACCS rebuttal", project: "mit-thesis", task: "Plan the rebuttal", state: "idle", agent: "claude", model: "opus 4.5", usage: ctx(37), idleSince: now - 3_600_000, sleeping: { since: now - 3_000_000, freedBytes: 320_000_000 }, blockId: blk(asleep), previousInfo: said("Planned the rebuttal.") },
+        { id: canvas, name: "Sketch the new header", project: "mit-thesis", task: "Sketch the header", state: "idle", agent: "claude", model: "sonnet 4.5", usage: ctx(21), idleSince: now - 90_000, blockId: blk(canvas), previousInfo: said("Drew the boards.") },
+        ...(links.endedRunId != null
+            ? [{ id: `ended:${links.endedRunId}:${AGENT_HEADER_ENDED_TASK}`, name: "Parse the ledger", project: "arcterm", task: "Parse the ledger", state: "idle", agent: "claude", model: "sonnet 4.5", idleSince: now - 600_000, previousInfo: said("Parsed the ledger.") }]
+            : []),
+    ];
     return [
         { id: plain, name: "Pull history and sync", project: "mit-thesis", task: "Pull history and sync", state: "idle", agent: "claude", model: "opus 4.5", usage: ctx(42), idleSince: now - 60_000, blockId: blk(plain), previousInfo: said("Synced the pull history.") },
         { id: chat, name: "Fix table 4.2 and chapter 5 figures", project: "mit-thesis", task: "Fix table 4.2", state: "working", agent: "claude", model: "sonnet 4.5", usage: ctx(59), activeMs: 240_000, activity: "editing chapter5.tex", blockId: blk(chat), previousInfo: said("Fixing table 4.2."), ...(links.effortId ? { effortId: links.effortId } : {}) },
@@ -601,6 +648,7 @@ export function agentHeader(now, links = {}) {
             ...(links.leadRunId ? { runId: links.leadRunId } : {}),
         },
         { id: failed, name: "Check secrets before push", project: "arcterm", task: "Check secrets before push", state: "idle", agent: "claude", startError: "claude: command not found", idleSince: now - 30_000, blockId: blk(failed), previousInfo: [] },
+        ...more,
     ];
 }
 

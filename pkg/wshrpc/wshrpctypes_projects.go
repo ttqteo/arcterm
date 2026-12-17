@@ -89,6 +89,9 @@ type CommandGitChangesData struct {
 	// Branch view, and lists the branch only once that view is chosen: on a branch off an old base the list is
 	// thousands of files and a numstat of seconds.
 	BaseOnly bool `json:"baseonly,omitempty"`
+	// ListOnly, with BranchBase, lists the files without counting their lines: Numstat stays empty, and
+	// GitBranchCountsCommand reads it.
+	ListOnly bool `json:"listonly,omitempty"`
 	// End, with Ref, lists only the commits in Ref..End. Branch and Head stay the checkout's.
 	End string `json:"end,omitempty"`
 	// CountsOnly, with Ref and End, answers only the list of Ref..End: Branch, Head and the upstream stay empty, which

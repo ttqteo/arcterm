@@ -4,13 +4,15 @@
 // The rail's Changes tab state (ported from the kaeltran16 fork's workspacechangesstore.ts): the change set's patch
 // (one read, for the focused agent, as the rail's is), the list the tab shows now, and per agent the open files (with
 // the one a step opened) and the change counter's position, so both survive the tab unmounting when another tab shows
-// and a switch to another agent.
+// and a switch to another agent. A file's unmodified lines opened in the tab (railfolds.ts) are kept per agent as well, with
+// the file's text, which is read only when the first of them is opened.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
 import type { EditFile } from "./agentsviewmodel";
+import { MAX_DIFF_BYTES } from "./diffcontentstore";
 import { ignoreWsAtom } from "./diffoptions";
 import type { GitChange } from "./gitstatus";
 import {
@@ -27,9 +29,11 @@ import {
     toggleFile,
     toggleFolder,
     type ChangesGroup,
+    type ChangesHunk,
     type ChangesOpen,
 } from "./railchangesmodel";
-import { parseUnifiedDiff } from "./unifieddiff";
+import { openFold, textMatches, type Fold, type Revealed } from "./railfolds";
+import { fileLines, parseUnifiedDiff } from "./unifieddiff";
 
 // above the server's 10 s git timeout, so a slow read fails with git's message rather than the 5 s rpc default's
 export const PATCH_RPC_TIMEOUT_MS = 15_000;
@@ -163,6 +167,97 @@ export function drawnChangesGroups(
     patch: ChangesPatch | null
 ): { groups: ChangesGroup[]; hidden: number } {
     return capChangesGroups(changesGroupsFor(agentId, key, files, patch), CHANGES_DRAW_MAX);
+}
+
+// A file's opened folds: the text they come from and how much of each is open, for the source the text was read for.
+export interface ChangesFolds {
+    key: string;
+    lines: string[] | null;
+    revealed: Revealed;
+    busy: number | null;
+    failed: { fold: number; message: string } | null;
+}
+
+const NO_FOLDS: Readonly<Record<string, ChangesFolds>> = {};
+export const changesFoldsAtom = perAgent<Readonly<Record<string, ChangesFolds>>>(NO_FOLDS);
+
+// what is open in a file now: nothing once the list reads another source, or the file no longer is the text it came from
+export function liveFolds(folds: ChangesFolds | undefined, key: string, hunks: ChangesHunk[]): ChangesFolds | null {
+    if (folds == null || folds.key !== key) {
+        return null;
+    }
+    return folds.lines == null || textMatches(hunks, folds.lines) ? folds : null;
+}
+
+const STALE_TEXT = "The file no longer matches this diff. Try again.";
+
+// the new side of a file's diff: the file on disk, or its copy at the source's end commit
+async function readNewSide(source: ChangesSource, path: string): Promise<string[] | string> {
+    const r = await RpcApi.GitFileAtRefCommand(
+        TabRpcClient,
+        { cwd: source.cwd, ref: source.end, path, worktree: source.end === "" || undefined, maxbytes: MAX_DIFF_BYTES },
+        { timeout: PATCH_RPC_TIMEOUT_MS }
+    );
+    if (r.binary) {
+        return "The file is binary.";
+    }
+    if (r.toolarge) {
+        return "The file is larger than 2 MB.";
+    }
+    if (r.missing || !r.isrepo) {
+        return "The file is gone.";
+    }
+    return fileLines(r.content ?? "");
+}
+
+// Opens more of a fold. The first one in a file reads its text. Text that is not what the patch was made of (the agent
+// edited the file since) opens nothing: it says so, and the patch is read again.
+export async function openChangesFold(
+    agentId: string,
+    source: ChangesSource,
+    path: string,
+    hunks: ChangesHunk[],
+    fold: Fold
+): Promise<void> {
+    const a = changesFoldsAtom(agentId);
+    const key = sourceKey(source);
+    const put = (f: ChangesFolds) => globalStore.set(a, { ...globalStore.get(a), [path]: f });
+    const now = liveFolds(globalStore.get(a)[path], key, hunks);
+    if (now?.busy != null) {
+        return;
+    }
+    const revealed = now?.revealed ?? {};
+    let lines = now?.lines ?? null;
+    if (lines == null) {
+        put({ key, lines, revealed, busy: fold.id, failed: null });
+        let failure: string | null = null;
+        try {
+            const got = await readNewSide(source, path);
+            if (typeof got === "string") {
+                failure = got;
+            } else if (textMatches(hunks, got)) {
+                lines = got;
+            } else {
+                failure = STALE_TEXT;
+            }
+        } catch (e) {
+            failure = e instanceof Error ? e.message : String(e);
+        }
+        // the list went to another source while this read ran
+        if (globalStore.get(a)[path]?.key !== key) {
+            return;
+        }
+        if (lines == null) {
+            put({ key, lines, revealed, busy: null, failed: { fold: fold.id, message: failure ?? STALE_TEXT } });
+            const shown = globalStore.get(changesPatchAtom);
+            if (failure === STALE_TEXT && shown?.agentId === agentId && shown.key === key) {
+                await loadChangesPatch(agentId, source.cwd, source.ref, source.end);
+            }
+            return;
+        }
+    }
+    const next = openFold(fold, hunks.length, lines.length, revealed[fold.id]);
+    put({ key, lines, revealed: { ...revealed, [fold.id]: next }, busy: null, failed: null });
 }
 
 function updateOpen(agentId: string, f: (s: ChangesOpen) => ChangesOpen): void {

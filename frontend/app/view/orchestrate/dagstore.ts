@@ -51,10 +51,15 @@ export function dagActionRoute(action: string): DagActionRoute {
     }
 }
 
+// The engine's words for a refusal. A call that only ran out of time was not refused, and may still go through.
+export function dagErrorReason(err: unknown): string {
+    const reason = err instanceof Error ? err.message : String(err);
+    return reason.startsWith("EC-TIME") ? "no answer from the engine yet, and it may still go through" : reason;
+}
+
 // dagActionError is the line the detail panel shows for a refused DAG action.
 export function dagActionError(action: string, taskId: string, err: unknown): string {
-    const reason = err instanceof Error ? err.message : String(err);
-    return `${action} ${taskId} failed: ${reason}`;
+    return `${action} ${taskId} failed: ${dagErrorReason(err)}`;
 }
 
 export interface DagViewNode {

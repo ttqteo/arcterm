@@ -106,7 +106,7 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
 - [ ] (arcterm) **The one-line Chat box's menus and asleep line.** The `chat-redesign` scenario checks the row, the
   grown box and the line under it, not these. In Chat with a live Claude agent: click the model ("Opus 5.5 High")
   under the box → its menu opens upward, its right edge on the model's, and Effort / More models open their panels to
-  the menu's left, all on screen in a narrow float window too; the permission mode opens its menu the same way. Put the
+  the menu's left, all on screen in a narrow float window too. Put the
   agent to sleep → "Asleep · …" with the moon sits at the left of the line under the box, the model muted at its right,
   `+` gone from the box and Send reading Wake. `chatfooter.tsx`, `chatcomposer.tsx`.
 - [ ] (arcterm) **The When row's choices are pill badges.** Prettier only. + Run → a project → the third column's
@@ -266,7 +266,7 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   it works, a running stretch stays one folded line with its spinner and opens only on a click, and the Working line
   reads `Working` and its stats with no `· <activity>` tail; a stretch of one described command reads as its
   description; a finished stretch under 10 s shows no time. When a turn that edited files ends, a card lists them with
-  their +/− lines; a row opens the Diff on that file and See all opens the agent's whole Diff. Checked only in the
+  their +/− lines; a row opens the Diff on that file and, past five files, Open Diff opens the agent's whole Diff. Checked only in the
   `agent-chat` CDP scenario with fixture turns.
 - [ ] (arcterm) Focus read in Chat (`chatfocusreadview.ts`): with a real mouse wheel and a trackpad, one notch or one swipe (its inertia included) steps the lit group one block in one short glide, a wheel spun on keeps stepping, a swipe back steps back at once, past the last block the wheel scrolls on to the chat box, and a pinch or a dragged scrollbar stay free (a dragged scrollbar still settles the nearest block onto the line); `Space` / `Shift+Space` step like `j` / `k`; with reduced motion the step jumps and the dimming has no fade; while a live agent writes a reply and you sit at the bottom nothing is dimmed, and scrolling up brings the dimming back; `j` / `k` typed with Telex on act as keys in the conversation. The `chat-focus-read` scenario drives keys and `scrollTop` only
 

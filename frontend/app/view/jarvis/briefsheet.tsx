@@ -27,7 +27,7 @@ import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { ambientProviderAtom, ensureAmbient } from "@/app/view/agents/ambientstore";
 import { activeChannelAtom, activeChannelRunsAtom, channelsAtom } from "@/app/view/agents/channelsstore";
 import { harnessesAtom, harnessPreferenceAtom } from "@/app/view/agents/harnessstore";
-import { channelProjectLabel } from "@/app/view/agents/projectlabel";
+import { channelProjectShown } from "@/app/view/agents/projectlabel";
 import { projectsAtom } from "@/app/view/agents/projectsstore";
 import { leadRouteSeed } from "@/app/view/agents/route";
 import { channelOverrideAtom, createRun, loadResolvedProfile, resolvedProfileAtom } from "@/app/view/agents/runactions";
@@ -185,7 +185,7 @@ function ChannelLaunch({ channel }: { channel: Channel }) {
     return (
         <div className="flex flex-none flex-col gap-1.5 border-t border-edge-faint px-4 py-3">
             <span className={cn(REGION_LABEL, "text-accent-soft")}>
-                run this in {channelProjectLabel(channel, projects)}
+                run this in {channelProjectShown(channel, projects)}
             </span>
             <div className="flex items-center gap-2">
                 <input
@@ -392,7 +392,7 @@ export function BriefSheet({ model }: { model: AgentsViewModel }) {
     // an initiative's body leads with its own title, so the header naming it again would be a second one.
     // "none" is never drawn — `visible` below excludes it, so it is never latched.
     const title =
-        face.kind === "channel" ? channelProjectLabel(channel, projects) : face.kind === "queued" ? queuedTitle : "";
+        face.kind === "channel" ? channelProjectShown(channel, projects) : face.kind === "queued" ? queuedTitle : "";
     const meta = face.kind === "channel" && face.body === "run" && run != null ? runLine(run) : undefined;
     // where the shown run sits in the list the Brief published (design L420-424); a run outside it (opened
     // from Waiting, say) has no position and its arrows are inert

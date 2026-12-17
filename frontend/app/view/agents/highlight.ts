@@ -15,9 +15,32 @@ export interface CodeToken {
 }
 
 const KEYWORDS = new Set([
-    "const", "let", "var", "function", "return", "new", "import", "from", "export", "default",
-    "if", "else", "for", "while", "await", "async", "class", "extends", "true", "false", "null",
-    "undefined", "this", "void", "type", "interface",
+    "const",
+    "let",
+    "var",
+    "function",
+    "return",
+    "new",
+    "import",
+    "from",
+    "export",
+    "default",
+    "if",
+    "else",
+    "for",
+    "while",
+    "await",
+    "async",
+    "class",
+    "extends",
+    "true",
+    "false",
+    "null",
+    "undefined",
+    "this",
+    "void",
+    "type",
+    "interface",
 ]);
 
 // group order matters: comment | string | number | ident | whitespace | punctuation. Identifiers are
@@ -33,6 +56,26 @@ const PLAIN_LANGS = new Set(["", "text", "txt", "plain", "plaintext", "md", "mar
 export function isPlainLang(lang: string | undefined): boolean {
     return PLAIN_LANGS.has((lang ?? "").toLowerCase());
 }
+
+// File names highlight.js knows by name, not by an extension
+const LANG_BY_NAME: Record<string, string> = {
+    makefile: "makefile",
+    gnumakefile: "makefile",
+    gemfile: "ruby",
+    rakefile: "ruby",
+};
+
+/** Pure: the language a file's lines are coloured by, as highlightCode takes it: its extension (highlight.js knows most by
+ *  that name), or "" for a name with none. */
+export function langOfPath(path: string): string {
+    const base = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+    const dot = base.lastIndexOf(".");
+    return LANG_BY_NAME[base] ?? (dot <= 0 ? "" : base.slice(dot + 1));
+}
+
+// Languages whose plain text is prose: only what the grammar names takes a colour, so a quote or a number in a sentence
+// stays text.
+const PROSE_LANGS = new Set(["md", "markdown", "mkdown", "mkd"]);
 
 export function highlightLine(line: string): CodeToken[] {
     const toks = lexPlain(line, true);
@@ -102,6 +145,11 @@ const SCOPE_CLASS: Record<string, string> = {
     comment: "text-syntax-comment",
     quote: "text-syntax-comment",
     doctag: "text-syntax-keyword",
+    // markdown's own
+    code: "text-syntax-string",
+    strong: "text-syntax-number",
+    emphasis: "text-syntax-type",
+    link: "text-syntax-string",
     operator: "text-syntax-punct",
     punctuation: "text-syntax-punct",
 };
@@ -136,10 +184,11 @@ export function highlightCode(code: string, lang: string | undefined): CodeToken
     } catch {
         return lines.map(highlightLine);
     }
+    const prose = PROSE_LANGS.has(name);
     const flat: CodeToken[] = [];
     const walk = (node: HastLike, inherited: string | null): void => {
         if (node.type === "text") {
-            if (inherited != null) flat.push({ t: node.value ?? "", cls: inherited });
+            if (inherited != null || prose) flat.push({ t: node.value ?? "", cls: inherited ?? IDENT });
             else flat.push(...lexPlain(node.value ?? "", false));
             return;
         }
@@ -161,8 +210,33 @@ export function highlightCode(code: string, lang: string | undefined): CodeToken
         });
     }
     for (const line of out) {
-        markCalls(line);
+        if (!prose) markCalls(line);
         if (line.length === 0) line.push({ t: " ", cls: IDENT });
     }
     return out;
+}
+
+// Extensions whose lines are plain text: no grammar, and nothing in them is code.
+const TEXT_EXTS = new Set(["txt", "log", "csv", "tsv"]);
+
+/** Pure: a diff hunk's rows in colour, one token list per row. Each side is coloured as one text by the file's language, so
+ *  a string or a comment that runs over lines keeps its colour; a shared line is read on the new side. */
+export function highlightRows(rows: readonly { sign: string; text: string }[], path: string): CodeToken[][] {
+    const lang = langOfPath(path);
+    if (TEXT_EXTS.has(lang)) {
+        return rows.map((r) => [{ t: r.text === "" ? " " : r.text, cls: IDENT }]);
+    }
+    const side = (sign: string) => {
+        const own = rows.filter((r) => r.sign !== sign);
+        return highlightCode(own.map((r) => r.text).join("\n"), lang);
+    };
+    const after = side("-");
+    const before = rows.some((r) => r.sign === "-") ? side("+") : [];
+    let a = 0;
+    let b = 0;
+    return rows.map((r) => {
+        if (r.sign === "-") return before[b++];
+        if (r.sign !== "+") b++;
+        return after[a++];
+    });
 }

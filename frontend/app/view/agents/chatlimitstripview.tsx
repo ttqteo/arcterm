@@ -221,8 +221,9 @@ function errorText(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
 }
 
-// The row opening and folding in height. It clips only while it moves: Snooze's menu opens out of it, upward.
-function StripReveal({ children }: { children: ReactNode }) {
+// The row opening and folding in height. It clips only while it moves: Snooze's menu opens out of it, upward. The cache
+// miss strip (chatcachemiss.tsx) opens and folds the same way.
+export function StripReveal({ children }: { children: ReactNode }) {
     const part = usePartMotion(springReveal);
     const [moving, setMoving] = useState(false);
     return (

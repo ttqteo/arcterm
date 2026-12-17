@@ -94,6 +94,7 @@ import { closeSwitcher, tabSwitcherAtom } from "@/app/view/agents/tabswitchersto
 import { openToolPicker } from "@/app/view/agents/toolsstore";
 import { LIST_COLLAPSED_ROWS } from "@/app/view/agents/usageattribution";
 import { usageLensAtom, usageListShownAtom, usageWorkItemAtom, usageWorkScopeAtom } from "@/app/view/agents/usagestore";
+import { treeFoldedAtom } from "@/app/view/boards/boardsplitstore";
 import { codeReviewsAtom, codeReviewSendOpenAtom, startComment } from "@/app/view/code/codereviewstore";
 import { codeSearchModeAtom } from "@/app/view/code/codesearchstore";
 import {
@@ -2272,6 +2273,33 @@ describe("leader reachability and the fullscreen chord", () => {
     });
 });
 
+describe("agent:fold-list", () => {
+    const inTerm: KeyContext = { surface: "agent", editable: true, modalOpen: false, leader: null };
+
+    it("Mod+\\ folds and shows the agent list, live in the terminal, on the Agent surface only", () => {
+        const b = buildAgentBindings(stubModel("a1") as any).find((x) => x.id === "agent:fold-list")!;
+        expect(b.keys).toBe("Mod:c{Backslash}");
+        expect(b.when!(inTerm)).toBe(true);
+        expect(b.when!({ ...inTerm, surface: "code" })).toBe(false);
+        expect(b.when!({ ...inTerm, modalOpen: true })).toBe(false);
+        globalStore.set(treeFoldedAtom, false);
+        b.run(inTerm);
+        expect(globalStore.get(treeFoldedAtom)).toBe(true);
+        b.run(inTerm);
+        expect(globalStore.get(treeFoldedAtom)).toBe(false);
+    });
+
+    it("stands down in terminal fullscreen, where the list is off screen", () => {
+        const b = buildAgentBindings(stubModel("a1") as any).find((x) => x.id === "agent:fold-list")!;
+        globalStore.set(terminalFullscreenAtom, true);
+        try {
+            expect(b.when!(inTerm)).toBe(false);
+        } finally {
+            globalStore.set(terminalFullscreenAtom, false);
+        }
+    });
+});
+
 describe("agent:files-filter", () => {
     const inTerm: KeyContext = { surface: "agent", editable: true, modalOpen: false, leader: null };
     const modelWith = (focus: string | undefined, agents: any[]) => ({ ...stubModel(focus), agentsAtom: atom(agents) });
@@ -4046,9 +4074,9 @@ describe("agent:initiative", () => {
 
     it("opens the Link to initiative picker for an agent with none, else lets the key pass", () => {
         const model = modelWith("a1", [agent("a1")]);
-        expect(find(model, "agent:initiative").run(nav)).toBe(false); // no chip on screen
+        expect(find(model, "agent:initiative").run(nav)).toBe(false); // no ⋯ button on screen
         expect(globalStore.get(initiativeLinkPickerAtom)).toBeNull();
-        // the header's chip (Chat's lean header and Terminal's both carry it) opens the one picker
+        // the header's ⋯ button (every linkable agent's carries the id) is the one picker's anchor
         const seen: string[] = [];
         vi.stubGlobal("document", {
             activeElement: null,
@@ -4058,7 +4086,7 @@ describe("agent:initiative", () => {
             },
         });
         expect(find(model, "agent:initiative").run(nav)).not.toBe(false);
-        // this agent's own chip: the chip's attribute carries its agent's id
+        // this agent's own ⋯ button: its attribute carries its agent's id
         expect(seen).toEqual(['[data-initiative-link="a1"]']);
         expect(globalStore.get(initiativeLinkPickerAtom)).toBe("a1");
         // an unlinked agent has no Initiative tab to open
@@ -4066,8 +4094,8 @@ describe("agent:initiative", () => {
         globalStore.set(initiativeLinkPickerAtom, null);
     });
 
-    it("does not open the picker for an agent whose own header has no chip, while another agent's chip is on the page", () => {
-        // a split: a2's header carries the Link to initiative chip, a1's (an ended session, a run's worker) does not
+    it("does not open the picker for an agent whose own header has no ⋯ anchor, while another agent's is on the page", () => {
+        // a split: a2's ⋯ button carries the link anchor, a1's (an ended session, a run's worker) does not
         vi.stubGlobal("document", {
             activeElement: null,
             querySelector: (sel: string) => (sel === '[data-initiative-link="a2"]' ? {} : null),
@@ -4075,14 +4103,14 @@ describe("agent:initiative", () => {
         const withoutChip = modelWith("a1", [agent("a1"), agent("a2")]);
         expect(find(withoutChip, "agent:initiative").run(nav)).toBe(false);
         expect(globalStore.get(initiativeLinkPickerAtom)).toBeNull();
-        // the one with the chip still gets its picker
+        // the one with the anchor still gets its picker
         const withChip = modelWith("a2", [agent("a1"), agent("a2")]);
         expect(find(withChip, "agent:initiative").run(nav)).not.toBe(false);
         expect(globalStore.get(initiativeLinkPickerAtom)).toBe("a2");
         globalStore.set(initiativeLinkPickerAtom, null);
     });
 
-    it("asks for the chip by the agent's id, escaped, and opens the picker only when it is there", () => {
+    it("asks for the ⋯ button by the agent's id, escaped, and opens the picker only when it is there", () => {
         const seen: string[] = [];
         vi.stubGlobal("document", {
             activeElement: null,

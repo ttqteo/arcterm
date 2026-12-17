@@ -1218,10 +1218,10 @@ export class RpcApiType {
         return client.wshRpcCall("getclaudesession", data, opts);
     }
 
-    // command "getclaudesettingsmodel" [call]
-    GetClaudeSettingsModelCommand(client: WshClient, opts?: RpcOpts): Promise<string> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getclaudesettingsmodel", null, opts);
-        return client.wshRpcCall("getclaudesettingsmodel", null, opts);
+    // command "getclaudesettings" [call]
+    GetClaudeSettingsCommand(client: WshClient, opts?: RpcOpts): Promise<CommandGetClaudeSettingsRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getclaudesettings", null, opts);
+        return client.wshRpcCall("getclaudesettings", null, opts);
     }
 
     // command "getconsumers" [call]
@@ -1486,6 +1486,12 @@ export class RpcApiType {
     GitBlameCommand(client: WshClient, data: CommandGitBlameData, opts?: RpcOpts): Promise<CommandGitBlameRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "gitblame", data, opts);
         return client.wshRpcCall("gitblame", data, opts);
+    }
+
+    // command "gitbranchcounts" [call]
+    GitBranchCountsCommand(client: WshClient, data: CommandGitBranchCountsData, opts?: RpcOpts): Promise<CommandGitBranchCountsRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "gitbranchcounts", data, opts);
+        return client.wshRpcCall("gitbranchcounts", data, opts);
     }
 
     // command "gitchanges" [call]
@@ -2800,18 +2806,6 @@ export class RpcApiType {
     XmasTreeCommand(client: WshClient, opts?: RpcOpts): Promise<XmasTreeData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "xmastree", null, opts);
         return client.wshRpcCall("xmastree", null, opts);
-    }
-
-    // command "zedfind" [call]
-    ZedFindCommand(client: WshClient, opts?: RpcOpts): Promise<CommandZedFindRtnData> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "zedfind", null, opts);
-        return client.wshRpcCall("zedfind", null, opts);
-    }
-
-    // command "zedopen" [call]
-    ZedOpenCommand(client: WshClient, data: CommandZedOpenData, opts?: RpcOpts): Promise<CommandZedOpenRtnData> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "zedopen", data, opts);
-        return client.wshRpcCall("zedopen", data, opts);
     }
 
 }

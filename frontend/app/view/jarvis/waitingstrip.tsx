@@ -115,17 +115,18 @@ export function WaitingStrip({
                                     key={act.kind}
                                     type="button"
                                     data-jarvis-queue-act={act.kind}
+                                    disabled={act.waiting === true}
                                     title={go ? "Go to the agent open on this initiative" : undefined}
                                     onClick={() => onAct(head, act)}
                                     className={cn(
-                                        "h-[26px] flex-none cursor-pointer whitespace-nowrap rounded-[6px] border px-2.5 text-[11.5px] font-semibold hover:border-edge-strong hover:text-ink-hi",
+                                        "h-[26px] flex-none cursor-pointer whitespace-nowrap rounded-[6px] border px-2.5 text-[11.5px] font-semibold hover:border-edge-strong hover:text-ink-hi disabled:pointer-events-none disabled:opacity-60",
                                         act.label === "Approve" || go
                                             ? "border-success/35 bg-success/12 text-success"
                                             : "border-edge-strong bg-surface-raised text-primary",
                                         FOCUS
                                     )}
                                 >
-                                    {act.label}
+                                    {act.says ?? act.label}
                                 </button>
                             );
                         })}

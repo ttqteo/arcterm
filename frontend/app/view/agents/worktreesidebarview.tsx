@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import type { AgentVM } from "./agentsviewmodel";
 import { scopeKey, type DiffScope } from "./diffscope";
 import type { FilesProject, FilesState } from "./filesstore";
+import { ProjectName } from "./projectnametext";
 import { StatusDot } from "./statusdot";
 import {
     currentProject,
@@ -297,7 +298,7 @@ export function SourceTree({
                                             className={cn("flex-none text-muted", r.expanded && "rotate-90")}
                                         />
                                         <span className="max-w-[140px] flex-none truncate text-[12px] font-semibold text-ink-hi">
-                                            {r.project}
+                                            <ProjectName project={r.project} />
                                         </span>
                                         {/* clipped from the left: the folder's own name is the useful end */}
                                         <span dir="rtl" className="min-w-0 truncate text-left text-[10.5px] text-muted">

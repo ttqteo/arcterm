@@ -3,17 +3,20 @@
 //
 // The New launcher: one dialog that starts an agent, a terminal, a run or a tool
 // (docs/superpowers/specs/2026-10-08-new-launcher-design.md). It replaced the New agent dialog and the New run window.
-// The pick's fields come first, its Task (or a run's Goal) box at the top with focus when the dialog opens, so an agent
-// in the project you are in is type and Enter (docs/superpowers/specs/2026-10-30-new-agent-next-design.md); Shift+Enter
-// is the box's newline. The agents are chips along the Task box's foot, Alt+1–9 from anywhere; under the box the
-// projects are chips too, at most three rows of the nine last used, the rest a search away
-// (docs/superpowers/specs/2026-12-01-new-agent-slim-design.md). There is no Start or Session column: the footer's one
-// line holds Resume… (Alt+R, the resume step on the latest session) and Quick run, Orchestrate, Tool and Council, each
-// on its Alt digit; a run's model and width, or the Tool list, sit in a band under the projects. Digits pick a project
-// while the chips have focus (0 is No folder), ← → walk them, and Tab walks the dialog without leaving it. A letter
-// typed in the chips goes to the Task or Goal box; a pick with neither (a terminal, a tool, a council, a run from a plan
-// file) types it into the projects' filter instead. Every close keeps the draft (launcherstore), which is what lets a
-// click outside close it.
+// The projects are a list at the left (launcherprojects.tsx), the task a card at the right with Launch, the model and the
+// effort inside it (launchercard.tsx, launcheragentfields.tsx; docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md).
+// Under the card are the agent chips and, under them, Resume… (Alt+R, the resume step on the latest session) and the other
+// ways to start: Quick run, Orchestrate, Tool and Council, each on its Alt digit (launcherroutes.tsx). The card's text (an
+// agent's Task, or a run's Goal) has focus when the dialog opens, so an agent in the project you are in is type and Enter
+// (docs/superpowers/specs/2026-10-30-new-agent-next-design.md); Shift+Enter is its newline. Digits pick a project while the
+// list has focus (0 is No folder), ↑ ↓ walk it, → steps into the Tool list and ← back, and Tab walks the dialog without
+// leaving it. A letter typed in the list goes to the Task or Goal box; a pick with neither (a terminal, a tool, a council, a
+// run from a plan file) types it into the projects' filter instead. Every close keeps the draft (launcherstore), which is
+// what lets a click outside close it.
+//
+// This file keeps the state, the launches and the one key handler (launcher.ts launcherKey); what is drawn is in the files
+// above. An agent's card is drawn by AgentFields, which owns the Task box's state, so the box stays mounted while the
+// resume step opens and closes.
 //
 // The open state is model.launcherAtom, so deriveKeyContext counts the dialog as a modal. The app bar's one New button
 // reopens it on the last pick; Mod+N and Mod+Shift+R, and the Brief's `r`, open it at the agent or the run door.
@@ -33,20 +36,7 @@ import { homeFromInfo } from "@/app/view/jarvis/projectpicker";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
-import {
-    Check,
-    ChevronDown,
-    ChevronLeft,
-    ChevronRight,
-    FolderMinus,
-    Network,
-    SquareTerminal,
-    TriangleAlert,
-    Users,
-    Wrench,
-    X,
-    Zap,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { centerModeAtom, overviewProjectAtom, showCouncilSetup } from "./agentcenter";
@@ -56,7 +46,6 @@ import { channelsAtom, primeChannels } from "./channelsstore";
 import type { EditorLike } from "./chateditor";
 import { MODEL_CHOICES } from "./chatfootermodel";
 import { expandPastes } from "./chatpastes";
-import { RailSantaHat } from "./christmashat";
 import {
     accountLaunchMeta,
     CLAUDE_ACCOUNT_META,
@@ -64,7 +53,6 @@ import {
     launchAccountName,
     pickedLaunchAccount,
     projectLaunchAccount,
-    type AccountChoice,
 } from "./claudeaccount";
 import {
     attachmentBlocker,
@@ -97,7 +85,6 @@ import {
     launcherKey,
     launcherTitle,
     liveCounts,
-    NO_FOLDER_LABEL,
     pickedTool,
     primaryLabel,
     projectAfterFilter,
@@ -106,16 +93,17 @@ import {
     selectedProject,
     selectedRowId,
     startRows,
+    statusLine,
     stepIndex,
     toolBlocker,
     toolFolder,
     type FocusZone,
     type LauncherKind,
     type StartRow,
-    type StartRowId,
 } from "./launcher";
 import { AgentFields, useProjectBranches } from "./launcheragentfields";
-import { applyLaunchEffort, applyLaunchModel, nextLaunchModel } from "./launchermodel";
+import { LauncherCard, useDialogHeight } from "./launchercard";
+import { launchCommand, nextLaunchModel, type LaunchBasis } from "./launchermodel";
 import { LaunchModelPicker, pickLaunchModel } from "./launchermodelpicker";
 import {
     createPeekLoader,
@@ -129,6 +117,7 @@ import {
     type PeekState,
 } from "./launcherpeek";
 import { LauncherPeekPane } from "./launcherpeekpanel";
+import { LauncherProjects } from "./launcherprojects";
 import {
     pickedResume,
     resumeChoices,
@@ -138,19 +127,19 @@ import {
     sessionTitle,
 } from "./launcherresume";
 import { ResumeList } from "./launcherresumelist";
-import { ChipDigit, ColumnLabel, digitOf, FilterLine, NoTaskBox } from "./launcherrows";
+import { AgentRow, RouteRow, StartMark } from "./launcherroutes";
 import { handBack, queueLauncherRun, startLauncherRun } from "./launcherrun";
-import { RunColumn, RunFields } from "./launcherrunfields";
+import { RunCardBody, RunRows, RunStartSwitch } from "./launcherrunfields";
 import {
     applyLauncherPrefill,
     beginLauncherLaunch,
+    claudeSettingsAtom,
     clearLauncherDraft,
     closeLauncher,
     endLauncherDraft,
     endLauncherLaunch,
     LAUNCHER_DRAFT,
     launcherAccountAtom,
-    launcherAccountMenuAtom,
     launcherBrainstormAtom,
     launcherBranchAtom,
     launcherBranchListAtom,
@@ -178,6 +167,7 @@ import {
     launcherToolAtom,
     launcherWhenAtom,
     launcherWorktreeAtom,
+    loadClaudeSettings,
     loadLauncherSessions,
     openLauncher,
     peekLauncherHandback,
@@ -186,7 +176,7 @@ import {
     pickLauncherTool,
     takeLauncherHandback,
 } from "./launcherstore";
-import { ToolFields, ToolList } from "./launchertoolfields";
+import { ToolCardBody } from "./launchertoolfields";
 import { startBlocker, startLabel, waitingOn } from "./launcherwhen";
 import { opensNewAgent, startedInBackgroundToast } from "./launchfocus";
 import { naFlagsAtom, naRememberFlagsAtom } from "./naflagsstore";
@@ -223,7 +213,6 @@ import {
     workerRouteAtom,
 } from "./runconfigstore";
 import { agentProject } from "./runlineage";
-import { RuntimeMark } from "./runtimemark";
 import { useSessionSearch } from "./sessionsearchstore";
 import { setupTabAtom } from "./setupstore";
 import { startingTitle } from "./startingrunsmodel";
@@ -245,9 +234,19 @@ const FOCUSABLE =
 const inTaskBox = (target: EventTarget): boolean =>
     target instanceof Element && target.closest("[data-launcher-task]") != null;
 
-// the resume step's agent and project in the title, each a way back to its column
+// the resume step's agent and project in the title row, each a way back to a new session
 const CRUMB =
-    "flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] border border-edge-mid bg-surface-raised px-2 text-[12.5px] font-medium text-secondary hover:border-edge-strong hover:bg-surface-hover hover:text-primary";
+    "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-1.5 text-[12.5px] text-secondary hover:bg-surface-hover hover:text-primary";
+
+// a Tab stop of the card is a field, not a button: its icons, chips and buttons are for the pointer (or Tab from the text
+// would land on a chip), except the Tool list's "All tools in Setup"
+const isCardStop = (el: HTMLElement): boolean =>
+    el.closest("[data-launcher-task-row]") == null ||
+    inTaskBox(el) ||
+    el instanceof HTMLInputElement ||
+    el instanceof HTMLTextAreaElement ||
+    el.getAttribute("tabindex") === "0" ||
+    el.hasAttribute("data-launcher-tool-all");
 
 // the project path of the council the centre shows, read as showCouncil reads it: its own atom, else the list of all
 function shownCouncilProject(): string | undefined {
@@ -257,112 +256,6 @@ function shownCouncilProject(): string | undefined {
     }
     return (globalStore.get(councilAtom(id)) ?? globalStore.get(councilListAtom(""))?.find((c) => c.id === id))
         ?.project;
-}
-
-function StartMark({ id }: { id: StartRowId }) {
-    if (id === "terminal") {
-        return <SquareTerminal size={16} strokeWidth={1.8} className="text-ink-mid" />;
-    }
-    if (id === "quick") {
-        return <Zap size={15} strokeWidth={1.8} className="text-ink-mid" />;
-    }
-    if (id === "orchestrator") {
-        return <Network size={15} strokeWidth={1.8} className="text-ink-mid" />;
-    }
-    if (id === "tool") {
-        return <Wrench size={15} strokeWidth={1.8} className="text-ink-mid" />;
-    }
-    if (id === "council") {
-        return <Users size={15} strokeWidth={1.8} className="text-ink-mid" />;
-    }
-    return (
-        <RuntimeMark
-            runtime={id}
-            className="text-[12px] font-bold text-accent-soft"
-            imageClassName="h-4 w-4 rounded-[3px]"
-        />
-    );
-}
-
-// The title row of a claude launch with accounts to pick: its account, a click away from a menu of the others. The pick is
-// for this launch only; Settings → Claude account sets the active one, a project's settings its own.
-function AccountPicker({
-    choices,
-    current,
-    active,
-    projectOwn,
-    label,
-    open,
-}: {
-    choices: AccountChoice[];
-    current: string;
-    active: string;
-    projectOwn: string | null;
-    label: string;
-    open: boolean;
-}) {
-    const setOpen = (v: boolean) => globalStore.set(launcherAccountMenuAtom, v);
-    return (
-        <div
-            // a title row short of room takes it from the account before the project (the crumbs shrink at 1)
-            className="relative min-w-0 max-w-[260px] shrink-[3]"
-            onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                    setOpen(false);
-                }
-            }}
-        >
-            <button
-                type="button"
-                tabIndex={-1}
-                data-launcher-footer="account"
-                aria-haspopup="menu"
-                aria-expanded={open}
-                title={`${label}\nRun this agent on another Claude account`}
-                onClick={() => setOpen(!open)}
-                className={cn(
-                    "flex max-w-full cursor-pointer items-center gap-1 rounded-[6px] px-1.5 py-[3px] text-[12px]",
-                    open ? "bg-accentbg text-accent-soft" : "text-muted hover:bg-surface-hover hover:text-primary"
-                )}
-            >
-                <span className="truncate">{label}</span>
-                <ChevronDown size={12} strokeWidth={2} className="shrink-0" />
-            </button>
-            {open ? (
-                <div
-                    role="menu"
-                    data-launcher-account-menu
-                    className="absolute right-0 top-full z-10 mt-1 flex min-w-[220px] max-w-[320px] flex-col rounded-[10px] border border-edge-mid frost p-1 shadow-popover"
-                >
-                    {choices.map((c) => {
-                        const on = c.id === current;
-                        const note = c.id === projectOwn ? "project" : c.id === active ? "active" : "";
-                        return (
-                            <button
-                                key={c.pick}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={on}
-                                tabIndex={-1}
-                                onClick={() => {
-                                    globalStore.set(launcherAccountAtom, c.pick);
-                                    setOpen(false);
-                                }}
-                                className={cn(
-                                    "flex cursor-pointer items-center gap-2 rounded-[7px] px-2 py-[6px] text-left text-[12.5px]",
-                                    on ? "bg-accentbg text-accent-soft" : "text-primary hover:bg-surface-hover"
-                                )}
-                            >
-                                <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                                {note ? <span className="shrink-0 text-[11px] text-muted">{note}</span> : null}
-                                <Check size={13} strokeWidth={2} className={cn("shrink-0", on ? "" : "invisible")} />
-                            </button>
-                        );
-                    })}
-                </div>
-            ) : null}
-        </div>
-    );
 }
 
 export function LauncherModal({ model }: { model: AgentsViewModel }) {
@@ -406,7 +299,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const flagMenuOpen = useAtomValue(launcherFlagMenuAtom);
     const branchListOpen = useAtomValue(launcherBranchListAtom);
     const accountPick = useAtomValue(launcherAccountAtom);
-    const accountMenuOpen = useAtomValue(launcherAccountMenuAtom);
     const modelPick = useAtomValue(launcherModelAtom);
     const effortPick = useAtomValue(launcherEffortAtom);
     const modelMenuOpen = useAtomValue(launcherModelMenuAtom);
@@ -524,7 +416,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const activeAccount = useAtomValue(activeClaudeAccountAtom);
     const claudeIdentity = useAtomValue(claudeIdentityAtom);
     const registry = useAtomValue(projectsAtom);
-    // a claude launch runs on its project's account, else the active one, unless the footer picks another for it
+    // a claude launch runs on its project's account, else the active one, unless the model menu's Account row picks another
     const claudeLaunch = isAgent && runtime === "claude";
     const accountChoices = claudeLaunch ? launchAccountChoices(claudeIdentity) : [];
     const usualAccount = projectLaunchAccount(
@@ -533,7 +425,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
         claudeIdentity.accounts
     );
     const launchAccount = pickedLaunchAccount(accountPick, accountChoices, usualAccount);
-    const accountMenuShown = accountMenuOpen && accountChoices.length > 1;
     // the model menu is a claude launch's alone; a pick made there survives a switch to another agent and back
     const modelMenuShown = modelMenuOpen && claudeLaunch;
     // a switch away (another agent, a run) shuts an open menu, so coming back does not find it open
@@ -542,15 +433,15 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             globalStore.set(launcherModelMenuAtom, false);
         }
     }, [claudeLaunch]);
-    // the picks on a startup command: a new launch keeps a --model or --effort typed in the Command field, a resume
-    // swaps its own
-    const withModel = (command: string, resumed: boolean) => {
-        if (!claudeLaunch) {
-            return command;
-        }
-        const mode = resumed ? "replace" : "keep";
-        return applyLaunchEffort(applyLaunchModel(command, modelPick, mode), effortPick, mode);
-    };
+    // What a launch with no pick runs on: what ~/.claude/settings.json names and, while a session is being resumed, the
+    // model that session was saved on ("" when its transcript names none), since a resume keeps its own model. The label,
+    // its menu, Alt+M and the flags the picks add all read this one basis (launchermodel.ts).
+    const claudeSettings = useAtomValue(claudeSettingsAtom);
+    const basis: LaunchBasis = { settings: claudeSettings, ...(resume != null ? { session: resume.model } : {}) };
+    // the picks on a startup command (launchCommand): a new launch keeps a --model or --effort typed in the Command field
+    // and adds a pick only when it differs from what Claude Code would do on its own, a resume swaps its own for every pick
+    const withModel = (command: string) =>
+        claudeLaunch ? launchCommand(command, modelPick, effortPick, basis) : command;
     const footer = footerLine({
         kind,
         shape,
@@ -558,7 +449,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
         project: where,
         branchNote,
         blocker,
-        account: claudeLaunch ? launchAccountName(launchAccount, claudeIdentity) : "",
     });
     const config: RunConfig = {
         shape,
@@ -581,13 +471,12 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const profileRoute = useMemo(() => leadRouteSeed(rawRoute, harnesses), [rawRoute, harnesses]);
     // While the machine reads busy (memory pressure high, or the CPU pegged), Launch agent holds a new agent instead
     // of starting it (parkedmodel.ts), a resume of a past session too; the dialog itself is the same, only amber words in
-    // its footer, beside the button, say so. A plain terminal is light, so it is never held; the machine is read only
-    // while the dialog is open on an agent that would be.
+    // the card's status line, over the button, say so. A plain terminal is light, so it is never held; the machine is read
+    // only while the dialog is open on an agent that would be.
     const holdable = isAgent && runtimeShowsTask(runtime);
     const machineBusy = useMachine(open && holdable).busy;
     const holds = holdable && machineBusy != null;
     // a tool is a terminal running one program, and a council's Setup starts nothing: neither asks for room
-    // a held launch says so in the footer, beside the button that holds it; the body keeps only the capacity line
     const heldWarning = holds ? busyLine(machineBusy) : null;
     const ramWarning = holds
         ? null
@@ -598,8 +487,11 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 ? newAgentRamWarning(cap, "run", "worker")
                 : null
             : newAgentRamWarning(cap, runtime);
+    // The card's status line (spec section 5): an error, "RAM high · will be held", or the low-memory line. A blocker is
+    // not here: what stops a start stands in the button row beside the button.
+    const status = statusLine({ error, held: heldWarning, ram: ramWarning });
     const primaryDisabled = where == null || blocker != null || busy;
-    // the list the third column holds, which → from Project steps into
+    // the list the resume step shows at the left, or the Tool list at the card's left, which → from the projects steps into
     const thirdList: "resume" | "tools" | null =
         isAgent && runtime !== "terminal" && choices.length > 0 ? "resume" : isTool ? "tools" : null;
     // what an Escape closes first: a popover only while it is drawn (a branch list with no branches draws nothing)
@@ -732,6 +624,14 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     useEffect(() => {
         if (open) {
             fireAndForget(primeChannels);
+        }
+    }, [open]);
+
+    // what ~/.claude/settings.json says about the model and the effort is read at each opening, so the launch's flags
+    // (launchCommand) are decided against what the file says now; the model label's own mount reads it too
+    useEffect(() => {
+        if (open) {
+            fireAndForget(loadClaudeSettings);
         }
     }, [open]);
 
@@ -989,7 +889,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                       naFlags[runtime] ?? {}
                   ),
               };
-        const spec = { ...base, startupCommand: withModel(base.startupCommand, resume != null) };
+        const spec = { ...base, startupCommand: withModel(base.startupCommand) };
         // with a task the agent works in the background and you stay on the agent in view; with none it opens
         // (launchfocus.ts)
         const opens = opensNewAgent(fullTask, globalStore.get(model.focusIdAtom));
@@ -1071,8 +971,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                             commands[runtime] ?? runtimeStartupCommand(runtime),
                             runtime,
                             naFlags[runtime] ?? {}
-                        ),
-                    spec != null
+                        )
                 ),
                 branch,
                 ...(resume != null
@@ -1290,14 +1189,12 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             return;
         }
         const mod = e.metaKey || e.ctrlKey || e.altKey;
-        // Tab walks the dialog's stops and wraps, as the DAG modal's trap does; focus never leaves the dialog. Nothing in
-        // the Task row but the box is a stop: the agent chips (Alt+1–9), the attachment chips' open and remove buttons
-        // and the row's icons are for the pointer, or Tab from the box lands on a chip instead of the projects
+        // Tab walks the dialog's stops and wraps, as the DAG modal's trap does; focus never leaves the dialog. In the card
+        // only its fields are stops (isCardStop): the agent chips (Alt+1–9), the attachment chips' open and remove buttons,
+        // the card's icons and Launch are for the pointer, or Tab from the text lands on a chip instead of the projects
         if (e.key === "Tab" && !mod) {
             e.preventDefault();
-            const stops = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-                (el) => el.closest("[data-launcher-task-row]") == null || inTaskBox(el)
-            );
+            const stops = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(isCardStop);
             focusTrapTarget(stops, document.activeElement, e.shiftKey)?.focus();
             return;
         }
@@ -1315,7 +1212,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 filter,
                 flagMenuOpen: flagMenuShown,
                 branchListOpen: branchListShown,
-                accountMenuOpen: accountMenuShown,
                 modelMenuOpen: modelMenuShown,
                 modelCount: MODEL_CHOICES.length,
                 modelOffered: claudeLaunch,
@@ -1416,7 +1312,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 leaveStep("project");
                 return;
             case "cycle-model":
-                globalStore.set(launcherModelAtom, nextLaunchModel(modelPick));
+                globalStore.set(launcherModelAtom, nextLaunchModel(modelPick, basis));
                 return;
             case "pick-model":
                 pickLaunchModel(MODEL_CHOICES[action.index].id);
@@ -1428,8 +1324,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                     globalStore.set(launcherFlagMenuAtom, false);
                 } else if (action.what === "branches") {
                     globalStore.set(launcherBranchListAtom, false);
-                } else if (action.what === "account") {
-                    globalStore.set(launcherAccountMenuAtom, false);
                 } else if (action.what === "model") {
                     globalStore.set(launcherModelMenuAtom, false);
                 } else if (action.what === "filter") {
@@ -1449,70 +1343,135 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const agentRows = startList.filter((r) => r.kind === "agent");
     const agentRow = agentRows.find((r) => r.id === runtime) ?? agentRows[0];
     const altKey = (key: string) => (key ? formatChordString(`Alt:${key}`) : "");
+    // The words beside the button: what blocks a start, else what the launch will do (a tool's folder, a run's shape). An
+    // agent has none while nothing blocks it: its account is in the model label's menu, its errors in the status line.
+    const blockerText = footer.blocked || !isAgent ? `${footer.lead}${footer.strong}${footer.tail}` : "";
+    // the session the resume step shows, with the messages above the card (Claude Code's) or without (the others')
+    const stepOn = stepShown && resume != null;
+    const messagesShown = stepOn && peeks;
+    // the agent chips under the card: an agent is the pick and the step is not open (it hides them, for every agent)
+    const agentsShown = isAgent && !stepOn;
+    // The dialog's height springs when its shape changes: another kind or run shape, the resume step opening or closing
+    const shapeKey = `${kind}:${isRun ? shape : ""}:${stepOn ? "step" : "new"}`;
+    useDialogHeight(rootRef, shapeKey, open);
 
-    // the agents along the Task box's foot: a chip each, Alt+1–9 from anywhere in the dialog, so no Tab stop
-    const agentPicker = (
-        <div role="radiogroup" aria-label="Agent" className="flex min-w-0 flex-wrap items-center gap-1">
-            {agentRows.map((row) => {
-                const on = isAgent && row.id === runtime;
-                return (
-                    <button
-                        key={row.id}
-                        type="button"
-                        tabIndex={-1}
-                        role="radio"
-                        aria-checked={on}
-                        data-start-row={row.id}
-                        title={`${row.name}${row.key ? ` (${altKey(row.key)})` : ""}`}
-                        onClick={() => pickRow(row)}
-                        className={cn(
-                            "flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-2 text-[12px] font-semibold",
-                            on
-                                ? "bg-surface-selected text-primary"
-                                : "text-muted hover:bg-surface-hover hover:text-primary"
-                        )}
-                    >
-                        <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
-                            <StartMark id={row.id} />
-                            {/* the Christmas decor's hat, as on the nav rail's icons; nothing off the theme */}
-                            <RailSantaHat iconSize={16} />
-                        </span>
-                        {row.name}
-                        {row.key ? (
-                            <span className="font-mono text-[10px] font-normal text-ink-faint">{altKey(row.key)}</span>
-                        ) : null}
-                    </button>
-                );
-            })}
-        </div>
+    const primaryButton = (
+        // Enter launches from every zone, the Task box included, where Shift+Enter is the newline. While the machine is busy
+        // the same button holds the agent (the status line's amber words say so). Esc, the ×, or a click outside closes,
+        // keeping the draft
+        <DialogButton
+            variant="primary"
+            hint={formatChordString("Enter")}
+            data-launcher-primary={holds ? "hold" : "start"}
+            title={
+                isTool || isCouncil
+                    ? formatChordString("Enter")
+                    : `${formatChordString("Enter")} (${formatChordString("Shift:Enter")} is a new line in the Task box)`
+            }
+            disabled={primaryDisabled}
+            onClick={launch}
+            className="shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-300"
+        >
+            {isRun
+                ? startLabel(when, primaryLabel(kind, runtime, resume != null, tool?.name))
+                : primaryLabel(kind, runtime, resume != null, tool?.name)}
+        </DialogButton>
     );
-
-    // a project's chip: its digit while it has one, its name, and how many awake agents it holds
-    const chip = (selected: boolean) =>
-        cn(
-            // borderless (board A of the launcher-project-chips canvas): a chip is its name, the pick a grey fill
-            "flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-[7px] px-2.5 text-[12.5px] font-semibold",
-            selected ? "bg-surface-selected text-primary" : "text-secondary hover:bg-surface-hover hover:text-primary",
-            // the picked chip of the focused group is the keyboard's cursor
-            selected && projectFocused && "ring-1 ring-inset ring-accent-700"
-        );
-
-    // a footer route: Resume…, or another kind of start, on its Alt key; for the pointer, the keyboard has the key
-    const route = (on: boolean) =>
-        cn(
-            "flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-1.5 text-[12px] disabled:cursor-default disabled:opacity-50",
-            on
-                ? "bg-surface-selected text-primary"
-                : "text-muted enabled:hover:bg-surface-hover enabled:hover:text-primary"
-        );
-    const footerText = error ?? (footer.blocked || !isAgent ? `${footer.lead}${footer.strong}${footer.tail}` : "");
+    // the resume step's way back for the pointer; the keyboard has Alt+← from anywhere in the dialog (← from the sessions),
+    // so it is no Tab stop
+    const backButton = stepOn ? (
+        <button
+            type="button"
+            tabIndex={-1}
+            data-launcher-back
+            title={`Back to a new session (${formatChordString("Alt:ArrowLeft")}, or ← from the sessions)`}
+            onClick={() => leaveStep("project")}
+            className="flex h-8 shrink-0 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-[7px] px-2 text-[12.5px] text-secondary hover:bg-surface-hover hover:text-primary"
+        >
+            <ChevronLeft size={14} strokeWidth={2.2} className="-ml-0.5" />
+            Back
+        </button>
+    ) : undefined;
+    const accountName = claudeLaunch ? launchAccountName(launchAccount, claudeIdentity) : "";
+    // the model label beside Launch, with the Account row in its menu. The pick is for this launch only.
+    const modelPicker = claudeLaunch ? (
+        <LaunchModelPicker
+            current={modelPick}
+            effort={effortPick}
+            session={resume != null ? resume.model : undefined}
+            chord={altKey("m")}
+            open={modelMenuShown}
+            accounts={{
+                choices: accountChoices,
+                current: launchAccount,
+                active: activeAccount,
+                projectOwn: usualAccount !== activeAccount ? usualAccount : null,
+                label: accountName,
+                onPick: (pick) => globalStore.set(launcherAccountAtom, pick),
+            }}
+        />
+    ) : undefined;
+    // each kind's card is the same LauncherCard in the same place; an agent's draws it itself (it holds the Task box's state)
+    const cardKey = isAgent && runtimeShowsTask(runtime) ? "agent" : isAgent ? "terminal" : kind;
+    const card = isAgent ? (
+        <AgentFields
+            runtime={runtime}
+            currentBranch={currentBranch}
+            branches={branches}
+            resume={resume}
+            compact={messagesShown}
+            home={atHome}
+            filesRoot={atHome ? "" : projectPath}
+            projectName={atHome ? "" : (project?.name ?? "")}
+            taskRef={taskRef}
+            status={status}
+            blocker={blockerText || undefined}
+            picker={modelPicker}
+            back={backButton}
+            primary={primaryButton}
+        />
+    ) : isRun ? (
+        <LauncherCard
+            status={status}
+            tools={shape === "orchestrator" ? <RunStartSwitch /> : undefined}
+            blocker={blockerText || undefined}
+            primary={primaryButton}
+        >
+            <RunCardBody projectPath={projectPath} goalRef={goalRef} planRef={planRef} />
+        </LauncherCard>
+    ) : isTool ? (
+        <LauncherCard status={status} blocker={blockerText || undefined} primary={primaryButton}>
+            <ToolCardBody
+                tools={toolList}
+                error={toolsError}
+                tool={tool}
+                atHome={toolAtHome}
+                focused={toolsFocused}
+                listRef={toolListRef}
+                onFocus={() => setZone("tools")}
+                onBlur={() => setZone(null)}
+                onPick={pickLauncherTool}
+                onAll={openToolLibrary}
+            />
+        </LauncherCard>
+    ) : (
+        <LauncherCard status={status} blocker={blockerText || undefined} primary={primaryButton}>
+            <div
+                data-launcher-council-note
+                className="min-h-[120px] shrink-0 grow px-4 py-3.5 text-[13px] leading-normal text-muted"
+            >
+                Setup opens in the Agent surface: write what to review or brainstorm, then Start council. Setup shows
+                what it will cost, from your last councils.
+            </div>
+        </LauncherCard>
+    );
 
     return (
         <ModalShell
             open={open}
             onClose={close}
             onSubmit={launch}
-            className="flex max-h-[86vh] w-[min(760px,93vw)] flex-col"
+            className="flex max-h-[86vh] w-[min(780px,93vw)] flex-col"
             christmasLights
         >
             {open ? (
@@ -1523,102 +1482,71 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                     data-launcher
                     tabIndex={-1}
                     onKeyDown={onKeyDown}
-                    className="flex min-h-0 flex-1 flex-col outline-none"
+                    className="flex min-h-0 flex-1 outline-none"
                 >
-                    <div className="flex shrink-0 items-center gap-[10px] py-[11px] pl-[18px] pr-3">
-                        <h2 className="m-0 shrink-0 whitespace-nowrap text-[15px] font-semibold text-primary">
-                            {launcherTitle(kind)}
-                        </h2>
-                        {stepShown ? (
-                            // the step hides the agent chips and the projects: what they hold stays in view, and a
-                            // click goes back to change it
-                            <div data-launcher-crumbs className="flex min-w-0 items-center gap-1.5">
-                                <button
-                                    type="button"
-                                    tabIndex={-1}
-                                    data-launcher-crumb="start"
-                                    title="Change the agent: back to a new session"
-                                    onClick={() => leaveStep("task")}
-                                    className={CRUMB}
-                                >
-                                    <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-                                        <StartMark id={selectedRow} />
-                                    </span>
-                                    {agentRow?.name ?? runtime}
-                                </button>
-                                <ChevronRight size={12} strokeWidth={2} className="shrink-0 text-ink-faint" />
-                                <button
-                                    type="button"
-                                    tabIndex={-1}
-                                    data-launcher-crumb="project"
-                                    title={`${project?.name ?? ""}\n${where?.path ?? ""}\nChange the project (←)`.trim()}
-                                    onClick={() => leaveStep("project")}
-                                    className={cn(CRUMB, "min-w-0 shrink")}
-                                >
-                                    <span className="truncate">{project?.name ?? ""}</span>
-                                </button>
-                            </div>
-                        ) : null}
-                        {/* the step needs the room for its crumbs; Back brings the line again */}
-                        {restored && !stepShown ? (
-                            <span
-                                data-launcher-restored
-                                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11.5px] text-muted"
+                    {/* the left column: the projects, or in the resume step the agent's sessions in their place */}
+                    <div className="flex min-h-0 w-[226px] flex-none flex-col">
+                        {stepOn ? (
+                            <motion.div
+                                key="step"
+                                variants={viewFade}
+                                initial="initial"
+                                animate="animate"
+                                data-launcher-step="resume"
+                                data-launcher-column="third"
+                                className="flex min-h-0 flex-1 flex-col px-2 py-3"
                             >
-                                · draft restored
-                                <button
-                                    type="button"
-                                    tabIndex={-1}
-                                    onClick={clearLauncherDraft}
-                                    className="cursor-pointer rounded-[5px] px-1 py-0.5 font-semibold text-ink-mid hover:bg-surface-hover hover:text-primary"
-                                >
-                                    Clear
-                                </button>
-                            </span>
-                        ) : null}
-                        <div className="flex-1" />
-                        {accountChoices.length > 1 && !footer.blocked ? (
-                            <AccountPicker
-                                choices={accountChoices}
-                                current={launchAccount}
-                                active={activeAccount}
-                                projectOwn={usualAccount !== activeAccount ? usualAccount : null}
-                                label={footer.lead}
-                                open={accountMenuShown}
-                            />
-                        ) : claudeLaunch && !footer.blocked && footer.lead ? (
-                            <span
-                                data-launcher-footer="account"
-                                title={footer.lead}
-                                className="min-w-0 shrink-[3] truncate text-[12px] text-muted"
+                                <ResumeList
+                                    choices={choices}
+                                    scopeKey={scopeKey}
+                                    pickedId={resume?.id ?? null}
+                                    onBack={() => leaveStep("project")}
+                                    searchable={sessionSearchOn}
+                                    answer={sessionAnswer}
+                                />
+                            </motion.div>
+                        ) : (
+                            <motion.div
+                                key="projects"
+                                variants={viewFade}
+                                initial="initial"
+                                animate="animate"
+                                className="flex min-h-0 flex-1 flex-col"
                             >
-                                {footer.lead}
-                            </span>
-                        ) : null}
-                        {claudeLaunch ? (
-                            <LaunchModelPicker
-                                current={modelPick}
-                                effort={effortPick}
-                                chord={altKey("m")}
-                                chordDrawn={!stepShown}
-                                open={modelMenuShown}
-                            />
-                        ) : null}
-                        <button
-                            type="button"
-                            tabIndex={-1}
-                            aria-label="Close"
-                            title="Close (Esc)"
-                            onClick={close}
-                            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-muted hover:bg-surface-hover hover:text-primary"
-                        >
-                            <X size={15} strokeWidth={2} />
-                        </button>
+                                <LauncherProjects
+                                    shown={shownProjects}
+                                    more={moreProjects}
+                                    pickKey={pickKey}
+                                    atHome={atHome}
+                                    homeShown={picks.includes(HOME_PICK)}
+                                    noFolder={noFolder}
+                                    live={live}
+                                    focused={projectFocused}
+                                    total={candidates.length}
+                                    matching={visible.length}
+                                    filter={filter}
+                                    searching={projectSearch}
+                                    ownFolderTool={ownFolder ? (tool?.name ?? "") : null}
+                                    listRef={projectRef}
+                                    onPick={pickProject}
+                                    onFocus={() => setZone("project")}
+                                    onLeave={() => {
+                                        // a list narrowed by a query you can no longer see reads as projects gone missing
+                                        setZone(null);
+                                        setFilter("");
+                                        setProjectSearch(false);
+                                    }}
+                                    onFilter={applyFilter}
+                                    onOpenSearch={openProjectSearch}
+                                    onCloseSearch={closeProjectSearch}
+                                    onRegister={register}
+                                />
+                            </motion.div>
+                        )}
                     </div>
-                    {/* the pick's own fields come first, its Task or Goal box at the top where the dialog opens; a box too
-                    tall for the dialog scrolls, the projects under it never do */}
+                    {/* the right column: the title row, the card, and under it the agents and the routes. Focus in the card's
+                    text or a goal marks the zone "task", where Enter launches */}
                     <div
-                        data-launcher-fields
                         onFocus={(e) => {
                             const target: EventTarget = e.target;
                             if (inTaskBox(target) || target === goalRef.current) {
@@ -1631,73 +1559,94 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                 setZone(null);
                             }
                         }}
-                        className="flex min-h-0 shrink flex-col gap-[14px] overflow-y-auto px-[18px] pb-1"
+                        className="flex min-h-0 min-w-0 flex-1 flex-col"
                     >
-                        {isRun ? (
-                            <RunFields
-                                projectPath={projectPath}
-                                goalRef={goalRef}
-                                planRef={planRef}
-                                ramWarning={ramWarning}
-                            />
-                        ) : isTool ? (
-                            <>
-                                <NoTaskBox reason={`${tool?.name ?? "A tool"} takes no task: it opens as it is.`} />
-                                <ToolFields tool={tool} atHome={toolAtHome} />
-                            </>
-                        ) : isCouncil ? (
-                            <NoTaskBox reason="A council's question is written in its Setup, which opens next." />
-                        ) : (
-                            <>
-                                {runtimeShowsTask(runtime) ? null : (
-                                    <NoTaskBox reason="A terminal takes no task: it opens a shell." />
-                                )}
-                                <AgentFields
-                                    runtime={runtime}
-                                    currentBranch={currentBranch}
-                                    branches={branches}
-                                    ramWarning={ramWarning}
-                                    resume={resume}
-                                    home={atHome}
-                                    filesRoot={atHome ? "" : projectPath}
-                                    projectName={atHome ? "" : (project?.name ?? "")}
-                                    taskRef={taskRef}
-                                    picker={agentPicker}
-                                />
-                            </>
-                        )}
-                    </div>
-                    {stepShown && resume != null ? (
-                        // the resume step: the sessions, and for Claude Code the picked one's read, where the projects were
-                        <motion.div
-                            key="step"
-                            variants={viewFade}
-                            initial="initial"
-                            animate="animate"
-                            data-launcher-step="resume"
-                            className={cn(
-                                "mt-2 grid h-[360px] min-h-[220px] border-t border-border [flex-shrink:4]",
-                                peeks
-                                    ? "grid-cols-[272px_minmax(0,1fr)] max-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
-                                    : "grid-cols-[minmax(0,1fr)]"
+                        <div className="flex shrink-0 items-center gap-0.5 px-3 pb-2.5 pt-3">
+                            {stepOn ? (
+                                // the step hides the agent chips and the projects: what they hold stays in view, and a click
+                                // goes back to a new session to change it
+                                <>
+                                    <h2 className="sr-only">{launcherTitle(kind)}</h2>
+                                    <div data-launcher-crumbs className="flex min-w-0 items-center gap-0.5">
+                                        <button
+                                            type="button"
+                                            tabIndex={-1}
+                                            data-launcher-crumb="start"
+                                            title="Change the agent: back to a new session"
+                                            onClick={() => leaveStep("task")}
+                                            className={CRUMB}
+                                        >
+                                            <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                                                <StartMark id={selectedRow} />
+                                            </span>
+                                            {agentRow?.name ?? runtime}
+                                        </button>
+                                        <ChevronRight size={12} strokeWidth={2} className="shrink-0 text-ink-faint" />
+                                        <button
+                                            type="button"
+                                            tabIndex={-1}
+                                            data-launcher-crumb="project"
+                                            title={`${project?.name ?? ""}\n${where?.path ?? ""}\nChange the project (←)`.trim()}
+                                            onClick={() => leaveStep("project")}
+                                            className={cn(CRUMB, "min-w-0 shrink")}
+                                        >
+                                            <span className="truncate">{project?.label || project?.name || ""}</span>
+                                        </button>
+                                    </div>
+                                </>
+                            ) : (
+                                <h2 className="m-0 ml-1 shrink-0 whitespace-nowrap text-[15px] font-semibold text-primary">
+                                    {launcherTitle(kind)}
+                                </h2>
                             )}
-                        >
-                            <div
-                                data-launcher-column="third"
-                                className={cn("relative min-w-0", peeks && "border-r border-border")}
+                            {/* the step needs the room for its crumbs; Back brings the line again */}
+                            {restored && !stepOn ? (
+                                <span
+                                    data-launcher-restored
+                                    className="flex shrink-0 items-center whitespace-nowrap pl-1.5 text-[12px] text-muted"
+                                >
+                                    draft restored
+                                    <button
+                                        type="button"
+                                        tabIndex={-1}
+                                        onClick={clearLauncherDraft}
+                                        className="ml-0.5 h-6 cursor-pointer rounded-[7px] px-1.5 text-[12px] font-semibold text-secondary hover:bg-surface-hover hover:text-primary"
+                                    >
+                                        Clear
+                                    </button>
+                                </span>
+                            ) : null}
+                            <div className="flex-1" />
+                            {/* the account's name, when this launch is not on the one it would use anyway */}
+                            {claudeLaunch && launchAccount !== usualAccount && accountName !== "" ? (
+                                <span
+                                    data-launcher-footer="account"
+                                    title={`Claude account: ${accountName}`}
+                                    className="min-w-0 max-w-[200px] shrink-[3] truncate pr-1 text-[12px] text-muted"
+                                >
+                                    {accountName}
+                                </span>
+                            ) : null}
+                            <button
+                                type="button"
+                                tabIndex={-1}
+                                aria-label="Close"
+                                title="Close (Esc)"
+                                onClick={close}
+                                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-ink-mid hover:bg-surface-hover hover:text-primary"
                             >
-                                <div className="absolute inset-0 flex flex-col px-2 py-3">
-                                    <ResumeList
-                                        choices={choices}
-                                        scopeKey={scopeKey}
-                                        pickedId={resume?.id ?? null}
-                                        onBack={() => leaveStep("project")}
-                                        searchable={sessionSearchOn}
-                                        answer={sessionAnswer}
-                                    />
-                                </div>
-                            </div>
-                            {peeks ? (
+                                <X size={15} strokeWidth={2} />
+                            </button>
+                        </div>
+                        {/* Claude Code's picked session read above the card, like a chat; it takes the room the card leaves */}
+                        {messagesShown && resume != null ? (
+                            <motion.div
+                                key="peek"
+                                variants={viewFade}
+                                initial="initial"
+                                animate="animate"
+                                className="flex min-h-0 min-w-0 flex-1 flex-col"
+                            >
                                 <LauncherPeekPane
                                     session={resume}
                                     peek={
@@ -1705,324 +1654,44 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                     }
                                     fetchOlder={(s, cursor) => readPeekPage(s, PEEK_OLDER_COUNT, cursor)}
                                 />
-                            ) : null}
-                        </motion.div>
-                    ) : (
+                            </motion.div>
+                        ) : null}
+                        {/* the card: another kind fades in; the agent's stays put while the resume step opens and closes,
+                        so its text keeps its caret and draft */}
                         <motion.div
-                            key="projects"
+                            key={cardKey}
                             variants={viewFade}
                             initial="initial"
                             animate="animate"
-                            className="flex min-h-0 shrink-0 flex-col"
+                            className={cn("flex min-w-0 flex-col", messagesShown ? "flex-none" : "min-h-0 flex-1")}
                         >
-                            <div
-                                ref={projectRef}
-                                role="radiogroup"
-                                aria-label="Project"
-                                tabIndex={0}
-                                data-launcher-column="project"
-                                onFocus={() => setZone("project")}
-                                onBlur={(e) => {
-                                    // focus moving inside the group (onto its search box, off it, onto a chip's click)
-                                    // keeps the filter: the box is the group's own
-                                    if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                                        return;
-                                    }
-                                    // a list narrowed by a query you can no longer see reads as projects gone missing
-                                    setZone(null);
-                                    setFilter("");
-                                    setProjectSearch(false);
-                                }}
-                                className="flex min-w-0 flex-col px-[18px] pb-3 pt-2.5 outline-none"
-                            >
-                                {projectSearch && !ownFolder ? (
-                                    <ColumnLabel
-                                        label="Project"
-                                        focused={projectFocused}
-                                        search={{
-                                            column: "project",
-                                            open: true,
-                                            query: filter,
-                                            hint: `${visible.length} of ${candidates.length}`,
-                                            label: "Search projects",
-                                            onOpen: openProjectSearch,
-                                            onChange: applyFilter,
-                                            onClose: closeProjectSearch,
-                                            // the group itself has focus; its picked chip is the cursor
-                                            onDown: () => projectRef.current?.focus(),
-                                        }}
-                                    />
-                                ) : filter !== "" ? (
-                                    <FilterLine
-                                        query={filter}
-                                        shown={visible.length}
-                                        total={candidates.length}
-                                        attr="data-launcher-filter"
-                                    />
-                                ) : null}
-                                {ownFolder ? (
-                                    <div
-                                        data-launcher-project-unused
-                                        className="pb-2 text-[11.5px] leading-normal text-muted"
-                                    >
-                                        Not used: {tool!.name} runs in its own folder.
-                                    </div>
-                                ) : null}
-                                {candidates.length === 0 ? (
-                                    <div className="flex items-center gap-2.5 pb-1">
-                                        <span data-launcher-empty className="text-[12.5px] leading-normal text-ink-mid">
-                                            No projects yet. Agents and runs start in a project folder.
-                                        </span>
-                                        <button
-                                            type="button"
-                                            onClick={register}
-                                            className="cursor-pointer rounded-[7px] border border-accent/30 bg-accentbg px-2.5 py-1.5 text-[11.5px] font-semibold text-accent-soft hover:bg-accent/20"
-                                        >
-                                            Register a project
-                                        </button>
-                                    </div>
-                                ) : null}
-                                {candidates.length > 0 || picks.length > 0 ? (
-                                    // three rows at most: the nine last used, No folder and "+N more"; a filter's matches
-                                    // scroll inside the same height
-                                    <div
-                                        className={cn(
-                                            "flex max-h-[96px] flex-wrap content-start items-center gap-0.5 overflow-y-auto",
-                                            ownFolder && "opacity-40"
-                                        )}
-                                    >
-                                        {shownProjects.map((p, i) => {
-                                            const selected = p.name === pickKey;
-                                            const count = live.get(p.name) ?? 0;
-                                            return (
-                                                <div
-                                                    key={p.name}
-                                                    role="radio"
-                                                    aria-checked={selected}
-                                                    data-project-row={p.name}
-                                                    title={p.path}
-                                                    onClick={() => pickProject(p.name)}
-                                                    className={chip(selected)}
-                                                >
-                                                    <ChipDigit
-                                                        k={i < CHIP_PROJECTS ? digitOf(i) : ""}
-                                                        lit={projectFocused}
-                                                    />
-                                                    <span className="max-w-[220px] truncate">{p.name}</span>
-                                                    {count > 0 ? (
-                                                        <span
-                                                            data-launcher-live={count}
-                                                            title={`${count} agent${count === 1 ? "" : "s"} running here`}
-                                                            className="flex items-center gap-1 text-[11px] font-medium tabular-nums text-success"
-                                                        >
-                                                            <span className="h-1.5 w-1.5 rounded-full bg-success" />
-                                                            {count}
-                                                        </span>
-                                                    ) : null}
-                                                </div>
-                                            );
-                                        })}
-                                        {picks.includes(HOME_PICK) && shownProjects.length > 0 ? (
-                                            // No folder is no project: a rule sets it apart from them
-                                            <span aria-hidden className="mx-1.5 h-3.5 w-px shrink-0 bg-edge-mid" />
-                                        ) : null}
-                                        {picks.includes(HOME_PICK) ? (
-                                            // 0 in place of a digit, so a project added never moves it; its own data
-                                            // attribute, since No folder is no registered project. Its folder is in the
-                                            // tooltip, as a project's path is
-                                            <div
-                                                role="radio"
-                                                aria-checked={atHome}
-                                                data-launcher-home
-                                                title={`${noFolder}: no project, an empty folder of its own`}
-                                                onClick={() => pickProject(HOME_PICK)}
-                                                className={chip(atHome)}
-                                            >
-                                                <ChipDigit k="0" lit={projectFocused} />
-                                                <FolderMinus size={13} strokeWidth={2} className="-mr-0.5 shrink-0" />
-                                                {NO_FOLDER_LABEL}
-                                            </div>
-                                        ) : null}
-                                        {moreProjects > 0 ? (
-                                            <button
-                                                type="button"
-                                                tabIndex={-1}
-                                                data-launcher-more-projects={moreProjects}
-                                                title="Search every project (/)"
-                                                onClick={openProjectSearch}
-                                                className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] text-muted hover:bg-surface-hover hover:text-primary"
-                                            >
-                                                +{moreProjects} more
-                                                <span className="font-mono text-[10px] text-ink-faint">/</span>
-                                            </button>
-                                        ) : null}
-                                        {picks.length === 0 && filter !== "" ? (
-                                            <span data-launcher-nomatch className="py-1.5 text-[12px] text-muted">
-                                                No project matches “{filter}”. Esc clears the filter.
-                                            </span>
-                                        ) : null}
-                                    </div>
-                                ) : null}
-                            </div>
-                            {/* a run's model and width, the Tool list, or what a council's Setup does, under the projects */}
-                            {isRun || isTool ? (
-                                <div
-                                    data-launcher-column="third"
-                                    className={cn(
-                                        "relative min-w-0 border-t border-border",
-                                        // an Orchestrate's two short columns need less than a model list does
-                                        isRun && shape === "orchestrator" ? "h-[200px]" : "h-[280px]"
-                                    )}
-                                >
-                                    <div className="absolute inset-0 flex flex-col px-2 py-3">
-                                        {isRun ? (
-                                            <RunColumn projectPath={projectPath} channelId={pickedOid} />
-                                        ) : (
-                                            <ToolList
-                                                tools={toolList}
-                                                error={toolsError}
-                                                tool={tool}
-                                                focused={toolsFocused}
-                                                listRef={toolListRef}
-                                                onFocus={() => setZone("tools")}
-                                                onBlur={() => setZone(null)}
-                                                onPick={pickLauncherTool}
-                                                onAll={openToolLibrary}
-                                            />
-                                        )}
-                                    </div>
-                                </div>
-                            ) : isCouncil ? (
-                                <span
-                                    data-launcher-council-note
-                                    className="px-[18px] pb-3 text-[12px] leading-normal text-muted"
-                                >
-                                    Setup opens in the Agent surface: write what to review or brainstorm, then Start
-                                    council. Setup shows what it will cost, from your last councils.
-                                </span>
-                            ) : null}
+                            {card}
                         </motion.div>
-                    )}
-                    <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface py-2 pl-3 pr-3">
-                        {/* overflow-x only: a route's hat (Christmas decor) rises over the button's top edge */}
-                        <div data-launcher-routes className="flex min-w-0 shrink items-center gap-0.5 overflow-x-clip">
-                            {isAgent ? (
-                                <button
-                                    type="button"
-                                    tabIndex={-1}
-                                    data-launcher-resume-open
-                                    disabled={!resumeOffered || stepShown}
-                                    title={
-                                        resumeOffered
-                                            ? `Resume a session in ${project?.name ?? "this project"} (${altKey("r")})`
-                                            : "No session of this agent here yet"
-                                    }
-                                    onClick={openResumeStep}
-                                    className={route(stepShown)}
-                                >
-                                    Resume…
-                                    {stepShown ? null : (
-                                        <span className="font-mono text-[10px] text-ink-faint">{altKey("r")}</span>
-                                    )}
-                                </button>
-                            ) : agentRow != null ? (
-                                <button
-                                    type="button"
-                                    tabIndex={-1}
-                                    data-launcher-route="agent"
-                                    title={`Back to a new agent (${altKey(agentRow.key)})`}
-                                    onClick={() => pickRow(agentRow)}
-                                    className={route(false)}
-                                >
-                                    <ChevronLeft size={13} strokeWidth={2.2} className="-mx-0.5" />
-                                    Agent
-                                    <span className="font-mono text-[10px] text-ink-faint">{altKey(agentRow.key)}</span>
-                                </button>
-                            ) : null}
-                            <span aria-hidden className="mx-1 h-3.5 w-px shrink-0 bg-border" />
-                            {startList
-                                .filter((r) => r.kind !== "agent")
-                                .map((r) => (
-                                    <button
-                                        key={r.id}
-                                        type="button"
-                                        tabIndex={-1}
-                                        data-start-row={r.id}
-                                        role="radio"
-                                        aria-checked={r.id === selectedRow}
-                                        title={`${r.desc != null ? `${r.name}: ${r.desc}` : r.name}${r.key ? ` (${altKey(r.key)})` : ""}`}
-                                        onClick={() => pickRow(r)}
-                                        className={cn(route(r.id === selectedRow), "relative")}
-                                    >
-                                        {/* a route has no mark of its own: the hat sits on the button's corner */}
-                                        <RailSantaHat iconSize={16} />
-                                        {r.name}
-                                        {/* the step's Back button takes the room of the keys; the titles still name them */}
-                                        {r.key && !stepShown ? (
-                                            <span className="font-mono text-[10px] text-ink-faint">
-                                                {altKey(r.key)}
-                                            </span>
-                                        ) : null}
-                                    </button>
-                                ))}
-                        </div>
-                        {heldWarning != null && error == null && !footer.blocked ? (
-                            <span
-                                data-launcher-footer="held"
-                                title={heldWarning.full}
-                                className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-[12px] text-warning"
-                            >
-                                <TriangleAlert size={12} className="shrink-0" />
-                                <span className="truncate">{heldWarning.short}</span>
-                            </span>
-                        ) : (
-                            <span
-                                data-launcher-footer={error != null ? "error" : "line"}
-                                title={error ?? where?.path ?? undefined}
-                                className={cn(
-                                    "min-w-0 flex-1 truncate text-right text-[12px]",
-                                    error != null ? "text-error" : footer.blocked ? "text-ink-mid" : "text-muted"
-                                )}
-                            >
-                                {footerText}
-                            </span>
-                        )}
-                        {stepShown && resume != null ? (
-                            // the step's way back for the pointer; the keyboard has Alt+← from anywhere in the dialog (←
-                            // from the sessions), so it is no Tab stop
-                            <DialogButton
-                                variant="secondary"
-                                tabIndex={-1}
-                                hint={formatChordString("Alt:ArrowLeft")}
-                                data-launcher-back
-                                title={`Back to a new session (${formatChordString("Alt:ArrowLeft")}, or ← from the sessions)`}
-                                onClick={() => leaveStep("project")}
-                                className="shrink-0 whitespace-nowrap pl-[11px]"
-                            >
-                                <ChevronLeft size={14} strokeWidth={2.2} className="-mr-0.5" />
-                                Back
-                            </DialogButton>
+                        {/* a run's rows under the card scroll in the room the card leaves */}
+                        {isRun ? (
+                            <div className="min-h-0 shrink overflow-y-auto">
+                                <RunRows projectPath={projectPath} channelId={pickedOid} />
+                            </div>
                         ) : null}
-                        {/* Enter launches from every zone, the Task box included, where Shift+Enter is the newline. While
-                            the machine is busy the same button holds the agent (the footer's amber words say so). Esc, the ×
-                            or a click outside closes, keeping the draft */}
-                        <DialogButton
-                            variant="primary"
-                            hint={formatChordString("Enter")}
-                            data-launcher-primary={holds ? "hold" : "start"}
-                            title={
-                                isTool || isCouncil
-                                    ? formatChordString("Enter")
-                                    : `${formatChordString("Enter")} (${formatChordString("Shift:Enter")} is a new line in the Task box)`
-                            }
-                            disabled={primaryDisabled}
-                            onClick={launch}
-                            className="shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-300"
-                        >
-                            {isRun
-                                ? startLabel(when, primaryLabel(kind, runtime, resume != null, tool?.name))
-                                : primaryLabel(kind, runtime, resume != null, tool?.name)}
-                        </DialogButton>
+                        {/* the resume step draws no agent chips, as the boards draw it: its title row names the agent, and
+                        Alt+1–9 still pick one. They come back with Back. */}
+                        {agentsShown ? (
+                            <AgentRow rows={agentRows} runtime={runtime} isAgent={isAgent} onPick={pickRow} />
+                        ) : null}
+                        <RouteRow
+                            rows={startList}
+                            isAgent={isAgent}
+                            agentsAbove={agentsShown}
+                            selected={selectedRow}
+                            agent={agentRow}
+                            resume={{
+                                offered: resumeOffered,
+                                shown: stepShown,
+                                project: project?.label || project?.name || "",
+                                onOpen: openResumeStep,
+                            }}
+                            onPick={pickRow}
+                        />
                     </div>
                 </div>
             ) : null}

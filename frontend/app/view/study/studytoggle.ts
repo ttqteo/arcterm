@@ -12,6 +12,21 @@ export const ENGLISH_OFF_TODAY_TEXT = "English: off for today";
 /** The study agent's pill (decision 5): always on for that agent, so it is a label and no switch. */
 export const ENGLISH_TUTOR_TEXT = "English · tutor";
 
+/** The one word the chip draws (2026-12-17, the person's ask): on is the accent pill, off an inactive badge. The state's
+ *  words (`text`) stay for screen readers and the scenarios, and the tip carries them with the level. */
+export const ENGLISH_BADGE_TEXT = "ENG";
+
+/** Pure: the chip's hover tip. The badge no longer draws the level, so the tip's heading names it. */
+export function studyChipTitle(view: Pick<StudyToggleView, "title" | "level">): string {
+    if (view.level == null) {
+        return view.title;
+    }
+    const cut = view.title.indexOf("\n");
+    return cut < 0
+        ? `${view.title} · level ${view.level}`
+        : `${view.title.slice(0, cut)} · level ${view.level}${view.title.slice(cut)}`;
+}
+
 /** The environment variable that marks a block as the study agent; pkg/study's StudyAgentEnv names the same one. It is here,
  *  not in studyagent.ts (which re-exports it), so the chat footer reads the mark without importing the launcher. */
 export const STUDY_AGENT_ENV = "ARC_STUDY_AGENT";

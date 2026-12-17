@@ -5,7 +5,7 @@
 // typed around it in view. The paste stays in the draft (the message is one string: the draft store, a failed send's
 // put-back and a wake's all keep it whole), after the typed text and marked off by two private-use characters that
 // never reach the agent: `expandPastes` turns each into the block it goes as: a <pasted_content> block in a message,
-// which its bubble draws as a card; in an ask's answer, fenced when it reads as code, as a paste into the box is. Pure:
+// which its bubble draws as a card (as text when it is the whole message); in an ask's answer, fenced when it reads as code, as a paste into the box is. Pure:
 // no React, no Wave runtime imports.
 
 import { fenceRanges } from "./chatfences";

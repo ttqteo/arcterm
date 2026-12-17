@@ -1,5 +1,5 @@
-// chat-calm-work: a finished Chat turn folds into one "Worked for …" line and its final answer, the files it edited a light
-// line under it (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md, plan 2026-12-16-chat-calm-work.md). It is
+// chat-calm-work: a finished Chat turn folds into one "Worked for …" line and its final answer, the files it edited in a
+// card under it (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md, plan 2026-12-16-chat-calm-work.md). It is
 // written against the plan's DOM contract, not against the components:
 //   the line          button[data-chat-turn-fold="<fold key>"][aria-expanded] holding [data-worked-time],
 //                     [data-worked-counts] and [data-worked-failed]; never inside [data-chat-work]
@@ -7,17 +7,17 @@
 //                     closed, drawn when it is open. A member in motion has an inline `height`; one that waits to be drawn
 //                     (a long fold opening, steps 10 and 11) has no client rects; at rest, open, it has no inline `height`,
 //                     `margin-top`, `opacity`, `overflow` or `display` (2026-12-16-chat-fold-follow-ups-design.md, DOM contract)
-//   last row          a turn's last agent row with nothing drawn under it (no board, canvas peek or file line) is a folded row
+//   last row          a turn's last agent row with nothing drawn under it (no board, canvas peek or file card) is a folded row
 //                     itself: the [data-chat-item] row carries `data-chat-folded` (same spec, decision 1)
 //   lifted steps      [data-chat-fold-steps="<fold key>"] holding the usual [data-chat-steps] list, just above the line
-//   light file line   [data-chat-turn-files="<n>"] with [data-chat-turn-files-name], -more, -total, -toggle, -list and the
-//                     rows [data-chat-turn-file]
+//   file card         [data-chat-turn-files="<n>"] with a row [data-chat-turn-file] a file; past five files the first four,
+//                     then -toggle ("N more files"), -rest (the folded rows, while open), -all and -total
 // One fixture Claude agent over a real tab, whose transcript (a temp file, with timestamps) holds nine turns. Six earlier
 // ones give Chat room to scroll, a short reply, a stretch of tools and an answer each, except three. The third has a
 // compaction in the middle of it, so a whole row (its divider) folds. The fourth is long: 24 rounds of a reply (two short
 // paragraphs) and one Read, then its answer, with no edit, so its fold has 48 members (step 10). The fifth ends on a tool
 // after a compaction: no text after the divider, no answer, no edit, so its last agent row holds nothing but folded work
-// (step 9). Turn 1 wrote an arc-steps list, read two files, ran a test that failed, said where it stood, edited four files
+// (step 9). Turn 1 wrote an arc-steps list, read two files, ran a test that failed, said where it stood, edited six files
 // and answered: its wall clock is 3m 12s. Turn 2 read two files, asked a question (answered), searched, said where it stood,
 // ran a command and answered: the ask card splits it into two folds. The agent is idle for the first four steps (every turn
 // finished), working for the next (turn 2 is under way) and idle again after it (the turn ends). Step 11 then appends a ninth
@@ -83,14 +83,17 @@ const TEXT = {
 const STEPS = ["Read the upload client and its retry timer", "Fix the retry test", "Check the queue and the log"];
 const block = (...lines) => ["```arc-steps", ...lines, "```"].join("\n");
 
-// the four files turn 1 edited, and what its edits counted: the new text's lines added, the old text's removed
+// the six files turn 1 edited (two more than the card shows folded), and what its edits counted: the new text's lines added, the old text's removed
 const lineCount = (s) => (s === "" ? 0 : s.split("\n").length);
 const EDITS = [
     { file: "client.ts", old: "export const retries = 0;\nexport const delay = 0;", next: "export const retries = 5;\nexport const delay = 500;\nexport const factor = 2;\nexport const cap = 30_000;\nexport const jitter = 0.2;" },
     { file: "retry.ts", old: "clearTimeout(timer);", next: "if (timer != null) {\n    clearTimeout(timer);\n    timer = null;\n}" },
     { file: "queue.ts", old: "queue.push(job);\nreturn job;\n// done", next: "queue.push({ job, tries: 0 });\nschedule(job);\nlog.info(job);\nreturn job;\n// done\n// end" },
     { file: "log.ts", old: "", next: "export function info(job) {\n    write(job);\n}\nexport function warn(job) {\n    write(job);\n}\nexport function stamp() {\n    return Date.now();\n}" },
+    { file: "delay.ts", old: "wait(delay);", next: "wait(delay * factor);" },
+    { file: "notes.md", old: "", next: "# Retries\n\nFive tries, then the job fails." },
 ];
+const CARD_ROWS = 4; // turnfilecard.ts CARD_ROWS: what a card of more than five files shows folded
 const ADDS = EDITS.reduce((n, e) => n + lineCount(e.next), 0);
 const DELS = EDITS.reduce((n, e) => n + lineCount(e.old), 0);
 const WALL_S = 192; // turn 1's wall clock: its you-row to its answer, "Worked for 3m 12s"
@@ -176,7 +179,7 @@ function writeFixture(dir) {
         );
     }
 
-    // turn 1: a step list, two reads and a failed test, an update, four edits, the answer with the list ticked
+    // turn 1: a step list, two reads and a failed test, an update, six edits, the answer with the list ticked
     const t1 = turnAt(EARLIER + 1);
     lines.push(AC.userText(P.t1, t1(0)));
     lines.push(AC.assistantText(`${TEXT.intro1}\n\n${block(`[>] ${STEPS[0]}`, `[ ] ${STEPS[1]}`, `[ ] ${STEPS[2]}`)}`, t1(4)));
@@ -585,70 +588,61 @@ export default function (kit) {
                     );
                 });
 
-                await run("3. light file line", async (name) => {
+                await run("3. file card", async (name) => {
                     await scrollTo(P.t1);
                     await polishNap(500);
                     // looked for in the whole Chat, not in the turn's rows: it is under the turn's last agent item, and
                     // the one finished turn that edited anything is this one
-                    const s = await ev(`
-                        const t = turnOf(P.t1);
+                    const readCard = () => ev(`
                         const all = [...layer.querySelectorAll("[data-chat-turn-files]")];
-                        const files = all[0] ?? null;
-                        const cs = files ? getComputedStyle(files) : null;
-                        const names = files ? [...files.querySelectorAll("[data-chat-turn-files-name]")] : [];
-                        const more = files?.querySelector("[data-chat-turn-files-more]") ?? null;
-                        const answer = proseOf(t, TEXT.answer1);
+                        const card = all[0] ?? null;
+                        const cs = card ? getComputedStyle(card) : null;
+                        const rows = [...(card?.querySelectorAll("[data-chat-turn-file]") ?? [])];
+                        const toggle = card?.querySelector("[data-chat-turn-files-toggle]") ?? null;
                         return {
-                            lines: all.length,
-                            n: files?.getAttribute("data-chat-turn-files") ?? null,
+                            cards: all.length,
+                            n: card?.getAttribute("data-chat-turn-files") ?? null,
                             borders: cs ? ["Top", "Right", "Bottom", "Left"].map((side) => parseFloat(cs["border" + side + "Width"])) : null,
-                            background: cs?.backgroundColor ?? null,
-                            names: names.map((el) => (el.getAttribute("data-chat-turn-files-name") ?? "").split(/[\\\\/]/).pop()),
-                            more: flat(more),
-                            moreIsButton: more?.tagName === "BUTTON",
-                            total: flat(files?.querySelector("[data-chat-turn-files-total]")),
-                            toggle: files?.querySelector("[data-chat-turn-files-toggle]")?.getAttribute("aria-expanded") ?? null,
-                            list: files?.querySelector("[data-chat-turn-files-list]") != null,
-                            below: follows(answer, files) && follows(files, turnOf(P.t2)?.you),
-                            shown: shown(files),
+                            rows: rows.map((r) => (r.getAttribute("data-chat-turn-file") ?? "").split(/[\\\\/]/).pop()),
+                            buttons: rows.every((r) => r.tagName === "BUTTON"),
+                            named: rows.filter((r) => r.querySelector("[data-chat-turn-file-name]") != null).length,
+                            counts: rows.filter((r) => r.querySelector("[data-chat-turn-files-counts]") != null).length,
+                            toggle: flat(toggle),
+                            expanded: toggle?.getAttribute("aria-expanded") ?? null,
+                            openDiff: card?.querySelector("[data-chat-turn-files-all]")?.tagName === "BUTTON",
+                            total: flat(card?.querySelector("[data-chat-turn-files-total]")),
+                            below: follows(proseOf(turnOf(P.t1), TEXT.answer1), card) && follows(card, turnOf(P.t2)?.you),
+                            shown: shown(card),
                         };`);
-                    const namesOk = s.names.length >= 1 && s.names.length <= 3 && s.names.every((n) => EDITS.some((e) => e.file === n));
-                    const more = /^(\d+) more$/.exec(s.more ?? "");
+                    const names = EDITS.map((e) => e.file);
+                    const boxed = (s) => s.borders != null && s.borders.every((b) => b > 0);
+                    const s = await readCard();
+                    await h.shot("cdp-shots/chat-calm-work-3-file-card.png");
                     rec(
-                        `${name}: one light line under the first turn's answer, one only in the whole Chat, with a zero border on every side; it names up to three of the four files, then "N more" (a button) for the rest, and its total reads +${ADDS} −${DELS}`,
-                        s.lines === 1 && s.n === "4" && s.shown && s.below && s.borders != null && s.borders.every((b) => b === 0) &&
-                            namesOk && more != null && Number(more[1]) + s.names.length === EDITS.length && s.moreIsButton &&
-                            new RegExp(`^\\+${ADDS}\\s*[−-]${DELS}$`).test(s.total ?? "") && s.toggle === "false" && !s.list,
+                        `${name}: one bordered card under the first turn's answer, one only in the whole Chat; it shows the first ${CARD_ROWS} of the ${EDITS.length} files as rows with a name and counts, then a closed "${EDITS.length - CARD_ROWS} more files", Open Diff and the total +${ADDS} −${DELS}`,
+                        s.cards === 1 && s.n === String(EDITS.length) && s.shown && s.below && boxed(s) && s.buttons &&
+                            JSON.stringify(s.rows) === JSON.stringify(names.slice(0, CARD_ROWS)) && s.named === CARD_ROWS && s.counts === CARD_ROWS &&
+                            s.toggle === `${EDITS.length - CARD_ROWS} more files` && s.expanded === "false" && s.openDiff &&
+                            new RegExp(`^\\+${ADDS}\\s*[−-]${DELS}$`).test(s.total ?? ""),
                         s
                     );
-                    // the › opens the rows of every file
+                    // the toggle opens the rows of the rest
                     await ev(`layer.querySelector("[data-chat-turn-files-toggle]")?.click(); return true;`);
-                    const listed = await until(`const l = layer?.querySelector("[data-chat-turn-files-list]"); return !!l && [...l.querySelectorAll("[data-chat-turn-file]")].filter(shown).length === ${EDITS.length};`);
+                    await until(`return layer != null && [...layer.querySelectorAll("[data-chat-turn-file]")].filter(shown).length === ${EDITS.length};`);
                     await polishNap(500);
                     await scrollTo(P.t1);
                     await polishNap(500);
-                    const open = await ev(`
-                        const files = layer.querySelector("[data-chat-turn-files]");
-                        const list = files?.querySelector("[data-chat-turn-files-list]");
-                        const rows = [...(list?.querySelectorAll("[data-chat-turn-file]") ?? [])];
-                        return {
-                            toggle: files?.querySelector("[data-chat-turn-files-toggle]")?.getAttribute("aria-expanded") ?? null,
-                            rows: rows.map((r) => (r.getAttribute("data-chat-turn-file") ?? "").split(/[\\\\/]/).pop()),
-                            named: rows.filter((r) => r.querySelector("[data-chat-turn-file-name]") != null).length,
-                            counts: rows.filter((r) => r.querySelector("[data-chat-turn-files-counts]") != null).length,
-                            seeAll: files?.querySelector("[data-chat-turn-files-all]") != null,
-                            borders: files ? ["Top", "Right", "Bottom", "Left"].map((side) => parseFloat(getComputedStyle(files)["border" + side + "Width"])) : null,
-                        };`);
-                    await h.shot("cdp-shots/chat-calm-work-3-light-file-line.png");
+                    const open = await readCard();
+                    await h.shot("cdp-shots/chat-calm-work-3-file-card-open.png");
                     rec(
-                        `${name}: the › opens the list with four rows, each with a file name and its counts, and the line keeps its zero border`,
-                        listed && open.toggle === "true" && open.rows.length === EDITS.length && EDITS.every((e) => open.rows.includes(e.file)) &&
-                            open.named === EDITS.length && open.counts === EDITS.length && open.borders != null && open.borders.every((b) => b === 0),
+                        `${name}: "more files" opens the rest in the same card: ${EDITS.length} rows in the order edited, each with a name and counts, over Show fewer`,
+                        JSON.stringify(open.rows) === JSON.stringify(names) && open.named === EDITS.length && open.counts === EDITS.length &&
+                            open.toggle === "Show fewer" && open.expanded === "true" && boxed(open),
                         open
                     );
                     // folded again for the steps that follow
                     await ev(`layer.querySelector("[data-chat-turn-files-toggle]")?.click(); return true;`);
-                    await until(`return layer != null && [...layer.querySelectorAll("[data-chat-turn-files-list]")].every((l) => !shown(l));`);
+                    await until(`return layer != null && layer.querySelector("[data-chat-turn-files-rest]") == null;`);
                 });
 
                 await run("4. card splits the fold", async (name) => {
