@@ -2,7 +2,8 @@
 // SetProjectDisplayCommand). Two throwaway projects are registered. A row's Edit opens the form on the project's key as
 // a placeholder; a label and a new group saved there land in projects.json and the row shows the label under the group's
 // heading, its key kept (1). The second project's form offers that group as a chip, and taking it (with a label of its
-// own) files both under one heading, A–Z by label (2), where What's new takes its picture. Choosing the labelled project puts its label on the trigger (3). Esc leaves a form without
+// own) files both under one heading, A–Z by label (2), where What's new takes its picture. Choosing the labelled project puts its label on the trigger (3), and the New agent dialog's chip names it by
+// the label too, not its key (3b). Esc leaves a form without
 // saving (4), and emptying both fields brings the key back and drops the heading for it (5).
 //
 // Registers its own projects and removes them in teardown; nothing runs.
@@ -21,6 +22,39 @@ const LABEL_B = "Portal";
 const WAIT_MS = 8_000;
 
 const q = JSON.stringify;
+
+// the New agent dialog, opened with its own key (Ctrl+N, Cmd+N on a Mac) as a person opens it
+const LAUNCHER = `document.querySelector('[data-launcher]')`;
+const OPEN_NEW_AGENT = `(() => {
+    const mac = /Mac/.test(navigator.platform);
+    document.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'n', code: 'KeyN', shiftKey: false, ctrlKey: !mac, metaKey: mac, bubbles: true,
+    }));
+    return true;
+})()`;
+// sets a field the way React reads typing: through its own prototype's value setter, then an input event
+const setField = (elExpr, value) => `(() => {
+    const el = ${elExpr};
+    if (!el) return false;
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+})()`;
+// a real key, so it reaches the dialog the way a person's does; `text` for a key that types a character
+const key = async (h, name, code, keyCode, text = false) => {
+    for (const type of [text ? "keyDown" : "rawKeyDown", "keyUp"]) {
+        await h.cdp("Input.dispatchKeyEvent", {
+            type,
+            key: name,
+            code,
+            windowsVirtualKeyCode: keyCode,
+            modifiers: 0,
+            ...(text && type === "keyDown" ? { text: name } : {}),
+        });
+    }
+    await new Promise((r) => setTimeout(r, 200));
+};
+const escape = (h) => key(h, "Escape", "Escape", 27);
 
 export default function (kit) {
     const { polishNap, waitForProjectInConfig } = kit;
@@ -205,6 +239,36 @@ export default function (kit) {
                 c.is("switcher closed", await until(async () => !(await list(h)).open), true);
                 await shot("3-trigger");
                 rec(name, c, { trigger });
+            });
+
+            await run("3b. the New agent dialog's chip names the labelled project by its label, not its key", async (name) => {
+                const c = checks();
+                await h.ev(OPEN_NEW_AGENT);
+                c.is("dialog open", await until(() => h.ev(`!!${LAUNCHER}`)), true);
+                await polishNap(400);
+                // the chips keep to the projects in use: the filter brings A up whatever was used lately
+                // "/" on the focused Project column opens its search box, as a person opens it
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-column="project"]')?.focus()`);
+                await key(h, "/", "Slash", 191, true);
+                const box = `${LAUNCHER}?.querySelector('[data-launcher-search="project"] input')`;
+                c.is("filter box open", await until(() => h.ev(`!!${box}`)), true);
+                c.is("key typed", await h.ev(setField(box, A)), true);
+                const chips = () =>
+                    h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-project-row]') ?? [])].map((r) => ({
+                        name: r.getAttribute('data-project-row'),
+                        text: r.textContent,
+                    }))`);
+                await until(async () => (await chips()).some((r) => r.name === A));
+                const rows = await chips();
+                const chip = rows.find((r) => r.name === A) ?? null;
+                c.is("A's chip shows the label", chip?.text?.includes(LABEL) ?? false, chip);
+                c.is("A's chip does not show the key", !(chip?.text ?? "").includes(A), chip);
+                await shot("3b-launcher");
+                for (let i = 0; i < 3 && (await h.ev(`!!${LAUNCHER}`)); i++) {
+                    await escape(h);
+                }
+                c.is("dialog closed", await until(async () => !(await h.ev(`!!${LAUNCHER}`))), true);
+                rec(name, c, rows);
             });
 
             await run("4. Esc leaves the form without saving", async (name) => {

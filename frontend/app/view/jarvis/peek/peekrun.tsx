@@ -6,7 +6,7 @@
 
 import * as WOS from "@/app/store/wos";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
-import { projectLabel } from "@/app/view/agents/projectlabel";
+import { projectShownFor } from "@/app/view/agents/projectlabel";
 import { projectsAtom } from "@/app/view/agents/projectsstore";
 import { RuntimeMark } from "@/app/view/agents/runtimemark";
 import { useRunUsage } from "@/app/view/agents/runtokenstore";
@@ -173,7 +173,7 @@ function RunPeekLive({ run, group, commitCount }: ViewProps) {
         group,
         usage: usage?.rows,
         commitCount,
-        project: projectLabel(run.projectpath, projects),
+        project: projectShownFor(run.projectpath, projects),
         now: Date.now(),
     });
     return <RunPeekView view={view} />;

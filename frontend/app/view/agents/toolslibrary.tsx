@@ -957,7 +957,7 @@ function ToolFormPane({ form, statuses }: { form: ToolForm; statuses: ToolStatus
     const close = () => globalStore.set(toolFormAtom, null);
     const projectPaths = Object.entries(useAtomValue(atoms.fullConfigAtom)?.projects ?? {})
         .filter(([, p]) => !!p?.path)
-        .map(([name, p]) => ({ name, path: p.path! }));
+        .map(([name, p]) => ({ name, path: p.path!, label: p.label || name }));
     // the folder's scripts, read a moment after its path stops changing; a read overtaken by a newer path is dropped
     const [suggest, setSuggest] = useState<{ dir: string; loading: boolean; list: ScriptSuggestion[] }>({
         dir: "",
@@ -1065,7 +1065,7 @@ function ToolFormPane({ form, statuses }: { form: ToolForm; statuses: ToolStatus
                     <datalist id="tool-dir-projects">
                         {projectPaths.map((p) => (
                             <option key={p.name} value={p.path}>
-                                {p.name}
+                                {p.label}
                             </option>
                         ))}
                     </datalist>

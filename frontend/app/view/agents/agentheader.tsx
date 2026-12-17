@@ -139,6 +139,7 @@ import { pairOnScreen } from "./pairopen";
 import { usePairOf } from "./pairstore";
 import { planEditChunks } from "./planreviewmodel";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
+import { useProjectLabel } from "./projectsstore";
 import { railVisibleAtom, terminalFullscreenAtom } from "./railstore";
 import { VerifyChip } from "./railverify";
 import { remoteStatusAtom, toggleHandToPhone } from "./remotestore";
@@ -561,6 +562,7 @@ export function AgentHeader({
     const brainstormAsking = brainstormFile != null && waitsOnUser(brainstormFile) && agent.state === "asking";
     const lineage = useRunLineage(model, agent);
     const project = agentProject(useAtomValue(model.lineageAtom), useAtomValue(model.agentsAtom), agent);
+    const projectShown = useProjectLabel(project);
     const name =
         lineage?.kind === "worker" && lineage.task
             ? `${lineage.task.id} · ${lineage.task.label || lineage.task.id}`
@@ -1082,7 +1084,7 @@ export function AgentHeader({
                 >
                     <Folder size={12} strokeWidth={2} aria-hidden className="flex-none text-ink-faint" />
                     <span ref={projectRef} title={project || undefined} className="min-w-[40px] truncate">
-                        {project || "—"}
+                        {projectShown || "—"}
                     </span>
                     {agent.effortId != null ? (
                         <InitiativeLink model={model} agent={agent} width={width} />

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { channelProjectLabel, projectLabel, registeredProjectFor } from "./projectlabel";
+import {
+    channelProjectLabel,
+    channelProjectShown,
+    projectLabel,
+    projectShownFor,
+    registeredProjectFor,
+} from "./projectlabel";
 
 describe("projectLabel", () => {
     const projects = { "Krypton API": { path: "C:\\Users\\k\\IdeaProjects\\krypton" } };
@@ -118,5 +124,25 @@ describe("channelProjectLabel", () => {
     it("is empty for no channel", () => {
         expect(channelProjectLabel(null, registry({ a: "/repo/a" }))).toBe("");
         expect(channelProjectLabel(undefined, registry({ a: "/repo/a" }))).toBe("");
+    });
+});
+
+describe("the names a view shows", () => {
+    const projects: Record<string, ProjectKeywords> = {
+        My_Software_Engineer_Resume: { path: "/cv/resume", label: "resume" },
+        arcterm: { path: "/src/arcterm" },
+    };
+    it("shows a registered project by its label, else its key, and an unregistered folder by its leaf", () => {
+        expect(projectShownFor("/cv/resume/src", projects)).toBe("resume");
+        expect(projectShownFor("/src/arcterm", projects)).toBe("arcterm");
+        expect(projectShownFor("/tmp/scratch", projects)).toBe("scratch");
+        expect(projectShownFor("", projects)).toBe("");
+    });
+    it("shows a channel's project by its label, while channelProjectLabel keeps the key", () => {
+        const c = ch("c1", "/cv/resume", "old-name");
+        expect(channelProjectShown(c, projects)).toBe("resume");
+        expect(channelProjectLabel(c, projects)).toBe("My_Software_Engineer_Resume");
+        expect(channelProjectShown(ch("c2", "/gone", "old-name"), projects)).toBe("old-name");
+        expect(channelProjectShown(null, projects)).toBe("");
     });
 });

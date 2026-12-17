@@ -107,6 +107,7 @@ import {
 import { CodeBlock } from "./codeblock";
 import { agentChunk } from "./initiativepopovermodel";
 import { sessionIdFromTranscript } from "./launch";
+import { ProjectName } from "./projectnametext";
 import { LaterSaveError, type LaterFrom } from "./savelater";
 
 // ---- the host: what a card reads off its agent ----
@@ -750,7 +751,11 @@ function LiveCard({ host, origin, cardKey, initial, onAdded, onDismiss, onCancel
                     No topic
                 </button>
             ) : null}
-            {agent.project ? <span className="text-muted">· {agent.project}</span> : null}
+            {agent.project ? (
+                <span className="text-muted">
+                    · <ProjectName project={agent.project} />
+                </span>
+            ) : null}
         </>
     );
     const chunkSelect = (

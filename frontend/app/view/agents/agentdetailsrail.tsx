@@ -129,6 +129,7 @@ import { machineServersReadingAtom } from "./machineserversstore";
 import { prettyModel } from "./modellabel";
 import { usePairOf, usePairView, useRelayPairs } from "./pairstore";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
+import { useProjectLabel } from "./projectsstore";
 import { appSurfaceService } from "./railapps";
 import { railAppAtom, railPinsAtom } from "./railappsstore";
 import { artifactsView } from "./railartifacts";
@@ -1221,7 +1222,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     }, [branchUnread, agent.id]);
     const { shown: shownFiles } = capFiles(changes, RailFilesCap);
 
-    const project = agentProject(lineage, agents, agent);
+    // the name the facts and the where line show: the project's label, else its key
+    const project = useProjectLabel(agentProject(lineage, agents, agent));
     // the Changes tab's where line and Commits section: the commits are the files list's own range
     const where = railState && !ended ? railWhere(railState, project) : null;
     const range = railState && !ended ? commitRange(changesRange, railState) : null;

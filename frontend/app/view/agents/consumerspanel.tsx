@@ -71,6 +71,7 @@ import {
 import { consumersOpenAtom, consumersOpenerAtom, consumersReadingAtom, useConsumersPoll } from "./consumersstore";
 import { useFallingAsleep } from "./fallasleepstore";
 import { officeAnimation, officeAnimationAtom } from "./officestore";
+import { ProjectName } from "./projectnametext";
 import { TickBox } from "./tickbox";
 import { usePlanDonuts } from "./usagemeters";
 import { fmt, usd } from "./usagestats";
@@ -285,7 +286,9 @@ function Row({
             >
                 {inRun ? runRowName(row) : row.name}
                 {row.project && !underProject && !inRun ? (
-                    <span className="ml-1.5 text-[11px] text-ink-faint">{row.project}</span>
+                    <span className="ml-1.5 text-[11px] text-ink-faint">
+                        <ProjectName project={row.project} />
+                    </span>
                 ) : null}
             </button>
             <span
@@ -1183,7 +1186,7 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
                                                                 />
                                                             </span>
                                                             <span className="truncate text-[11.5px] font-medium text-secondary">
-                                                                {b.project}
+                                                                <ProjectName project={b.project} />
                                                             </span>
                                                         </div>
                                                     ) : null}
