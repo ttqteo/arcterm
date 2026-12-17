@@ -258,7 +258,6 @@ const PEEK_BIT = MOD_BIT;
 const PEEK_KEY = ON_MAC
     ? { key: "Meta", code: "MetaLeft", windowsVirtualKeyCode: 91 }
     : { key: "Control", code: "ControlLeft", windowsVirtualKeyCode: 17 };
-const PEEK_GLYPH = `Space · ${ON_MAC ? "⌘-click" : "Ctrl+click"}`;
 // key labels as keysym.ts draws them: Mac glyphs on a Mac, words on Windows (DESIGN.md "Shortcut labels")
 const ENTER_LABEL = ON_MAC ? "⏎" : "Enter";
 const MOD_ENTER_LABEL = ON_MAC ? "⌘⏎" : "Ctrl+Enter";
@@ -271,7 +270,8 @@ import { CHRISTMAS_ASKER, SCENARIOS as COCKPIT_FIXTURES } from "../cockpit-fixtu
 const skipStep = (step, detail) => ({ step, skip: true, detail });
 
 // Clicks the agent header's Float button (data-agent-header-float). False when the header has none (a plain terminal's pane
-// head), where Shift+F from the nav floats it instead.
+// head, or an agent's header with the button off, which is its default: Settings → Appearance → Agent header, otherwise the
+// ⋯ menu's View), where Shift+F from the nav floats it instead.
 async function clickHeaderFloat(h) {
     return h.ev(`(() => {
         const b = document.querySelector("[data-agent-header-float]");
@@ -279,6 +279,21 @@ async function clickHeaderFloat(h) {
         b.click();
         return true;
     })()`);
+}
+
+// A window below 1536 CSS px (widewindow.ts), where the status figures stand in the app bar (each provider's 5h figure, and one
+// warning chip for the rest) and there is no footer. From 1536 the footer draws free RAM, CPU, every plan window and the Jobs chip
+// and the bar draws none of them, which app-bar-narrow reads; a scenario that judges the bar's own figures or the warning chip
+// (worker-capacity, consumers-popover, jobqueue-chip) runs in this one. The override is in window px and the page has its own
+// zoom, so it is measured first. The harness puts its pinned viewport back after the scenario.
+async function belowFooterWidth(h, css = 1400) {
+    const pin = { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false };
+    await h.cdp("Emulation.setDeviceMetricsOverride", pin);
+    await h.ev("new Promise((r) => setTimeout(r, 300))");
+    const inner = await h.ev("window.innerWidth");
+    const zoom = inner > 0 ? pin.width / inner : 1;
+    await h.cdp("Emulation.setDeviceMetricsOverride", { ...pin, width: Math.ceil(css * zoom) });
+    await h.ev("new Promise((r) => setTimeout(r, 400))");
 }
 
 const workerOf = (phase) => phase && phase.workerorefs && phase.workerorefs[0];
@@ -20921,15 +20936,16 @@ const drmLoaded = (h) =>
     docReviewWait(h, `${DRM_PANE}?.querySelector("[data-p], [data-doc-review-gone]")`, 8000);
 
 const DRM_HEADER_GROUP = `document.querySelector('[data-agent-header] [role="group"]')`;
+// the view switch is icons only (viewswitch.tsx): an option's name is its aria-label, its words are not drawn
 const drmHeaderOptions = (h) =>
     h.ev(`[...(${DRM_HEADER_GROUP}?.querySelectorAll("button") ?? [])].map((b) => ({
-        text: (b.textContent || "").trim(),
+        text: (b.getAttribute("aria-label") || b.textContent || "").trim(),
         pressed: b.getAttribute("aria-pressed") === "true",
         dot: !!b.querySelector('[aria-label="waiting on you"]'),
     }))`);
 const drmClickOption = (h, label) =>
     h.ev(`(() => {
-        const b = [...(${DRM_HEADER_GROUP}?.querySelectorAll("button") ?? [])].find((x) => (x.textContent || "").trim() === ${JSON.stringify(label)});
+        const b = [...(${DRM_HEADER_GROUP}?.querySelectorAll("button") ?? [])].find((x) => (x.getAttribute("aria-label") || x.textContent || "").trim() === ${JSON.stringify(label)});
         if (!b) return false;
         b.click();
         return true;
@@ -21563,7 +21579,8 @@ const docReviewMode = {
         await drmClickOption(h, "Review");
         await nap(300);
         const back13 = await h.ev(`({ canvas: !!document.querySelector("[data-canvas-pane]"), review: !!${DRM_PANE} })`);
-        const amber13 = await h.ev(`[...document.querySelectorAll("[data-agent-header] button")].some((b) => b.textContent.trim() === "Doc review")`);
+        // the amber button is the header's review item (agentheader.tsx), named by its aria-label when its words give way
+        const amber13 = await h.ev(`[...document.querySelectorAll('[data-agent-header] [data-header-item="review"]')].some((b) => (b.getAttribute("aria-label") || b.textContent).trim() === "Doc review")`);
         rec(
             "13b. with a canvas the header has one Chat | Terminal | Canvas | Review group; Canvas puts the review back and Review the canvas; no amber review button",
             reveal13 == null &&
@@ -21675,7 +21692,7 @@ const docReviewMode = {
         await docReviewWait(h, `!${DRM_PANE}`, 5000);
         const cleared15 = await h.ev(`({
             pane: !!${DRM_PANE},
-            review: [...document.querySelectorAll("[data-agent-header] button")].some((b) => (b.textContent || "").trim() === "Review"),
+            review: !!document.querySelector('[data-agent-header] [data-view-option="review"]'),
             host: !(${HOST}?.classList.contains("hidden") ?? true),
         })`);
         await shot("15b-ask-cleared");
@@ -21696,7 +21713,7 @@ const docReviewMode = {
         await h.ev(`window.__reloadDevMockRoster?.()`);
         // back in the terminal its xterm has focus, so the new ask doesn't pull the user into it; the header's
         // Review option opens it
-        await docReviewWait(h, `[...(${DRM_HEADER_GROUP}?.querySelectorAll("button") ?? [])].some((b) => b.textContent.trim() === "Review")`, 5000);
+        await docReviewWait(h, `!!${DRM_HEADER_GROUP}?.querySelector('[data-view-option="review"]')`, 5000);
         await drmClickOption(h, "Review");
         await docReviewWait(h, `${DRM_PANE}?.querySelector("[data-p]")`, 8000);
         const round16 = await h.ev(`(() => {
@@ -34175,10 +34192,11 @@ const pressCanvasKey = async (h, { key, code, keyCode }) => {
     await polishNap(500);
 };
 
+// the switch is icons only (viewswitch.tsx): an option is found by its view, `data-view-option` ("Canvas" → canvas), which every
+// option carries; its name is its aria-label
 const clickCanvasSwap = (h, label) =>
     h.ev(`(() => {
-        const b = [...(${CANVAS_SWAP}?.querySelectorAll("button") ?? [])]
-            .find((x) => (x.textContent || "").trim() === ${JSON.stringify(label)});
+        const b = ${CANVAS_SWAP}?.querySelector('[data-view-option="${String(label).toLowerCase()}"]');
         if (!b) return false;
         b.click();
         return true;
@@ -34264,7 +34282,7 @@ const canvasSwap = {
         const paneUp = await polishWaitFor(h, `!!${CANVAS_PANE}`, 3000);
         const swap = await h.ev(`(() => {
             const g = ${CANVAS_SWAP};
-            return g ? [...g.querySelectorAll("button")].map((b) => (b.textContent || "").trim()) : null;
+            return g ? [...g.querySelectorAll("button")].map((b) => (b.getAttribute("aria-label") || b.textContent || "").trim()) : null;
         })()`);
         const treeKept = await h.ev(`!!document.querySelector("[data-agent-tree]")`);
         rec("1b. the header's Canvas button shows the canvas pane in the terminal's place", paneUp, `pane=${paneUp}`);
@@ -45705,10 +45723,11 @@ const CAPACITY_LOW_CHIP = "0.4 GB free";
 const CAPACITY_HOT_CPU = { ...CAPACITY_FULL, cpupct: 95.2 };
 const CAPACITY_MOCK_KEY = "__arcCapacityMock";
 
-// The app bar is the same at every width now (the Jobs and RAM chips left it, and the 5h meter is always there), so a
-// scenario no longer needs a wide window to see a chip. This stays for a scenario that wants the window at a known 1600
-// CSS px, whatever the app's 1.1 zoom (chrome.ts DefaultZoom makes verify.mjs's 1600px window about 1454 CSS px);
-// verify.mjs puts its own viewport back after each scenario.
+// The app bar keeps the 5h meter at every width and its warning chip below 1536 CSS px; the Jobs and RAM figures left it for
+// the footer (from 1536, widewindow.ts), so a scenario that judges the bar's own figures runs below that (belowFooterWidth),
+// and none needs a wide window to see a chip. This stays for a scenario that wants the window at a known 1600 CSS px,
+// whatever the app's 1.1 zoom (chrome.ts DefaultZoom makes verify.mjs's 1600px window about 1454 CSS px); verify.mjs puts its
+// own viewport back after each scenario.
 const APP_BAR_CHIPS_WIDTH = 1600;
 async function widenForAppBarChips(h) {
     const base = { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false };
@@ -45755,14 +45774,16 @@ const removeCapacityMock = (h) =>
     })()`);
 
 // Worker capacity on the app bar: wavesrv answers GetWorkerCapacityCommand, and the bar draws the free RAM only as its
-// warning chip (`ram`, compactalert.ts), on low free RAM and not on +0: it draws no RAM chip at rest (that one is on Float's
-// ledge, which float-ledge-tabs reads). Step 4 mocks +0 with 1 GB free and sees no chip, step 5 mocks 0.4 GB free and sees
+// warning chip (`ram`, compactalert.ts, a window below 1536px), on low free RAM and not on +0: it draws no RAM chip at rest
+// (that one is on Float's ledge, which float-ledge-tabs reads, and in a wide window's footer, which app-bar-narrow reads). Step 4 mocks +0 with 1 GB free and sees no chip, step 5 mocks 0.4 GB free and sees
 // `0.4 GB free` in the warning tone, step 6 mocks a hot CPU alone and sees none. The Consumers panel carries the free RAM
 // the chip's tooltip carried, which the palette's Usage & RAM row opens.
 const workerCapacity = {
     name: "worker-capacity",
     surface: "cockpit",
-    async arrange() {
+    async arrange(h) {
+        // the warning chip is the narrow window's: from 1536px the footer draws the figures and no chip (belowFooterWidth)
+        await belowFooterWidth(h);
         return {};
     },
     async assert(h) {
@@ -45777,11 +45798,16 @@ const workerCapacity = {
             JSON.stringify(cap)
         );
 
-        // the RAM chip on the bar is gone: nothing of it draws at rest, whatever the machine reads
+        // the RAM chip on the bar is gone: nothing of it draws at rest, whatever the machine reads. In the narrow window this runs
+        // in the page draws none at all; a wide window's footer draws the one (app-bar-narrow reads it there)
         const bar2 = await h.ev(
-            `(() => ({ inBar: !!document.querySelector("[data-app-bar] [data-worker-capacity]"), any: document.querySelectorAll("[data-worker-capacity]").length }))()`
+            `(() => ({ inBar: !!document.querySelector("[data-app-bar] [data-worker-capacity]"), any: document.querySelectorAll("[data-worker-capacity]").length, wide: window.innerWidth >= 1536 }))()`
         );
-        rec("2. the app bar draws no RAM chip at rest", !bar2.inBar && bar2.any === 0, JSON.stringify(bar2));
+        rec(
+            "2. the app bar draws no RAM chip at rest (and, below 1536px, nothing of it anywhere)",
+            !bar2.inBar && (bar2.wide ? bar2.any === 1 : bar2.any === 0),
+            JSON.stringify(bar2)
+        );
 
         // the Consumers panel opens by the palette's Usage & RAM row and carries the machine's free RAM. Its header is
         // CompactHeader where the Resource Manager is supported (Windows: "N GB free", the total only in its title) and
@@ -46026,6 +46052,9 @@ const consumersPopover = {
     async arrange(h) {
         const ctx = { prevRate: await h.ev(`localStorage.getItem(${JSON.stringify(CONSUMERS_RATE_KEY)})`) };
         try {
+            // the panel opens from the bar's usage button and is measured against the bar's bottom: a window below 1536px, where
+            // the bar has it (from there it is the footer's, and the panel opens upward from it: app-bar-narrow reads that)
+            await belowFooterWidth(h);
             // a real terminal tab in the page's workspace stands in for a live agent (step 18 stops it). It is on ctx
             // as soon as it exists, so teardown closes it whatever fails after
             const bootTab = String(await h.ev("window.TabRpcClient.routeId")).replace(/^tab:/, "");
@@ -47990,7 +48019,7 @@ const acHeader = (h) =>
         const viewOf = ${AC_VIEW_OF};
         const g = ${acHeaderGroup};
         return g
-            ? { label: g.getAttribute("aria-label"), buttons: [...g.querySelectorAll("button")].map((b) => ({ view: viewOf(b), text: b.textContent.trim(), pressed: b.getAttribute("aria-pressed") === "true" })) }
+            ? { label: g.getAttribute("aria-label"), buttons: [...g.querySelectorAll("button")].map((b) => ({ view: viewOf(b), text: (b.getAttribute("aria-label") || b.textContent).trim(), pressed: b.getAttribute("aria-pressed") === "true" })) }
             : null;
     })()`);
 // presses a view option of the header ("chat" or "terminal"), by its view and not by its words
@@ -48472,7 +48501,7 @@ const agentChat = {
             const codex = await h.ev(`(() => ({
                 layer: !!${acLayer(C)},
                 xterm: !!${acCell(C)}?.querySelector(".xterm"),
-                chatButton: [...document.querySelectorAll("[data-agent-header] button")].some((b) => b.textContent.trim() === "Chat"),
+                chatButton: !!document.querySelector('[data-agent-header] [data-view-option="chat"]'),
                 mode: window.__arcChatMode.get(${JSON.stringify(C)}),
             }))()`);
             await h.shot("cdp-shots/agent-chat-1-codex.png");
@@ -48828,7 +48857,7 @@ const agentChat = {
             // the cell with the grid bar, and the one whose header is its bar
             const X = split.switches[0]?.[0] ?? B;
             const Y = X === A ? B : A;
-            await h.ev(`[...document.querySelectorAll('[data-agent-chat-switch="${X}"] button')].find((b) => b.textContent.trim() === "Terminal")?.click()`);
+            await h.ev(`document.querySelector('[data-agent-chat-switch="${X}"] [data-view-option="terminal"]')?.click()`);
             await polishWaitFor(h, `!${acLayer(X)}`, 3000);
             const flipped = await h.ev(`(() => ({
                 x: document.querySelector('[data-agent-chat-switch="${X}"]')?.getAttribute("data-chat-mode"),
@@ -48836,7 +48865,7 @@ const agentChat = {
                 layerY: !!${acLayer(Y)},
             }))()`);
             await h.shot("cdp-shots/agent-chat-8-split.png");
-            await h.ev(`[...document.querySelectorAll('[data-agent-chat-switch="${X}"] button')].find((b) => b.textContent.trim() === "Chat")?.click()`);
+            await h.ev(`document.querySelector('[data-agent-chat-switch="${X}"] [data-view-option="chat"]')?.click()`);
             await polishWaitFor(h, `!!${acLayer(X)}`, 3000);
             await AC.agentPage(h, `const G = await mod("app/view/agents/gridstore.ts"); G.endSplit(agentsModel()); return true;`);
             await showAgent(A);
@@ -49121,7 +49150,7 @@ const agentChat = {
                     onePane: cover?.getAttribute("data-agent-chat") === ${JSON.stringify(F)},
                     view: [...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].map((b) => ({
                         view: ${AC_VIEW_OF}(b),
-                        text: b.textContent.trim(),
+                        text: (b.getAttribute("aria-label") || b.textContent).trim(),
                         pressed: b.getAttribute("aria-pressed") === "true",
                         disabled: b.disabled,
                         asleepMark: b.hasAttribute("data-chat-view-asleep"),
@@ -49150,7 +49179,7 @@ const agentChat = {
             // brainstorm (it was disabled once, which left a sleeping agent shown on its brainstorm with no way back to the
             // chat). The step gives F a canvas (nothing detaches one but a click; it is taken off at the end): Alt+C walks
             // Chat → Canvas → Chat, and a click on Chat from the Canvas goes back too; neither changes the stored chat mode
-            const AC_VIEW_NOW = `[...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].map((b) => b.textContent.trim() + (b.getAttribute("aria-pressed") === "true" ? "*" : "") + (b.disabled ? "!" : "")).join("|")`;
+            const AC_VIEW_NOW = `[...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].map((b) => (b.getAttribute("aria-label") || b.textContent).trim() + (b.getAttribute("aria-pressed") === "true" ? "*" : "") + (b.disabled ? "!" : "")).join("|")`;
             await AC.agentPage(
                 h,
                 `const C = await mod("app/view/agents/canvasstore.ts");
@@ -49170,7 +49199,7 @@ const agentChat = {
                 `const V = await mod("app/view/agents/agentview.ts"); V.setAgentView(${JSON.stringify(F)}, "canvas", Date.now()); return true;`
             );
             await polishWaitFor(h, `(${AC_VIEW_NOW}) === "Chat|Terminal!|Canvas*"`, 4000);
-            await h.ev(`[...(${acHeaderGroup}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === "Chat")?.click()`);
+            await h.ev(`${acHeaderGroup}?.querySelector('[data-view-option="chat"]')?.click()`);
             await polishWaitFor(h, `(${AC_VIEW_NOW}) === "Chat*|Terminal!|Canvas"`, 4000);
             const afterClick14a = await h.ev(AC_VIEW_NOW);
             const mode14a = await h.ev(`window.__arcChatMode.get(${JSON.stringify(F)})`);
@@ -49224,7 +49253,7 @@ const agentChat = {
                         bar: s ? "cell-bar" : "header",
                         mode: g.getAttribute("data-chat-mode"),
                         asleepMark: g.hasAttribute("data-chat-view-asleep") || bs.some((b) => b.hasAttribute("data-chat-view-asleep")),
-                        texts: bs.map((b) => b.textContent.trim()),
+                        texts: bs.map((b) => (b.getAttribute("aria-label") || b.textContent).trim()),
                         pressed: bs.map((b) => b.getAttribute("aria-pressed") === "true"),
                         disabled: bs.map((b) => b.disabled),
                         opacity: Number(getComputedStyle(g).opacity),
@@ -64289,6 +64318,9 @@ const jobqueueChip = {
     async arrange(h) {
         const ctx = { cwd: mkdtempSync(join(tmpdir(), "verify-jobqueue-")) };
         try {
+            // the bar's warning chip is the narrow window's: from 1536px the Jobs chip is the footer's and shows its warning in its
+            // own tone (belowFooterWidth)
+            await belowFooterWidth(h);
             const settingsBefore = (await h.rpc("getfullconfig", null))?.settings ?? {};
             ctx.slotsBefore = settingsBefore["jobs:slots"] ?? null;
             ctx.modeBefore = settingsBefore["jobs:mode"] ?? null;
@@ -75793,13 +75825,17 @@ const LINK_C1 = "First link chunk";
 const LINK_C2 = "Second link chunk";
 const tabEffort = async (h, tabId) =>
     (await waveService(h, "object", "GetObject", [`tab:${tabId}`]))?.meta?.["session:effort"] ?? null;
-// these agents report as Claude, so their cell opens in Chat; an agent with no initiative shows "/ + initiative" after its
-// project, with no keycap (its title says i), and no ◇ link
+// these agents report as Claude, so their cell opens in Chat. The header has no initiative chip any more (agentheader.tsx,
+// docs/superpowers/specs/2026-12-17-agent-header-compact-design.md section 4): an agent that can be linked has its ⋯ button as
+// the link's anchor, carrying its agent's id in `data-initiative-link`, and the ⋯ menu holds the row: "Link to an initiative…"
+// (key i) with no initiative, the initiative's own row (its title and progress) once there is one
 const LINK_BTN = `document.querySelector("[data-agent-header] [data-initiative-link]")`;
+const LINK_MORE = `document.querySelector("[data-agent-header] [data-agent-header-more]")`;
 const LINK_PICKER = `document.querySelector("[data-initiative-picker]")`;
-// once linked: the header's ◇ chip (and the title inside it) and the Initiative tab's pane of an agent
-const LINK_CHIP = `document.querySelector("[data-agent-header] [data-initiative-link-open]")`;
-const LINK_CHIP_TITLE = `document.querySelector("[data-agent-header] [data-initiative-link-open] [data-initiative-link-title]")`;
+// the open ⋯ menu's rows (a row's kind is its action's, the submenus' their id), and one row of them by kind
+const LINK_ROWS = `[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((r) => ({ kind: r.getAttribute("data-header-menu"), label: r.getAttribute("data-menu-item"), text: (r.innerText || "").replace(/\\s+/g, " ").trim() }))`;
+const LINK_ROW = (kind) => `document.querySelector('[data-context-menu] [data-header-menu="${kind}"]')`;
+// the Initiative tab's pane of an agent
 const LINK_PANE = (id) => `document.querySelector('aside[aria-label="Agent details"] [data-rail-initiative="${id}"]')`;
 
 const initiativeLink = {
@@ -75830,21 +75866,36 @@ const initiativeLink = {
         try {
             // --- 1. an agent with no initiative offers to link one --------------------------------------------------------------
             const offered = await polishWaitFor(h, `!!${LINK_BTN}`, INIT_WAIT_MS);
-            const chip = await h.ev(`(() => {
+            const anchor = await h.ev(`(() => {
                 const el = ${LINK_BTN};
-                return el ? { text: el.textContent.replace(/\\s+/g, " ").trim(), keycap: !!el.querySelector("kbd") || [...el.querySelectorAll("span")].some((s) => /^i$/i.test(s.textContent.trim())), title: el.title } : null;
+                return el ? { more: el.hasAttribute("data-agent-header-more"), id: el.getAttribute("data-initiative-link"), name: el.getAttribute("aria-label") } : null;
             })()`);
-            const noMenuRow = await h.ev(`!document.querySelector("[data-agent-header] [data-initiative-link-menu]")`);
-            const noLink = await h.ev(`!document.querySelector("[data-agent-header] [data-initiative-link-open]") && !document.querySelector("[data-rail-initiative]") && !document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="initiative"]')`);
+            await initClick(h, LINK_BTN);
+            const menuUp = await polishWaitFor(h, `!!${LINK_ROW("link")}`, 4000);
+            const rows1 = menuUp ? await h.ev(LINK_ROWS) : [];
+            const linkRow = rows1.find((r) => r.kind === "link");
+            const noInitiative = await h.ev(`!document.querySelector("[data-agent-header] [data-initiative-link-open]") && !document.querySelector("[data-rail-initiative]") && !document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="initiative"]')`);
             rec(
-                '1. in Chat the header of an agent with no initiative shows "+ initiative" after its project (no keycap, its title naming i), no "…" menu row for it, no ◇ link and no Initiative tab on the rail',
-                offered === true && chip?.text === "initiative" && chip.keycap === false && /\(i\)/.test(chip.title ?? "") && noMenuRow === true && noLink === true,
-                { offered, chip, noMenuRow, noLink }
+                '1. in Chat an agent with no initiative has no chip in its header: its ⋯ button carries the agent\'s id as the link\'s anchor, and the menu it opens has "Link to an initiative…" with its key i and no initiative row; no ◇ link and no Initiative tab on the rail',
+                offered === true &&
+                    anchor?.more === true &&
+                    anchor.id === ctx.agentA.tabId &&
+                    menuUp === true &&
+                    linkRow?.label === "Link to an initiative…" &&
+                    linkRow.text.length > linkRow.label.length &&
+                    !rows1.some((r) => r.kind === "initiative") &&
+                    noInitiative === true,
+                { offered, anchor, menuUp, rows1, noInitiative }
             );
 
-            // --- 2. the chip opens the picker, listing the initiative ----------------------------------------------------------------
-            await initClick(h, LINK_BTN);
+            // --- 2. the menu's row opens the picker under the ⋯ button, listing the initiative ----------------------------------------
+            await initClick(h, LINK_ROW("link"));
             const pickerUp = await polishWaitFor(h, `!!${LINK_PICKER}`, 4000);
+            const hangs = await h.ev(`(() => {
+                const p = ${LINK_PICKER}?.getBoundingClientRect();
+                const m = ${LINK_MORE}?.getBoundingClientRect();
+                return p && m ? { top: Math.round(p.top), moreBottom: Math.round(m.bottom), left: Math.round(p.left), moreRight: Math.round(m.right) } : null;
+            })()`);
             const row = `document.querySelector('[data-initiative-picker] [data-picker-row="effort:${ctx.oid}"]')`;
             // an initiative of another project sits behind "others"; this one is the agent's own project's
             const listed = await polishWaitFor(h, `!!${row}`, INIT_WAIT_MS);
@@ -75856,55 +75907,67 @@ const initiativeLink = {
             await polishNap(400);
             await h.shot("cdp-shots/initiative-link-2-picker.png");
             rec(
-                "2. the chip opens the picker, which lists the initiative and offers a new one",
-                pickerUp === true && listed === true && picker?.filter === true && picker.newRow === true,
-                { pickerUp, listed, picker }
+                "2. the menu's row opens the picker under the ⋯ button, which lists the initiative and offers a new one",
+                pickerUp === true &&
+                    listed === true &&
+                    picker?.filter === true &&
+                    picker.newRow === true &&
+                    hangs != null &&
+                    hangs.top >= hangs.moreBottom - 2 &&
+                    hangs.left <= hangs.moreRight,
+                { pickerUp, listed, picker, hangs }
             );
 
-            // --- 3. picking it sets the tab's session:effort and the header's ◇ chip takes the link's place ------------------------------
+            // --- 3. picking it sets the tab's session:effort; the ⋯ button stops being a link anchor and its menu names the initiative ------
             await initClick(h, row);
             const set = await initUntil(async () => (await tabEffort(h, ctx.agentA.tabId)) === `effort:${ctx.oid}`, 8000);
-            const linked = await polishWaitFor(h, `${LINK_CHIP_TITLE}?.textContent === ${JSON.stringify(LINK_TITLE)}`, INIT_WAIT_MS);
-            const gone = await polishWaitFor(h, `!${LINK_PICKER} && !${LINK_BTN}`, 3000);
+            const gone = await polishWaitFor(h, `!${LINK_PICKER} && !${LINK_BTN}`, INIT_WAIT_MS);
             // it also puts the agent on the initiative's first pending chunk, so that chunk reads as its work
             const attached = await initUntil(
                 async () => ((await initChunk(h, ctx.oid, LINK_C1))?.workrefs ?? []).some((w) => w.oref === `agent:${ctx.agentA.tabId}`),
                 5000
             );
-            // the chip reads "<title> · done/total", and the rail has the Initiative tab now and shows it: an agent whose rail
-            // tab the person has not set opens on its initiative (contextPanel, 22600bbcf), and this agent's was never set
-            const chip3 = await h.ev(`(() => {
-                const el = document.querySelector("[data-agent-header] [data-initiative-link-open]");
+            // the ⋯ menu's initiative row reads "<title>" with its done/total, once the initiative has loaded; until then "Initiative"
+            // (the menu is built as it opens, so it is reopened until the title is there)
+            let rows3 = [];
+            for (let n = 0; n < 8; n++) {
+                await initClick(h, LINK_MORE);
+                await polishWaitFor(h, `!!document.querySelector("[data-context-menu] [data-menu-item]")`, 3000);
+                rows3 = await h.ev(LINK_ROWS);
+                await initPress(h, "Escape");
+                await polishWaitFor(h, `!document.querySelector("[data-context-menu]")`, 3000);
+                if (rows3.find((r) => r.kind === "initiative")?.label === LINK_TITLE) break;
+                await polishNap(500);
+            }
+            const iniRow = rows3.find((r) => r.kind === "initiative");
+            // the rail has the Initiative tab now and shows it: an agent whose rail tab the person has not set opens on its
+            // initiative (contextPanel, 22600bbcf), and this agent's was never set
+            const tab3 = await h.ev(`(() => {
                 const tab = document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="initiative"]');
-                return { chip: (el?.textContent ?? "").replace(/\\s+/g, " ").trim(), tab: !!tab, selected: tab?.getAttribute("aria-selected") ?? null };
+                return { tab: !!tab, selected: tab?.getAttribute("aria-selected") ?? null };
             })()`);
             rec(
-                "3. picking the initiative sets the tab's session:effort, the header's ◇ chip (its title and done/total) takes the link chip's place, the rail gets an Initiative tab and opens on it (the person had set no tab), and the agent is attached to its first pending chunk",
-                // the title and the count are two spans a flex gap apart: no space between them in the text
-                set === true && linked === true && gone === true && attached === true && chip3.chip.replace(/\s*·\s*/, " · ") === `${LINK_TITLE} · 0/2` && chip3.tab === true && chip3.selected === "true",
-                { set, linked, gone, attached, chip3 }
+                "3. picking the initiative sets the tab's session:effort, the ⋯ button stops being a link anchor and its menu has the initiative's row (its title, 0/2) in place of the link row, the rail gets an Initiative tab and opens on it (the person had set no tab), and the agent is attached to its first pending chunk",
+                set === true &&
+                    gone === true &&
+                    attached === true &&
+                    iniRow?.label === LINK_TITLE &&
+                    /0\/2$/.test(iniRow.text) &&
+                    !rows3.some((r) => r.kind === "link") &&
+                    tab3.tab === true &&
+                    tab3.selected === "true",
+                { set, gone, attached, rows3, tab3 }
             );
 
-            // --- 3b. the peek gesture on the chip peeks the initiative and leaves the rail's tab alone -----------------------------------
-            // The link opened the Initiative tab by itself (step 3), so there is nothing a peek could fail to select: a click on
-            // Overview is the person's own pick (it ends the automatic one), and the peek must leave the rail on it.
+            // --- 3b. the peek click on the chip is gone with the chip: a menu row has none --------------------------------------------------
+            // What it left behind is the setup of 3c: the link opened the Initiative tab by itself (step 3), and Alt+I from a shown
+            // Initiative tab steps back, so the rail is put on Overview first, as the person's own pick.
             await initClick(h, `document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="overview"]')`);
-            const onOverview = await polishWaitFor(
+            await polishWaitFor(
                 h,
                 `document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="initiative"]')?.getAttribute("aria-selected") === "false"`,
                 3000
             );
-            await initClick(h, LINK_CHIP, { mods: PEEK_BIT });
-            const peeked = await polishWaitFor(h, `!!document.querySelector('[data-pet-peek-item="effort"]')`, INIT_WAIT_MS);
-            const peekText = await h.ev(`document.querySelector('[data-pet-peek-item="effort"]')?.innerText.includes(${JSON.stringify(LINK_TITLE)}) ?? false`);
-            const tabAfterPeek = await h.ev(`document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="initiative"]')?.getAttribute("aria-selected") ?? null`);
-            rec(
-                `3b. ${PEEK_GLYPH.split(" · ")[1]} on the header's ◇ chip peeks the initiative in Sprout's popup and does not select the Initiative tab (the rail having been put on Overview first)`,
-                onOverview === true && peeked === true && peekText === true && tabAfterPeek === "false",
-                { onOverview, peeked, peekText, tabAfterPeek }
-            );
-            await h.ev(`document.querySelector('[data-pet-peek] button[aria-label="Close Jarvis panel"]')?.click()`);
-            await polishWaitFor(h, `!document.querySelector("[data-pet-peek]")`, 3000);
 
             // --- 3c. Alt+I opens the Initiative tab, with the initiative and the chunk the agent is on -----------------------------------
             // (the agent is in Chat, where the bare `i` types into the message box; the rail is on Overview from step 3b)
@@ -75946,7 +76009,7 @@ const initiativeLink = {
             // --- 4. the second agent: Alt+I opens the picker, and a new initiative is made from the session ---------------------------
             await initFocusAgent(h, ctx.agentB);
             const offeredB = await polishWaitFor(h, `!!${LINK_BTN}`, INIT_WAIT_MS);
-            const nameB = await h.ev(`document.querySelector("[data-agent-header] .font-semibold")?.textContent.trim() ?? ""`);
+            const nameB = await h.ev(`document.querySelector("[data-agent-header] [data-header-name]")?.textContent.trim() ?? ""`);
             await h.ev(`document.activeElement?.blur?.(); document.querySelector("[data-cockpit-surface-wrap]")?.focus()`);
             await initPressAlt(h, "i");
             const pickerB = await polishWaitFor(h, `!!document.querySelector("[data-initiative-picker] [data-picker-new]")`, 4000);
@@ -75962,13 +76025,21 @@ const initiativeLink = {
             // tracked now, so teardown deletes the idea it made
             if (newOref != null) ctx.oids.push(newOref.replace(/^effort:/, ""));
             const idea = newOref != null ? await initEffort(h, newOref.replace(/^effort:/, "")) : null;
-            // the chip reads "initiative" for an idea made from the session (its title is the session's own name, headermodel.ts's
-            // initiativeTitle); with no chunk it has no count
-            const linkedB = await polishWaitFor(h, `${LINK_CHIP_TITLE}?.textContent === "initiative"`, INIT_WAIT_MS);
-            const chipB = await h.ev(`(() => {
-                const el = ${LINK_CHIP};
-                return { chip: (el?.textContent ?? "").replace(/\\s+/g, " ").trim(), progress: !!el?.querySelector("[data-initiative-link-progress]") };
-            })()`);
+            // the ⋯ menu's initiative row names an idea made from the session by the session's own name (its title; "Initiative" until
+            // it has loaded), and with no chunk it has no count: the menu is built as it opens, so it is reopened until the name is there
+            let rowsB = [];
+            for (let n = 0; n < 8; n++) {
+                await initClick(h, LINK_MORE);
+                await polishWaitFor(h, `!!document.querySelector("[data-context-menu] [data-menu-item]")`, 3000);
+                rowsB = await h.ev(LINK_ROWS);
+                await initPress(h, "Escape");
+                await polishWaitFor(h, `!document.querySelector("[data-context-menu]")`, 3000);
+                if (rowsB.find((r) => r.kind === "initiative")?.label === nameB) break;
+                await polishNap(500);
+            }
+            const rowB = rowsB.find((r) => r.kind === "initiative");
+            const linkedB = rowB != null && rowB.label === nameB;
+            const chipB = { label: rowB?.label ?? null, count: rowB != null && rowB.text !== rowB.label };
             // Alt+I on it opens the tab, which shows the idea with no chunk to pick. The link opened the tab by itself (the person
             // had set none on this agent: contextPanel, 22600bbcf), and from a shown Initiative tab the key steps back, so the
             // rail is put on Overview first, as the person's own pick.
@@ -75978,9 +76049,9 @@ const initiativeLink = {
             await initPressAlt(h, "i");
             const tabB = await polishWaitFor(h, `!!${LINK_PANE(ctx.agentB.tabId)}`, 4000);
             rec(
-                '4. on the second agent Alt+I opens the picker; "+ New initiative from this session" makes an idea titled with the agent\'s name, sets session:effort to it, the header\'s ◇ chip reads "initiative" (no count: it has no chunk), and Alt+I (from Overview) then opens its Initiative tab',
+                '4. on the second agent Alt+I opens the picker; "+ New initiative from this session" makes an idea titled with the agent\'s name, sets session:effort to it, the ⋯ menu\'s initiative row is named by the agent (no count: it has no chunk), and Alt+I (from Overview) then opens its Initiative tab',
                 offeredB === true && pickerB === true && nameB !== "" && idea?.title === nameB && (idea.chunks ?? []).length === 0 && linkedB === true &&
-                    chipB.chip === "initiative" && chipB.progress === false && tabB === true,
+                    chipB.count === false && tabB === true,
                 { offeredB, pickerB, nameB, newOref, title: idea?.title, chunks: (idea?.chunks ?? []).length, linkedB, chipB, tabB }
             );
         } catch (e) {

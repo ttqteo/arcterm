@@ -397,7 +397,9 @@ const PENDING_KEY = "chat.initiative.pending";
 const ASIDE = `document.querySelector('aside[aria-label="Agent details"]')`;
 const SELECTED = `${ASIDE}?.querySelector('[role="tab"][aria-selected="true"]')?.dataset.railTab ?? null`;
 const IN = (id) => `${ASIDE}?.querySelector('[data-rail-initiative="${id}"]')`;
-const LINK_CHIP = `document.querySelector("[data-agent-header] [data-initiative-link-open]")`;
+// the header has no initiative chip any more: the linked initiative is the ⋯ menu's own row, named by its title
+const MORE_BTN = `document.querySelector("[data-agent-header] [data-agent-header-more]")`;
+const MENU_INITIATIVE = `document.querySelector('[data-context-menu] [data-header-menu="initiative"]')?.getAttribute("data-menu-item") ?? null`;
 const FLAT = `((el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim())`;
 
 const chunkPriorityRail = (kit) => {
@@ -477,8 +479,18 @@ const chunkPriorityRail = (kit) => {
                 await AC.focusAgent(h, A);
                 // the page reads the initiative (an effort made after it loaded) before the chip can name it
                 await AC.agentPage(h, `const S = await mod("app/view/jarvis/effortstore.ts"); await S.loadEffortDetail(${q("effort:" + ctx.oid)}, Number.MAX_SAFE_INTEGER); return true;`);
-                const linked = await polishWaitFor(h, `${FLAT}(${LINK_CHIP}).includes(${q(RAIL_TITLE)})`, 15_000);
-                if (!linked) return { ok: false, detail: "the header's initiative chip never named the initiative: the agent is not linked to it" };
+                // the menu is built as it opens, from the initiative as loaded: reopened until its row names the initiative
+                let linked = false;
+                for (let n = 0; n < 15 && !linked; n++) {
+                    await h.ev(`${MORE_BTN}?.click()`);
+                    await polishNap(500);
+                    linked = (await h.ev(MENU_INITIATIVE)) === RAIL_TITLE;
+                    for (const type of ["keyDown", "keyUp"]) {
+                        await h.cdp("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+                    }
+                    await polishNap(300);
+                }
+                if (!linked) return { ok: false, detail: "the header's ⋯ menu never had the initiative's row naming it: the agent is not linked to it" };
                 await h.ev(`document.activeElement?.blur?.(); document.querySelector("[data-cockpit-surface-wrap]")?.focus()`);
                 await pressLetter(h, "i");
                 await polishNap(600);
