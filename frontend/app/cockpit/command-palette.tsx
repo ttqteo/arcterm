@@ -38,7 +38,7 @@ import { openMachineServers } from "@/app/view/agents/machineserversopen";
 import { naFlagsAtom } from "@/app/view/agents/naflagsstore";
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
 import { openInFocusedPanel } from "@/app/view/agents/pathlinkroute";
-import { channelProjectLabel } from "@/app/view/agents/projectlabel";
+import { channelProjectLabel, channelProjectShown } from "@/app/view/agents/projectlabel";
 import {
     projectLabelsAtom,
     projectListAtom,
@@ -648,7 +648,7 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
     // The Scan workflow row is there only with a home project. Unlike the rows that open a window, it does its work
     // before the palette closes: a start that fails keeps the palette open on the error, as a launch does, and
     // success lands on the scan's agent, then closes.
-    const homeLabel = homeChannel ? channelProjectLabel(homeChannel, projects) : null;
+    const homeLabel = homeChannel ? channelProjectShown(homeChannel, projects) : null;
     const startItems = useMemo<PaletteItem[]>(() => {
         const opens: Record<Exclude<StartId, "scan">, () => void> = {
             run: () => openLauncher(model, "run"),
@@ -746,7 +746,7 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
 
     // every project's runs, so each row names its project
     const runItems = useMemo<PaletteItem[]>(() => {
-        const labels = new Map((channels ?? []).map((c) => [c.oid, channelProjectLabel(c, projects)]));
+        const labels = new Map((channels ?? []).map((c) => [c.oid, channelProjectShown(c, projects)]));
         return runs.map(({ channelId, run: r }) => {
             const view = runStatusView(r.status, undefined, r.pause?.by, r.pause?.noautoresumeuntil);
             const title = r.goal || "(untitled run)";

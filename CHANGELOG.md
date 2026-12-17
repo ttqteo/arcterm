@@ -44,6 +44,12 @@ and a picture given to a line that is not big.
 - Chat lists the files a finished turn changed in a card under its answer, a row each with its folder and its +/− lines.
   A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
 
+### Fixed
+
+- A project you gave a display name now shows by that name everywhere, not only in the sidebar and the project switcher:
+  the New agent dialog (its filter finds the name too), the agent header and rail, Jarvis, Setup, Code, Library and the
+  other places that named it by its folder.
+
 ## 1.19.7 — 2026-12-17
 
 ### Added

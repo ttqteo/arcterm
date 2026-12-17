@@ -42,6 +42,22 @@ export function projectLabel(cwd: string, projects: Record<string, { path?: stri
     return registeredProjectFor(cwd, projects) || leaf(cwd);
 }
 
+// projectLabel and channelProjectLabel give the registry key, which callers also match and group by. What a view
+// shows is the registered project's display name (projects.json `label`) where one is set: these two give that.
+export function projectShownFor(cwd: string, projects: Record<string, { path?: string; label?: string }>): string {
+    if (!cwd) return "";
+    const name = registeredProjectFor(cwd, projects);
+    return name ? projects[name]?.label || name : leaf(cwd);
+}
+
+export function channelProjectShown(
+    channel: Channel | null | undefined,
+    projects: Record<string, ProjectKeywords>
+): string {
+    const name = channelProjectLabel(channel, projects);
+    return (name && projects?.[name]?.label) || name;
+}
+
 // The one name a channel is allowed to show. A channel is storage for "work in this project", so what a
 // user reads is the project registered at its path — never the channel's own `name`, which is free text a
 // pre-collapse channel could have set to anything. The fallbacks are for channels the registry cannot

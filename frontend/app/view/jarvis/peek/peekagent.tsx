@@ -8,6 +8,7 @@ import { displayAgeMs, formatAgeShort, type AgentVM } from "@/app/view/agents/ag
 import { ensureSessionStart } from "@/app/view/agents/agentsessionstore";
 import { capFiles, parseGitChanges, statusColor, type GitChanges } from "@/app/view/agents/gitstatus";
 import { prettyModel } from "@/app/view/agents/modellabel";
+import { labelOf, projectLabelsAtom } from "@/app/view/agents/projectsstore";
 import { agentProject } from "@/app/view/agents/runlineage";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
@@ -73,6 +74,7 @@ export function PeekAgentBody({ model, target }: { model: AgentsViewModel; targe
     const id = target.kind === "agent" ? target.tabId : "";
     const agent = [...agents, ...terminals].find((a) => a.id === id);
     const git = useAgentGit(agent);
+    const labels = useAtomValue(projectLabelsAtom);
     useEffect(() => {
         reportPeekFacts(target, agentPeekFacts(agent));
     }, [target, agent]);
@@ -80,7 +82,7 @@ export function PeekAgentBody({ model, target }: { model: AgentsViewModel; targe
         return null;
     }
     const rows = agentGridRows({
-        project: agentProject(lineage, agents, agent),
+        project: labelOf(labels, agentProject(lineage, agents, agent)),
         branch: git?.branch,
         cwd: git?.cwd ?? undefined,
         model: agent.model ? prettyModel(agent.model) : undefined,

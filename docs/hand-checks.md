@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **A project's display name everywhere** (`projectsstore.ts` `useProjectLabel`, `projectnametext.tsx`,
+  `projectlabel.ts` `channelProjectShown`; unit tests, and the `project-groups` scenario for the New agent dialog only).
+  With `My_Software_Engineer_Resume` labelled `resume`, focus an agent there: the header's folder line and the rail's
+  facts and Changes line read `resume`. Then look at the same project in Jarvis (a run's sheet and peek, an initiative
+  peek, session ideas), Setup › Memory and Context, Settings › Agents (its Claude account), Code's project picker, a
+  Library board row and the Tools form's folder list: each reads `resume`, never the folder key.
 - [ ] (arcterm) **A very large branch lists first, then counts** (`railbranchcounts.ts`, `pkg/gitinfo/branchcounts.go`; unit
   tests and the `rail-changes-commits` scenario on a two-file branch, the reads alone timed on the large one). In a SIEM
   worktree open Changes, choose Branch vs origin/BD-v2.5.19: 15,435 files show with "counting lines…", and within a
