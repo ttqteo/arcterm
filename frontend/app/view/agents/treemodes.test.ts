@@ -10,6 +10,10 @@ describe("TREE_MODES", () => {
         expect(TREE_MODES.map((m) => m.label)).toEqual(["By work", "No grouping", "By project"]);
     });
 
+    it("gives the Sidebar panel's Group by segments one short word each", () => {
+        expect(TREE_MODES.map((m) => m.short)).toEqual(["Work", "None", "Project"]);
+    });
+
     it("keeps the stored ids: the no-grouping mode is still `flat`", () => {
         expect(TREE_MODES.map((m) => m.id)).toEqual(["work", "flat", "project"]);
     });

@@ -25,6 +25,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **The Sidebar panel's parts fold in and out** (`railmodebutton.tsx`, `springFoldHeight` over Auto sort,
+  Hidden apps and each hidden app's row; the CDP scenario `rail-mode` checks the end states only). Open the app bar's
+  By work ▾: pick None, then Work, quickly twice. The Auto sort row should fold away and back on the spring with the
+  panel's height following, never jumping and never left half-open. Hide two apps from the Agent list, open the panel,
+  press Show on one and then Show all: each row folds away, then the whole Hidden apps part does.
 - [ ] (arcterm) **Ctrl+Shift+T opens the closed agent's tab at once** (`cockpit-actions.ts` `reopenSession`; unit tests only).
   Close an idle Claude agent, then press Ctrl+Shift+T right away: its tab should open asleep with its Chat whole, with no
   half-second wait, and read as asleep since the close. Try it once more within a second of the close, while the old tab

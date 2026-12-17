@@ -37,6 +37,7 @@ and a picture given to a line that is not big.
 
 - Chat's cache miss notice ("Cache miss: 51k re-billed, 133m idle") is now a strip above the message box, under the
   usage-limit warning, instead of a line under the reply. It still goes when the next turn starts.
+- The Agent list's mode button in the app bar now opens a Sidebar panel: Group by, Auto sort, which fields an agent row shows, the apps you hid, and Review sidebar at its foot. The Review button left the app bar; while a review waits behind an agent you opened, the mode button carries a dot and the panel reads Back to review.
 
 ## 1.19.3 — 2026-12-17
 
