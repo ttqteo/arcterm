@@ -33,8 +33,6 @@ export interface LaunchBasis {
     session?: string;
 }
 
-const NO_SETTINGS: ClaudeSettings = { model: "", effortLevel: "", modelEfforts: {} };
-
 const CLAUDE_DECIDES = "Claude Code decides";
 const NOTE_SETTINGS = "settings.json";
 const NOTE_SESSION = "this session";
@@ -226,7 +224,7 @@ export function moreModelRows(pick: LaunchModel, b: LaunchBasis): ModelRowModel[
 }
 
 /** Alt+M: the next row of the menu, wrapping. It starts from the checked row; a pick from More models goes to the first. */
-export function nextLaunchModel(pick: LaunchModel, b: LaunchBasis = { settings: NO_SETTINGS }): LaunchModel {
+export function nextLaunchModel(pick: LaunchModel, b: LaunchBasis): LaunchModel {
     const rows = modelRows(pick, b);
     const i = rows.findIndex((r) => r.on);
     return rows[(i + 1) % rows.length].id;

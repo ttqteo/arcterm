@@ -187,8 +187,6 @@ export function LaunchModelPicker({
     session?: string;
     // the key that steps the pick, named in the label's title; left out, none is
     chord?: string;
-    // ignored: the key is in the title only
-    chordDrawn?: boolean;
     open: boolean;
     // a model or an effort picked (the menu stays open), the menu opened or shut
     onModel?: (id: LaunchModel) => void;

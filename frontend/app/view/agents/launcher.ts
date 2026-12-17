@@ -436,7 +436,7 @@ export function draftShown(draft: LauncherDraft): boolean {
 export type FocusZone = "project" | "tools" | "resume" | "task" | "textarea" | "input" | "other";
 
 // What an Escape can close before the dialog, innermost first.
-export type LauncherInner = "flags" | "branches" | "account" | "model" | "filter";
+export type LauncherInner = "flags" | "branches" | "model" | "filter";
 
 export interface LauncherKeyCtx {
     zone: FocusZone;
@@ -445,8 +445,8 @@ export interface LauncherKeyCtx {
     projectCount: number;
     // Home is offered and matches the filter
     homeShown: boolean;
-    // the pick's own list: an agent's sessions (the resume step's), or the Tool list under the projects, which ↓ from
-    // them steps into; null when there is none (a run, a terminal, an agent in Home)
+    // the pick's own list: an agent's sessions (the resume step's), or the Tool list at the card's left, which → from the
+    // projects steps into; null when there is none (a run, a terminal, an agent in Home)
     third: "resume" | "tools" | null;
     // the tools in the Tool list; 0 while no Tool is picked
     toolCount: number;
@@ -454,10 +454,8 @@ export interface LauncherKeyCtx {
     // shown on screen, not just set: a branch list with no branches draws nothing
     flagMenuOpen: boolean;
     branchListOpen: boolean;
-    // the footer's Claude account menu; optional, as only a claude launch with accounts to pick has one
-    accountMenuOpen?: boolean;
-    // the title row's Claude model menu, open (its digits 1 to `modelCount` pick a model); and whether there is one (a
-    // claude launch): Alt+M cycles its pick
+    // the card's Claude model menu, open (its digits 1 to `modelCount` pick a model, and it stays open); and whether there
+    // is one (a claude launch): Alt+M steps its pick
     modelMenuOpen?: boolean;
     modelCount?: number;
     modelOffered?: boolean;
@@ -532,9 +530,7 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
         if (ctx.branchListOpen) {
             return { kind: "dismiss-inner", what: "branches" };
         }
-        if (ctx.accountMenuOpen) {
-            return { kind: "dismiss-inner", what: "account" };
-        }
+        // the account is a submenu of the model menu: one Escape shuts both
         if (ctx.modelMenuOpen) {
             return { kind: "dismiss-inner", what: "model" };
         }
@@ -619,11 +615,12 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
         const index = Number(k.key) - 1;
         return index < ctx.projectCount ? { kind: "pick-project", index } : NONE;
     }
-    // the project chips flow in a line: ← → walk them, and ↓ steps down into the Tool list under them
-    if (k.key === "ArrowLeft" || k.key === "ArrowRight") {
-        return { kind: "move", column: "project", delta: k.key === "ArrowRight" ? 1 : -1 };
+    // the projects are a list down the dialog's left: ↑ ↓ walk them. With Tool picked → steps over to the tool list at the
+    // card's left, and ← there comes back; with anything else picked → (and ←) does nothing here.
+    if (k.key === "ArrowUp" || k.key === "ArrowDown") {
+        return { kind: "move", column: "project", delta: k.key === "ArrowDown" ? 1 : -1 };
     }
-    if (k.key === "ArrowDown") {
+    if (k.key === "ArrowRight") {
         return ctx.third === "tools" ? { kind: "column", to: "third" } : NONE;
     }
     // / opens the projects' search box, whether or not there is a Task box: it is no letter of a task
