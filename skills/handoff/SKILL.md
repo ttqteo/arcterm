@@ -49,6 +49,11 @@ Leave a choice out only when it cannot work here; Arc draws it disabled.
 
 Never call the inline choice "Native": the person reads it as the engine.
 
+**No fifth option.** The card also holds a button of Arc's own, **Save for later**, under the four rows, for a person who
+does not want the plan built yet. It is not one of your options: `AskUserQuestion` takes at most four and the Handoff
+uses all of them, so never add a "Save for later" or "Not now" option of your own, and never ask the question twice to
+make room for one.
+
 After asking, stop. Start nothing until the answer arrives.
 
 **What you get back.** A click arrives as the option's label (with `(Recommended)` on it if you wrote that). Words typed in the box arrive as the user's own text:
@@ -61,6 +66,12 @@ do what they say, and ask again only if it leaves the method open.
   when it is queued: the plan file must still be there then, and an edit to it meanwhile is what runs.
 - `Inline in this session`: carry on with `superpowers:executing-plans` here.
 - `Subagent-driven`: carry on with `superpowers:subagent-driven-development`.
+- `Saved for later in “<initiative>”. The plan is kept there and is not to be built now: write nothing, start nothing,
+  and stop.`: Arc's **Save for later** button was pressed, and Arc has already kept the plan as a later chunk of that
+  initiative (its `design` holds the plan's path; `wsh effort show` prints it). Do exactly what the line says: write
+  nothing (not to the plan, not to the initiative, not a note), start nothing (no run, no worker, no skill), and stop.
+  Do not ask again how to build it. The person opens the plan from the initiative's Later section when they want it,
+  and Arc may put you to sleep a few seconds after; writing to you wakes you.
 
 Picking either engine choice is the yes the fan-out cost rule asks for, so do not ask again before starting or
 queueing the run. Chat draws the run's card where you start it, so say nothing more about it than one line.

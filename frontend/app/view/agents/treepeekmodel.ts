@@ -58,6 +58,12 @@ export interface PeekGroup {
 // the group of the terminals and services that close a list with no folders (By work, No grouping)
 export const TERMINALS_GROUP = "*terminals";
 
+/** Pure: whether a group's header folds and unfolds it, as its row in the tree does: a project's folder and a block, not
+ *  the terminals that close a list (a plain divider in the tree) nor a group with no header. */
+export function peekFolds(g: Pick<PeekGroup, "label" | "block">): boolean {
+    return g.label !== "" && g.block !== TERMINALS_GROUP;
+}
+
 function dotOf(vm: AgentVM, unread: number): PeekDot {
     if (vm.kind === "terminal") {
         return vm.running ? "working" : "idle";

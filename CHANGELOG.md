@@ -33,6 +33,58 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.11 — 2026-12-18
+
+### Added
+
+- A finished design or plan can be kept for later instead of built now. Save for later, between Keep talking and
+  Approve on a design's card (in Chat and in the Brainstorm tab) and under the four choices of a plan's handoff card,
+  keeps it as a later chunk of an initiative (the agent's own, or one you pick, or a new one), puts the agent to sleep
+  and stops it; the card folds into "Saved for later · <initiative>" with Open, and Undo or Move to… sit on the toast.
+  New run on that chunk opens the launcher filled in from the design. <!-- big --> <!-- shot: 1.20.0-save-for-later.webp -->
+
+### Changed
+
+- An orchestrator run needs fewer fix rounds: its final check runs the app's scenarios even when Verify failed, so one
+  round fixes both, and a run that passed opens another round only for a defect.
+
+### Fixed
+
+- A test that already fails on the branch a run started from no longer fails the run, its merges or its land: the run
+  lists it as unverified.
+- In the list that opens beside the folded sidebar, a group's name (Boards, a project, a block) folds the group again, not
+  only opens it.
+
+## 1.19.10 — 2026-12-17
+
+### Changed
+
+- The quota beside New has its bars again on a wide window: one for the 5-hour window and one for the week, each with a
+  tick at how much of the window has passed.
+- A board's row in the sidebar has a × when you point at it, which does what Close in its menu does: the row goes, the
+  board stays in Library.
+
+### Fixed
+
+- Chat shows the Canvas card, with its pictures, whenever an agent opens a canvas for you: the card was missing when the
+  boards were written by a script, or when the agent only opened the canvas again.
+- The window drags by the agent's name and the empty room in its header, and by the logo.
+
+## 1.19.9 — 2026-12-17
+
+### Changed
+
+- The count of background tasks beside an agent's tabs has an icon of its own, a pulse, instead of the same terminal icon
+  as the Terminal button above it.
+- Your plan quota is beside New again on a wide window, with the 5-hour and the weekly figure of each provider. The footer
+  keeps the free RAM and the CPU.
+- An agent's brainstorm is named once: the light bulb is in the details panel's tabs, and the header shows it only while
+  the brainstorm is open in the middle, or in fullscreen. `b` opens it as before.
+- The number of changed files is on the Changes tab itself, in place of a second count with the same icon, and the
+  paperclip leaves the panel's tabs while you are in Chat, whose box has + for files.
+
+## 1.19.8 — 2026-12-17
+
 ### Added
 
 - The Changes tab beside an agent shows the lines a diff leaves out: click "41 unmodified lines" between two changes, or
@@ -43,15 +95,27 @@ and a picture given to a line that is not big.
 
 - Chat lists the files a finished turn changed in a card under its answer, a row each with its folder and its +/− lines.
   A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
+- New agent has a new look: projects in a list at the left, and the task in a card with Launch, the model and the
+  effort inside it. The model menu stays open while you pick, and shows the effort you saved for each model.
+- An agent's header is one row in the window's top bar, and Chat gains the height it took. The project, the initiative,
+  the run and Close moved into its ⋯ menu, which has nine rows at most, and Float is off in the header until Settings →
+  Appearance → Agent header turns it on. From 1536px wide the free RAM, CPU and quota figures sit in the footer.
 - A markdown file opened in its own window has the outline on its right edge, as the File tab has, and keeps its text
   to a centred reading column with roomier lines, so a wide window no longer runs each line across the whole screen.
+- When an agent talks with another Claude session (another agent, or a chat in Claude Desktop), Chat shows each
+  message with its text and who it came from or went to, in place of a folded "Task" card or a hidden step. A message
+  that arrived while the agent was idle shows too, and one that could not be sent says "Not sent".
 
 ### Fixed
 
+- The Boards header in the Brainstorm tab stays in view while a long "Decided so far" list is open. It used to scroll out
+  of sight under the list.
 - A file opened in its own window shows at arcterm's zoom, and follows it when you zoom the main window.
 - A project you gave a display name now shows by that name everywhere, not only in the sidebar and the project switcher:
   the New agent dialog (its filter finds the name too), the agent header and rail, Jarvis, Setup, Code, Library and the
   other places that named it by its folder.
+- An initiative's chunk count on the agent header, a split cell and the rail no longer counts deferred chunks as done:
+  the rail reads `10/17 · 6 deferred` where it read 16/17.
 
 ## 1.19.7 — 2026-12-17
 

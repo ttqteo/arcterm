@@ -17,8 +17,9 @@
 // follow each other unread: a Monitor reporting a long job every minute made one agent 16 turns unread, most of them
 // "still running", and Chat opened 15 turns up. Chat folds such a run into one turn the same way (unreadturns.ts).
 // Nor does a turn Arc's notice of a brainstorm's run started (`notice`: `brainstorm: run <id>`, `brainstorm: queued
-// <id>`): the agent only writes the id down, and the run's card already says it started. Chat folds that turn into the
-// one before it (unreadturns.ts). No React, no store.
+// <id>`) or of its Save for later (`brainstorm: saved <initiative>`): the agent only writes the id down, or stops, and the
+// run's card (or the saved row) already says it. Chat folds that turn into the one before it (unreadturns.ts). No React,
+// no store.
 
 import type { CenterMode } from "./agentcenter";
 import type { GridState } from "./agentgrid";

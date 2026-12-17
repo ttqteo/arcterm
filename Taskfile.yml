@@ -372,9 +372,12 @@ tasks:
             - frontend/app/view/agents/chatboard.ts
             - frontend/app/view/agents/chatcouncil.ts
             - frontend/app/view/agents/chatdocreview.ts
+            - frontend/app/view/agents/chatfences.ts
             - frontend/app/view/agents/chathandoff.ts
             - frontend/app/view/agents/chatinitiative.ts
+            - frontend/app/view/agents/chatmarks.ts
             - frontend/app/view/agents/chatmodel.ts
+            - frontend/app/view/agents/chatpastes.ts
             - frontend/app/view/agents/chatruncards.ts
             - frontend/app/view/agents/chatsleepbash.ts
             - frontend/app/view/agents/chatsteplist.ts
@@ -389,6 +392,7 @@ tasks:
             - frontend/app/view/agents/councilsetupmodel.ts
             - frontend/app/view/agents/docreviewparse.ts
             - frontend/app/view/agents/finalstage.ts
+            - frontend/app/view/agents/handoffsave.ts
             - frontend/app/view/agents/launch.ts
             - frontend/app/view/agents/modellabel.ts
             - frontend/app/view/agents/modelname.ts

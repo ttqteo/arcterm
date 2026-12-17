@@ -270,4 +270,34 @@ describe("prefillToLaunch", () => {
     it("carries no chunks for a prefill that has none", () => {
         expect(prefillToLaunch({ projectName: "p", goal: "g", shape: "quick" }, ["p"]).chunks).toBeUndefined();
     });
+
+    describe("a plan path", () => {
+        const fromPlan = { projectName: "p", goal: "", shape: "quick" as const, planPath: "C:/p/plan.md" };
+        it("opens an orchestrator start from the plan, with its path and no goal", () => {
+            expect(prefillToLaunch(fromPlan, ["p"])).toMatchObject({
+                picked: "p",
+                shape: "orchestrator",
+                start: "plan",
+                planPath: "C:/p/plan.md",
+                goal: "",
+            });
+        });
+        it("keeps the start a goal start without one", () => {
+            const out = prefillToLaunch({ projectName: "p", goal: "g", shape: "quick" }, ["p"]);
+            expect(out.start).toBe("goal");
+            expect(out.planPath).toBeUndefined();
+        });
+        it("an empty path is no plan", () => {
+            expect(prefillToLaunch({ ...fromPlan, goal: "g", planPath: "" }, ["p"])).toMatchObject({
+                start: "goal",
+                shape: "quick",
+            });
+        });
+    });
+
+    it("carries the line the launcher shows about what it left out", () => {
+        const note = "The board is gone, so this opens without it.";
+        expect(prefillToLaunch({ projectName: "p", goal: "g", shape: "quick", note }, ["p"]).note).toBe(note);
+        expect(prefillToLaunch({ projectName: "p", goal: "g", shape: "quick" }, ["p"]).note).toBeUndefined();
+    });
 });

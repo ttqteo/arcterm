@@ -530,6 +530,53 @@ func TestProposedPriorityHint(t *testing.T) {
 	}
 }
 
+// a chunk that keeps a design (Save for later on an approved brainstorm or a plan) has one line under it, so an agent or
+// a person reading the initiative sees what it holds: when it was saved, then the parts it has in the order spec, plan,
+// board, run shape, brainstorm. Nothing is printed for a part it does not have.
+func TestFormatEffortDesign(t *testing.T) {
+	at := time.Date(2026, 12, 17, 10, 5, 0, 0, time.Local).UnixMilli()
+	note := waveobj.EffortNote{Ts: time.Date(2026, 12, 17, 10, 6, 0, 0, time.Local).UnixMilli(), Text: "kept"}
+	full := &waveobj.SavedDesign{
+		Title: "Dark mode", Project: "arcterm", Spec: "/p/docs/spec.md", Plan: "/p/docs/plan.md", Board: "/p/canvas/Main.dc.html",
+		Shape: "orchestrator", Brainstorm: &waveobj.DesignBrainstorm{Tab: "tab-1", Path: "/p/.superpowers/brainstorm/dark/brainstorm.json"}, SavedTs: at,
+	}
+	planOnly := &waveobj.SavedDesign{Plan: "/p/docs/plan.md", SavedTs: at}
+	e := &waveobj.Effort{Title: "T", Status: "active", Chunks: []waveobj.EffortChunk{
+		{Label: "a", Status: "pending", Later: true, Design: full, Notes: []waveobj.EffortNote{note}},
+		{Label: "b", Status: "pending", Later: true, Design: planOnly},
+		{Label: "c", Status: "pending", Later: true},
+		{Label: "d", Status: "done", Design: &waveobj.SavedDesign{Spec: "/p/docs/old.md", SavedTs: at}},
+	}}
+	got := formatEffortShow(e)
+	for _, want := range []string{
+		"  1. [pending] a · later\n" +
+			"      design: saved 12-17 10:05 · spec /p/docs/spec.md · plan /p/docs/plan.md · board /p/canvas/Main.dc.html · shape orchestrator · brainstorm /p/.superpowers/brainstorm/dark/brainstorm.json (agent tab-1)\n" +
+			"      · 12-17 10:06: kept\n",
+		"  2. [pending] b · later\n      design: saved 12-17 10:05 · plan /p/docs/plan.md\n",
+		"  3. [pending] c · later\n  4. [done] d\n      design: saved 12-17 10:05 · spec /p/docs/old.md\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("show lacks:\n%s\nin:\n%s", want, got)
+		}
+	}
+	if n := strings.Count(got, "design:"); n != 3 {
+		t.Fatalf("show prints %d design lines, want one under each of the 3 chunks that hold one:\n%s", n, got)
+	}
+
+	// --brief: an open chunk keeps its design line (it is what New run starts from), a done one is its line alone
+	brief := formatEffortBriefWith(e, nil)
+	if !strings.Contains(brief, "  1. [pending] a · later\n      design: saved 12-17 10:05 · spec ") ||
+		!strings.Contains(brief, "  2. [pending] b · later\n      design: saved 12-17 10:05 · plan /p/docs/plan.md\n") {
+		t.Fatalf("brief lacks the design lines of the open chunks:\n%s", brief)
+	}
+	if strings.Contains(brief, "old.md") {
+		t.Fatalf("brief prints the design of a done chunk:\n%s", brief)
+	}
+	if n := strings.Count(brief, "design:"); n != 2 {
+		t.Fatalf("brief prints %d design lines, want the 2 open chunks':\n%s", n, brief)
+	}
+}
+
 // --brief is the conductor's re-read: an open chunk keeps only its newest note, a done or skipped one is its line alone,
 // and the plain show keeps every note
 func TestFormatEffortBrief(t *testing.T) {

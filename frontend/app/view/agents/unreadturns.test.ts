@@ -48,6 +48,16 @@ describe("chatTurns", () => {
         ]);
     });
 
+    it("starts a turn at a message another session sent, never at one this agent sent", () => {
+        const peer = (key: string, dir: "in" | "out"): ChatItem =>
+            ({ kind: "marker", key, item: { kind: "notification", summary: "m", peer: { dir } } }) as ChatItem;
+        const items = [you("y1"), agent("a1"), peer("o1", "out"), agent("a2"), peer("i1", "in"), agent("a3")];
+        expect(chatTurns(items)).toEqual([
+            { start: "y1", end: "a2" },
+            { start: "i1", end: "a3" },
+        ]);
+    });
+
     it("puts the reply to Arc's notice of a brainstorm's run in the turn before it, as the count leaves it out", () => {
         const notice = (key: string, text: string): ChatItem => ({ kind: "you", key, text });
         const items = [
@@ -65,6 +75,26 @@ describe("chatTurns", () => {
             { start: "x1", end: "a4" },
         ]);
         // nor is the notice your last message, which no unread turn may start above
+        expect(sinceYourLast(items.slice(0, 4), chatTurns(items.slice(0, 4)))).toEqual([{ start: "y1", end: "a2" }]);
+    });
+
+    it("puts the reply to Arc's notice of a save for later in the turn before it too, whatever words name the initiative", () => {
+        const notice = (key: string, text: string): ChatItem => ({ kind: "you", key, text });
+        const items = [
+            you("y1"),
+            agent("a1"),
+            notice("s1", "brainstorm: saved Dark mode and the theme tokens"),
+            agent("a2"),
+            notice("x1", "brainstorm: saved"), // no initiative: not Arc's line, a message that starts a turn
+            agent("a3"),
+            notice("x2", "tell me about brainstorm: saved lines"),
+            agent("a4"),
+        ];
+        expect(chatTurns(items)).toEqual([
+            { start: "y1", end: "a2" },
+            { start: "x1", end: "a3" },
+            { start: "x2", end: "a4" },
+        ]);
         expect(sinceYourLast(items.slice(0, 4), chatTurns(items.slice(0, 4)))).toEqual([{ start: "y1", end: "a2" }]);
     });
 

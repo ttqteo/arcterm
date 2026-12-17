@@ -122,7 +122,7 @@ import { ChatBrainstormRunDone, ChatBrainstormRunRow, useDoneRuns } from "./chat
 import { brainstormAnswersAtom } from "./chatbrainstormstore";
 import { answerMessages, answeredText, pairedHidden } from "./chatbrainstormwire";
 import { isBtwLink, itemAfter, lastItemKey, sameBtwChats, withBtwLinks } from "./chatbtwlink";
-import { turnCanvas, type TurnCanvas } from "./chatcanvaspeek";
+import { turnCanvas, turnReveal, type TurnCanvas } from "./chatcanvaspeek";
 import { ChatCanvasPeekCard } from "./chatcanvaspeekcard";
 import { councilEndedOnce, councilReports, placeCouncilCards } from "./chatcouncil";
 import { ChatCouncilCard, ChatCouncilEnded, ChatCouncilSummary } from "./chatcouncilcard";
@@ -1406,6 +1406,7 @@ function ChatTaskNotification({
             summary={item.summary}
             status={item.status}
             result={item.result}
+            peer={item.peer}
             subagent={canOpen ? { id: sub.id, onOpen: () => openSubagent(agentId, sub) } : undefined}
         />
     );
@@ -1690,7 +1691,7 @@ export function ChatConversation({
             const files = live ? [] : turnFiles(parts);
             return {
                 files,
-                canvas: canPeek ? turnCanvas(files, cwd) : null,
+                canvas: canPeek && !live ? turnCanvas(files, cwd, turnReveal(parts)) : null,
                 boards: canBoards ? boardsDrawn(parts) : [],
             };
         },
@@ -3045,7 +3046,7 @@ export function ChatConversation({
                 // turn, a card per item would sit inside the fold). Only the item that ends a turn has an entry.
                 const turn = chatFolds.turns.get(item.key);
                 // what it draws under it, read as the folds read it (underOf): a finished turn (not the one under way) ends
-                // in a card of the files its edits changed (chatturnfiles.tsx), and one that wrote design boards, over
+                // in a card of the files its edits changed (chatturnfiles.tsx), and one that drew on a canvas, over
                 // that card, in a card of the boards (chatcanvaspeekcard.tsx), where there is an agent to open them for; and
                 // a card for each board the turn drew on with `wsh board draw`, where `boardsOf` says there is one
                 const { files, canvas: drew, boards } = turn != null ? underOf(turn.parts, turn.live) : NO_UNDER;
@@ -3580,7 +3581,9 @@ export function ChatConversation({
                             <CardSlot
                                 swap={railLine != null ? `rail:${cardKey(brainstorm.card)}` : cardKey(brainstorm.card)}
                             >
-                                {railLine != null && brainstorm.card.kind !== "check" ? (
+                                {railLine != null &&
+                                brainstorm.card.kind !== "check" &&
+                                brainstorm.card.kind !== "saved" ? (
                                     <ChatBrainstormRailLine
                                         agent={brainstorm.agent}
                                         kind={brainstorm.card.kind}

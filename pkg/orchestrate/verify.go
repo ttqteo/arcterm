@@ -144,35 +144,53 @@ func flakyItem(test, where string) string {
 	return fmt.Sprintf("%s%s (failed, then passed on a rerun, %s)", flakyPrefix, test, where)
 }
 
-// runVerifyCommand runs a Verify command with verifyFlakyEnv naming a fresh file, and returns what a pass reported
-// flaky. A file it cannot make runs the command without one: the report is worth less than the Verify.
-func runVerifyCommand(ctx context.Context, dir, command string, env []string, progress planProgress) (string, []string, error) {
-	f, err := os.CreateTemp("", "arc-verify-flaky-*.txt")
-	if err != nil {
-		log.Printf("creating the flaky report file for Verify in %s: %v", dir, err)
-		out, verr := runPlanCommand(ctx, dir, command, env, VerifyTimeout, progress)
-		return out, nil, verr
-	}
-	path := f.Name()
-	f.Close()
-	defer os.Remove(path)
-	// Git Bash eats the backslashes of an unquoted Windows path
-	withFlaky := append(slices.Clone(env), verifyFlakyEnv+"="+filepath.ToSlash(path))
-	out, verr := runPlanCommand(ctx, dir, command, withFlaky, VerifyTimeout, progress)
+// verifyReport is what a Verify command wrote beside its exit: the flaky tests of a pass, or the failed tests of a
+// failure (verifyFailedEnv).
+type verifyReport struct{ flaky, failed []string }
+
+// runVerifyCommand runs a Verify command with verifyFlakyEnv and verifyFailedEnv each naming a fresh file, and returns
+// what it reported. A file it cannot make runs the command without one: the report is worth less than the Verify.
+func runVerifyCommand(ctx context.Context, dir, command string, env []string, progress planProgress) (string, verifyReport, error) {
+	flakyPath, flakyEnv := reportFile(dir, "flaky", verifyFlakyEnv)
+	failedPath, failedEnv := reportFile(dir, "failed", verifyFailedEnv)
+	defer os.Remove(flakyPath)
+	defer os.Remove(failedPath)
+	// the caller's env comes last: it names the tests of a run on the base (failedOnBase)
+	env = append([]string{verifyOnlyEnv + "=", flakyEnv, failedEnv}, env...)
+	out, verr := runPlanCommand(ctx, dir, command, env, VerifyTimeout, progress)
 	if verr != nil {
-		return out, nil, verr
+		return out, verifyReport{failed: reportLines(readReport(dir, failedPath))}, verr
+	}
+	return out, verifyReport{flaky: parseFlakyReport(readReport(dir, flakyPath))}, nil
+}
+
+// reportFile makes a report file and returns its path and the env entry naming it, set empty when it cannot be made so
+// no value inherited from the server's own environment stands in for it.
+func reportFile(dir, kind, envName string) (string, string) {
+	f, err := os.CreateTemp("", "arc-verify-"+kind+"-*.txt")
+	if err != nil {
+		log.Printf("creating the %s report file for Verify in %s: %v", kind, dir, err)
+		return "", envName + "="
+	}
+	f.Close()
+	// Git Bash eats the backslashes of an unquoted Windows path
+	return f.Name(), envName + "=" + filepath.ToSlash(f.Name())
+}
+
+func readReport(dir, path string) string {
+	if path == "" {
+		return ""
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		log.Printf("reading the flaky report of Verify in %s: %v", dir, err)
-		return out, nil, nil
+		log.Printf("reading a report of Verify in %s: %v", dir, err)
+		return ""
 	}
-	return out, parseFlakyReport(string(b)), nil
+	return string(b)
 }
 
-// parseFlakyReport reads a flaky report's test names, one per line, without blanks or repeats, keeping the first
-// maxFlakyReported and counting the rest in a last line.
-func parseFlakyReport(text string) []string {
+// reportLines reads a report's test names, one per line, without blanks or repeats.
+func reportLines(text string) []string {
 	var tests []string
 	seen := map[string]bool{}
 	for _, line := range strings.Split(text, "\n") {
@@ -181,7 +199,17 @@ func parseFlakyReport(text string) []string {
 			continue
 		}
 		seen[test] = true
-		tests = append(tests, truncateText(test, MaxAskSummaryLen))
+		tests = append(tests, test)
+	}
+	return tests
+}
+
+// parseFlakyReport reads a flaky report's test names, one per line, without blanks or repeats, keeping the first
+// maxFlakyReported and counting the rest in a last line.
+func parseFlakyReport(text string) []string {
+	tests := reportLines(text)
+	for i, test := range tests {
+		tests[i] = truncateText(test, MaxAskSummaryLen)
 	}
 	if len(tests) > maxFlakyReported {
 		more := len(tests) - maxFlakyReported
@@ -321,9 +349,10 @@ func batchScopeEnv(ctx context.Context, dagID, tree string, batch []batchTip) []
 }
 
 // batchRunner is what a Verify of a batch runs with: the landing tree it judged, the project the tree belongs to,
-// the plan's Setup and Verify commands and the progress sink.
+// the plan's Setup and Verify commands, the base a failure is compared with and the progress sink.
 type batchRunner struct {
 	channelID, dagID, runID, project, tree, setup, command string
+	base                                                   verifyBase
 	progress                                               planProgress
 }
 
@@ -411,11 +440,11 @@ func judgeBatch(ctx context.Context, batch []batchTip, ordered bool, output stri
 			env := changedFilesEnv(ctx, wt, batch[0].commit+"^", commit, run.dagID+"/bisect")
 			stepCtx := withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: run.runID, Label: "Verify · bisect", Tasks: strings.Join(tipIDs(batch[:n]), ","), Always: true}), run.runID, PlanCmd_Verify, batch[n-1].id)
 			steps++
-			stepOut, stepFlaky, err := runVerifyCommand(stepCtx, wt, run.command, env, run.progress)
+			res, err := verifyOverBase(stepCtx, run.base, wt, run.command, env, run.progress)
 			if err != nil {
-				return stepOut, nil, bisectStepError(err)
+				return res.output, nil, bisectStepError(err)
 			}
-			return stepOut, stepFlaky, nil
+			return res.output, res.flaky, nil
 		}
 		for hi-lo > 1 {
 			if err := ctx.Err(); err != nil {
@@ -533,8 +562,10 @@ func startVerify(channelID, dagID, runID, projectPath, command string, l *landin
 		appendRunEvent(ctx, channelID, runID, waveobj.RunEventKindTaskVerifyStarted, nil, started)
 		project := projectPath
 		landingTree := false
+		var base verifyBase
 		if owner, err := wstore.GetRun(bg, channelID, runID); err == nil {
 			project, landingTree = owner.ProjectPath, owner.LandPath != ""
+			base = verifyBaseOf(bg, owner, projectPath, setup)
 		}
 		start := time.Now()
 		// a tail is cosmetic, so it skips a beat rather than queueing behind a Setup: waiting here would
@@ -564,10 +595,13 @@ func startVerify(channelID, dagID, runID, projectPath, command string, l *landin
 		}
 		if verr == nil {
 			// a batch's Verify is its first tip's, the id its TaskVerifyStarted event reports
-			output, flaky, verr = runVerifyCommand(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: runID, Label: stepLabel, Tasks: strings.Join(tipIDs(batch), ","), Always: true}), runID, PlanCmd_Verify, first), projectPath, command, env, progress)
+			// a test the base already fails is no lane's: the final stage, which runs everything, reports it
+			var res baseVerified
+			res, verr = verifyOverBase(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: runID, Label: stepLabel, Tasks: strings.Join(tipIDs(batch), ","), Always: true}), runID, PlanCmd_Verify, first), base, projectPath, command, env, progress)
+			output, flaky = res.output, res.flaky
 		}
 		run := batchRunner{channelID: channelID, dagID: dagID, runID: runID, project: project, tree: projectPath,
-			setup: setup, command: command, progress: progress}
+			setup: setup, command: command, base: base, progress: progress}
 		// judged on the claim's context, so a cancelled dag also stops whatever judging runs
 		out := judgeBatch(ctx, batch, ordered, output, flaky, verr, run)
 		// the claim is cancelled by nothing but stopDagVerify, so a claim that is done here was cut off by a cancel or a

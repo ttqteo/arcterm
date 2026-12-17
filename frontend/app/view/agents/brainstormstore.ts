@@ -33,6 +33,7 @@ import {
 } from "./brainstormmodel";
 import { stepTab, type CanvasBoard } from "./canvasmodel";
 import { selectCanvasTab } from "./canvasstore";
+import type { SavedMark } from "./saveddesign";
 
 export type BrainstormState = {
     topic: string;
@@ -71,16 +72,24 @@ export type BrainstormState = {
     // the kickoff's initiative is handed off: read from its record when the poller reads a kickoff (and set by Hand
     // off itself); absent reads false
     handedOff?: boolean;
+    // the initiative's chunk that keeps this design for later (Save for later), written by saveddesignstore.ts
+    // syncSavedBrainstorms from the chunks and the file's time; null or absent reads not saved
+    saved?: SavedMark | null;
 };
 
 // what every view draws: the file, with a pending sent line read as the agent writing, the run Arc started or queued
-// from it before the agent has written it down, and a kickoff the initiative has already taken
+// from it before the agent has written it down, a kickoff the initiative has already taken, and a design kept for later
+// (`saved`, unless a run is starting, queued or recorded: the run is what the design is at then)
 export function shownBrainstormFile(s: BrainstormState | null | undefined): BrainstormFile | null {
     if (s?.file == null) {
         return null;
     }
     const f = withStartingRun(shownFile(s.file, s.sent), s.starting ?? null, s.queued === true);
-    return s.handedOff === true && f.kickoff != null && f.handedOff !== true ? { ...f, handedOff: true } : f;
+    const k =
+        s.handedOff === true && f.kickoff != null && f.handedOff !== true ? { ...f, handedOff: true as const } : f;
+    return s.saved != null && k.run == null && k.starting !== true && k.queued !== true && k.kickoff == null
+        ? { ...k, saved: true }
+        : k;
 }
 
 // Hand off went through, for the brainstorm at `path` only

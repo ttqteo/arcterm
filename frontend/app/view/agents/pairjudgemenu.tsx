@@ -413,7 +413,7 @@ function PairToggle({
                       : "Open the conversation you judge in"
             }
             className={cn(
-                "flex cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border px-[9px] py-[5px] text-[12px] font-semibold transition-colors duration-[140ms] motion-reduce:transition-none",
+                "flex h-[26px] flex-none cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border px-[9px] text-[12px] font-semibold transition-colors duration-[140ms] motion-reduce:transition-none",
                 on
                     ? "border-accent/45 bg-accentbg text-primary hover:border-accent"
                     : "border-edge-mid bg-surface-raised text-secondary hover:border-edge-strong hover:text-primary",

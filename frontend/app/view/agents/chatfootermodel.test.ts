@@ -16,6 +16,9 @@ import {
     MODEL_CHOICES,
     modelChipLabel,
     modelCommand,
+    modelDefaultEffort,
+    modelEffortLevels,
+    modelReadsTopLevelEffort,
     MORE_MODEL_CHOICES,
     reportedEffort,
     ringDash,
@@ -156,6 +159,98 @@ describe("currentModelId", () => {
         expect(modelChipLabel("opus 4.7")).toBe("Opus 4.7");
         expect(modelChipLabel("gpt-6")).toBe("gpt-6");
         expect(modelChipLabel(undefined)).toBe("Model");
+    });
+    it("finds a dated id, as a transcript writes it, through its undated model", () => {
+        expect(currentModelId("claude-haiku-4-5-20251001")).toBe("claude-haiku-4-5");
+        expect(currentModelId("claude-opus-5-5-20260301")).toBe("claude-opus-5-5");
+        expect(currentModelId("claude-sonnet-5-5-20260301[1m]")).toBe("claude-sonnet-5-5");
+        expect(modelChipLabel("claude-haiku-4-5-20251001")).toBe("Haiku 4.5");
+        // a date is not a version: a model no list has stays unknown
+        expect(currentModelId("claude-opus-3-20240229")).toBeNull();
+    });
+});
+
+describe("modelEffortLevels", () => {
+    const ALL = ["low", "medium", "high", "xhigh", "max"];
+    it("is all five levels for a model that takes them", () => {
+        for (const id of [
+            "claude-fable-5-2",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-opus-4-7",
+        ]) {
+            expect(modelEffortLevels(id)).toEqual(ALL);
+        }
+    });
+    it("leaves Extra high out for Opus 4.6 and Sonnet 4.6", () => {
+        expect(modelEffortLevels("claude-opus-4-6")).toEqual(["low", "medium", "high", "max"]);
+        expect(modelEffortLevels("claude-sonnet-4-6")).toEqual(["low", "medium", "high", "max"]);
+    });
+    it("is empty for Haiku 4.5, which takes none", () => {
+        expect(modelEffortLevels("claude-haiku-4-5")).toEqual([]);
+    });
+    it("is null for a model the table does not know", () => {
+        expect(modelEffortLevels("my-proxy-model")).toBeNull();
+        expect(modelEffortLevels("")).toBeNull();
+    });
+    it("reads an alias or a dated id as its model", () => {
+        expect(modelEffortLevels("opus")).toEqual(ALL);
+        expect(modelEffortLevels("claude-haiku-4-5-20251001")).toEqual([]);
+        expect(modelEffortLevels("claude-sonnet-4-6[1m]")).toEqual(["low", "medium", "high", "max"]);
+    });
+    it("knows every model the menu offers", () => {
+        for (const c of [...MODEL_CHOICES, ...MORE_MODEL_CHOICES]) {
+            expect(modelEffortLevels(c.id)).not.toBeNull();
+        }
+    });
+});
+
+describe("modelDefaultEffort", () => {
+    it("is medium for the four current models", () => {
+        for (const c of MODEL_CHOICES) {
+            expect(modelDefaultEffort(c.id)).toBe("medium");
+        }
+    });
+    it("is extra high for Opus 4.7 and high for the other models that take levels", () => {
+        expect(modelDefaultEffort("claude-opus-4-7")).toBe("xhigh");
+        for (const id of [
+            "claude-fable-5-1",
+            "claude-fable-5",
+            "claude-opus-5",
+            "claude-opus-4-8",
+            "claude-opus-4-6",
+            "claude-sonnet-5",
+            "claude-sonnet-4-6",
+        ]) {
+            expect(modelDefaultEffort(id)).toBe("high");
+        }
+    });
+    it("is null for Haiku 4.5, Mythos and a model the table does not know", () => {
+        expect(modelDefaultEffort("claude-haiku-4-5")).toBeNull();
+        expect(modelDefaultEffort("claude-mythos-5-2")).toBeNull();
+        expect(modelDefaultEffort("claude-mythos-5-1")).toBeNull();
+        expect(modelDefaultEffort("my-proxy-model")).toBeNull();
+    });
+    it("reads an alias as its model", () => {
+        expect(modelDefaultEffort("sonnet")).toBe("medium");
+    });
+});
+
+describe("modelReadsTopLevelEffort", () => {
+    it("is false for the four current models, which Claude Code ignores the file's top-level effort for", () => {
+        for (const c of MODEL_CHOICES) {
+            expect(modelReadsTopLevelEffort(c.id)).toBe(false);
+        }
+    });
+    it("is true for an older model", () => {
+        for (const id of ["claude-opus-5", "claude-fable-5-1", "claude-opus-4-7", "claude-sonnet-4-6"]) {
+            expect(modelReadsTopLevelEffort(id)).toBe(true);
+        }
+    });
+    it("is false for Mythos and a model the table does not know", () => {
+        expect(modelReadsTopLevelEffort("claude-mythos-5-2")).toBe(false);
+        expect(modelReadsTopLevelEffort("my-proxy-model")).toBe(false);
     });
 });
 

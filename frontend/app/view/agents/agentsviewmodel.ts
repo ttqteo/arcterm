@@ -84,6 +84,15 @@ export interface ShellResult {
 /** A /btw's side answer, which the arc mod wrote as a notice the model never reads (btw-core.ts), or why there is none. */
 export type BtwAnswer = { answer: string } | { failure: string };
 
+/** A message between this session and another agent's (SendMessage, Claude Code's peer messaging): `in` came from it,
+ *  `out` this agent sent. `name` is the other session's, absent when the record names none; `failed`, an `out` one the
+ *  send refused. */
+export interface PeerMessage {
+    dir: "in" | "out";
+    name?: string;
+    failed?: true;
+}
+
 // One item of "previous info": something the agent said, or something it did.
 export type AgentEntry =
     // `uuid` (on a message and on your text messages): the transcript record it came from, which Fork from here cuts at.
@@ -96,8 +105,16 @@ export type AgentEntry =
     | { kind: "command"; name: string; args?: string; isSkill?: boolean; shell?: ShellResult; btw?: BtwAnswer }
     | { kind: "compaction"; trigger?: string; preTokens?: number; postTokens?: number; summary?: string }
     // a background Task/subagent finished (Claude's <task-notification>): summary + optional full result, and the
-    // tool-use id of the call it names when it carries one
-    | { kind: "notification"; summary: string; status?: string; result?: string; toolUseId?: string }
+    // tool-use id of the call it names when it carries one. With `peer`, a message between this session and another
+    // one (a Claude Code or Claude Desktop session): `result` is its text
+    | {
+          kind: "notification";
+          summary: string;
+          status?: string;
+          result?: string;
+          toolUseId?: string;
+          peer?: PeerMessage;
+      }
     // the human interrupted the agent mid-turn ([Request interrupted by user]); with `dropped`, a prompt of yours a hook
     // dropped before the model saw it, and the hook's reason ("" when it gave none)
     | { kind: "interrupted"; dropped?: string }
@@ -187,7 +204,7 @@ export interface AgentVM {
     edited?: boolean; // idle: its last turn changed files no later commit took, so the cockpit offers to ship it (shipmodel.ts)
     question?: boolean; // idle: its last message ends on a question written in prose, until you reply (waitsOnYou)
     woken?: boolean; // idle: a background task's <task-notification> started its last turn, not you or arcterm (unreadagents.ts nextUnread)
-    notice?: boolean; // idle: Arc's notice of a brainstorm's run (`brainstorm: run <id>`) started its last turn: never unread
+    notice?: boolean; // idle: Arc's notice of a brainstorm's run (`brainstorm: run <id>`, `queued <id>`) or of its Save for later (`brainstorm: saved <initiative>`) started its last turn: never unread
     loginEmail?: string; // a Default claude agent: the /login account its process started on (block meta agent:loginemail)
     accountPick?: string; // a claude agent's launch pick (block meta agent:claudeaccount): an account id, or "login" for Default
     running?: boolean; // a plain terminal: its shell is running a command, not waiting at its prompt
@@ -337,7 +354,15 @@ export type TimelineItem =
           index: number;
       }
     | { kind: "compaction"; trigger?: string; preTokens?: number; postTokens?: number; summary?: string; index: number }
-    | { kind: "notification"; summary: string; status?: string; result?: string; toolUseId?: string; index: number }
+    | {
+          kind: "notification";
+          summary: string;
+          status?: string;
+          result?: string;
+          toolUseId?: string;
+          peer?: PeerMessage;
+          index: number;
+      }
     | { kind: "interrupted"; dropped?: string; index: number }
     | { kind: "action"; action: AgentActionEntry; index: number }
     | { kind: "group"; startIndex: number; actions: AgentActionEntry[] }
@@ -427,6 +452,7 @@ export function groupTimeline(entries: AgentEntry[], threshold = CollapseRunThre
                 status: e.status,
                 result: e.result,
                 ...(e.toolUseId != null ? { toolUseId: e.toolUseId } : {}),
+                ...(e.peer != null ? { peer: e.peer } : {}),
                 index: i,
             });
         } else if (e.kind === "interrupted") {

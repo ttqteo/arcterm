@@ -8,7 +8,7 @@
 // them, and the leftover goes with the last one found. Turns a background task woke the agent for, one after another,
 // are one turn here, as they are one in the count (unreadagents.ts nextUnread). No React, no DOM.
 
-import type { ChatItem } from "./chatmodel";
+import { wakesAgent, type ChatItem } from "./chatmodel";
 import type { PlaceAnchor } from "./transcriptplace";
 
 /** One turn of a conversation, by item key: the item that set the agent working, and the last item of its reply. */
@@ -18,8 +18,9 @@ export interface ChatTurn {
 }
 
 // Arc's notice of a brainstorm's run (`brainstorm: run <id>`, `brainstorm: queued <id>`; brainstormmodel.ts
-// brainstormLine): the agent only writes the id down, and its turn never counts as unread (unreadagents.ts nextUnread)
-const ARC_NOTICE_RE = /^brainstorm: (?:run|queued) \S+$/;
+// brainstormLine) or of its Save for later (`brainstorm: saved <initiative>`, the initiative's title in words): the agent
+// only writes the id down or stops, and its turn never counts as unread (unreadagents.ts nextUnread)
+const ARC_NOTICE_RE = /^brainstorm: (?:(?:run|queued) \S+|saved \S.*)$/;
 
 // what sets the agent working: a message you typed, one arcterm typed, or a finished background task that woke it. A
 // command that starts no turn (`!` bash, /btw's side answer or the link to its side chat, a panel only Claude Code's
@@ -36,7 +37,7 @@ function startsTurn(item: ChatItem): boolean {
         case "sent":
             return true;
         case "marker":
-            return item.item.kind === "notification";
+            return wakesAgent(item);
         default:
             return false;
     }
@@ -44,7 +45,7 @@ function startsTurn(item: ChatItem): boolean {
 
 // a finished background task's notification woke the agent (a Monitor event, a background shell or subagent ending)
 function wakes(item: ChatItem): boolean {
-    return item.kind === "marker" && item.item.kind === "notification";
+    return wakesAgent(item);
 }
 
 /** Pure: the turns of a conversation, oldest first. Each runs from an item that set the agent working up to the next

@@ -121,18 +121,18 @@ arcterm làm việc theo project: một thư mục (thường là repo git) đã
 3. Chọn một thư mục trong mục **From Claude Code** (các project Claude Code đã có session; gõ để lọc, `↑`/`↓` để di chuyển). Khi gõ, mục **Found on disk** hiện thêm các project trên ổ đĩa quanh những thư mục chứa project của bạn, kể cả folder Claude Code chưa từng mở. Hoặc bấm **Choose a folder…** để nhập **Name** và **Local path** (có nút **Browse…**).
 4. Bấm **Create project** (hoặc `Ctrl+Enter`).
 
-Project mới được chọn làm bộ lọc hiện tại. Nếu chưa có project nào, cột Project của hộp thoại **New** cũng có nút **Register a project** dẫn tới cùng hộp thoại. Chọn project khác, hoặc xóa một project (biểu tượng thùng rác hiện khi rê chuột vào hàng, rồi xác nhận **Remove?**), ở cùng menu **Switch project**. Xóa project chỉ bỏ nó khỏi danh sách của arcterm; file và run của nó không bị động đến.
+Project mới được chọn làm bộ lọc hiện tại. Nếu chưa có project nào, danh sách **Project** của hộp thoại **New** cũng có nút **Register a project** dẫn tới cùng hộp thoại. Chọn project khác, hoặc xóa một project (biểu tượng thùng rác hiện khi rê chuột vào hàng, rồi xác nhận **Remove?**), ở cùng menu **Switch project**. Xóa project chỉ bỏ nó khỏi danh sách của arcterm; file và run của nó không bị động đến.
 
 ![Hộp thoại New project ở chế độ quét, liệt kê các thư mục từ Claude Code kèm số session và thời gian hoạt động gần nhất](images/getting-started-new-project.png)
 
 ### Mở agent đầu tiên
 
 1. Bấm **+ New** trên app bar, hoặc `Ctrl+N`. Hộp thoại **New agent** mở ra.
-2. Cột **Start**: chọn agent bằng phím số (ví dụ `1` cho Claude Code). Chỉ những CLI đã cài mới hiện, cùng **Terminal** nếu bạn chỉ cần một shell.
-3. `Tab` sang cột **Project** (gõ để lọc, hoặc bấm số) và chọn project vừa đăng ký.
-4. Ô **Task** là tùy chọn: nội dung được gửi làm prompt đầu tiên. Để trống thì chỉ mở session. Về sau, khi bạn đang xem một agent khác, agent mới có Task chạy nền và bạn ở lại agent đó (toast **Started “…”** có nút **Open**).
-5. Muốn agent làm trên nhánh riêng, bật **Isolated git worktree** và chọn nhánh.
-6. Bấm **Launch agent** hoặc `Ctrl+Enter`.
+2. Hàng agent dưới thẻ: bấm agent bạn muốn, hoặc `Alt` + số (ví dụ `Alt+1` cho Claude Code). Chỉ những CLI đã cài mới hiện, cùng **Terminal** nếu bạn chỉ cần một shell.
+3. Danh sách **Project** ở bên phải: bấm project vừa đăng ký, hoặc `Tab` sang rồi bấm số hay `↑`/`↓` (`/` để tìm).
+4. Ô **Task** trong thẻ (*What should the agent do?*) là tùy chọn: nội dung được gửi làm prompt đầu tiên. Để trống thì chỉ mở session. Về sau, khi bạn đang xem một agent khác, agent mới có Task chạy nền và bạn ở lại agent đó (toast **Started “…”** có nút **Open**).
+5. Muốn agent làm trên nhánh riêng, bật nút **Worktree** ở hàng nút của thẻ và chọn nhánh.
+6. Bấm **Launch agent** ở góc dưới thẻ, hoặc `Ctrl+Enter`.
 
 Agent hiện thành một thẻ trên **Cockpit** và một hàng trong sidebar của **Agent**, nơi bạn gõ trực tiếp vào terminal của nó. Hộp thoại nhớ lựa chọn lần trước và, nếu RAM trống không đủ chỗ cho thêm một agent, cảnh báo nhưng vẫn cho chạy.
 
@@ -142,9 +142,9 @@ Agent hiện thành một thẻ trên **Cockpit** và một hàng trong sidebar 
 
 Run là công việc được theo dõi: arcterm chạy worker trong worktree riêng, review, merge và verify, còn bạn chỉ trả lời những gì cần người quyết.
 
-1. Bấm **+ New** (hoặc `Ctrl+Shift+R`) để mở hộp thoại ở hàng run, hoặc bấm số của **Quick run** / **Orchestrate** trong cột **Start**.
-2. Chọn project rồi gõ mục tiêu vào ô **Goal** ("What should it do?").
-3. **Quick run**: một worker làm một mục tiêu, không có lead hay đồ thị task. **Orchestrate**: một lead cùng bạn làm rõ mục tiêu rồi giao kế hoạch cho engine; chọn **Start from** là mục tiêu (goal) hoặc một file plan có sẵn.
+1. Bấm **+ New** (hoặc `Ctrl+Shift+R`) để mở hộp thoại ở hàng run, hoặc bấm **Quick run** / **Orchestrate** ở hàng cuối hộp thoại.
+2. Chọn project rồi gõ mục tiêu vào thẻ ("What should it do?").
+3. **Quick run**: một worker làm một mục tiêu, không có lead hay đồ thị task. **Orchestrate**: một lead cùng bạn làm rõ mục tiêu rồi giao kế hoạch cho engine; công tắc **A goal** / **A plan file** ở chân thẻ chọn bắt đầu từ mục tiêu hay từ một file plan có sẵn.
 4. Bấm **Start run**.
 
 Theo dõi run trên [Jarvis](jarvis.md) (thẻ run và đồ thị task), trả lời câu hỏi của worker ngay ở [Cockpit](cockpit.md), và đọc thay đổi ở [Diff](diff.md). Cách chọn model, viết plan và hạ cánh (land) kết quả có ở [Orchestrator](orchestrator.md) và [Định dạng plan](plan-format.md).

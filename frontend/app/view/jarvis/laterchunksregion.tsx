@@ -22,6 +22,7 @@ import { askAgent, type AskAgent } from "./askagentlater";
 import { RevealRows } from "./briefrowviews";
 import { SMALL_BTN } from "./briefstyle";
 import { briefUndo } from "./briefundo";
+import { DesignRunControl } from "./designrunbutton";
 import { setChunkStatus } from "./effortstore";
 import { openInitiativeChunk } from "./initiativesheetstore";
 import { localDay } from "./inlinetracker";
@@ -192,6 +193,7 @@ export function LaterChunksRegion({
                                         filter={filter}
                                         render={(i) => (
                                             <LaterRow
+                                                model={model}
                                                 item={i}
                                                 due={laterDueChip(i.due, i.status, today)}
                                                 age={formatAgeShort(Math.max(0, now - i.since))}
@@ -212,6 +214,7 @@ export function LaterChunksRegion({
 }
 
 function LaterRow({
+    model,
     item,
     due,
     age,
@@ -219,6 +222,7 @@ function LaterRow({
     onTick,
     onAsk,
 }: {
+    model: AgentsViewModel;
     item: LaterRowModel;
     due: string | null;
     age: string;
@@ -280,6 +284,14 @@ function LaterRow({
             >
                 {age}
             </span>
+            {/* an open chunk that keeps a saved design: New run, or where its run stands (designrun.ts) */}
+            {item.design != null ? (
+                <DesignRunControl
+                    model={model}
+                    oref={item.oref}
+                    chunk={{ label: item.label, status: item.status, workrefs: item.workrefs, design: item.design }}
+                />
+            ) : null}
             <button
                 type="button"
                 data-later-ask=""

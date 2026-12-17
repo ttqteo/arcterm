@@ -172,18 +172,21 @@ Every other action is a `brainstorm:` line:
 | `brainstorm: builder decide` | On the first `check.yours` entry with no `a`, set `a` to your decision, `"by": "agent"` and `into`; keep it in `yours`, add nothing to `calls`; fold it into that part and the spec (marked "Agent's call"), write the file. |
 | `brainstorm: keep talking` | Set `done: false` and `check: null`, and ask your next question. |
 | `brainstorm: approved` | Stop. Arc opens the run launcher with the spec attached. Do not start a run yourself. |
+| `brainstorm: saved <initiative>` | The user kept the design for later in that initiative instead of building it now. Write nothing, start nothing, and stop: **Saved for later**, below. |
 | `brainstorm: queued <id>` | The run is queued: record nothing; `brainstorm: run <id>` follows when it starts. |
 | `brainstorm: run <id>` | A run started from this brainstorm: set `run` to the id. |
 | `brainstorm: close` | The user closed the brainstorm from the agent's header, and Arc has already taken the pane down. Write nothing: **Closing it**, below. Answer in the terminal from here on. |
 
-After acting on any line except `brainstorm: close`, write the file once, then end the turn with one
-short line in the terminal on what changed, without repeating the next question.
+After acting on any line except `brainstorm: close` and `brainstorm: saved <initiative>` (both write
+nothing), write the file once, then end the turn with one short line in the terminal on what changed,
+without repeating the next question.
 
 ## Rules
 
 **One write per turn, always the whole file.** Arc reads the file every few seconds and shows that
 you are working from the moment it sends a line, so write it once, when the turn's change is
-complete. Each write leaves the whole file valid JSON:
+complete. The two lines that change nothing, `brainstorm: close` and `brainstorm: saved <initiative>`, are the
+exception: the turn writes no file at all. Each write leaves the whole file valid JSON:
 
 - The first write, which creates the file, and any change that rewrites most of it: your
   file-writing tool, with the complete JSON.
@@ -584,6 +587,16 @@ user can change it there), and sends `brainstorm: run <id>` once the run starts.
 the run instead of starting it (the launcher's After run… or Queue, which Jarvis suggests when the
 spec shares files with a live run or the run cap is full): Arc then sends `brainstorm: queued <id>`
 at once. Record nothing for it, and wait; `brainstorm: run <id>` comes when the queue starts the run.
+
+**Saved for later.** Next to Keep talking and Approve, Arc offers Save for later: the design is kept as a
+later chunk of an initiative (`wsh effort show` lists it with its spec, plan, board, run shape and this
+brainstorm's file), and Arc sends `brainstorm: saved <initiative>` with the initiative's title. On that
+line write nothing and start nothing: not the file, not a run, not a plan. Do not set `run`, `done` or
+`check`, and do not ask a question. Stop, with one short line in the terminal that the design is kept in
+that initiative. Arc reads that the design is saved from the initiative's chunk, never from your file, and
+puts you to sleep a few seconds later; you wake when the user writes to you again. If they talk the design
+on, change it as after `brainstorm: keep talking`; the card comes back once the file is written again, and
+a second Save for later updates the same chunk.
 
 A run you start or queue yourself from the command line for this brainstorm (`wsh runs start`) passes
 `--brainstorm <absolute path of brainstorm.json>`, so its card shows that run instead of offering Approve, and Arc

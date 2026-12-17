@@ -105,13 +105,14 @@ import { displayAgeMs, formatAgeShort, type AgentVM } from "./agentsviewmodel";
 import { setAgentView } from "./agentview";
 import { AppView } from "./appsurface";
 import { BackgroundTaskTail } from "./backgroundtaskpeek";
+import { headerInBarAtom } from "./barheaderstore";
 import { backgroundActivity, shownState } from "./bgactivity";
 import { brainstormTabDot } from "./brainstormband";
 import { waitsOnUser } from "./brainstormmodel";
 import { brainstormAtom, brainstormBandAtom, shownBrainstormFile } from "./brainstormstore";
 import { agentCacheStatusAtom, formatCacheCountdown, loadCacheStatusForAgent } from "./cachestatusstore";
 import { canvasStateAtom, selectCanvasTab } from "./canvasstore";
-import { useChatMode } from "./chatmodestore";
+import { useChatMode, useChatShown } from "./chatmodestore";
 import { ASK_OWNER_USER } from "./childaskmodel";
 import { RailTree } from "./christmasrailtreeview";
 import { CommentSendBar } from "./commentsendbar";
@@ -937,6 +938,9 @@ function CommitFilesFailed({ message, onRetry }: { message: string; onRetry: () 
 }
 
 export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
+    // the panel starts right under the app bar; with the agent's header in the bar the bar draws no line of its own, so the
+    // panel gets one on its top (its folded strip too)
+    const barHeader = useAtomValue(headerInBarAtom);
     const subs = useAtomValue(subagentsAtomFor(agent.id)) ?? [];
     const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id)) ?? [];
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
@@ -997,6 +1001,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     // agent has none: its conversation already shows in the terminal's place (chatpane.tsx for a Claude agent,
     // sleepingtranscript.tsx for another harness), and the tab comes back on wake. Nor does an agent showing Chat: the conversation is the cell's, and the tab comes back with Terminal
     const chatShown = useChatMode(agent) === "chat";
+    // asleep too: the cell shows Chat then, and its box takes files
+    const chatBox = useChatShown(agent);
     const hasTranscript = !!agent.transcriptPath && !agent.sleeping && !chatShown;
     // the council this agent started, whose chat the Council tab shows; a subagent's interior shows its parent's
     const council = useAgentCouncil(agent);
@@ -1437,6 +1443,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         filesSwitchable: !ended && railState?.branchDiff != null,
         artifacts: artifacts.rows.length,
         uploads: uploads.length,
+        chatShown: chatBox,
         servers: servers.length,
         bgTasks: bgTasks.length,
         hasRun: role != null && roleRun != null,
@@ -1522,7 +1529,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         artifacts: RAIL_ICON.artifacts,
         uploads: RAIL_ICON.attach,
         servers: RAIL_ICON.server,
-        bgtasks: RAIL_ICON.terminal,
+        bgtasks: RAIL_ICON.bgtasks,
         verify: <Monitor size={20} strokeWidth={1.8} />,
         run: RAIL_ICON.autonomy,
     };
@@ -2090,6 +2097,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         <CollapsibleRail
             openAtom={railVisibleAtom}
             ariaLabel="Agent details"
+            topLine={barHeader}
             // the stage's own id is no session, so its rail is the stage alone
             sections={isFinalStageId(agent.id) ? finalSection : sections}
             width={fixedWidth ? RAIL_OVERVIEW_PX : wide.width}
@@ -2102,6 +2110,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         owner={agent.id}
                         panel={panel}
                         has={has}
+                        changes={fileCount}
                         council={council}
                         askDot={askDotClass}
                         brainstormDot={brainstormDotClass}

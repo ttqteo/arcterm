@@ -653,7 +653,17 @@ export function DoneRow({
     extra,
     dimText,
 }: {
-    kind: "answer" | "builder-answer" | "design" | "builder" | "run" | "verdict" | "handoff" | "council" | "docreview";
+    kind:
+        | "answer"
+        | "builder-answer"
+        | "design"
+        | "builder"
+        | "run"
+        | "verdict"
+        | "handoff"
+        | "saved"
+        | "council"
+        | "docreview";
     head: ReactNode;
     text?: string;
     trailing?: string;

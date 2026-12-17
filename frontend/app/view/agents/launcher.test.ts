@@ -23,6 +23,7 @@ import {
     selectedProject,
     selectedRowId,
     startRows,
+    statusLine,
     stepIndex,
     toolAboutLine,
     toolBlocker,
@@ -414,21 +415,43 @@ describe("launcherKey", () => {
         expect(launcherKey(at("textarea"), key("3"))).toEqual({ kind: "none" });
         expect(launcherKey(at("input"), key("3"))).toEqual({ kind: "none" });
     });
-    it("← → walk the project chips; ↓ steps into the Tool list under them, ↑ does nothing", () => {
-        expect(launcherKey(at("project"), key("ArrowRight"))).toEqual({ kind: "move", column: "project", delta: 1 });
-        expect(launcherKey(at("project", "ok"), key("ArrowLeft"))).toEqual({
+    it("↑ ↓ walk the projects, whatever else is picked", () => {
+        expect(launcherKey(at("project"), key("ArrowDown"))).toEqual({ kind: "move", column: "project", delta: 1 });
+        expect(launcherKey(at("project", "ok"), key("ArrowUp"))).toEqual({
             kind: "move",
             column: "project",
             delta: -1,
         });
+        // with Tool picked ↓ no longer steps into the tool list: it walks the projects like any other pick
         expect(launcherKey({ ...at("project"), third: "tools" }, key("ArrowDown"))).toEqual({
+            kind: "move",
+            column: "project",
+            delta: 1,
+        });
+        expect(launcherKey({ ...at("project"), third: null }, key("ArrowUp"))).toEqual({
+            kind: "move",
+            column: "project",
+            delta: -1,
+        });
+        expect(launcherKey(at("textarea"), key("ArrowDown"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("input"), key("ArrowUp"))).toEqual({ kind: "none" });
+    });
+    it("← steps from the projects into the Tool list when Tool is picked, and does nothing otherwise", () => {
+        expect(launcherKey({ ...at("project"), third: "tools" }, key("ArrowLeft"))).toEqual({
             kind: "column",
             to: "third",
         });
-        expect(launcherKey(at("project"), key("ArrowDown"))).toEqual({ kind: "none" });
-        expect(launcherKey(at("project"), key("ArrowUp"))).toEqual({ kind: "none" });
-        expect(launcherKey(at("textarea"), key("ArrowDown"))).toEqual({ kind: "none" });
-        expect(launcherKey(at("input"), key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project"), key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...at("project"), third: null }, key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("textarea"), key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...at("input"), third: "tools" }, key("ArrowLeft"))).toEqual({ kind: "none" });
+    });
+    it("← and → no longer move the project pick", () => {
+        expect(launcherKey(at("project"), key("ArrowRight"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project", "ok"), key("ArrowRight"))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...at("project"), third: "tools" }, key("ArrowRight"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project"), key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("input"), key("ArrowRight"))).toEqual({ kind: "none" });
     });
     it("0 picks Home in the Project column while Home is offered, so the digits never move when a project is added", () => {
         expect(launcherKey(at("project"), key("0"))).toEqual({ kind: "pick-home" });
@@ -589,11 +612,11 @@ describe("launcherKey", () => {
         expect(launcherKey(at("tools"), key("Process"))).toEqual({ kind: "none" });
         expect(launcherKey({ ...at("tools"), toolCount: 0 }, key("a"))).toEqual({ kind: "none" });
     });
-    it("arrows move in the Tool list, and ← steps back to Project", () => {
+    it("↑ ↓ move in the Tool list, → steps back to the projects and ← does nothing", () => {
         expect(launcherKey(at("tools"), key("ArrowDown"))).toEqual({ kind: "move", column: "tools", delta: 1 });
         expect(launcherKey(at("tools"), key("ArrowUp"))).toEqual({ kind: "move", column: "tools", delta: -1 });
-        expect(launcherKey(at("tools"), key("ArrowRight"))).toEqual({ kind: "none" });
-        expect(launcherKey(at("tools"), key("ArrowLeft"))).toEqual({ kind: "column", to: "project" });
+        expect(launcherKey(at("tools"), key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("tools"), key("ArrowRight"))).toEqual({ kind: "column", to: "project" });
     });
     it("Enter in the Tool list opens the picked tool; Escape and a modified key behave as everywhere", () => {
         expect(launcherKey(at("tools"), key("Enter"))).toEqual({ kind: "launch" });
@@ -619,16 +642,17 @@ describe("launcherKey", () => {
             what: "flags",
         });
     });
-    it("Escape closes the innermost open thing: flag menu, branch list, filter, then the dialog", () => {
+    it("Escape closes the innermost open thing: flag menu, branch list, model menu, filter, then the dialog", () => {
         const both = { flagMenuOpen: true, branchListOpen: true };
         expect(launcherKey(at("input", "", both), key("Escape"))).toEqual({ kind: "dismiss-inner", what: "flags" });
         expect(launcherKey(at("other", "", { branchListOpen: true }), key("Escape"))).toEqual({
             kind: "dismiss-inner",
             what: "branches",
         });
-        expect(launcherKey({ ...at("other", "oki"), accountMenuOpen: true }, key("Escape"))).toEqual({
+        // the account is a submenu of the model menu now: one Escape shuts the whole menu
+        expect(launcherKey({ ...at("other", "oki"), modelMenuOpen: true }, key("Escape"))).toEqual({
             kind: "dismiss-inner",
-            what: "account",
+            what: "model",
         });
         expect(launcherKey(at("project", "oki"), key("Escape"))).toEqual({ kind: "dismiss-inner", what: "filter" });
         expect(launcherKey(at("project"), key("Escape"))).toEqual({ kind: "close" });
@@ -664,9 +688,9 @@ describe("launcherKey", () => {
             ...at("resume", "", { resumePicked: true }),
             ...extra,
         });
-        expect(launcherKey(step({ accountMenuOpen: true }), key("Escape"))).toEqual({
+        expect(launcherKey(step({ modelMenuOpen: true }), key("Escape"))).toEqual({
             kind: "dismiss-inner",
-            what: "account",
+            what: "model",
         });
         expect(launcherKey(step(), key("Escape"))).toEqual({ kind: "close" });
         expect(launcherKey(step({ zone: "task" }), key("Escape"))).toEqual({ kind: "close" });
@@ -805,5 +829,38 @@ describe("councilCentreProject", () => {
         expect(councilCentreProject("map", null, "/tmp/scratch", rows)).toBe("");
         expect(councilCentreProject("discussion", null, undefined, rows)).toBe("");
         expect(councilCentreProject("setup", null, "/Users/me/dev/arcterm", rows)).toBe("");
+    });
+});
+
+describe("statusLine", () => {
+    const held = { short: "RAM high · will be held", full: "Memory pressure is high · held until you start it" };
+    it("gives null when there is nothing to say", () => {
+        expect(statusLine({ error: null, held: null, ram: null })).toBeNull();
+    });
+    it("shows an error first, in error tone, whatever else is set", () => {
+        expect(statusLine({ error: "Could not create the worktree", held, ram: "Low memory" })).toEqual({
+            tone: "error",
+            kind: "error",
+            text: "Could not create the worktree",
+        });
+    });
+    it("shows a held launch over the low-memory line, the full reason in the title", () => {
+        expect(statusLine({ error: null, held, ram: "Low memory" })).toEqual({
+            tone: "warning",
+            kind: "held",
+            text: held.short,
+            title: held.full,
+        });
+    });
+    it("shows the low-memory line of a launch that is not held, in warning tone", () => {
+        expect(statusLine({ error: null, held: null, ram: "Low memory: 1.2 GB free" })).toEqual({
+            tone: "warning",
+            kind: "ram",
+            text: "Low memory: 1.2 GB free",
+        });
+    });
+    it("treats an empty error or ram text as none", () => {
+        expect(statusLine({ error: "", held: null, ram: "" })).toBeNull();
+        expect(statusLine({ error: "", held: null, ram: "Low memory" })?.kind).toBe("ram");
     });
 });

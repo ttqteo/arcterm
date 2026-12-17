@@ -748,6 +748,62 @@ describe("finalStageView, the end review", () => {
         expect(v.detail).toBe("[End review] t-2's test asserts nothing");
     });
 
+    describe("a Verify that failed and a Final that ran after it", () => {
+        const failedEv = (step: string, ms: number, ts = NOW): RunEvent => ({
+            ...ev(step, ms, false, 1, ts),
+            detail: JSON.stringify({ round: 1, step, ms, ok: false, failed: true }),
+        });
+        const before = [
+            ev("tree", S, true, 1, NOW - 9),
+            ev("check", S, true, 1, NOW - 8),
+            failedEv("verify", S, NOW - 7),
+        ];
+        const failed = (detail: string, over: Partial<FinalStage> = {}) => ({
+            state: "failed",
+            round: 1,
+            detail,
+            ...over,
+        });
+
+        it("while the Final runs, Verify already reads failed", () => {
+            const v = finalStageView(dag({ state: "final", round: 1, step: "final", stepts: NOW - S }), before, NOW);
+            expect(states(v)).toEqual(["passed", "passed", "failed", "running", "waiting"]);
+        });
+
+        it("both failed: each reads failed, and the line names both", () => {
+            const detail = "Verify `x` failed on the merged result (exit 1):\nFAIL\n\nFinal `y` failed (exit 1):\nFAIL";
+            const v = finalStageView(dag(failed(detail)), [...before, failedEv("final", S)], NOW);
+            expect(states(v)).toEqual(["passed", "passed", "failed", "failed", "notrun"]);
+            expect(v.headline).toBe("round 1 · failed at Verify and Final");
+            const shots = [{ name: "a", files: [], steps: [{ step: "s", state: "fail" }] }] as FinalShot[];
+            const counted = finalStageView(
+                dag(failed(detail, { shots, shotsmanifest: true })),
+                [...before, failedEv("final", S)],
+                NOW
+            );
+            expect(counted.headline).toBe("round 1 · failed at Verify · Final: s failed");
+        });
+
+        it("the Final passed: only Verify failed", () => {
+            const v = finalStageView(
+                dag(failed("Verify `x` failed on the merged result (exit 1):\nFAIL")),
+                [...before, ev("final", S)],
+                NOW
+            );
+            expect(states(v)).toEqual(["passed", "passed", "failed", "passed", "notrun"]);
+            expect(v.headline).toBe("round 1 · failed at Verify");
+        });
+
+        it("a Final from before a rerun of the stage does not count", () => {
+            const v = finalStageView(
+                dag(failed("Verify `x` failed on the merged result (killed from outside):\nFAIL")),
+                [...before, ev("final", S, true, 1, NOW - 100)],
+                NOW
+            );
+            expect(states(v)).toEqual(["passed", "passed", "failed", "notrun", "notrun"]);
+        });
+    });
+
     it("a command's failure beside the end review's fails both, and the Verifier did not run", () => {
         const final = {
             state: "failed",

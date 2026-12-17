@@ -150,6 +150,12 @@ export class RpcApiType {
         return client.wshRpcCall("agentssleepafterrun", data, opts);
     }
 
+    // command "agentssleepaftersave" [call]
+    AgentsSleepAfterSaveCommand(client: WshClient, data: CommandAgentsSleepAfterSaveData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentssleepaftersave", data, opts);
+        return client.wshRpcCall("agentssleepaftersave", data, opts);
+    }
+
     // command "agentsstart" [call]
     AgentsStartCommand(client: WshClient, data: CommandAgentsStartData, opts?: RpcOpts): Promise<CommandAgentsStartRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentsstart", data, opts);
@@ -1218,10 +1224,10 @@ export class RpcApiType {
         return client.wshRpcCall("getclaudesession", data, opts);
     }
 
-    // command "getclaudesettingsmodel" [call]
-    GetClaudeSettingsModelCommand(client: WshClient, opts?: RpcOpts): Promise<string> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getclaudesettingsmodel", null, opts);
-        return client.wshRpcCall("getclaudesettingsmodel", null, opts);
+    // command "getclaudesettings" [call]
+    GetClaudeSettingsCommand(client: WshClient, opts?: RpcOpts): Promise<CommandGetClaudeSettingsRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getclaudesettings", null, opts);
+        return client.wshRpcCall("getclaudesettings", null, opts);
     }
 
     // command "getconsumers" [call]

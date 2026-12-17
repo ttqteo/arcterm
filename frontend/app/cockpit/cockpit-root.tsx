@@ -22,12 +22,14 @@ import { setCodeRunModel } from "@/app/view/agents/coderunstore";
 import { ConsumersPanel } from "@/app/view/agents/consumerspanel";
 import { floatMiniAtom, floatModeAtom, setupFloatMode } from "@/app/view/agents/floatstore";
 import { useApplyCockpitFonts } from "@/app/view/agents/fontstore";
+import { LaterPickerHost } from "@/app/view/agents/laterpickerhost";
 import { LauncherModal } from "@/app/view/agents/launchermodal";
 import { MachineServersPanel } from "@/app/view/agents/machineserverspanel";
 import { NewProjectModal } from "@/app/view/agents/newprojectmodal";
 import { NowTicker } from "@/app/view/agents/nowticker";
 import { setupJudgeRequests } from "@/app/view/agents/pairlaunch";
 import { setPathLinkModel } from "@/app/view/agents/pathlinkroute";
+import { useSavedDesignsFeed } from "@/app/view/agents/saveddesignstore";
 import { trackRecentTabs } from "@/app/view/agents/tabswitcherstore";
 import { TabSwitcher } from "@/app/view/agents/tabswitcherview";
 import { useApplyCockpitTheme } from "@/app/view/agents/themestore";
@@ -110,6 +112,8 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
     const model = agentsModelRef.current;
     useApplyCockpitTheme();
     useApplyCockpitFonts();
+    // a design kept for later (Save for later): each brainstorm's saved mark follows the initiatives' chunks
+    useSavedDesignsFeed();
     useEffect(() => initKeybindingDispatcher(model), [model]);
     useEffect(() => {
         setupOpenFileSubscription(model);
@@ -259,6 +263,9 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
                 <NewInitiativeHost model={model} />
                 {/* Work on an initiative with no project asks for one here, from whichever surface started it */}
                 <InitiativeProjectPicker model={model} />
+                {/* the one initiative picker Save for later and its toast's Move to… open, from Chat's menu and from a
+                    saved design's card; the card that asked has folded away by the time Move to… is pressed */}
+                <LaterPickerHost />
                 <CommandPalette model={model} />
                 <ShortcutsCheatSheet model={model} />
                 {/* Ctrl+Alt+R, the footer's bug button and the palette open this; it draws nothing while closed */}

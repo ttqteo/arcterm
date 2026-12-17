@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -284,7 +285,7 @@ func TestCatalogKeepsStaleOnProbeFailure(t *testing.T) {
 	}
 }
 
-// ClaudeSettingsModel is the New agent dialog's Default label (GetClaudeSettingsModelCommand): settings.json's model
+// ClaudeSettingsModel is the catalog's Default row (and ReadClaudeSettings().Model): settings.json's model
 // key, trimmed, and "" for no key, no file or a file that does not parse.
 func TestClaudeSettingsModel(t *testing.T) {
 	home := t.TempDir()
@@ -307,6 +308,70 @@ func TestClaudeSettingsModel(t *testing.T) {
 		}
 		if got := ClaudeSettingsModel(); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.raw, got, c.want)
+		}
+	}
+}
+
+// ReadClaudeSettings is what the New agent card shows under the model label (GetClaudeSettingsCommand): the model, the
+// top-level effort, and the effort each model saved. Claude Code saves only low, medium, high and xhigh, so anything
+// else reads as none; a key of the wrong type costs only itself.
+func TestReadClaudeSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if got := ReadClaudeSettings(); !reflect.DeepEqual(got, ClaudeSettings{}) {
+		t.Fatalf("no settings.json: got %+v, want the zero value", got)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, raw string
+		want      ClaudeSettings
+	}{
+		{"does not parse", `{not json`, ClaudeSettings{}},
+		{"names nothing", `{"theme": "dark"}`, ClaudeSettings{}},
+		{
+			"model, effort and one model's effort",
+			`{"model":" claude-opus-5-5 ","effortLevel":"xhigh","modelSettings":{"claude-opus-5-5":{"effortLevel":"high"},"claude-sonnet-5-5":{"autoCompactWindow":1000000}}}`,
+			ClaudeSettings{
+				Model:        "claude-opus-5-5",
+				EffortLevel:  "xhigh",
+				ModelEfforts: map[string]string{"claude-opus-5-5": "high"},
+			},
+		},
+		{"ultra is not a saved level", `{"model":"opus","effortLevel":"ultra"}`, ClaudeSettings{Model: "opus"}},
+		{"max is not a saved level", `{"model":"opus","effortLevel":"max"}`, ClaudeSettings{Model: "opus"}},
+		{
+			"a model's own ultra or max reads as none, its low stays",
+			`{"modelSettings":{"a":{"effortLevel":"max"},"b":{"effortLevel":"ultra"},"c":{"effortLevel":"low"}}}`,
+			ClaudeSettings{ModelEfforts: map[string]string{"c": "low"}},
+		},
+		{
+			"modelSettings of the wrong type leaves the model and the effort readable",
+			`{"model":"opus","effortLevel":"medium","modelSettings":["opus"]}`,
+			ClaudeSettings{Model: "opus", EffortLevel: "medium"},
+		},
+		{
+			"one model's entry of the wrong type costs only that entry",
+			`{"model":"opus","modelSettings":{"a":"high","b":{"effortLevel":5},"c":{"effortLevel":"high"}}}`,
+			ClaudeSettings{Model: "opus", ModelEfforts: map[string]string{"c": "high"}},
+		},
+		{
+			"an effortLevel of the wrong type leaves the model readable",
+			`{"model":"opus","effortLevel":5}`,
+			ClaudeSettings{Model: "opus"},
+		},
+	} {
+		if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(c.raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := ReadClaudeSettings(); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %s: got %+v, want %+v", c.name, c.raw, got, c.want)
+		}
+		// the catalog's Default row reads the same file through the old entry point
+		if got := ClaudeSettingsModel(); got != c.want.Model {
+			t.Errorf("%s: ClaudeSettingsModel: got %q, want %q", c.name, got, c.want.Model)
 		}
 	}
 }

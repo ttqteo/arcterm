@@ -23,9 +23,9 @@ import { jobQueueAtom, toggleJobQueue } from "./jobqueuestore";
 // without an event to say so
 const LONG_WAIT_CHECK_MS = 15_000;
 
-// The Jobs chip, on a wide window's app bar and Float's ledge (a narrow app bar draws the queue only as its warning chip,
-// compactalert.ts): how many heavy
-// shell jobs run and how many wait their turn; a click opens the Jobs popover.
+// The Jobs chip, in a wide window's footer (footerstatus.tsx draws it first among the figures) and on Float's ledge (a
+// narrow app bar draws the queue only as its warning chip, compactalert.ts): how many heavy
+// shell jobs run and how many wait their turn; a click opens the Jobs popover, upward from the footer (panelPlacement).
 // Nothing while the queue is empty, unless it is held ("held") or a pause is on: then it counts the pause down; or, for RECENT_BYPASS_MS after
 // a command ran without a slot, "N ran unqueued" in the warning tone. It takes the warning tone
 // once a job has waited past LONG_WAIT_MS.

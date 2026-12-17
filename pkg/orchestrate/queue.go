@@ -73,7 +73,7 @@ func RunFinishedWake(f *waveobj.FinalStage) string {
 // roundLeftLine and noRoundLeftLine end a passed or unverified run-finished wake: the engine counts the rounds,
 // so the lead only judges which open issues are round work.
 const (
-	roundLeftLine   = "A round is left for the open issues that are round work: `wsh jarvis dag submit --round --plan <fix plan>`."
+	roundLeftLine   = "A round is left, for open issues that are round work, and only when one of them is a defect: `wsh jarvis dag submit --round --plan <fix plan>`."
 	noRoundLeftLine = "No round is left: every open issue is an effort chunk."
 )
 
@@ -119,8 +119,9 @@ func landBlockerLines(ctx context.Context, run *waveobj.Run) string {
 }
 
 // fixEveryFailure keeps a lead from reading the run-finished exemptions into a failed final: a step that
-// already failed on the base holds the land as much as one the run broke (run 72262859 held on four).
-const fixEveryFailure = "Fix every failing step, one already on the base or outside the goal included, since any of them holds the land."
+// already failed on the base holds the land as much as one the run broke (run 72262859 held on four). The tests a
+// failed Verify opens with are the exception: the engine saw them fail on the base (verifyOverBase).
+const fixEveryFailure = "Fix every failing step of every command named below in this one round, one already on the base or outside the goal included, since any of them holds the land; leave only the tests Verify's output says already fail on the base."
 
 // grantedRoundOption is the extra answer the lead offers after a failed last round: the human, not the engine, judges
 // whether one more round would fix what is left.
