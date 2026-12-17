@@ -16,10 +16,13 @@ import { chunkRef } from "@/app/view/jarvis/trackeredit";
 import { clipLabel, effortOref, fitBytes, MAX_CHUNK_LABEL } from "./chatinitiative";
 import { savedBody } from "./chatsaveselection";
 
-/** One thing to keep for later: the chunk's label, and its first note (savedBody's passage under where it was said). */
+/** One thing to keep for later: the chunk's label, and its first note (savedBody's passage under where it was said).
+ *  `design` is the approved design or plan the chunk keeps, written with the chunk (Save for later on the Approve card and
+ *  the Handoff card); a saved passage has none. */
 export interface LaterItem {
     label: string;
     note: string;
+    design?: SavedDesign;
 }
 
 /** Where the items came from: the agent (its tab, its name and project) and the conversation's id when it has one.
@@ -81,14 +84,15 @@ export function laterBatch(
             note: item.note,
             session: "agent:" + from.agentId,
             conversation: from.conversation,
+            design: item.design,
         });
     });
 }
 
 /** The two batches that move a later chunk to another initiative: `add` goes to the picked one (the chunk with its
- *  label made unique against `toLabels`, its mark, its due, and its first note's text, session and conversation), then
- *  `remove` goes to the one it leaves. The removal names the chunk whatever else the initiative holds: the server lets
- *  a later chunk go even when it is the initiative's only chunk. */
+ *  label made unique against `toLabels`, its mark, its due, its saved design with the time it was saved, and its first
+ *  note's text, session and conversation), then `remove` goes to the one it leaves. The removal names the chunk whatever
+ *  else the initiative holds: the server lets a later chunk go even when it is the initiative's only chunk. */
 export function moveOps(from: EffortChunk, toLabels: readonly string[]): { add: EffortOp[]; remove: EffortOp[] } {
     // notes are append-only, so the first by time is the one the save wrote
     const first = [...(from.notes ?? [])].sort((a, b) => a.ts - b.ts)[0];
@@ -98,6 +102,7 @@ export function moveOps(from: EffortChunk, toLabels: readonly string[]): { add: 
         session: first?.session,
         conversation: first?.conversation,
         due: from.due,
+        design: from.design,
     });
     return { add: [add], remove: [{ op: "removeChunk", chunk: chunkRef([], from.label) }] };
 }

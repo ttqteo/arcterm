@@ -15,6 +15,7 @@ import {
     planFacts,
     planPathOf,
 } from "./chathandoff";
+import { handoffSavedAnswer } from "./handoffsave";
 
 // a sleeping agent put to sleep while it asked keeps its question; what is typed in its box answers it (wavesrv holds the
 // answer for the wake) instead of waking it. Chat did; the Agent surface's own composer woke the agent with the text
@@ -428,5 +429,23 @@ describe("handoffDoneLine", () => {
     it("reads Handoff alone when nothing was answered", () => {
         expect(handoffDoneLine({ picked: [] })).toBe("Handoff");
         expect(handoffDoneLine({ picked: [], typed: "  " })).toBe("Handoff");
+    });
+
+    it("reads Saved for later · <initiative> for the answer Save for later writes", () => {
+        expect(handoffDoneLine({ picked: [], typed: handoffSavedAnswer("Parser work") })).toBe(
+            "Saved for later · Parser work"
+        );
+    });
+
+    it("still reads You replied for words that only start like it", () => {
+        expect(handoffDoneLine({ picked: [], typed: "Saved for later in “Parser work”. Build it anyway." })).toBe(
+            "Handoff · You replied"
+        );
+    });
+
+    it("prefers a picked choice to the saved answer's words", () => {
+        expect(handoffDoneLine({ picked: ["Arc engine"], typed: handoffSavedAnswer("Parser work") })).toBe(
+            "Handoff · Arc engine"
+        );
     });
 });

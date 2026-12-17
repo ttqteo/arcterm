@@ -64,6 +64,7 @@ the skill tells them not to use it: a lead routes every question through AskUser
 | Answer a builder question | `brainstorm: builder answer: <text>` | folds it into the part and the spec |
 | Keep talking | `brainstorm: keep talking` | clears `done` and `check`, asks again |
 | Approve and start run | `brainstorm: approved`, then the launcher opens | stops; does not start a run itself |
+| Save for later (between Keep talking and Approve, in Chat's card and the pane's bar) | `brainstorm: saved <initiative>`, after the design is kept as a later chunk (`saveForLater`, `brainstormsend.ts`) and the agent's sleep is armed | writes nothing, starts nothing, stops; Arc reads "saved" from the chunk, not from the file |
 | (the run starts) | `brainstorm: run <id>`, sent by the launcher | records `run` |
 | Close brainstorm (the agent header's ⋯ menu) | `brainstorm: close` (Arc stops a judge still weighing first), then Arc takes the pane down | writes nothing, talks on in the terminal |
 
@@ -236,6 +237,17 @@ mockup board any part lists (`approveAndOpenRun` in `brainstormsend.ts`, which c
 sends `brainstorm: run <id>`; the window stays on the Agent surface rather than switching to the run's
 Brief. The bar then reads "Run <id> started · Open run" and the tree "Brainstorm done · run <id>".
 **Change** on the bar opens the same launcher without sending anything.
+
+**Save for later.** The button keeps the design as a later chunk of an initiative instead of building it (`saveForLater`
+in `brainstormsend.ts`, which hands `saveDesign` the design `approvedDesign` builds: the title, the project, the spec, the
+first board, the run shape and this brainstorm's file). The order is the chunk, the agent's sleep, then the line
+`brainstorm: saved <initiative>`, which the agent answers with nothing: it writes no file and stops. "Saved" is never
+read from `brainstorm.json`: `syncSavedBrainstorms` (`saveddesignstore.ts`) marks the brainstorm while an open later
+chunk keeps its design and the file has not been written since (`savedForBrainstorm`), so Move to… follows the chunk,
+Undo takes the mark off, and the agent writing the file again (the person talked on) brings the card back. The marked
+file waits on nobody (`waitsOnUser`), the sidebar line reads "saved for later", and Chat's card and the pane's bar fold
+into one row, "Saved for later · <initiative>", with Open (`saveddesignrow.tsx`). Approve and Change on the card that
+comes back hand the chunk to the launcher in the prefill's `chunks`, so the design that is built leaves Later.
 
 ![The run started from the brainstorm](../images/brainstorm/05-run-started.png)
 

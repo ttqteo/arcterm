@@ -3581,7 +3581,9 @@ export function ChatConversation({
                             <CardSlot
                                 swap={railLine != null ? `rail:${cardKey(brainstorm.card)}` : cardKey(brainstorm.card)}
                             >
-                                {railLine != null && brainstorm.card.kind !== "check" ? (
+                                {railLine != null &&
+                                brainstorm.card.kind !== "check" &&
+                                brainstorm.card.kind !== "saved" ? (
                                     <ChatBrainstormRailLine
                                         agent={brainstorm.agent}
                                         kind={brainstorm.card.kind}

@@ -204,7 +204,7 @@ export interface AgentVM {
     edited?: boolean; // idle: its last turn changed files no later commit took, so the cockpit offers to ship it (shipmodel.ts)
     question?: boolean; // idle: its last message ends on a question written in prose, until you reply (waitsOnYou)
     woken?: boolean; // idle: a background task's <task-notification> started its last turn, not you or arcterm (unreadagents.ts nextUnread)
-    notice?: boolean; // idle: Arc's notice of a brainstorm's run (`brainstorm: run <id>`) started its last turn: never unread
+    notice?: boolean; // idle: Arc's notice of a brainstorm's run (`brainstorm: run <id>`, `queued <id>`) or of its Save for later (`brainstorm: saved <initiative>`) started its last turn: never unread
     loginEmail?: string; // a Default claude agent: the /login account its process started on (block meta agent:loginemail)
     accountPick?: string; // a claude agent's launch pick (block meta agent:claudeaccount): an account id, or "login" for Default
     running?: boolean; // a plain terminal: its shell is running a command, not waiting at its prompt

@@ -43,6 +43,7 @@ import {
 } from "./brainstormmodel";
 import type { RunInfo } from "./runlineage";
 import { runStage, type RunStageView } from "./runstage";
+import type { SavedMark } from "./saveddesign";
 
 /** What a line Arc sent to the agent's brainstorm was, so the conversation can draw the message that carries it: an
  *  `answer` to a talk question or a `builder-answer` to the builder's become ✓ rows, `design` (check), `builder`
@@ -414,7 +415,12 @@ export type CheckCard = {
 /** A run the brainstorm started; the run itself is read from the run store when the card draws. */
 export type RunCard = { kind: "run"; state: "waiting" | "static"; runId: string };
 
-export type ChatCard = QuestionCard | ConfirmCard | CheckCard | RunCard;
+/** The design is kept for later in an initiative's chunk (Save for later): one row, in the place the Approve card had,
+ *  that names the initiative (`oref`, `title`) and the chunk (`label`) and opens it. The agent was told to stop, so it
+ *  waits on nobody; once the file is written again the card is back. */
+export type SavedCard = { kind: "saved"; state: "waiting" | "static"; oref: string; title: string; label: string };
+
+export type ChatCard = QuestionCard | ConfirmCard | CheckCard | RunCard | SavedCard;
 
 /** What a run card (and its ✓ row) says of the run: its name, which kind of run it is (the card's head: an orchestrator
  *  run on the fast track says so), its stage (null while Arc does not know the run), and whether it is over: landed,
@@ -529,6 +535,9 @@ export type CardInput = {
     starting: StartingRunMark | null;
     modifiedMs: number | null;
     queue?: QueueInput;
+    /** where the design is kept for later (`BrainstormState.saved`): with the shown file's own `saved` mark, the card is
+     *  the saved row. Absent: the design is not saved. */
+    saved?: SavedMark | null;
 };
 
 /** The run queue, for the card to find the entry its brainstorm's Approve queued: wavesrv's list, the run each started
@@ -706,6 +715,17 @@ export function brainstormCard(input: CardInput): ChatCard | null {
     if (kickoffHandedOff(f)) {
         return null;
     }
+    // a design kept for later is one row in the place the Approve card had, over a line still pending (the agent's turn
+    // on the `saved` line): shownBrainstormFile marks the file once the chunk is read, and `saved` names it
+    if (f.saved === true && input.saved != null) {
+        return {
+            kind: "saved",
+            state: input.exited ? "static" : "waiting",
+            oref: input.saved.oref,
+            title: input.saved.title,
+            label: input.saved.label,
+        };
+    }
     const q = f.question;
     const answer = q != null ? answeredBy(input.records, input.topic, q, input.modifiedMs) : null;
     const writing = f.working != null && !judgeWait(f, false);
@@ -733,6 +753,7 @@ export function railPointerLine(card: ChatCard, talk: boolean): string | null {
         case "confirm":
         case "check":
         case "run":
+        case "saved":
             return null;
     }
 }
@@ -781,7 +802,8 @@ function newestStep(records: readonly SentAnswer[], topic: string): SentAnswer |
  *    the agent made, and what the person did; on a kickoff, which has no builder step, they are actions;
  *  - `run` is the run Arc told the agent about (wavesrv's own `run` line, for an entry that was queued, is paired with
  *    the record runqueuestore.ts writes when the entry starts);
- *  - every other line is an action, hidden, `queued` (the run waits in the queue) among them. */
+ *  - every other line is an action, hidden, `queued` (the run waits in the queue) and `saved` (the design is kept for
+ *    later: the card's own row says so) among them. */
 export function sendRecord(
     action: BrainstormAction,
     file: BrainstormFile | null,
@@ -832,6 +854,7 @@ export function sendRecord(
         case "run":
             return { ...base, kind: "run", runId: action.runId };
         case "queued":
+        case "saved":
         case "close":
         case "guess":
         case "skip":

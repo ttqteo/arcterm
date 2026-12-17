@@ -63,7 +63,7 @@ import { agentDiffScope, openDiff } from "./agentdiffnav";
 import type { AgentsViewModel } from "./agents";
 import { sendToAgent, submitToAgent } from "./agentsubmit";
 import { askSentKey, type AgentEntry, type AgentVM } from "./agentsviewmodel";
-import { answerAgentAsk } from "./askanswer";
+import { agentAnswer, answerAgentAsk } from "./askanswer";
 import { builderCheckView, procExited, type BuilderCheckView } from "./brainstormmodel";
 import { brainstormAtom, brainstormSeenAtom, shownBrainstormFile } from "./brainstormstore";
 import { canvasStateAtom } from "./canvasstore";
@@ -156,6 +156,7 @@ import { VERDICT_TOPIC } from "./chatverdict";
 import { ChatVisualHost } from "./chatvisualview";
 import { doneSuggestion } from "./donesuggest";
 import { FocusReadBand, FocusReadPill } from "./focusreadpill";
+import { handoffSavedAnswer } from "./handoffsave";
 import { switchAgentChunk } from "./initiativebandstore";
 import { startTranscriptStream, stopTranscriptStream } from "./livetranscript";
 import { activityAtomFor } from "./livetranscriptatoms";
@@ -168,6 +169,7 @@ import { useTranscriptWindow } from "./railtranscript";
 import { runQueueAtom, useBrainstormQueue } from "./runqueuestore";
 import { runtimeLogo } from "./runtimelogo";
 import { runtimeMeta } from "./runtimemeta";
+import { saveDesign } from "./saveddesignstore";
 import { ScreenDialogCard } from "./screendialogcard";
 import { useScreenDialogUp } from "./screendialogstore";
 import { shipGitAtom } from "./shipstore";
@@ -226,13 +228,39 @@ function TurnStatsText({ stats }: { stats: TurnStats }) {
     );
 }
 
+// Save for later on the handoff card: the plan is kept as a later chunk (saveDesign), then the ask is answered in words
+// that say so (handoffsave.ts), through the same answer path. Bound to the ask the press was made on: one answered
+// meanwhile (from the terminal, say, or another bar, while the picker was open) saves nothing, and the card says so.
+function saveHandoffPlan(
+    model: AgentsViewModel,
+    agent: AgentVM,
+    at: { x: number; y: number },
+    design: Omit<SavedDesign, "savedts">
+): Promise<void> {
+    const askKey = askSentKey(agent);
+    // the answer validated as it would be sent, against the ask the press was made on
+    const stillAsking = () => askKey != null && agentAnswer(model, agent.id, {}, { 0: "kept" }, askKey) != null;
+    return saveDesign({
+        agent,
+        model,
+        design,
+        at,
+        refuse: () => (stillAsking() ? null : "That question was already answered, so nothing was saved."),
+        tell: async (initiative) => {
+            if (!answerAgentAsk(model, agent.id, {}, { 0: handoffSavedAnswer(initiative) }, askKey)) {
+                throw new Error("The question was already answered");
+            }
+        },
+    }).then(() => undefined);
+}
+
 // The agent's live ask under the conversation: the plan handoff (an AskUserQuestion with header `Handoff`) and a Doc review
 // (header `Doc review`, over a `.md` or `.tex` file) as their cards, every other ask as its plain choices. A row of the
 // handoff card answers with the index of the agent's own option, through the answer path the cockpit's bars share
 // (askanswer.ts), which locks the ask against a second click; the rows go dead once the answer is sent, and for an exited
-// agent, whose card is static. The Doc review card answers its Approve the same way and locks it the same way (it reads
-// the lock itself); its Review opens the review view, where Request changes is made. Words typed in the box answer the
-// ask as for any ask.
+// agent, whose card is static. The card's Save for later (saveHandoffPlan) answers in words through the same path. The Doc
+// review card answers its Approve the same way and locks it the same way (it reads the lock itself); its Review opens the
+// review view, where Request changes is made. Words typed in the box answer the ask as for any ask.
 function ChatAsk({ model, agent, exited }: { model: AgentsViewModel; agent: AgentVM; exited: boolean }) {
     const sentIds = useAtomValue(model.sentIdsAtom);
     const questions = agent.ask?.questions;
@@ -251,6 +279,7 @@ function ChatAsk({ model, agent, exited }: { model: AgentsViewModel; agent: Agen
             question={question}
             state={exited ? "static" : "waiting"}
             agent={agent}
+            answered={sent}
             onPick={
                 exited || sent
                     ? undefined
@@ -258,6 +287,7 @@ function ChatAsk({ model, agent, exited }: { model: AgentsViewModel; agent: Agen
                           answerAgentAsk(model, agent.id, { 0: new Set([optionIndex]) }, {});
                       }
             }
+            onSave={exited || sent ? undefined : (at, design) => saveHandoffPlan(model, agent, at, design)}
         />
     );
 }
@@ -1239,6 +1269,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
             starting: s?.starting ?? null,
             modifiedMs: s?.modifiedMs ?? null,
             queue: brainstormQueue,
+            saved: s?.saved ?? null,
         });
     }, [
         brainstormState,
