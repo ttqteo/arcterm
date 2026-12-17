@@ -426,7 +426,8 @@ export default function (kit) {
                             card.rows.map((r) => r.letter).join("") === "ABCD" &&
                             card.rows.every((r) => !r.disabled) &&
                             card.head === "Not building it yet?" &&
-                            card.ruleTop === "1px" &&
+                            // a 1px border computes to a fraction at some screen scalings (0.909091px): the rule is there when it has width
+                            parseFloat(card.ruleTop) > 0 &&
                             card.underRows &&
                             card.save?.label === "Save for later" &&
                             card.save.icon &&

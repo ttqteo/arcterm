@@ -48,6 +48,7 @@ var WaveEventDataTypes = map[string]reflect.Type{
 	wps.DagEventTaskRetried:       reflect.TypeOf(""), // detail is the task id
 	wps.Event_RunEvent:            reflect.TypeOf(wshrpc.RunEventData{}),
 	wps.Event_RunQueueChanged:     reflect.TypeOf(wshrpc.RunQueueChangedData{}),
+	wps.Event_RunChunksChanged:    nil,
 	wps.Event_MemHygieneUpdate:    nil,
 	wps.Event_ServicesChanged:     reflect.TypeOf(wshrpc.ServicesData{}),
 	wps.Event_VerifyChanged:       reflect.TypeOf(wshrpc.VerifyChangedData{}),

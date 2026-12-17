@@ -10,6 +10,7 @@
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
+import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { onWSReconnect } from "@/app/store/ws";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -27,7 +28,6 @@ import { loadConductorSummaries, savedDesignsAtom } from "./conductorsummarystor
 import { pickInitiative } from "./laterpickerstore";
 import { pushFailed, pushSaved, saveFailure } from "./latertoast";
 import { sessionIdFromTranscript } from "./launch";
-import { runQueueAtom } from "./runqueuestore";
 import {
     designFor,
     designLabel,
@@ -61,9 +61,10 @@ export function syncSavedBrainstorms(): void {
 }
 
 /** Keeps the brainstorms' `saved` marks true to the initiatives, mounted once in the cockpit root. The chunks are read with
- *  the first attached brainstorm and again whenever a brainstorm is attached or its file is written (savedLoadKey), the
- *  run queue changes (a started run takes its chunk out of Later) and the socket comes back; an initiative the app writes
- *  reloads them itself (conductorsummarystore.ts). The marks are written whenever either side moves. */
+ *  the first attached brainstorm and again whenever a brainstorm is attached or its file is written (savedLoadKey), a run
+ *  takes or lets go of an initiative's chunks (`runchunks:changed`: a started run takes its chunk out of Later, whether it
+ *  started at once, from the queue or was cancelled) and the socket comes back; an initiative the app writes reloads them
+ *  itself (conductorsummarystore.ts). The marks are written whenever either side moves. */
 export function useSavedDesignsFeed(): void {
     useEffect(() => {
         let key = "";
@@ -83,14 +84,15 @@ export function useSavedDesignsFeed(): void {
         };
         const unsubBrainstorms = globalStore.sub(brainstormsAtom, onBrainstorms);
         const unsubDesigns = globalStore.sub(savedDesignsAtom, syncSavedBrainstorms);
-        const unsubQueue = globalStore.sub(runQueueAtom, reload);
+        // not the run queue's atom: that moves only for a queued start, and misses a run started at once and a cancelled one
+        const unsubChunks = waveEventSubscribeSingle({ eventType: "runchunks:changed", handler: reload });
         const unsubSocket = onWSReconnect(reload);
         // a brainstorm attached before this mounted
         onBrainstorms();
         return () => {
             unsubBrainstorms();
             unsubDesigns();
-            unsubQueue();
+            unsubChunks();
             unsubSocket();
         };
     }, []);

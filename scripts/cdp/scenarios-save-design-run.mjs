@@ -560,7 +560,13 @@ export default function (kit) {
                 // R-spec-gone. the spec is gone: off, the file named, on the row and on the panel; one that goes after the draw is
                 // found at the press
                 await showLater(h);
-                const gonePanel = await openPanelFromRow(h, L.SPEC_GONE);
+                await openPanelFromRow(h, L.SPEC_GONE);
+                // the control is drawn before the read of the file lands: read the panel until it has settled to off
+                const gonePanel = await until(
+                    () => panel(h),
+                    (f) => f.head === true && f.chunk === L.SPEC_GONE && f.run?.state === "off",
+                    10_000
+                );
                 await briefNap(300);
                 await h.shot("cdp-shots/save-design-run-spec-gone.png");
                 await h.ev(CLOSE_SHEET);
@@ -672,12 +678,18 @@ export default function (kit) {
                     started = await serverChunk(h, oid, L.RUN);
                     if (!hasRun(started)) await nap(250);
                 }
-                const gone5 = await until(() => rows(h), (f) => rowOf(f, L.RUN) == null && f.count === LATER_COUNT - 1, 10_000);
+                // the Brief hears runchunks:changed and reads itself again, with no click and no reload
+                const gone5 = await until(() => rows(h), (f) => rowOf(f, L.RUN) == null && f.count === LATER_COUNT - 1, 20_000);
                 await AC.agentPage(
                     h,
                     `const S = await mod("app/view/jarvis/initiativesheetstore.ts"); S.openInitiativeChunk(${JSON.stringify(oref)}, ${JSON.stringify(L.RUN)}); return true;`
                 );
-                const p5 = await until(() => panel(h), (f) => f.head === true && f.chunk === L.RUN);
+                // open is not enough: the panel has its position once the detail is read again, and no New run
+                const p5 = await until(
+                    () => panel(h),
+                    (f) => f.head === true && f.chunk === L.RUN && f.run == null && /^chunk \d+ \/ \d+$/.test(f.position ?? ""),
+                    20_000
+                );
                 await briefNap(300);
                 await h.shot("cdp-shots/save-design-run-started.png");
                 rec(
@@ -699,7 +711,12 @@ export default function (kit) {
                     released = await serverChunk(h, oid, L.RUN);
                     if (hasRun(released)) await nap(250);
                 }
-                const p6 = await until(() => panel(h), (f) => f.head === true && f.run?.state === "new", 10_000);
+                // New run alone was true of the stale panel: it is back with the chunk in the plan once it has its position too
+                const p6 = await until(
+                    () => panel(h),
+                    (f) => f.head === true && f.run?.state === "new" && /^chunk \d+ \/ \d+$/.test(f.position ?? ""),
+                    20_000
+                );
                 await briefNap(300);
                 await h.shot("cdp-shots/save-design-run-cancelled.png");
                 rec(
