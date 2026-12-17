@@ -23,6 +23,7 @@ import {
     selectedProject,
     selectedRowId,
     startRows,
+    statusLine,
     stepIndex,
     toolAboutLine,
     toolBlocker,
@@ -800,5 +801,38 @@ describe("councilCentreProject", () => {
         expect(councilCentreProject("map", null, "/tmp/scratch", rows)).toBe("");
         expect(councilCentreProject("discussion", null, undefined, rows)).toBe("");
         expect(councilCentreProject("setup", null, "/Users/me/dev/arcterm", rows)).toBe("");
+    });
+});
+
+describe("statusLine", () => {
+    const held = { short: "RAM high · will be held", full: "Memory pressure is high · held until you start it" };
+    it("gives null when there is nothing to say", () => {
+        expect(statusLine({ error: null, held: null, ram: null })).toBeNull();
+    });
+    it("shows an error first, in error tone, whatever else is set", () => {
+        expect(statusLine({ error: "Could not create the worktree", held, ram: "Low memory" })).toEqual({
+            tone: "error",
+            kind: "error",
+            text: "Could not create the worktree",
+        });
+    });
+    it("shows a held launch over the low-memory line, the full reason in the title", () => {
+        expect(statusLine({ error: null, held, ram: "Low memory" })).toEqual({
+            tone: "warning",
+            kind: "held",
+            text: held.short,
+            title: held.full,
+        });
+    });
+    it("shows the low-memory line of a launch that is not held, in warning tone", () => {
+        expect(statusLine({ error: null, held: null, ram: "Low memory: 1.2 GB free" })).toEqual({
+            tone: "warning",
+            kind: "ram",
+            text: "Low memory: 1.2 GB free",
+        });
+    });
+    it("treats an empty error or ram text as none", () => {
+        expect(statusLine({ error: "", held: null, ram: "" })).toBeNull();
+        expect(statusLine({ error: "", held: null, ram: "Low memory" })?.kind).toBe("ram");
     });
 });
