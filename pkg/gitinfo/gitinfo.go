@@ -2108,8 +2108,8 @@ func CommitMessage(ctx context.Context, cwd, ref string) (string, error) {
 // partial index reads as a complete one.
 const maxListFiles = 20000
 
-// maxIgnored caps the ignored entries the same way. They stay few in practice: a directory that is
-// ignored as a whole is one entry, however much it holds.
+// maxIgnored caps the ignored entries the same way. They are usually few, since a directory ignored as a
+// whole is one entry, but a results folder can hold thousands of ignored directories (capIgnored).
 const maxIgnored = 5000
 
 // FileList is every path git knows about in cwd: tracked files plus untracked files that
@@ -2195,13 +2195,26 @@ func ListFiles(ctx context.Context, cwd string) (*FileList, error) {
 	// listing.
 	ignored := []string{}
 	if ignoredErr == nil {
-		ignored = splitNul(ignoredOut)
-		sort.Strings(ignored)
-		if len(ignored) > maxIgnored {
-			ignored = ignored[:maxIgnored]
-		}
+		ignored = capIgnored(splitNul(ignoredOut), maxIgnored)
 	}
 	return &FileList{Paths: paths, Ignored: ignored, IsRepo: true, Truncated: truncated}, nil
+}
+
+// capIgnored sorts the ignored entries and keeps at most max, the shallowest first, for the reason capListing does: one
+// folder of thousands of ignored directories must not push a top-level one out of the tree.
+func capIgnored(entries []string, max int) []string {
+	if len(entries) > max {
+		depth := func(p string) int { return strings.Count(strings.TrimSuffix(p, "/"), "/") }
+		sort.Slice(entries, func(i, j int) bool {
+			if a, b := depth(entries[i]), depth(entries[j]); a != b {
+				return a < b
+			}
+			return entries[i] < entries[j]
+		})
+		entries = entries[:max]
+	}
+	sort.Strings(entries)
+	return entries
 }
 
 // capListing turns `ls-files -t` entries ("H path", "? path") into sorted paths, at most max. Past the cap it keeps the

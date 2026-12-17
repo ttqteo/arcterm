@@ -1854,6 +1854,19 @@ func TestCapListingKeepsTrackedThenShallowUntracked(t *testing.T) {
 	}
 }
 
+// A dump of ignored files deep in one folder must not push a top-level ignored folder out of the tree: past the cap
+// the shallowest entries stay, and a directory's trailing "/" does not count as a level.
+func TestCapIgnoredKeepsShallowEntries(t *testing.T) {
+	entries := []string{"a/corpus/1/", "a/corpus/2/", "a/corpus/3/", "a/x.log", "local/", "run.log"}
+	got := strings.Join(capIgnored(entries, 4), "|")
+	if want := "a/corpus/1/|a/x.log|local/|run.log"; got != want {
+		t.Fatalf("capIgnored = %q, want %q", got, want)
+	}
+	if all := capIgnored([]string{"b/", "a.log"}, 4); strings.Join(all, "|") != "a.log|b/" {
+		t.Fatalf("under the cap: %v, want every entry sorted", all)
+	}
+}
+
 // A directory ignored as a whole comes back as one entry, not walked; an ignored file inside a tracked
 // directory is its own entry. Opening the directory lists one level of it.
 func TestListFilesIgnoredDirectoryIsOneEntryListedOnDemand(t *testing.T) {
