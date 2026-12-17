@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -531,22 +533,83 @@ func TestDigestUnreadableTranscriptWritesNoDigest(t *testing.T) {
 	}
 }
 
+// digestTally adds up what building the digests of a group of transcripts read, wrote and took.
+type digestTally struct {
+	files, sessions int
+	read, written   int64
+	took            time.Duration
+}
+
+func (g *digestTally) add(read, written int64, session bool, took time.Duration) {
+	g.files++
+	g.read += read
+	g.written += written
+	g.took += took
+	if session {
+		g.sessions++
+	}
+}
+
+func (g *digestTally) String() string {
+	return fmt.Sprintf("%d transcripts (%d with a session), read %.1f MB, digests %.2f MB = %.2f%% of it, %.2f KB a digest, build %v",
+		g.files, g.sessions, float64(g.read)/(1<<20), float64(g.written)/(1<<20), 100*float64(g.written)/float64(max(g.read, 1)),
+		float64(g.written)/1024/float64(max(g.files, 1)), g.took.Round(time.Millisecond))
+}
+
+// digestProviderLabel names a provider in the measure's log: its runtime, and "claude archive" for the folder
+// sessionarchive moves sessions to.
+func digestProviderLabel(p provider) string {
+	if p.archive {
+		return p.runtime + " archive"
+	}
+	return p.runtime
+}
+
+// digestSizeBuckets are the transcript sizes the measure splits the digests' share by.
+var digestSizeBuckets = []struct {
+	label string
+	below int64
+}{
+	{"under 10 KB", 10 << 10},
+	{"10-100 KB", 100 << 10},
+	{"100 KB-1 MB", 1 << 20},
+	{"1-10 MB", 10 << 20},
+	{"10 MB and over", math.MaxInt64},
+}
+
+func digestSizeBucket(size int64) string {
+	for _, b := range digestSizeBuckets {
+		if size < b.below {
+			return b.label
+		}
+	}
+	return digestSizeBuckets[len(digestSizeBuckets)-1].label
+}
+
 // ARC_DIGEST_MEASURE=1 go test ./pkg/agentsessions -run TestDigestMeasure -v -count=1
 //
-// Builds digests for the newest transcripts of the owner's ~/.claude/projects into a temp dir (never the data dir) and
-// logs what that cost: bytes read, digest bytes written, build time, a whole search and the peak heap, for the RAM
-// watch row in docs/open-issues.md. ARC_DIGEST_MEASURE_N sets how many transcripts (300 by default).
+// Builds digests for the newest transcripts of every provider the digest store builds for (claude, its archive and pi,
+// the warm-up's own walk) into a temp dir (never the data dir) and logs what that cost: bytes read, digest bytes
+// written and build time, in all and split by provider (and its age: inside a 30-day window or older), by transcript
+// size (of all, and of those that carry a session) and by whether the transcript carries a session; then a whole search
+// and the peak heap, for the RAM watch rows in docs/open-issues.md. ARC_DIGEST_MEASURE_N sets how many transcripts
+// (300 by default).
 func TestDigestMeasure(t *testing.T) {
 	if os.Getenv("ARC_DIGEST_MEASURE") != "1" {
-		t.Skip("set ARC_DIGEST_MEASURE=1 to measure on the real ~/.claude/projects")
+		t.Skip("set ARC_DIGEST_MEASURE=1 to measure on the owner's real transcripts")
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
+	providers := digestProviders() // before digestEnv, which points it at none
+	all := collectCandidates(providers, "", "", DigestWindowDays)
+	sort.Slice(all, func(i, j int) bool { return candidateLess(all[i], all[j]) })
+	window := map[string]*digestTally{}
+	for _, p := range providers {
+		window[digestProviderLabel(p)] = &digestTally{}
 	}
-	all := walkCandidates(claudeProvider(filepath.Join(home, ".claude", "projects")), DigestWindowDays)
 	var allBytes, largest int64
 	for _, c := range all {
+		w := window[digestProviderLabel(c.p)]
+		w.files++
+		w.read += c.size
 		allBytes += c.size
 		largest = max(largest, c.size)
 	}
@@ -576,29 +639,64 @@ func TestDigestMeasure(t *testing.T) {
 		}
 	}()
 
-	var read int64
+	// the groups each digest is tallied in, logged in this order
+	ages := []string{"in a 30-day window", "older than 30 days"}
+	groups := []string{"all"}
+	shownEmpty := map[string]bool{} // a provider's own line is logged with no transcripts too: a 0 is a finding
+	for _, p := range providers {
+		label := digestProviderLabel(p)
+		groups = append(groups, "provider "+label)
+		shownEmpty["provider "+label] = true
+		for _, a := range ages {
+			groups = append(groups, "provider "+label+", "+a)
+		}
+	}
+	for _, a := range ages {
+		groups = append(groups, "age "+a)
+	}
+	for _, b := range digestSizeBuckets {
+		groups = append(groups, "size "+b.label)
+	}
+	for _, b := range digestSizeBuckets {
+		groups = append(groups, "size "+b.label+", with a session")
+	}
+	groups = append(groups, "with a session", "without a session")
+	tallies := map[string]*digestTally{}
+	for _, g := range groups {
+		tallies[g] = &digestTally{}
+	}
+	cutoff30 := time.Now().AddDate(0, 0, -30-1) // the cutoff walkCandidates takes for a 30-day window
+
 	built := time.Now()
-	sessions := 0
 	for _, c := range cands {
-		read += c.size
+		started := time.Now()
 		d, err := buildDigest(c)
+		took := time.Since(started)
 		if err != nil {
 			t.Fatalf("%s: %v", c.path, err)
 		}
+		info, err := os.Stat(digestPath(c.path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		age, provider, size := ages[0], "provider "+digestProviderLabel(c.p), "size "+digestSizeBucket(c.size)
+		if c.mtime.Before(cutoff30) {
+			age = ages[1]
+		}
+		keys := []string{"all", provider, provider + ", " + age, "age " + age, size}
 		if d.Session != nil {
-			sessions++
+			keys = append(keys, size+", with a session", "with a session")
+		} else {
+			keys = append(keys, "without a session")
+		}
+		for _, g := range keys {
+			tallies[g].add(c.size, info.Size(), d.Session != nil, took)
 		}
 	}
 	buildTime := time.Since(built)
 	buildPeak := peak.Swap(0)
-
-	var written int64
-	for _, name := range digestFiles(t) {
-		info, err := os.Stat(filepath.Join(digestDir(), name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		written += info.Size()
+	if files := len(digestFiles(t)); files != tallies["all"].files {
+		t.Fatalf("%d digest files for %d transcripts", files, tallies["all"].files)
 	}
 	// each query twice: the first search to open files just written can cost more than the ones after it
 	queries := []string{"the", "deploy", "zzqxnotaword"}
@@ -620,8 +718,16 @@ func TestDigestMeasure(t *testing.T) {
 	<-done
 
 	mb := func(b int64) float64 { return float64(b) / (1 << 20) }
-	t.Logf("window: %d transcripts, %.1f MB, the largest %.1f MB; measured the newest %d (%d with a session)", len(all), mb(allBytes), mb(largest), len(cands), sessions)
-	t.Logf("read %.1f MB, wrote %.1f MB of digests in %d files, build %v", mb(read), mb(written), len(digestFiles(t)), buildTime.Round(time.Millisecond))
+	t.Logf("window: %d transcripts, %.1f MB, the largest %.1f MB; measured the newest %d, build %v in all", len(all), mb(allBytes), mb(largest), len(cands), buildTime.Round(time.Millisecond))
+	for _, p := range providers {
+		label := digestProviderLabel(p)
+		t.Logf("window, %s (%s): %d transcripts, %.1f MB", label, p.root, window[label].files, mb(window[label].read))
+	}
+	for _, g := range groups {
+		if tallies[g].files > 0 || shownEmpty[g] {
+			t.Logf("%s: %v", g, tallies[g])
+		}
+	}
 	for _, q := range queries {
 		t.Logf("search %q over those digests: %v then %v, %d sessions", q,
 			searchTimes[q][0].Round(time.Millisecond), searchTimes[q][1].Round(time.Millisecond), hits[q])
