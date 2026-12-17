@@ -32,6 +32,7 @@ import type { DiffPairRefs } from "./diffcontent";
 import { DIFF_NOTES, DiffHunks } from "./diffhunks";
 import { ignoreWsAtom } from "./diffoptions";
 import { statusColor, type GitChange } from "./gitstatus";
+import type { Uncounted } from "./railbranchcounts";
 import { anyFileOpen, changesSegments, hunkWalk, type ChangesFile } from "./railchangesmodel";
 import {
     changesAtAtom,
@@ -98,6 +99,8 @@ export function RailChangesHunks({
     commentSource,
     commit,
     viewDiffLabel = "View diff",
+    uncounted,
+    onRetryCounts,
 }: {
     model: AgentsViewModel;
     agentId: string;
@@ -118,6 +121,10 @@ export function RailChangesHunks({
     commit?: ReactNode;
     // the button's name: a finished row's list opens the Diff surface on its range
     viewDiffLabel?: string;
+    // why the list has no line counts to show: they are still being read, or the read failed (railbranchcounts.ts).
+    // Left out, the files carry them
+    uncounted?: Uncounted;
+    onRetryCounts?: () => void;
 }) {
     const ignoreWs = useAtomValue(ignoreWsAtom);
     const patch = useAtomValue(changesPatchAtom);
@@ -138,7 +145,8 @@ export function RailChangesHunks({
     const totals = fileTotals(files);
     // the Reviewed ticks: the view's own subject, which the Diff surface shares for a session or a commit
     const reviewMarks = useAtomValue(reviewMarksAtom);
-    const subject = view != null ? viewReviewSubject(view) : null;
+    // a tick is stamped with the file's counts (reviewmarks.ts): without them every mark would read as changed since
+    const subject = view != null && uncounted == null ? viewReviewSubject(view) : null;
     const subjectMarks = subject != null ? reviewMarks[subject] : undefined;
     const progress = subject != null ? reviewProgress(subjectMarks, files) : null;
 
@@ -186,8 +194,34 @@ export function RailChangesHunks({
                 >
                     {/* the spaces between the spans are for copied text; a flex row draws none of them */}
                     <span className="flex-none text-ink-hi">{totals.count}</span>{" "}
-                    <span className="flex-none text-diff-added">+{totals.adds}</span>{" "}
-                    <span className="flex-none text-diff-removed">−{totals.dels}</span>
+                    {uncounted == null ? (
+                        <>
+                            <span className="flex-none text-diff-added">+{totals.adds}</span>{" "}
+                            <span className="flex-none text-diff-removed">−{totals.dels}</span>
+                        </>
+                    ) : uncounted.kind === "reading" ? (
+                        <span data-rail-changes-counting className="min-w-0 truncate text-muted">
+                            counting lines…
+                        </span>
+                    ) : (
+                        <>
+                            <span
+                                data-rail-changes-count-failed
+                                title={uncounted.message}
+                                className="min-w-0 truncate text-error"
+                            >
+                                Couldn’t count the lines
+                            </span>{" "}
+                            <button
+                                type="button"
+                                data-rail-changes-count-retry
+                                onClick={onRetryCounts}
+                                className="flex-none cursor-pointer font-semibold text-accent-soft hover:underline"
+                            >
+                                Retry
+                            </button>
+                        </>
+                    )}
                 </span>
                 {total > 0 ? (
                     <>
@@ -294,6 +328,7 @@ export function RailChangesHunks({
                         cwd={source.cwd}
                         review={subject != null ? { subject, state: markState(subjectMarks, f.change) } : undefined}
                         comments={commentsFor(f)}
+                        counted={uncounted == null}
                     />
                 );
                 return (
@@ -442,11 +477,13 @@ function FileHeader({
     cwd,
     review,
     comments,
+    counted,
 }: {
     model: AgentsViewModel;
     agentId: string;
     f: ChangesFile;
     open: boolean;
+    counted: boolean; // false leaves the +N −N out: the line counts are not read
     cwd: string;
     // the subject the tick belongs to and the file's mark in it; left out on a finished row, which draws no tick
     review?: { subject: ReviewSubject; state: ReviewState };
@@ -487,14 +524,21 @@ function FileHeader({
                         new
                     </span>
                 ) : null}
-                <span className={cn("flex-none text-[11px]", adds > 0 ? "text-diff-added" : "text-muted")}>
-                    +{adds}
-                </span>
-                <span
-                    className={cn("min-w-[24px] flex-none text-[11px]", dels > 0 ? "text-diff-removed" : "text-muted")}
-                >
-                    −{dels}
-                </span>
+                {counted ? (
+                    <>
+                        <span className={cn("flex-none text-[11px]", adds > 0 ? "text-diff-added" : "text-muted")}>
+                            +{adds}
+                        </span>
+                        <span
+                            className={cn(
+                                "min-w-[24px] flex-none text-[11px]",
+                                dels > 0 ? "text-diff-removed" : "text-muted"
+                            )}
+                        >
+                            −{dels}
+                        </span>
+                    </>
+                ) : null}
             </button>
             {codable ? (
                 <button

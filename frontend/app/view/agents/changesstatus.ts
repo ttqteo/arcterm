@@ -13,24 +13,34 @@ export type ChangesStatus = "loading" | "failed" | "ready";
 // the history store, the compare store and the rail's commits store (railcommitsstore.ts) alike: "error" fails that
 // one read, "hang" never answers it, and either clears itself. It lets the CDP scenario show the loading and failed
 // states of the list.
-export async function devCommitFault(): Promise<void> {
+export const devCommitFault = (): Promise<void> => devFault("__commitChangesFault");
+
+// the same hook for the Branch view's line counts (railbranchcounts.ts), apart so neither takes the other's fault. It
+// stays until cleared: a switch of agents reads the counts twice, from the remembered list and from the fresh one
+export const devCountsFault = (): Promise<void> => devFault("__branchCountsFault");
+
+async function devFault(hook: "__commitChangesFault" | "__branchCountsFault"): Promise<void> {
     if (!import.meta.env.DEV || typeof window === "undefined") {
         return;
     }
-    const fault = window.__commitChangesFault;
+    const fault = window[hook];
     if (fault == null) {
         return;
     }
-    window.__commitChangesFault = undefined;
+    if (hook === "__commitChangesFault") {
+        window[hook] = undefined;
+    }
     if (fault === "hang") {
         await new Promise<never>(() => {});
     }
-    throw new Error("injected by __commitChangesFault");
+    throw new Error(`injected by ${hook}`);
 }
 
 declare global {
     interface Window {
         // DEV: "hang" holds the next commit change read forever, "error" fails it; cleared after one read
         __commitChangesFault?: "hang" | "error";
+        // DEV: the same for every read of the Branch view's line counts, until cleared
+        __branchCountsFault?: "hang" | "error";
     }
 }

@@ -147,7 +147,17 @@ func noRepo(ctx context.Context) (*Changes, error) {
 }
 
 func GetChanges(ctx context.Context, cwd, ref string) (*Changes, error) {
-	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	return getChanges(ctx, cwd, ref, true, gitTimeout)
+}
+
+// GetChangesList is GetChanges against ref without the line counts, which BranchNumstat reads: Numstat stays empty.
+func GetChangesList(ctx context.Context, cwd, ref string) (*Changes, error) {
+	return getChanges(ctx, cwd, ref, false, max(gitTimeout, branchListTimeout))
+}
+
+// counts off skips the numstat of a ref read; a live read (ref "") always counts
+func getChanges(ctx context.Context, cwd, ref string, counts bool, timeout time.Duration) (*Changes, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	facts := readRepoFacts(ctx, cwd)
 	if !facts.isRepo {
@@ -204,13 +214,15 @@ func GetChanges(ctx context.Context, cwd, ref string) (*Changes, error) {
 	untrackedZ := untrackedEntriesZ(statusZ)
 	// as in live mode, a failed count is carried beside the list, so an agent's or a run's scope shows its counts as
 	// unavailable rather than as +0 −0 (the ref is a commit, so unlike live mode an unborn HEAD is no excuse)
-	refNumstatArgs := []string{"diff-index", "--numstat", "-M", "--relative", ref}
-	numstat, nerr := run(ctx, cwd, refNumstatArgs...)
-	refNumstatError := ""
-	if nerr != nil {
-		refNumstatError = describeGitError(refNumstatArgs, nerr)
+	numstat, refNumstatError := "", ""
+	if counts {
+		refNumstatArgs := []string{"diff-index", "--numstat", "-M", "--relative", ref}
+		out, nerr := run(ctx, cwd, refNumstatArgs...)
+		if nerr != nil {
+			refNumstatError = describeGitError(refNumstatArgs, nerr)
+		}
+		numstat = out + untrackedNumstat(ctx, cwd, untrackedZ)
 	}
-	numstat += untrackedNumstat(ctx, cwd, untrackedZ)
 	// the name-status error is not checked (a ref git cannot diff leaves the untracked rows), but one that ran out of
 	// time dropped every tracked change
 	if err := ctx.Err(); err != nil {

@@ -212,6 +212,14 @@ func (ws *WshServer) GitCommitCommand(ctx context.Context, data wshrpc.CommandGi
 	return &wshrpc.CommandGitCommitRtnData{Hash: r.Hash, Failure: r.Failure}, nil
 }
 
+func (ws *WshServer) GitBranchCountsCommand(ctx context.Context, data wshrpc.CommandGitBranchCountsData) (*wshrpc.CommandGitBranchCountsRtnData, error) {
+	numstat, err := gitinfo.BranchNumstat(ctx, data.Cwd, data.Ref)
+	if err != nil {
+		return nil, err
+	}
+	return &wshrpc.CommandGitBranchCountsRtnData{Numstat: numstat}, nil
+}
+
 func (ws *WshServer) GitCommitMessageCommand(ctx context.Context, data wshrpc.CommandGitCommitMessageData) (*wshrpc.CommandGitCommitMessageRtnData, error) {
 	msg, err := gitinfo.CommitMessage(ctx, data.Cwd, data.Ref)
 	if err != nil {

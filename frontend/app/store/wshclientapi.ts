@@ -1488,6 +1488,12 @@ export class RpcApiType {
         return client.wshRpcCall("gitblame", data, opts);
     }
 
+    // command "gitbranchcounts" [call]
+    GitBranchCountsCommand(client: WshClient, data: CommandGitBranchCountsData, opts?: RpcOpts): Promise<CommandGitBranchCountsRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "gitbranchcounts", data, opts);
+        return client.wshRpcCall("gitbranchcounts", data, opts);
+    }
+
     // command "gitchanges" [call]
     GitChangesCommand(client: WshClient, data: CommandGitChangesData, opts?: RpcOpts): Promise<CommandGitChangesRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "gitchanges", data, opts);

@@ -25,6 +25,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **A very large branch lists first, then counts** (`railbranchcounts.ts`, `pkg/gitinfo/branchcounts.go`; unit
+  tests and the `rail-changes-commits` scenario on a two-file branch, the reads alone timed on the large one). In a SIEM
+  worktree open Changes, choose Branch vs origin/BD-v2.5.19: 15,435 files show with "counting lines…", and within a
+  minute the bar shows about +1.48M −1.37M. Come back to the window: the counts stay, with no new wait. Then on Session
+  rest the pointer on a commit for a moment and click: its files are there at once, the whole message above them.
 - [ ] (arcterm) **Chat shows no permission mode** (`chatfooter.tsx`, `tuiscreen.ts`; unit tests only, the `agent-chat` and
   `chat-redesign` scenarios were updated but not run). Open a Claude agent in Auto, then press Shift+Tab in its terminal
   through Manual, Accept edits and Plan: the line under the message box shows ENG, the model with its effort and the

@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
 
 - A click on a commit in the Changes tab lists its files sooner, above all in a large repository: the read starts when
   the pointer rests on the row, and its parts run together.
+- "Branch vs …" in the Changes tab lists a very large branch's files first and says it is counting their lines, then
+  shows the counts. Before, it waited for the count, and could show +0 −0 on every file.
 - The file tree no longer loses an ignored folder at the top of a project that has thousands of ignored files deeper
   down.
 

@@ -123,7 +123,7 @@ import { useDevServers } from "./devserversstore";
 import { batchSourceFor } from "./diffcomments";
 import { finalRowFocusId, isFinalStageId } from "./finalstage";
 import { FinalStageRail } from "./finalstagerail";
-import { capFiles, statusColor } from "./gitstatus";
+import { capFiles, countChanges, statusColor } from "./gitstatus";
 import { KeyTip } from "./keytip";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { prettyModel } from "./modellabel";
@@ -134,6 +134,7 @@ import { railAppAtom, railPinsAtom } from "./railappsstore";
 import { artifactsView } from "./railartifacts";
 import { RailAskPane, useAskSending } from "./railaskpane";
 import { RailBrainstormPane } from "./railbrainstormpane";
+import { branchCountsAtom, branchCountsKey, loadBranchCounts, uncountedOf } from "./railbranchcounts";
 import { endedChangesBody, finishedNote, otherLanded, splitFinished } from "./railchangesmodel";
 import { RailChangesHunks } from "./railchangespane";
 import { sessionRangeFor, viewSource, type RailChangesView } from "./railchangesview";
@@ -506,20 +507,24 @@ function FileRow({
     path,
     adds,
     dels,
+    counted = true,
     onClick,
 }: {
     status: string;
     path: string;
     adds: number;
     dels: number;
+    counted?: boolean; // false: the line counts are not read, so none is drawn
     onClick?: () => void;
 }) {
     const body = (
         <>
             <span className={cn("flex-none font-bold", statusColor(status))}>{status}</span>
             <span className="min-w-0 flex-1 truncate">{path}</span>
-            <span className="flex-none text-[10.5px] tabular-nums text-diff-added">+{adds}</span>
-            {dels > 0 ? <span className="flex-none text-[10.5px] tabular-nums text-diff-removed">−{dels}</span> : null}
+            {counted ? <span className="flex-none text-[10.5px] tabular-nums text-diff-added">+{adds}</span> : null}
+            {counted && dels > 0 ? (
+                <span className="flex-none text-[10.5px] tabular-nums text-diff-removed">−{dels}</span>
+            ) : null}
         </>
     );
     const cls =
@@ -827,6 +832,7 @@ function FilesChangedList({
     onViewDiff,
     onCommit,
     viewDiffLabel = "View diff",
+    counted = true,
 }: {
     files: { path: string; status: string; adds: number; dels: number }[];
     summary: string;
@@ -836,12 +842,14 @@ function FilesChangedList({
     onCommit?: () => void;
     // the button's name: a finished row's list opens the Diff surface on its range
     viewDiffLabel?: string;
+    counted?: boolean;
 }) {
     return (
         <>
             <div className="flex flex-col gap-[7px]">
                 {files.map((f) => (
                     <FileRow
+                        counted={counted}
                         key={f.path}
                         status={f.status}
                         path={f.path}
@@ -1179,7 +1187,33 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const onBranch = changesRange === "branch" && branchDiff != null;
     // Branch chosen and its list not read yet: the rail read only the base while Session showed (railstore.ts)
     const branchUnread = onBranch && branchDiff.changes == null;
-    const changes = (onBranch ? branchDiff.changes?.files : railState?.changes?.files) ?? [];
+    // the branch's list comes without line counts; they are read beside it and put on its rows when they land
+    const branchListed = onBranch ? branchDiff.changes : null;
+    const countsKey = onBranch && railState?.cwd ? branchCountsKey(railState.cwd, branchDiff.ref) : null;
+    const storedCounts = useAtomValue(branchCountsAtom);
+    const branchCounts = countsKey != null && storedCounts?.key === countsKey ? storedCounts : null;
+    const branchNumstat = branchCounts?.status === "ready" ? branchCounts.numstat : null;
+    const branchFiles = useMemo(
+        () =>
+            branchListed != null && branchNumstat != null
+                ? countChanges(branchListed.files, branchNumstat).files
+                : branchListed?.files,
+        [branchListed, branchNumstat]
+    );
+    const uncounted = onBranch ? uncountedOf(branchCounts) : undefined;
+    const changes = (onBranch ? branchFiles : railState?.changes?.files) ?? [];
+    const readCounts = () => {
+        if (railState?.cwd && onBranch) {
+            fireAndForget(() => loadBranchCounts(railState.cwd, branchDiff.ref));
+        }
+    };
+    // with each read of the list, while it is on screen: an unchanged branch costs the server only a status
+    const countsShown = railVisible && surface === "agent" && (shown === "changes" || shown === "overview");
+    useEffect(() => {
+        if (countsShown && branchListed != null && branchListed.files.length > 0) {
+            readCounts();
+        }
+    }, [countsShown, branchListed, countsKey]);
     useEffect(() => {
         if (branchUnread) {
             fireAndForget(() => loadRailForAgent(agent, { silent: true }));
@@ -1717,6 +1751,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                                 scroller={changesScrollRef}
                                 reloadKey={railState}
                                 onViewDiff={() => openFileDiff()}
+                                uncounted={uncounted}
+                                onRetryCounts={readCounts}
                                 commit={
                                     uncommitted > 0 ? (
                                         <RailCommitOpenButton onClick={() => setRailCommitMode(agent.id, true)} />
@@ -1739,7 +1775,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         ) : (
                             <FilesChangedList
                                 files={listed}
-                                summary={filesSummary(changes)}
+                                summary={filesSummary(changes, uncounted == null)}
+                                counted={uncounted == null}
                                 onOpen={openChangedFile}
                                 onViewDiff={() => openFileDiff()}
                                 onCommit={full && uncommitted > 0 ? () => setRailCommitMode(agent.id, true) : undefined}
