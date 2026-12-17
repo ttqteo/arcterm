@@ -2,7 +2,8 @@
 // .superpowers/design/pending-agent). The machine is made to read busy or calm through the DEV seam
 // window.__arcMachineBusy, so nothing loads it; a mock roster of one agent in PROJECT makes the Agent surface draw its
 // tree, and one initiative in PROJECT is made for the suggestion.
-// Steps: the busy New dialog (Launch agent as ever, the held words in the footer, no extra button); Launch agent holds
+// Steps: the busy New dialog (Launch agent as ever, the held words in the card's status line over its button row, no extra
+// button); Launch agent holds
 // it (the entry, the dashed row selected, the held view in the centre); a held agent with a screenshot in PROJECT (the
 // row under the mock agent, the hover's buttons, the divider line, the task and its thumbnail, how the machine is now,
 // Add to the suggested initiative); the one-click Add (the chunk and its note in the initiative, the held agent gone)
@@ -91,6 +92,21 @@ const readDialog = (h) =>
             warn: flat(root.querySelector('[data-ram-warn]')) || null,
             held: flat(root.querySelector('[data-launcher-footer="held"]')) || null,
             heldTitle: root.querySelector('[data-launcher-footer="held"]')?.title ?? null,
+            // the held words are the card's status line: its own line over the card's button row, in the warning tone
+            status: (() => {
+                const el = root.querySelector('[data-launcher-task-row] [data-launcher-status]');
+                const actions = root.querySelector('[data-launcher-card-actions]');
+                if (!el || !actions) return null;
+                const r = el.getBoundingClientRect();
+                const a = actions.getBoundingClientRect();
+                return {
+                    kind: el.getAttribute('data-launcher-status'),
+                    warning: el.className.includes('text-warning'),
+                    role: el.getAttribute('role'),
+                    above: r.bottom <= a.top + 1 && r.width > 0 && r.height > 0,
+                    inCard: r.left >= a.left - 1 && r.right <= a.right + 1,
+                };
+            })(),
         };
     })()`);
 
@@ -196,6 +212,19 @@ export default function () {
                     dialog.held === "RAM high · will be held" &&
                     dialog.heldTitle === `${BUSY} · held until you start it`,
                 JSON.stringify(dialog)
+            );
+            // P-held (board Held): the amber line is a line of its own above the card's button row, and Launch agent stays
+            // the button's word
+            rec(
+                "P-held. the held words are a status line in the warning tone, over the card's button row and inside the card, with the reason in its tooltip",
+                dialog?.status?.kind === "held" &&
+                    dialog.status.warning &&
+                    dialog.status.above &&
+                    dialog.status.inCard &&
+                    dialog.held === "RAM high · will be held" &&
+                    dialog.heldTitle === `${BUSY} · held until you start it` &&
+                    dialog.primaryText.startsWith("Launch agent"),
+                JSON.stringify({ status: dialog?.status, held: dialog?.held, primaryText: dialog?.primaryText })
             );
 
             // 2. Launch agent holds it: the entry keeps what New would start, its dashed row is selected, the centre shows it

@@ -1,9 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The New launcher's list parts, shared by the project chips and the pick's own lists (the resume step's sessions, the
-// Tool list, a run's fields): the row tone, the digit keycap, the column label and the filter line; and the empty Task
-// box over them.
+// The New launcher's list parts, shared by the project list and the pick's own lists (the resume step's sessions, the Tool
+// list): the row tone, the bare digit, the column label with its search box, and the filter line.
 
 import { cn } from "@/util/util";
 import { Search, X } from "lucide-react";
@@ -15,25 +14,6 @@ export function rowTone(selected: boolean, focused: boolean): string {
         selected ? "bg-surface-selected" : "hover:bg-surface-hover",
         // the selected row of the focused column is the keyboard's cursor
         selected && focused && "ring-1 ring-inset ring-accent-700"
-    );
-}
-
-// A row's digit. It brightens while its column has focus, which is how the eye finds where a digit will land. A row
-// past the ninth keeps the keycap's room, blank, so the names stay aligned.
-export function Keycap({ k, lit }: { k: string; lit: boolean }) {
-    if (k === "") {
-        return <span aria-hidden className="w-[18px] shrink-0" />;
-    }
-    return (
-        <span
-            aria-hidden
-            className={cn(
-                "flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border font-mono text-[10px]",
-                lit ? "border-edge-strong bg-surface text-ink-hi" : "border-border text-muted"
-            )}
-        >
-            {k}
-        </span>
     );
 }
 
@@ -159,20 +139,6 @@ function SearchBox({ search }: { search: ColumnSearch }) {
             >
                 <X size={12} strokeWidth={2} />
             </button>
-        </div>
-    );
-}
-
-// The Task box's place at the top for a pick that takes no task (a terminal, a tool, a council): kept, so the dialog
-// keeps one shape whatever is picked, and saying why it is empty
-export function NoTaskBox({ reason }: { reason: string }) {
-    return (
-        <div
-            data-launcher-no-task
-            className="flex min-h-[38px] items-center gap-2 rounded-[10px] border border-dashed border-edge-mid px-3 py-[6px]"
-        >
-            <span className={cn(LAUNCHER_LABEL, "shrink-0")}>Task</span>
-            <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted">{reason}</span>
         </div>
     );
 }

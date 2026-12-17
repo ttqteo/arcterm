@@ -12,8 +12,9 @@
 //   card        5 subagent peek, 6 task popover                       a working agent's Cockpit card (agentrow.tsx)
 //   tabs        7 tab switcher                                        two fixture agents, the switcher's atom set
 //   bg          8 background-task peek                                the chat-bg-tasks scenario's arrange
-//   git         9 diff options, 10 source picker, 11 ref picker, 12 pull confirm, 13 launcher branch list,
-//              14 launcher account menu                               a throwaway repo with a remote, registered as a project
+//   git         9 diff options, 10 source picker, 11 ref picker, 12 pull confirm, 13 launcher branch list (the card's popover),
+//              14 launcher account menu (the Account submenu of the model label's menu)
+//                                                                    a throwaway repo with a remote, registered as a project
 //   canvas     15 canvas link picker                                  the canvas-versions scenario's arrange
 //   final      16 End final stage                                     the final-stage scenario's arrange, its stage seeded running
 // A site that opens inside the New agent dialog (13, 14) has the dialog's scrim above it, and that scrim has a backdrop
@@ -496,7 +497,8 @@ export default (kit) => {
                     await h.ev(`document.activeElement?.blur?.(); ${q("#launcher-branch")}?.focus()`);
                     return true;
                 },
-                panel: motionOf("[data-launcher-branch-row] button[type=button]:not([aria-label])"),
+                // the list is a popover of the card (CardPopover, portaled to the body): its rows sit in the reveal's box
+                panel: motionOf('[data-launcher-popover="branches"]'),
                 async close(h) {
                     await gitCtl.closeLauncher(h);
                     await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
@@ -517,11 +519,15 @@ export default (kit) => {
                     );
                     const up = await gitCtl.openLauncher(h);
                     if (up !== true) return up;
-                    if (!(await waitFor(h, q('[data-launcher-footer="account"]'), 5000))) return "the footer shows no account picker";
-                    await click(h, q('[data-launcher-footer="account"]'));
+                    // the account is a submenu of the model label's menu (the label sits in the card beside Launch)
+                    if (!(await waitFor(h, q("[data-launcher-model]"), 5000))) return "the card shows no model label";
+                    await click(h, q("[data-launcher-model]"));
+                    if (!(await waitFor(h, q('[data-launcher-opens-sub="account"]'), 5000))) return "the model menu has no Account row";
+                    await click(h, q('[data-launcher-opens-sub="account"]'));
                     return true;
                 },
-                panel: q("[data-launcher-account-menu]"),
+                // the submenu's own reveal box: it frosts its rows, as the model menu's main panel does
+                panel: motionOf('[data-launcher-submenu="account"]'),
                 close: (h) => gitCtl.closeLauncher(h),
             },
         ],
