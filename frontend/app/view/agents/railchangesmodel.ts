@@ -17,6 +17,8 @@ export interface ChangesHunk {
     label: string | null;
     newStart: number;
     rows: DiffLine[];
+    // how many of its first rows were opened from the fold above it (railfolds.ts): the change starts after them
+    lead?: number;
 }
 export interface ChangesFile {
     change: GitChange;

@@ -29,19 +29,22 @@ import type { AgentsViewModel } from "./agents";
 import { CommentCountBadge, ReviewBox, reviewTitle } from "./changedfilelist";
 import type { BatchSource } from "./diffcomments";
 import type { DiffPairRefs } from "./diffcontent";
-import { DIFF_NOTES, DiffHunks } from "./diffhunks";
+import { DIFF_NOTES, DiffHunks, type HunksFolds } from "./diffhunks";
 import { ignoreWsAtom } from "./diffoptions";
 import { statusColor, type GitChange } from "./gitstatus";
 import type { Uncounted } from "./railbranchcounts";
 import { anyFileOpen, changesSegments, hunkWalk, type ChangesFile } from "./railchangesmodel";
 import {
     changesAtAtom,
+    changesFoldsAtom,
     changesOpenAtom,
     changesPatchAtom,
     changesScrollAtom,
     changesShownAtom,
     drawnChangesGroups,
+    liveFolds,
     loadChangesPatch,
+    openChangesFold,
     sourceKey,
     stepChangesHunk,
     toggleAllChangesFiles,
@@ -51,6 +54,7 @@ import {
 } from "./railchangesstore";
 import { viewPairRefs, viewReviewSubject, type RailChangesView } from "./railchangesview";
 import { RailCommentBody, useRailNoteCount } from "./railcommentlayer";
+import { unfold } from "./railfolds";
 import {
     clearReviewed,
     markState,
@@ -172,7 +176,8 @@ export function RailChangesHunks({
         }
         scrolledTo.current = scroll.n;
         const el = scroller.current?.querySelector(`${fileSelector(scroll.path)} [data-changes-hunk="${scroll.hunk}"]`);
-        revealAtTop(scroller.current, el);
+        // past the unmodified lines opened over the change
+        revealAtTop(scroller.current, el?.querySelector("[data-changes-hunk-start]") ?? el);
     }, [scroll?.n]);
 
     const retry = () => fireAndForget(() => loadChangesPatch(agentId, source.cwd, source.ref, source.end));
@@ -394,6 +399,8 @@ export function RailChangesHunks({
                                         {head(seg.file, true)}
                                     </div>
                                     <FileBody
+                                        agentId={agentId}
+                                        source={source}
                                         f={seg.file}
                                         hunkMargin={fileMargin + 34}
                                         failed={failure != null}
@@ -581,18 +588,31 @@ function FileHeader({
 // tab's comment layer for the file, which draws its rows (with the notes and the + on each line number) in place of
 // the plain hunks; reading: the Agent surface is on screen, the only time the layer draws its draft
 function FileBody({
+    agentId,
+    source,
     f,
     hunkMargin,
     failed,
     comments,
     reading,
 }: {
+    agentId: string;
+    // what the patch was read against, which an opened fold reads the file's text at
+    source: ChangesSource;
     f: ChangesFile;
     hunkMargin: number;
     failed: boolean;
     comments?: FileComments;
     reading: boolean;
 }) {
+    const kept = useAtomValue(changesFoldsAtom(agentId))[f.change.path];
+    const key = sourceKey(source);
+    const live = useMemo(() => liveFolds(kept, key, f.hunks), [kept, key, f.hunks]);
+    const shown = useMemo(
+        () => unfold(f.hunks, live?.lines ?? null, live?.revealed ?? {}),
+        [f.hunks, live?.lines, live?.revealed]
+    );
+    const file = useMemo(() => ({ ...f, hunks: shown.hunks }), [f, shown.hunks]);
     if (f.body === "loading") {
         // a failed read has no rows to wait for: the band above says so, and the header alone draws
         return failed ? null : (
@@ -620,21 +640,34 @@ function FileBody({
             </div>
         );
     }
+    const folds: HunksFolds = {
+        folds: shown.folds,
+        busy: live?.busy ?? null,
+        failed: live?.failed ?? null,
+        onOpen: (fold) => fireAndForget(() => openChangesFold(agentId, source, f.change.path, f.hunks, fold)),
+    };
     return (
         <div
-            className="border-t border-edge-faint bg-surface-code pb-[6px] pt-[4px]"
+            // the container its rows measure for a second number column (diffrow.tsx)
+            className="@container border-t border-edge-faint bg-surface-code py-[4px]"
             style={{ ["--hunk-mt" as string]: `${hunkMargin}px` }}
         >
             {comments != null ? (
                 <RailCommentBody
-                    file={f}
+                    file={file}
+                    folds={folds}
                     refs={comments.refs}
                     source={comments.source}
                     reading={reading}
                     hunkClassName="scroll-mt-[var(--hunk-mt)]"
                 />
             ) : (
-                <DiffHunks hunks={f.hunks} hunkClassName="scroll-mt-[var(--hunk-mt)]" />
+                <DiffHunks
+                    path={f.change.path}
+                    hunks={file.hunks}
+                    folds={folds}
+                    hunkClassName="scroll-mt-[var(--hunk-mt)]"
+                />
             )}
         </div>
     );

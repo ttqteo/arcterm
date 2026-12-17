@@ -309,3 +309,7 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   `agent-chat` scenarios read its rows and a row's click, not these two). On a finished turn that changed six files or
   more, press "N more files": the rest open on the spring inside the card with no jump of the rows above, and Show fewer
   closes them. Press Open Diff: the Diff opens on that agent's working tree.
+- [ ] (arcterm) **Opened lines in the Changes tab while the agent works** (`railfolds.ts`, `openChangesFold`; unit tests
+  only for this case). Open "N unmodified lines" in a file, then let the agent edit that file: after its turn the lines are
+  folded again and the diff is the new one. Edit a file on disk and click a bar before the tab reads again: the bar says
+  the file no longer matches, the diff is read again, and a second click opens the lines.
