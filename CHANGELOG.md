@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- The Sidebar panel (the Agent list's mode button in the app bar) has an Other machines part: a switch for each of your
+  other machines shows or hides its agents at the end of the list. It shows only when arcterm knows another machine.
+
 ## 1.19.6 — 2026-12-17
 
 ### Changed

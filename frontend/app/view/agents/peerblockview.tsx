@@ -29,9 +29,11 @@ import {
     peerStateCounts,
     peerStateWord,
     readAgoLine,
+    shownMachines,
 } from "./peerblock";
 import {
     loadPeerMachines,
+    peerHiddenAtom,
     peerListAtom,
     peerMachinesAtom,
     peerOpenAtom,
@@ -45,16 +47,18 @@ import {
     togglePeerShowAll,
 } from "./peerblockstore";
 
-/** The blocks of the person's other machines; none while the peer port is off or no machine has answered on it. */
+/** The blocks of the person's other machines, less the ones switched off in the Sidebar panel; none while the peer port is
+ *  off or no machine has answered on it. */
 export function PeerBlocks({ model }: { model: AgentsViewModel }) {
     const machines = useAtomValue(peerMachinesAtom);
+    const hidden = useAtomValue(peerHiddenAtom);
     useEffect(() => loadPeerMachines(), []);
     if (machines == null || machines.length === 0) {
         return null;
     }
     return (
         <>
-            {machines.map((m) => (
+            {shownMachines(machines, hidden).map((m) => (
                 <PeerBlock key={m} model={model} machine={m} />
             ))}
         </>
