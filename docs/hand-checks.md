@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **New agent in the guides: the pictures still show the old dialog** (`docs/guide/agent.md`,
+  `docs/keyboard-shortcuts.md`; words only, no screenshot was taken). The guide's text and its picture's alt text now
+  describe the project list and the task card, but `docs/guide/images/agent-launcher.png` is still the three-column
+  dialog, and `getting-started.md` (lines 132-145) and `orchestrator.md` (lines 118-124) still name the Start column and
+  have their own old pictures. Retake the three on the dev app (New agent on Claude Code with a task; New run on
+  Orchestrate) and reword those two passages, then tick this.
 - [ ] (arcterm) **New agent: the projects at the left, the task in a card with Launch inside it** (`launchermodal.tsx`,
   `launcherprojects.tsx`, `launchercard.tsx`, `launcheragentfields.tsx`, `launcherroutes.tsx`; unit tests and the
   typecheck only, the `launcher*` steps for it come with the last task of the New agent plan). Open New agent: a project

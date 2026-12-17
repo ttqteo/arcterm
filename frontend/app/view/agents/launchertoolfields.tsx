@@ -11,7 +11,6 @@ import { cn } from "@/util/util";
 import { TriangleAlert } from "lucide-react";
 import { useEffect, type RefObject } from "react";
 import { toolAboutLine, toolRowNote } from "./launcher";
-import { LAUNCHER_LABEL } from "./launcheragentfields";
 import { rowTone } from "./launcherrows";
 import { toolCommandLine } from "./toolsmodel";
 
@@ -174,42 +173,5 @@ export function ToolCardBody({ atHome, ...list }: ToolListProps & { atHome: bool
                 <ToolDetail tool={list.tool} atHome={atHome} />
             </div>
         </div>
-    );
-}
-
-// Below the columns: what the picked tool is, and the command it runs
-export function ToolFields({ tool, atHome }: ToolFieldsProps) {
-    return (
-        <>
-            <div className="flex flex-col gap-2">
-                <span className={LAUNCHER_LABEL}>About</span>
-                <div
-                    data-launcher-tool-about
-                    className="flex flex-col gap-1.5 rounded-[8px] border border-edge-mid bg-surface px-[14px] py-3"
-                >
-                    {tool != null ? (
-                        <>
-                            <span className="text-[13px] font-semibold text-primary">{tool.name}</span>
-                            <span className="text-[12.5px] leading-[18px] text-secondary">{tool.purpose}</span>
-                            <span className="text-[12px] leading-[17px] text-muted">{toolAboutLine(tool, atHome)}</span>
-                        </>
-                    ) : (
-                        <span className="text-[12px] text-muted">Pick a tool to read what it does.</span>
-                    )}
-                </div>
-            </div>
-            <div className="flex flex-col gap-2">
-                <span className={LAUNCHER_LABEL}>Command</span>
-                <div
-                    data-launcher-tool-command
-                    className="flex min-h-[36px] items-center gap-2 rounded-[8px] border border-edge-mid bg-surface px-3"
-                >
-                    <span className="font-mono text-[12.5px] font-semibold text-success">›</span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-secondary">
-                        {tool != null ? toolCommandLine(tool) : ""}
-                    </span>
-                </div>
-            </div>
-        </>
     );
 }

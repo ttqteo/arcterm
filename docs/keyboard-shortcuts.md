@@ -65,38 +65,48 @@ Setup and Settings have no `Mod`+number slot — the positions are bound to `SUR
 
 ## The New dialog (New agent, New run, Open a tool)
 
-One dialog starts an agent, a terminal, a run or a tool. The pick's Task box (a run's Goal) sits at the top, and the
-dialog opens with focus in it; a terminal, a tool or a council has no box and opens with focus on the Start column.
-Under it, three columns sit side by side: Start, Project, and the pick's own list (an agent's sessions, the tools; a
-run's model, or its start and width). They keep one height: a long Project, Session or Tool list scrolls inside its
-column. The Tool row is the last in Start, so the other rows keep their digits.
+One dialog starts an agent, a terminal, a run or a tool. At its left is the **project list**, 226px wide, one project per
+row; at its right the task sits in a **card** with Launch inside it, like a chat box. The card's text (a run's Goal) is
+where the dialog opens, with focus in it; a terminal, a tool or a council has no text and opens with focus on the project
+list. The card's button row holds Attach, Flag, Worktree and Command at its left, then (for Claude Code) the model label
+with its effort, such as `Opus 5.5 High`, and Launch. Under the card are the agent chips and, under them, Resume…, a rule
+and the other ways to start: Quick run, Orchestrate, Tool and Council. With a run, a tool or a council picked, the agent
+chips go and the route row starts with ‹ Agent. A Quick run's or an Orchestrate's own choices (models, Approvals, Workers at
+once, When) are rows under the card; Tool puts the tool list in the card, at its left. A long project, session or tool list
+scrolls inside its column, and the card's button row is never cut off. The keys of the agent chips and the routes are in
+their tooltips.
 
-With Claude Code, picking a past session (not New session) turns the dialog into the **resume step**: the Task box on
-top, the Session list on the left and the picked session's last 5 messages on the right; scrolling to the top of them
-reads 10 older ones at a time, back to the session's start. The agent and the project sit in the title; `Alt`+`←` from
-anywhere in the step (the footer's Back), `←` from the Session list, or a click on either, goes back to the three
-columns to change them, and
-reaching the Session column again (`→`, `Tab` or a click) returns to the step. Picking New session from the list
-brings the columns back.
+Resume… (or `Alt`+`R`) turns the dialog into the **resume step**, for an agent that has past sessions in the picked
+project: the session list takes the project list's place at the left, New session first, and with Claude Code the picked
+session's last 5 messages read above the card, which holds Back and Resume agent; scrolling to the top of them reads 10
+older ones at a time, back to the session's start. The agent and the project sit in the title row; `Alt`+`←` from anywhere
+in the step (the card's Back), `←` from the session list, New session, or a click on either the agent or the project,
+goes back to the project list.
+
+The model label's menu lists the models (`1`…`4`, then More models), the effort (Low, Med, High, Extra, Max) and, with
+more than one Claude account, the Account. With no pick it shows what the launch will really run on: the model
+`~/.claude/settings.json` names (a resume's own, the model the session was saved on), at the effort saved for it. A pick
+never closes the menu, runs this launch only, and adds `--model` or `--effort` only when it differs from that.
 
 | Keys | Action |
 |---|---|
-| `1`…`9` | Pick that row in the focused column (Start, Project or Session); in Session `1` is New session |
-| `Alt`+`1`…`9` | In the task or goal box: pick that Start row without leaving the box |
-| `0` | In the Project column: No folder, pinned under the projects |
-| `↑` / `↓` | Move in the focused column |
-| `→` / `←` | Step Start, Project, then the Session or Tool column, and back. In the resume step, `←` from the Session list goes back to the columns |
-| `Alt`+`←` | In the resume step, from anywhere (the Task box too): Back to the columns |
-| `Alt`+`M` | With Claude Code picked, the resume step included: cycle the Model menu in the title row, Default → Opus → Sonnet → Haiku → Fable → Default. The pick runs this launch only (`--model <alias>`); each open starts on Default, and a `--model` typed in the Command field wins |
-| letters | In the Start, Project or Session column, start typing the task (or a run's goal): focus moves to that box with the letter in it. A pick with no such box (a terminal, a tool, a council, a run from a plan file) filters the Project column by name instead; `Backspace` shortens the filter |
-| `/` | In the Project column, or the Session column of Claude Code or Pi: open the column's search box in place of its header (the magnifier at the header's right does the same). The Project box filters by name; the Session box filters by title at once, then adds the sessions whose conversation holds the words under "Matched by content", each with its snippet. The digits number across both groups |
-| `↓` / `Esc` in the search box | `↓` goes to the column's first row. `Esc` (or the box's ×) closes the box, clears its filter and puts focus back on the column; `Esc` again closes the dialog |
-| `a`…`z` | In the Tool column (with the Tool row picked): pick the nth tool. `↑` / `↓` walk the list, `Enter` opens the tool |
-| `Tab` / `Shift`+`Tab` | Next / previous: the task or goal box, Project, the Session or Tool column, Cancel, the launch button, and round again. With a box, Start is no stop (`Alt`+`1`…`9` picks there); the Task row's + Flag, Worktree and Command are for the pointer, and the fields they open (the flag list, the command, the branch) are stops while open. A run's own fields (route, width…) sit between its goal and Project |
-| `Enter` | Launch, from the task or goal box, a column, the Tool list or a one-line field. While the machine is busy (memory pressure high or critical, or the CPU over 85% two readings running), launching an agent with a task holds it instead: it waits as a dashed row among its project's agents, task and images kept, and a click on the row shows it with Start now and Add to the initiative it matches |
-| `Shift`+`Enter` | In the task or goal box: a new line. Elsewhere, with a session picked in the columns: read its transcript instead of resuming it. In the resume step it does nothing, as the session is read beside the list |
+| `1`…`9` | Pick that row in the focused list (Project or Session); in Session `1` is New session. With the model menu open, `1`…`4` pick that model instead, and the menu stays open |
+| `Alt`+`1`…`9` | From the lists and the text or goal box, without leaving it: pick that agent chip, then Quick run, Orchestrate, Tool and Council. Not from a one-line field (the command, the branch, a search box, a plan path), where `Option`+digit types a character on a Mac; `Alt`+`R` and `Alt`+`M` below have the same exception |
+| `0` | In the project list: No folder, pinned at its foot |
+| `↑` / `↓` | Walk the focused list: the projects, the sessions, or the tools |
+| `→` / `←` | With Tool picked, `→` from the project list steps over to the tool list at the card's left, and `←` there comes back. In the session list `←` goes back to the project list; otherwise they do nothing in the projects |
+| `Alt`+`←` | In the resume step, from anywhere (the text too): Back to the project list |
+| `Alt`+`R` | With a session of this agent in this project: open the resume step on the latest |
+| `Alt`+`M` | With Claude Code picked, the resume step included: step the model label through its menu's rows from the checked one, wrapping (the row of its own first when `settings.json` names a model outside the four, or "Claude Code decides", then the four). The pick runs this launch only; a `--model` typed in the Command field wins on a new launch |
+| letters | In the project or session list, start typing the task (or a run's goal): focus moves to that box with the letter in it. A pick with no such box (a terminal, a tool, a council, a run from a plan file) filters the project list by name instead; `Backspace` shortens the filter |
+| `/` | In the project list, or the session list of Claude Code or Pi: open the list's search box in place of its header (the magnifier at the header's right, and the "N more" row, do the same). The project box filters by name; the session box filters by title at once, then adds the sessions whose conversation holds the words under "Matched by content", each with its snippet. The digits number across both groups |
+| `↓` / `Esc` in the search box | `↓` goes to the list's first row. `Esc` (or the box's ×) closes the box, clears its filter and puts focus back on the list; `Esc` again closes the dialog |
+| `a`…`z` | In the tool list (with Tool picked): pick the nth tool. `↑` / `↓` walk the list, `Enter` opens the tool |
+| `Tab` / `Shift`+`Tab` | Next / previous stop, in the order the dialog draws them, and round again: the left list (the projects, or the sessions in the resume step), the card's fields from the top (the text or goal box, the branch while Worktree is on, the command while it is open), then a run's rows under the card (the model pickers, Approvals, Workers at once, When and its After list). So `Tab` from a new agent's text reaches the projects only while neither the branch nor the command is open. A terminal has the project list and the command; Tool has the project list, the tool list and All tools in Setup; an open search box comes before its list. The card's icons, the model label and Launch, the agent chips and the routes are for the pointer (`Alt`+`1`…`9` picks the chips), and so are the flag and branch popovers' rows; a ticked flag keeps its popover open |
+| `Enter` | Launch, from the text or goal box, a list, the tool list or a one-line field. While the machine is busy (memory pressure high or critical, or the CPU over 85% two readings running), launching an agent with a task holds it instead: it waits as a dashed row among its project's agents, task and images kept, and a click on the row shows it with Start now and Add to the initiative it matches |
+| `Shift`+`Enter` | In the text or goal box: a new line. In the resume step it does nothing, as the session is read above the card |
 | `Mod`+`Enter` | Launch, from anywhere in the dialog |
-| `Esc` | Close the open menu, a column's search box or the Project column's filter first, then the dialog. What you typed in the task box is kept for the next open |
+| `Esc` | Close the open popover (the flags, the branches), the model menu (the Account submenu with it), a list's search box or the project list's filter first, then the dialog. What you typed in the text box is kept for the next open |
 
 ## Open a tool (`Mod`+`Shift`+`O`)
 

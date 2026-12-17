@@ -101,10 +101,25 @@ const WHEN_FACTS = `(() => {
         reason: [...(row?.querySelectorAll('[data-when-reason] > span') ?? [])].map(flat),
         listed: [...(row?.querySelectorAll('[data-when-run]') ?? [])].map((r) => r.getAttribute('data-when-run')),
         listNote: flat(row?.querySelector('[data-when-list]')),
+        // the list's one line when no run is live in the project (data-when-list="empty")
+        listEmpty: row?.querySelector('[data-when-list="empty"]') != null,
         primary: primary ? { label: (primary.firstChild?.textContent ?? '').trim(), disabled: primary.disabled } : null,
-        footer: flat(d?.querySelector('[data-launcher-footer]')),
+        // the muted words beside the button, in the card: what blocks a start
+        footer: flat(d?.querySelector('[data-launcher-task-row] [data-launcher-footer="line"]')),
     };
 })()`;
+
+// The After list opens and closes on the spring (height 0 to auto, in an overflow-hidden wrapper), so what is drawn at its
+// centre is the list only once it has opened: read the facts until `ok` holds for them, or `ms` pass, and return the last.
+async function whenFactsWhen(h, ok, ms = 3000) {
+    const end = Date.now() + ms;
+    let f = await h.ev(WHEN_FACTS);
+    while (!ok(f) && Date.now() < end) {
+        await nap(100);
+        f = await h.ev(WHEN_FACTS);
+    }
+    return f;
+}
 
 const pressWhen = (id) => `${LAUNCHER}?.querySelector('[data-when-choice="${id}"]')?.click()`;
 const pressed = (f, id) => f?.buttons?.find((b) => b.id === id)?.pressed === true;
@@ -223,7 +238,9 @@ const runStartChoiceScenario = (kit) => ({
         // 2. After run… with no run ticked: Start waits and says why
         await h.ev(pressWhen("after"));
         await waitFor(h, `${LAUNCHER}?.querySelector('[data-when-choice="after"]')?.getAttribute('aria-pressed') === 'true'`, 3000);
-        await nap(300);
+        // the list opens on the spring: wait for it to be on screen rather than for a fixed time
+        f = await whenFactsWhen(h, (x) => x.seen.list === true && x.primary?.label === "Queue after…");
+        await nap(200);
         f = await h.ev(WHEN_FACTS);
         await h.shot("cdp-shots/run-start-choice-2-after-empty.png");
         rec(
@@ -234,6 +251,19 @@ const runStartChoiceScenario = (kit) => ({
                 f.footer === "Pick a run to wait for" &&
                 f.primary.label === "Queue after…",
             JSON.stringify(f)
+        );
+        // W-after-empty (board AfterRunEmpty): no run is live in this project, so the list is its one line and nothing ticks;
+        // the button is off, with the words beside it asking for a run
+        rec(
+            "W-after-empty. with no live run in the project the After list is one line, with no run to tick, and the button is off beside the words Pick a run to wait for",
+            pressed(f, "after") &&
+                f.listEmpty === true &&
+                f.listed.length === 0 &&
+                f.seen.list === true &&
+                /^No live run in this project to wait for\.$|^Reading the live runs…$/.test(f.listNote) &&
+                f.primary?.disabled === true &&
+                f.footer === "Pick a run to wait for",
+            JSON.stringify({ listEmpty: f.listEmpty, listed: f.listed, listNote: f.listNote, seen: f.seen.list, primary: f.primary, footer: f.footer })
         );
 
         // 3. Queue: Start reads Queue and is ready
@@ -340,6 +370,8 @@ const EARLIER_TITLE = "live-choice earlier run";
 const HELD_TITLE = "live-choice held run";
 const EARLIER_GOAL = `${EARLIER_TITLE}\nEdit ${LIVE_FILE} to add a comment. Change no other file.`;
 const HELD_GOAL = `${HELD_TITLE}\nEdit ${LIVE_FILE} to add a comment. Change no other file.`;
+const SECOND_TITLE = "live-choice second run";
+const SECOND_GOAL = `${SECOND_TITLE}\nEdit ${LIVE_FILE} to add a comment. Change no other file.`;
 const NEW_GOAL = `verify run-start-choice-live: edit ${LIVE_FILE} and nothing else`;
 const NO_FILE_GOAL = "verify run-start-choice-live: a goal that names no file";
 const NO_FILE_REASON = "The goal names no files: only the run cap was checked";
@@ -459,9 +491,23 @@ const runStartChoiceLiveScenario = (kit) => ({
             );
             if (!opened || f?.row !== true) return steps;
 
+            // The After list opens on the spring: what is drawn at its centre is the list only once it is open, so the facts are
+            // read again until it is on screen
+            const liveFactsWhen = async (ok, ms = 4000) => {
+                const end = Date.now() + ms;
+                let x = await h.ev(LIVE_FACTS);
+                while (!ok(x) && Date.now() < end) {
+                    await nap(100);
+                    x = await h.ev(LIVE_FACTS);
+                }
+                return x;
+            };
+
             // 2. the After checklist is open with that run ticked, and the file it shares under it
+            f = await liveFactsWhen((x) => x.seen.list === true);
             await nap(200);
             await h.shot("cdp-shots/run-start-choice-live-2-checklist.png");
+            f = await h.ev(LIVE_FACTS);
             const earlier = f.runs.find((r) => r.id === ctx.earlierId);
             rec(
                 "2. the After checklist is open and on screen with the live run ticked, its title and the file it shares",
@@ -487,7 +533,7 @@ const runStartChoiceLiveScenario = (kit) => ({
             }));
             const reopened = await openRun(NEW_GOAL);
             const settled3 = await settle();
-            f = await h.ev(LIVE_FACTS);
+            f = await liveFactsWhen((x) => x.seen.list === true && x.runs.length === 2);
             await h.shot("cdp-shots/run-start-choice-live-3-held.png");
             const heldRow = f?.runs?.find((r) => r.id === ctx.heldId);
             const earlierRow = f?.runs?.find((r) => r.id === ctx.earlierId);
@@ -506,6 +552,37 @@ const runStartChoiceLiveScenario = (kit) => ({
                     earlierRow.disabled === false &&
                     (f.reason[0] ?? "").includes(`${HELD_TITLE} is held and edits ${LIVE_FILE}: land it first`),
                 { reopened, settled3, runs: f?.runs, reason: f?.reason }
+            );
+
+            // W-after (board AfterRun): a third run on the same file, not held, beside the held one: two can be ticked, and are,
+            // the held one cannot be, and Start reads Queue after 2 runs. The dialog asks the live runs as it opens, so it
+            // closes and opens again once the run is there.
+            await closeDialog();
+            const second = await h.rpc("createrun", { ...liveRunData(ctx), goal: SECOND_GOAL }, RPC);
+            ctx.secondId = second.run.id;
+            ctx.runIds.push(ctx.secondId);
+            const reopened3b = await openRun(NEW_GOAL);
+            const settled3b = await settle();
+            f = await liveFactsWhen((x) => x.seen.list === true && x.runs.length === 3 && x.primary?.label === "Queue after 2 runs");
+            await h.shot("cdp-shots/run-start-choice-live-3b-two-ticked.png");
+            const ticked3b = f?.runs?.filter((r) => r.ticked).map((r) => r.id) ?? [];
+            const heldRow3b = f?.runs?.find((r) => r.id === ctx.heldId);
+            rec(
+                "W-after. with two live runs on the file and a held one beside them both can be ticked and are, the held one cannot be, and Start reads Queue after 2 runs",
+                reopened3b &&
+                    settled3b &&
+                    choiceOf(f) === "after" &&
+                    f.seen.list === true &&
+                    f.runs.length === 3 &&
+                    ticked3b.length === 2 &&
+                    ticked3b.includes(ctx.earlierId) &&
+                    ticked3b.includes(ctx.secondId) &&
+                    heldRow3b?.held === true &&
+                    heldRow3b.disabled === true &&
+                    heldRow3b.ticked === false &&
+                    f.primary?.label === "Queue after 2 runs" &&
+                    f.primary.disabled === false,
+                { reopened3b, settled3b, choice: choiceOf(f), runs: f?.runs, primary: f?.primary }
             );
 
             // 4. a goal that names no file: the reason says only the cap was checked
