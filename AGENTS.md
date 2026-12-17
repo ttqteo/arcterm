@@ -29,7 +29,7 @@ Builds run through [Task](https://taskfile.dev) (`Taskfile.yml`), chaining Go, R
 | `task build:backend` | Release backend into `dist/bin/` (wavesrv + wsh for the host's bundle). |
 | `task build:backend:quickdev:windows` | Rebuilds only `wavesrv`: the fast loop for Go server changes. |
 | `task generate` | Regenerates TS + Go bindings. **Run after changing any wshrpc / waveobj / wconfig type.** |
-| `task check:ts` | Typecheck the frontend, then the Claude Code mods under `claude/`. ~2 min: give it a longer timeout. |
+| `task check:ts` | Typecheck the frontend, then the Claude Code mods under `claude/`. ~1 min alone (~2 with a cold disk cache, ~10 s for an unchanged rerun); in a run worktree beside other runs ~1.5 min typical, 1 run in 10 past 4 min, up to ~15 with the queue's wait: run it in the background there. Why: dev-workflow "`task check:ts` time". |
 | `npm test` / `npx vitest run <file>` / `-t "<name>"` | Frontend unit tests. |
 | `go test ./pkg/x -run '^TestName$'` | One Go test. A whole package: `ARC_VERIFY_CHANGED=<file of changed paths> node scripts/verify.mjs ./pkg/x` (batches; needed for `pkg/orchestrate`). On Windows prefix with `CGO_ENABLED=1 CC="zig cc -target x86_64-windows-gnu"`. |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | Rust tests. |

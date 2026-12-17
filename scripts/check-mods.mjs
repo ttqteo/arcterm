@@ -13,6 +13,7 @@
 //
 // A mod with no types anywhere is reported and skipped, not failed: start claude once in arcterm.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -36,7 +37,9 @@ function typesDir(mod, installed) {
     return candidates.find((dir) => existsSync(join(dir, "tsconfig.json")) && existsSync(join(dir, "claude-code", "index.d.ts")));
 }
 
-const out = join(tmpdir(), "arc-check-mods");
+// a folder per checkout: in one shared folder, two trees typechecking at once could overwrite each other's config
+// between its write and its tsc's read, and a tree then checked the other tree's mods
+const out = join(tmpdir(), "arc-check-mods", createHash("sha256").update(repo).digest("hex").slice(0, 12));
 mkdirSync(out, { recursive: true });
 
 let failed = 0;
