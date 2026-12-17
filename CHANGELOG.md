@@ -102,6 +102,8 @@ and a picture given to a line that is not big.
   Appearance → Agent header turns it on. From 1536px wide the free RAM, CPU and quota figures sit in the footer.
 - A markdown file opened in its own window has the outline on its right edge, as the File tab has, and keeps its text
   to a centred reading column with roomier lines, so a wide window no longer runs each line across the whole screen.
+- arcterm uses less CPU while your screen is locked or the display is off (Windows): its windows stop drawing until you
+  are back, while questions, toasts and the tray badge still arrive on time.
 - When an agent talks with another Claude session (another agent, or a chat in Claude Desktop), Chat shows each
   message with its text and who it came from or went to, in place of a folded "Task" card or a hidden step. A message
   that arrived while the agent was idle shows too, and one that could not be sent says "Not sent".

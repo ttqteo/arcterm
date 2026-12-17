@@ -31,6 +31,15 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   covers both. When every failed test fails on the base too, the stage goes on and the run lists them as unverified.
 
 ## 2026-12-17
+- [ ] (arcterm) **Locked or with the display off, the page stops drawing but keeps listening**
+  (`src-tauri/src/pagevisible.rs`; unit tests only, Windows, needs a build). With a few claude agents working and one
+  about to ask a question, lock the screen (Win+L): waveapp.log has `[tauri] main page hidden (screen locked)` (and the
+  same for `sidecar` if it is open), and the WebView2 renderer and GPU process fall near idle (the sampler in
+  `%TEMP%/arc-offscreen`). While locked, the question raises its toast and the tray badge at the time the log has the
+  ask, and a run that lands toasts. Unlock: `[tauri] main page shown`, the window draws the current state at once with no
+  old frame or blank flash, and typing goes to the focused terminal. Then, with the window in front and no lock, let the
+  display go dark (Power settings › screen off after 1 minute): `hidden (display off)`, the same toasts and badge while
+  dark, and on a mouse move `shown`, drawn at once, typing still reaching the terminal. A dimmed display keeps drawing.
 - [ ] (arcterm) **New run on a saved design, started for real** (`designrun.ts`, `designrunbutton.tsx`; `save-design-run`
   uses deferred runs, so no real start). On a later chunk with a design saved from a brainstorm whose agent tab is still
   open, press New run and Start: the run starts, the chunk leaves Later and sits in the plan with the run, and that agent
