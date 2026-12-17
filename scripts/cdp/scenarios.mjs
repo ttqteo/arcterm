@@ -28128,7 +28128,7 @@ const newRunWindow = {
 };
 
 // --- launcher: the one New dialog for agents and runs (docs/superpowers/specs/2026-10-08-new-launcher-design.md; its look
-// since 2026-12-17-new-agent-task-card-design.md: the projects in a list at the left, the task in a card at the right with
+// since 2026-12-17-new-agent-task-card-design.md: the projects in a list at the right, the task in a card at the left with
 // Launch, the model and the effort inside it, the agent chips and the routes under the card).
 // One step per board of the design canvas (L-main… L-small, ids as the plan names them), plus the keys, the error line, the
 // Prototype chip and the kept draft. The steps with an id are written against the code, as every step here is, and the
@@ -28346,7 +28346,7 @@ async function launcherRestoreCatalog(h, ctx) {
     ctx.harnessSnapshot = null;
 }
 
-// The dialog's parts as boxes in whole pixels (2026-12-17-new-agent-task-card-design.md, section 1): the left column (the
+// The dialog's parts as boxes in whole pixels (2026-12-17-new-agent-task-card-design.md, section 1): the right column (the
 // project list, or in the resume step the sessions), the card with its button row and Launch, the agent chips and the routes
 // under it, and a run's rows
 const launcherBoxExpr = `(() => {
@@ -28369,9 +28369,9 @@ const launcherBoxExpr = `(() => {
         rows: box(d.querySelector('[data-launcher-run-rows]')),
     };
 })()`;
-// the list is the left column, 226px wide, and the card starts where it ends
-const listLeftOfCard = (g) =>
-    g?.list != null && g.card != null && Math.abs(g.list.w - 226) <= 2 && g.card.left >= g.list.right - 1;
+// the list is the right column, 226px wide, and starts where the card ends
+const listRightOfCard = (g) =>
+    g?.list != null && g.card != null && Math.abs(g.list.w - 226) <= 2 && g.list.left >= g.card.right - 1;
 // a box lies inside another (a pixel of slack for rounding)
 const boxInside = (inner, outer) =>
     inner != null &&
@@ -28536,8 +28536,8 @@ const launcherScenario = {
         let band = await h.ev(launcherBoxExpr);
         await h.shot("cdp-shots/launcher-1c-columns.png");
         rec(
-            "3. the project list is a 226px column at the left of the card, Launch is inside the card, and an agent has no third column",
-            listLeftOfCard(band) && boxInside(band.primary, band.card) && band.third == null,
+            "3. the project list is a 226px column at the right of the card, Launch is inside the card, and an agent has no third column",
+            listRightOfCard(band) && boxInside(band.primary, band.card) && band.third == null,
             JSON.stringify({ start: s.start, focus: s.focus, ...band })
         );
         const keycaps = await h.ev(launcherKeysExpr);
@@ -29228,7 +29228,7 @@ const launcherScenario = {
                 return {
                     ok:
                         picked &&
-                        listLeftOfCard(g) &&
+                        listRightOfCard(g) &&
                         boxInside(g.primary, g.card) &&
                         st.focus === "launcher-task" &&
                         st.modelName === "Opus 5.5" &&
@@ -29691,7 +29691,7 @@ const launcherScenario = {
 
         // L-many (board ManyProjects): ten more projects in use make nine digits, the pick when older a row of its own with no
         // digit, and the rest "N more". They are registered here and removed in teardown, so it comes after every board that
-        // reads the dialog's height or the project list (L-motion, L-small): ten rows make the left column the tallest part.
+        // reads the dialog's height or the project list (L-motion, L-small): ten rows make the right column the tallest part.
         await lstep(
             "L-many. with more projects in use than a digit picks the list shows nine digits, an older pick as a row with no digit, and an N more row that opens the search",
             async () => {
@@ -30208,7 +30208,7 @@ const launcherResumeState = `(() => {
         modelName: d.querySelector('[data-launcher-model-name]') ? flat(d.querySelector('[data-launcher-model-name]')) : null,
         effortName: d.querySelector('[data-launcher-effort-name]') ? flat(d.querySelector('[data-launcher-effort-name]')) : null,
         worktreeSwitch: !!d.querySelector('[data-launcher-task-row] button[role="switch"]'),
-        // a picked Claude session is the resume step: the sessions take the project list's place at the left (226px),
+        // a picked Claude session is the resume step: the sessions take the project list's place at the right (226px),
         // the session's messages read above the card at the right, and Back is in the card
         step: !!d.querySelector('[data-launcher-step="resume"]'),
         peek: d.querySelector('[data-launcher-peek]')?.getAttribute('data-peek-session') ?? null,
@@ -30459,11 +30459,11 @@ const launcherResume = {
             };
         })()`);
         await h.shot("cdp-shots/launcher-resume-2-picked.png");
-        // the step is the sessions in the project list's place at the left (226px), and at the right the session's messages
+        // the step is the sessions in the project list's place at the right (226px), and at the left the session's messages
         // above the card, which holds Back and Resume agent; the project list and the agent chips are not drawn (the boards
         // Resume, ResumeReading and ResumeError draw none), and the title row's two crumbs name the agent and the project
         rec(
-            "1c. the resume step: the sessions at 226px at the left in the project list's place, the session's Quick look above the card at the right, the project list and the agent chips gone, the title row's crumbs naming the agent and project",
+            "1c. the resume step: the sessions at 226px at the right in the project list's place, the session's Quick look above the card at the left, the project list and the agent chips gone, the title row's crumbs naming the agent and project",
             s.picked === ctx.sessionId &&
                 s.step &&
                 band.list == null &&
@@ -30471,8 +30471,8 @@ const launcherResume = {
                 stepBand.third?.w === 226 &&
                 stepBand.peek != null &&
                 stepBand.card != null &&
-                stepBand.peek.left >= stepBand.third.right - 1 &&
-                stepBand.card.left >= stepBand.third.right - 1 &&
+                stepBand.third.left >= stepBand.peek.right - 1 &&
+                stepBand.third.left >= stepBand.card.right - 1 &&
                 stepBand.peek.bottom <= stepBand.card.top + 2 &&
                 s.peek === ctx.sessionId &&
                 s.peekText.includes(LAUNCHER_RESUME_TASK) &&
@@ -30833,7 +30833,7 @@ const launcherResume = {
                     // the step draws no agent chips, for an agent with no messages as for Claude Code (before: the chips were there)
                     chipsBefore: before?.agents != null,
                     chips: after?.agents != null,
-                    list: after?.third != null && after.third.w === 226 && after.card != null && after.card.left >= after.third.right - 1,
+                    list: after?.third != null && after.third.w === 226 && after.card != null && after.third.left >= after.card.right - 1,
                     cardBefore: before?.card?.h ?? null,
                     cardAfter: after?.card?.h ?? null,
                 };
@@ -72956,8 +72956,8 @@ const toolsPicker = {
 
 // --- tools-launcher: the New dialog's Tool route (boards Tool, ToolReading, ToolError; docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md,
 // section 8). Picking it (the route row's Tool, or its Alt digit) retitles the dialog Open a tool and puts the Tool list at
-// the card's left, the picked tool's words and its command at the card's right, All tools in Setup last in the list; → from
-// the project list steps over to the Tool list and ← comes back, Tab reaches it too, a letter picks a row and the primary
+// the card's left, the picked tool's words and its command at the card's right, All tools in Setup last in the list; ← from
+// the project list steps over to the Tool list and → comes back, Tab reaches it too, a letter picks a row and the primary
 // button reads Open <tool>; the list's loading and error words stand in the list, with the button off; a tool that runs in
 // its own folder dims the project list and says why; All tools in Setup closes the dialog and shows the library.
 const TL_OWN_DIR_TOOL = "arc-own-dir";
@@ -73024,7 +73024,7 @@ const toolsLauncher = {
         );
         rec(
             "1b. the Tool list sits in the card, at its left, and the project list stays at the dialog's left",
-            tool && listIn && listLeftOfCard(band) && band.third != null && boxInside(band.third, band.card) && boxInside(band.primary, band.card),
+            tool && listIn && listRightOfCard(band) && band.third != null && boxInside(band.third, band.card) && boxInside(band.primary, band.card),
             JSON.stringify({ listIn, ...band })
         );
 
@@ -73091,13 +73091,13 @@ const toolsLauncher = {
             JSON.stringify({ inList, picked, first, letter, fixture })
         );
 
-        // → from the project list steps over to the Tool list and ← comes back (the keys of the task card's list)
-        await launcherPress(h, "ArrowLeft");
-        const backOnProject = await h.ev(`document.activeElement?.getAttribute("data-launcher-column") ?? null`);
+        // ← from the project list steps over to the Tool list and → comes back (the keys of the task card's list)
         await launcherPress(h, "ArrowRight");
+        const backOnProject = await h.ev(`document.activeElement?.getAttribute("data-launcher-column") ?? null`);
+        await launcherPress(h, "ArrowLeft");
         const onList = await h.ev(`document.activeElement?.hasAttribute("data-launcher-tool-list") === true`);
         rec(
-            "2b. ← in the Tool list comes back to the project list, and → there steps over to the Tool list again",
+            "2b. → in the Tool list comes back to the project list, and ← there steps over to the Tool list again",
             backOnProject === "project" && onList,
             JSON.stringify({ backOnProject, onList })
         );
