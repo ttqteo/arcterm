@@ -10,7 +10,7 @@ import { useAtomValue } from "jotai";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useEffect, useRef, useState, type JSX } from "react";
 import { harnessesAtom } from "../agents/harnessstore";
-import { channelProjectLabel } from "../agents/projectlabel";
+import { channelProjectShown } from "../agents/projectlabel";
 import { projectsAtom } from "../agents/projectsstore";
 import { runFinished } from "../agents/runlineage";
 import { DagGraphView } from "./daggraph";
@@ -192,7 +192,7 @@ function ModalSubtitle({ channelId, runId }: { channelId: string; runId: string 
     const projects = useAtomValue(projectsAtom);
     return (
         <p data-dag-modal-subtitle className="text-[10.5px] uppercase tracking-[.1em] text-muted">
-            {channelProjectLabel(channel, projects) || channelId} ·{" "}
+            {channelProjectShown(channel, projects) || channelId} ·{" "}
             <span data-dag-modal-runid className="normal-case">
                 {runId.slice(0, 8)}
             </span>

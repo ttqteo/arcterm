@@ -15,6 +15,7 @@ import { ContextMenuModel } from "@/app/store/contextmenu";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { ProjectName } from "@/app/view/agents/projectnametext";
 import { cn } from "@/util/util";
 import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { ArrowUpRight, Copy, MessagesSquare, Pencil, PenTool, RefreshCw, Search, Trash2 } from "lucide-react";
@@ -240,7 +241,7 @@ function BoardListRow({
                     </span>
                     {showProject ? (
                         <span data-library-board-project-name className="truncate text-[11.5px] text-muted">
-                            {row.project}
+                            <ProjectName project={row.project} />
                         </span>
                     ) : null}
                     <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted">

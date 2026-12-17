@@ -19,7 +19,7 @@
 import { ModalShell } from "@/app/modals/modalshell";
 import { channelsAtom, loadChannels } from "@/app/view/agents/channelsstore";
 import { leadRuntimesAtom } from "@/app/view/agents/harnessstore";
-import { channelProjectLabel } from "@/app/view/agents/projectlabel";
+import { channelProjectShown } from "@/app/view/agents/projectlabel";
 import { projectListAtom, projectsAtom, rowsWithChannel, type ProjectRow } from "@/app/view/agents/projectsstore";
 import { RoutePicker } from "@/app/view/agents/routepicker";
 import {
@@ -616,7 +616,7 @@ export function BriefProfileModal({
         ) : null;
 
     const pickedLabel = [...channelOptions].find(([, oid]) => oid === channelId)?.[0] ?? null;
-    const projectLabel = channelProjectLabel(channel, projects) || "project";
+    const projectLabel = channelProjectShown(channel, projects) || "project";
 
     const globalReach = (key: GlobalDefaultKey) => (
         <ReachCell reach={projectOverrides == null ? null : defaultReach(projectOverrides, key)} />

@@ -71,7 +71,13 @@ export function ProjectContextHeader() {
     );
 }
 
-function ProjectColumn({ projects, current }: { projects: { name: string; path: string }[]; current: string | null }) {
+function ProjectColumn({
+    projects,
+    current,
+}: {
+    projects: { name: string; path: string; label?: string }[];
+    current: string | null;
+}) {
     return (
         <aside
             aria-label="Projects"
@@ -90,7 +96,7 @@ function ProjectColumn({ projects, current }: { projects: { name: string; path: 
                         p.name === current ? "bg-surface-selected" : "bg-transparent hover:bg-surface-hover"
                     )}
                 >
-                    <span className="truncate text-[12.5px] font-medium text-primary">{p.name}</span>
+                    <span className="truncate text-[12.5px] font-medium text-primary">{p.label || p.name}</span>
                     <span className="truncate text-[10.5px] text-muted">{p.path}</span>
                 </button>
             ))}

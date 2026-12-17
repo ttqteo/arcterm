@@ -309,6 +309,8 @@ const PREVIEW_PROBE = `(() => {
         comment: !!document.querySelector("[data-md-sel]"),
         quote: !!document.querySelector("[data-md-quotable]"),
         outline: !!document.querySelector("[data-outline-rail]"),
+        // the page keeps a reading column, however wide the window
+        column: Math.round(doc?.querySelector("[data-md-doc-body]")?.getBoundingClientRect().width ?? 0),
         focusRead: !!document.querySelector("[data-chat-focus-read-group], [data-chat-focus-read-toggle]"),
     };
 })()`;
@@ -533,8 +535,8 @@ export default function (kit) {
                 const st = { win: null };
                 const S = {
                     codeMenu: "1. code menu: Code's ⋯ menu offers Open in new window, as its first row",
-                    opens: "2. opens: the row opens a window of its own: title bar with the file name, Preview pressed, no Monaco loaded or drawn",
-                    preview: "3. preview: the frontmatter card and the heading draw, the task box is disabled and does not tick (the file is untouched), and no comment, quote, outline rail or Focus read shows",
+                    opens: "2. opens: the row opens a window of its own: title bar with the file name, Preview pressed, no Monaco loaded or drawn, at the main window's zoom",
+                    preview: "3. preview: the frontmatter card and the heading draw, the task box is disabled and does not tick (the file is untouched), the outline rail shows, the text keeps a reading column under 800px, and no comment, quote or Focus read shows",
                     diagram: "4. diagram: the mermaid fence draws, its toolbar's Expand opens the viewer, and Escape closes it",
                     find: `5. find: Ctrl+F opens the find bar, and "${WORD}" counts 2 in Preview, 2 in Source and 3 in Diff`,
                     link: "6. link: the app.ts link opens it in the same page at Source (no new page target), Back returns, Forward again",
@@ -593,7 +595,10 @@ export default function (kit) {
                         preview: ${viewPressed("preview")},
                         editor: !!document.querySelector(".monaco-editor"),
                         resources: ${MONACO_RESOURCES},
+                        // the webview's zoom shows in its pixel ratio: the window keeps the main window's zoom
+                        dpr: devicePixelRatio,
                     })`);
+                    read.mainDpr = await h.ev(`devicePixelRatio`);
                     await shotOf(win, "opens");
                     rec(
                         S.opens,
@@ -602,7 +607,8 @@ export default function (kit) {
                             /guide\.md/.test(read.title) &&
                             read.preview &&
                             !read.editor &&
-                            read.resources.length === 0,
+                            read.resources.length === 0 &&
+                            Math.abs(read.dpr - read.mainDpr) < 0.01,
                         read
                     );
                 });
@@ -645,7 +651,9 @@ export default function (kit) {
                             !after.plus &&
                             !after.comment &&
                             !after.quote &&
-                            !after.outline &&
+                            after.outline &&
+                            after.column > 0 &&
+                            after.column < 800 &&
                             !after.focusRead,
                         { before, after, fileUntouched: onDisk === ctx.guideDisk }
                     );

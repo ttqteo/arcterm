@@ -7,6 +7,7 @@
 // command-palette.tsx builds the rows and owns selection, the keys and the scroll refs.
 
 import { MarkdownMessage } from "@/app/view/agents/markdownmessage";
+import { ProjectName } from "@/app/view/agents/projectnametext";
 import { cn } from "@/util/util";
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
@@ -39,7 +40,7 @@ function ProjectBadge({ project, className }: { project: string; className?: str
                 className
             )}
         >
-            {project}
+            <ProjectName project={project} />
         </span>
     );
 }

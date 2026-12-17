@@ -1555,7 +1555,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                     onClick={() => leaveStep("project")}
                                     className={cn(CRUMB, "min-w-0 shrink")}
                                 >
-                                    <span className="truncate">{project?.name ?? ""}</span>
+                                    <span className="truncate">{project?.label || project?.name || ""}</span>
                                 </button>
                             </div>
                         ) : null}
@@ -1808,7 +1808,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                                         k={i < CHIP_PROJECTS ? digitOf(i) : ""}
                                                         lit={projectFocused}
                                                     />
-                                                    <span className="max-w-[220px] truncate">{p.name}</span>
+                                                    <span className="max-w-[220px] truncate">{p.label || p.name}</span>
                                                     {count > 0 ? (
                                                         <span
                                                             data-launcher-live={count}
@@ -1914,7 +1914,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                     disabled={!resumeOffered || stepShown}
                                     title={
                                         resumeOffered
-                                            ? `Resume a session in ${project?.name ?? "this project"} (${altKey("r")})`
+                                            ? `Resume a session in ${project?.label || project?.name || "this project"} (${altKey("r")})`
                                             : "No session of this agent here yet"
                                     }
                                     onClick={openResumeStep}

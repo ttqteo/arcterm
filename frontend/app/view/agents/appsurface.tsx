@@ -32,6 +32,7 @@ import type { AgentsViewModel } from "./agents";
 import { appWaitLine } from "./appmodel";
 import { AppSlotView } from "./apppane";
 import { appHistory, appStatesAtom, homeApp, openAppInBrowser, reloadAppPage, setAppView } from "./appstore";
+import { ProjectName } from "./projectnametext";
 import { openPinnedAppFull } from "./railappopen";
 import { appCard, appSurfaceBody, appSurfaceService, appWaitTitle } from "./railapps";
 import { appSurfaceIdAtom, railPinsAtom, setRailPinned } from "./railappsstore";
@@ -98,7 +99,9 @@ function AppHeader({
                 {service.name}
             </span>
             {service.project && !inRail ? (
-                <span className="min-w-0 shrink truncate text-[11px] text-ink-faint">{service.project}</span>
+                <span className="min-w-0 shrink truncate text-[11px] text-ink-faint">
+                    <ProjectName project={service.project} />
+                </span>
             ) : null}
             <span data-app-surface-line className="flex min-w-0 items-center gap-[6px]">
                 <StateDot tone={words.tone} dot={words.dot} />
