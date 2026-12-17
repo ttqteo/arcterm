@@ -40,8 +40,9 @@ const (
 	// one selected passage, cut at the head with an ellipsis; the thread stores the cut passage, so the pane shows what
 	// was actually sent. A passage past this is a whole message, and the question is about part of it
 	MaxQuoteChars = 2000
-	// the calls let run at once, shared by every side chat: a claude holds ~470 MB while it runs (chatsuggest, measured
-	// 2026-11-18), and a third question waits as "queued" rather than adding another
+	// the calls let run at once, shared by every side chat: a claude holds ~60 MB private (~185 MB working set) while it
+	// runs, the whole-session fork ~85 MB (measured 2026-12-18, docs/open-issues.md RAM watch), and a third question
+	// waits as "queued" rather than adding another
 	Parallel = 2
 	// the chats kept (all blocks together), the oldest by last activity first to go, as chatjudge keeps MaxRecords. A
 	// block's chats are dropped sooner, with the block, by the server's prune
