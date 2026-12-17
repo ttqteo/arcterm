@@ -25,6 +25,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **A file window follows arcterm's zoom** (`chrome.ts` `followZoom`; a unit test, and the `file-window`
+  scenario checks only the zoom at open). Open a markdown file in a new window, then press Ctrl+= twice in the main
+  window: the file window grows to match (at once, or when you click it). On a Mac, the same with ⌘=. Its Preview shows
+  the outline dashes on the right edge and keeps the text to a centred column when maximized.
 - [ ] (arcterm) **A project's display name everywhere** (`projectsstore.ts` `useProjectLabel`, `projectnametext.tsx`,
   `projectlabel.ts` `channelProjectShown`; unit tests, and the `project-groups` scenario for the New agent dialog only).
   With `My_Software_Engineer_Resume` labelled `resume`, focus an agent there: the header's folder line and the rail's

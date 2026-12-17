@@ -43,9 +43,12 @@ and a picture given to a line that is not big.
 
 - Chat lists the files a finished turn changed in a card under its answer, a row each with its folder and its +/− lines.
   A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
+- A markdown file opened in its own window has the outline on its right edge, as the File tab has, and keeps its text
+  to a centred reading column with roomier lines, so a wide window no longer runs each line across the whole screen.
 
 ### Fixed
 
+- A file opened in its own window shows at arcterm's zoom, and follows it when you zoom the main window.
 - A project you gave a display name now shows by that name everywhere, not only in the sidebar and the project switcher:
   the New agent dialog (its filter finds the name too), the agent header and rail, Jarvis, Setup, Code, Library and the
   other places that named it by its folder.
