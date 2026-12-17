@@ -11,9 +11,10 @@
 //
 // The headless call runs claude with no tools, no MCP servers and no settings (so no hooks and no plugins), its own
 // short system prompt, and an empty working folder (no project CLAUDE.md, no auto memory): about 1.9k tokens before
-// the reply, against 10-15k for a bare `claude -p`. It takes 5-7 s, 3-5 s of it claude starting, and holds ~470 MB
-// while it runs (measured 2026-11-18). Haiku thinks before it answers, 150-500 tokens; `--effort low` (Effort) cuts
-// that to ~80 and the API time from ~2 s to ~1.3 s (measured 2026-11-19).
+// the reply, against 10-15k for a bare `claude -p`. It takes 5-7 s, 3-5 s of it claude starting, and holds ~62 MB
+// private, ~187 MB working set while it runs (one call, measured 2026-12-18, claude 2.1.352). Haiku thinks before it
+// answers, 150-500 tokens; `--effort low` (Effort) cuts that to ~80 and the API time from ~2 s to ~1.3 s (measured
+// 2026-11-19).
 package chatsuggest
 
 import (
