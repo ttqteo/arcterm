@@ -1,8 +1,10 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The New launcher's Session column: the picked agent's recent sessions in the picked project, under a pinned first row
-// that starts a new one (docs/superpowers/specs/2026-10-09-launcher-resume-and-images-design.md). Which sessions are
+// The New launcher's Session list: the picked agent's recent sessions in the picked project, under a pinned first row
+// that starts a new one (docs/superpowers/specs/2026-10-09-launcher-resume-and-images-design.md). In the resume step it
+// takes the project list's place at the dialog's left (docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md,
+// section 7), 226px wide: it fills the column it is given and scrolls inside. Which sessions are
 // offered is launcherresume.ts; the pick is launcherResumeAtom. A session row is one line, its title and how long ago it
 // was last active, after its digit (docs/superpowers/specs/2026-10-28-new-launcher-declutter-design.md D4; no transcript
 // read). The rows are one radio group with a roving tab stop, so
@@ -22,11 +24,12 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
+import { Search } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { formatAge } from "./agentsviewmodel";
 import { stepIndex } from "./launcher";
 import { resumeListKey, sessionTitle } from "./launcherresume";
-import { ColumnLabel, digitOf, Keycap, rowTone, type ColumnSearch } from "./launcherrows";
+import { ColumnLabel, digitOf, rowTone, type ColumnSearch } from "./launcherrows";
 import {
     closeSessionSearch,
     launcherPageAtom,
@@ -71,6 +74,45 @@ function MarkedTitle({ title, terms }: { title: string; terms: string[] }) {
                 )
             )}
         </>
+    );
+}
+
+// A row's digit, bare as the project list draws it (board `Resume`): a mono 10px figure that brightens while the list has
+// focus. A row past the ninth keeps the digit's room, blank, so the titles stay aligned.
+function RowKey({ k, lit }: { k: string; lit: boolean }) {
+    return (
+        <span
+            aria-hidden
+            className={cn("w-2 shrink-0 font-mono text-[10px] font-normal", lit ? "text-secondary" : "text-muted")}
+        >
+            {k}
+        </span>
+    );
+}
+
+// The header over the rows with no search box open: "Session", what the list holds, and the magnifier. The open box is
+// ColumnLabel's (launcherrows.tsx), which draws it in this header's place.
+function SessionHeader({ hint, focused, search }: { hint: string; focused: boolean; search?: ColumnSearch }) {
+    return (
+        <div className="flex h-7 shrink-0 items-center gap-2 pl-2.5 pr-0.5 text-[12.5px] text-muted">
+            <span className={cn("flex-1", focused && "text-secondary")}>Session</span>
+            {/* one line: a narrow column cuts the hint rather than wrapping it under the label */}
+            {hint ? <span className="min-w-0 truncate text-[11px] tabular-nums">{hint}</span> : null}
+            {search != null ? (
+                // no Tab stop (the keyboard has /)
+                <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label="Search"
+                    title={`${search.label} (/)`}
+                    data-launcher-search-open={search.column}
+                    onClick={search.onOpen}
+                    className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-ink-mid hover:bg-surface-hover hover:text-primary"
+                >
+                    <Search size={14} strokeWidth={1.9} />
+                </button>
+            ) : null}
+        </div>
     );
 }
 
@@ -201,14 +243,18 @@ export function ResumeList({ choices, scopeKey, pickedId, onBack, searchable, an
         <div ref={rootRef} className="flex min-h-0 flex-1 flex-col">
             {/* the box is not the list: focus in it must not take the dialog into the resume step (the third column's
                 onFocus), which would pull focus off the box to the picked row */}
-            <div onFocus={(e) => e.stopPropagation()} className="shrink-0">
-                <ColumnLabel label="Session" hint={hint} focused={focused} search={search} />
+            <div onFocus={(e) => e.stopPropagation()} className="shrink-0 pb-1.5">
+                {search?.open ? (
+                    <ColumnLabel label="Session" focused={focused} search={search} />
+                ) : (
+                    <SessionHeader hint={hint} focused={focused} search={search} />
+                )}
             </div>
             <span id="launcher-resume-label" className="sr-only">
                 Session
             </span>
             {searching && answer.error != null ? (
-                <span data-resume-search-error className="shrink-0 px-2 pb-1.5 text-[12px] text-muted">
+                <span data-resume-search-error className="shrink-0 px-2.5 pb-1.5 text-[12px] text-muted">
                     Search failed: {answer.error}
                 </span>
             ) : null}
@@ -228,12 +274,10 @@ export function ResumeList({ choices, scopeKey, pickedId, onBack, searchable, an
                     tabIndex={newOn || picked < 0 ? 0 : -1}
                     data-resume-new
                     onClick={() => pickRow(0)}
-                    className={cn(rowTone(newOn, focused), "shrink-0 gap-[10px] py-2 outline-none")}
+                    className={cn(rowTone(newOn, focused), "h-8 shrink-0 gap-[10px] px-2.5 outline-none")}
                 >
-                    <Keycap k="1" lit={focused} />
-                    <span
-                        className={cn("text-[12.5px] font-semibold", newOn ? "text-primary" : "text-muted-foreground")}
-                    >
+                    <RowKey k="1" lit={focused} />
+                    <span className={cn("text-[13px]", newOn ? "font-semibold text-primary" : "text-secondary")}>
                         New session
                     </span>
                 </div>
@@ -248,11 +292,14 @@ export function ResumeList({ choices, scopeKey, pickedId, onBack, searchable, an
                         const hit = found?.result.hits?.[0];
                         const rowTitle = `${sessionTitle(s)}${s.branch ? ` · ${s.branch}` : ""}`;
                         const titleClass = cn(
-                            "min-w-0 flex-1 truncate text-[12.5px]",
-                            on ? "font-semibold text-primary" : "text-muted-foreground"
+                            "min-w-0 flex-1 truncate text-[13px]",
+                            on ? "font-semibold text-primary" : "text-secondary"
                         );
                         const age = (
-                            <span data-resume-age className="shrink-0 text-right text-[11px] tabular-nums text-muted">
+                            <span
+                                data-resume-age
+                                className="shrink-0 text-right text-[11px] font-normal tabular-nums text-muted"
+                            >
                                 {formatAge(now - s.lastactivets)}
                             </span>
                         );
@@ -261,7 +308,7 @@ export function ResumeList({ choices, scopeKey, pickedId, onBack, searchable, an
                                 {found != null && i === titleCount ? (
                                     <span
                                         data-resume-content-label
-                                        className="shrink-0 px-2 pb-1 pt-2.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted"
+                                        className="shrink-0 px-2.5 pb-1 pt-2.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted"
                                     >
                                         Matched by content
                                     </span>
@@ -277,10 +324,10 @@ export function ResumeList({ choices, scopeKey, pickedId, onBack, searchable, an
                                         onClick={() => pickRow(i + 1)}
                                         className={cn(
                                             rowTone(on, focused),
-                                            "shrink-0 items-start gap-[10px] py-2 outline-none"
+                                            "shrink-0 items-start gap-[10px] px-2.5 py-2 outline-none"
                                         )}
                                     >
-                                        <Keycap k={digitOf(i + 1)} lit={focused} />
+                                        <RowKey k={digitOf(i + 1)} lit={focused} />
                                         <div className="min-w-0 flex-1">
                                             <div className="flex items-baseline gap-2">
                                                 <span className={titleClass}>{sessionTitle(s)}</span>
@@ -297,9 +344,12 @@ export function ResumeList({ choices, scopeKey, pickedId, onBack, searchable, an
                                         data-resume-id={s.id}
                                         title={rowTitle}
                                         onClick={() => pickRow(i + 1)}
-                                        className={cn(rowTone(on, focused), "shrink-0 gap-[10px] py-2 outline-none")}
+                                        className={cn(
+                                            rowTone(on, focused),
+                                            "h-8 shrink-0 gap-[10px] px-2.5 outline-none"
+                                        )}
                                     >
-                                        <Keycap k={digitOf(i + 1)} lit={focused} />
+                                        <RowKey k={digitOf(i + 1)} lit={focused} />
                                         <span className={titleClass}>
                                             {searching ? (
                                                 <MarkedTitle title={sessionTitle(s)} terms={answer.terms} />
@@ -314,12 +364,12 @@ export function ResumeList({ choices, scopeKey, pickedId, onBack, searchable, an
                         );
                     })}
                     {searching && answer.error == null && answer.results != null && rows.length === 0 ? (
-                        <span data-resume-search-empty className="shrink-0 px-2 py-1.5 text-[12px] text-muted">
+                        <span data-resume-search-empty className="shrink-0 px-2.5 py-1.5 text-[12px] text-muted">
                             No sessions match
                         </span>
                     ) : null}
                     {loading ? (
-                        <span data-launcher-session-loading className="shrink-0 px-2 py-1.5 text-[12px] text-muted">
+                        <span data-launcher-session-loading className="shrink-0 px-2.5 py-1.5 text-[12px] text-muted">
                             Loading older sessions…
                         </span>
                     ) : null}
