@@ -2347,11 +2347,18 @@ export function suggestedShape(f: BrainstormFile): RunShape {
     return f.runShape === "quick" && !(f.canvas && firstBoard(f)) ? "quick" : "orchestrator";
 }
 
+/** The goal an approved design opens New run with: Approve writes it from a brainstorm (runPrefill), and New run on a saved
+ *  design writes it from the title and spec path the design kept. `spec` is the spec's absolute path, none when there is
+ *  none. This file is in the phone page's bundle: it takes no value import. */
+export function designGoal(title: string, spec?: string): string {
+    return spec ? `Build ${title} as specified in ${spec}.` : `Build ${title}.`;
+}
+
 export function runPrefill(f: BrainstormFile, a: { projectName: string; cwd: string }): NewRunPrefill {
     const board = firstBoard(f);
     const prototype = f.canvas && board ? join(canvasProjectDir(canvasDir(a.cwd, f.canvas)), board) : undefined;
     const spec = f.spec ? absoluteSpec(f.spec, a.cwd) : null;
-    const goal = spec != null ? `Build ${f.title} as specified in ${spec}.` : `Build ${f.title}.`;
+    const goal = designGoal(f.title, spec ?? undefined);
     // the spec travels as data too, so the launcher's When row can compare its files with the live runs'
     return {
         projectName: a.projectName,

@@ -3,13 +3,28 @@
 
 import { savedBody } from "@/app/view/agents/chatsaveselection";
 import { describe, expect, it } from "vitest";
-import { isLater, laterChunkOp, planChunks, quotedPassage, uniqueLabel } from "./laterchunk";
+import { isLater, isOpenChunk, laterChunkOp, planChunks, quotedPassage, uniqueLabel } from "./laterchunk";
 
 describe("isLater", () => {
     it("is true only for a chunk carrying the mark", () => {
         expect(isLater({ later: true })).toBe(true);
         expect(isLater({ later: false })).toBe(false);
         expect(isLater({})).toBe(false);
+    });
+});
+
+// the statuses the Brief's Later section lists (jarvisstate laterItemOf), and the chunks New run is offered on
+describe("isOpenChunk", () => {
+    it("is true for pending, active and blocked", () => {
+        expect(isOpenChunk("pending")).toBe(true);
+        expect(isOpenChunk("active")).toBe(true);
+        expect(isOpenChunk("blocked")).toBe(true);
+    });
+
+    it("is false for a chunk that is settled, set aside, or only proposed", () => {
+        for (const status of ["done", "skipped", "deferred", "proposed", "", "Pending"]) {
+            expect(isOpenChunk(status)).toBe(false);
+        }
     });
 });
 

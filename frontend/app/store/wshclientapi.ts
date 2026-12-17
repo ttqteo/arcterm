@@ -150,6 +150,12 @@ export class RpcApiType {
         return client.wshRpcCall("agentssleepafterrun", data, opts);
     }
 
+    // command "agentssleepaftersave" [call]
+    AgentsSleepAfterSaveCommand(client: WshClient, data: CommandAgentsSleepAfterSaveData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentssleepaftersave", data, opts);
+        return client.wshRpcCall("agentssleepaftersave", data, opts);
+    }
+
     // command "agentsstart" [call]
     AgentsStartCommand(client: WshClient, data: CommandAgentsStartData, opts?: RpcOpts): Promise<CommandAgentsStartRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentsstart", data, opts);

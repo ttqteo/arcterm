@@ -43,6 +43,7 @@ export type ChunkRowModel = {
     later?: boolean; // saved for later (`wsh effort chunk later`): kept on Jarvis, not part of the initiative's plan
     priority?: string; // critical | high | medium | low | information; unset ranks as medium (chunkorder.ts)
     workrefs: ChunkWorkRef[];
+    design?: SavedDesign; // the approved design the chunk keeps (Save for later): New run starts from it
 };
 
 // notes are append-only; the latest entry is the newest
@@ -61,6 +62,7 @@ export function effortChunkRows(effort: Effort): ChunkRowModel[] {
             later: c.later,
             priority: c.priority,
             workrefs: c.workrefs ?? [],
+            design: c.design,
         };
     });
 }

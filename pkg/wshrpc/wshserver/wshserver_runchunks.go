@@ -38,8 +38,9 @@ func checkEffortChunk(ctx context.Context, effortOID, chunkLabel string) (*waveo
 	return eff, idx, nil
 }
 
-// applyRunChunks makes a started run the holder of the chunks it was started on (data.Chunks, from To review): each
-// proposed one turns pending and carries the run, one batch per initiative. It runs once the run has really started
+// applyRunChunks makes a started run the holder of the chunks it was started on (data.Chunks): each proposed one (from
+// To review) turns pending, each later one (a New run on a saved design) drops its later mark and becomes the
+// initiative's work, and each carries the run, one batch per initiative. It runs once the run has really started
 // (its plan's dag submitted, its first worker up, or a deferred start), and once more for a run whose first worker
 // would not start, which stays persisted, blocked and retryable. It is synchronous so the reply that follows shows
 // the chunks held, and a failure is logged, not returned: the run is already running.

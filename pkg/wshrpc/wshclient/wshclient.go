@@ -147,6 +147,12 @@ func AgentsSleepAfterRunCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsSlee
 	return err
 }
 
+// command "agentssleepaftersave", wshserver.AgentsSleepAfterSaveCommand
+func AgentsSleepAfterSaveCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsSleepAfterSaveData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "agentssleepaftersave", data, opts)
+	return err
+}
+
 // command "agentsstart", wshserver.AgentsStartCommand
 func AgentsStartCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsStartData, opts *wshrpc.RpcOpts) (*wshrpc.CommandAgentsStartRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAgentsStartRtnData](w, "agentsstart", data, opts)

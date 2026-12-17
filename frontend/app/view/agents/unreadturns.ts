@@ -18,8 +18,9 @@ export interface ChatTurn {
 }
 
 // Arc's notice of a brainstorm's run (`brainstorm: run <id>`, `brainstorm: queued <id>`; brainstormmodel.ts
-// brainstormLine): the agent only writes the id down, and its turn never counts as unread (unreadagents.ts nextUnread)
-const ARC_NOTICE_RE = /^brainstorm: (?:run|queued) \S+$/;
+// brainstormLine) or of its Save for later (`brainstorm: saved <initiative>`, the initiative's title in words): the agent
+// only writes the id down or stops, and its turn never counts as unread (unreadagents.ts nextUnread)
+const ARC_NOTICE_RE = /^brainstorm: (?:(?:run|queued) \S+|saved \S.*)$/;
 
 // what sets the agent working: a message you typed, one arcterm typed, or a finished background task that woke it. A
 // command that starts no turn (`!` bash, /btw's side answer or the link to its side chat, a panel only Claude Code's

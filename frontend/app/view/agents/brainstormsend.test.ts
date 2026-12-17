@@ -14,7 +14,14 @@ import {
     type BrainstormAction,
     type BrainstormFile,
 } from "./brainstormmodel";
-import { approveAndOpenRun, closeBrainstorm, handOffKickoff, openRunLauncher, sendBrainstorm } from "./brainstormsend";
+import {
+    approveAndOpenRun,
+    brainstormHandback,
+    closeBrainstorm,
+    handOffKickoff,
+    openRunLauncher,
+    sendBrainstorm,
+} from "./brainstormsend";
 import {
     attachBrainstorm,
     brainstormsAtom,
@@ -835,6 +842,54 @@ describe("openRunLauncher", () => {
             handback.queued!("q-3f2a");
             expect(getBrainstorm(AGENT.id)!.starting).toBeNull();
         });
+    });
+});
+
+// New run on a saved design hands the run back to the brainstorm the design came from, the way Approve does: the same four
+// callbacks, built outside the launcher
+describe("brainstormHandback", () => {
+    it("hands back the four callbacks openRunLauncher's prefill carries", () => {
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE }));
+        openRunLauncher(fakeModel(), AGENT, getBrainstorm(AGENT.id)!, fakeIO());
+        const opened = globalStore.get(launcherPrefillAtom)!.handback!;
+        const built = brainstormHandback(AGENT, STATE.path, fakeIO());
+        expect(Object.keys(built).sort()).toEqual(Object.keys(opened).sort());
+        expect(Object.keys(built).sort()).toEqual(["handedOff", "queued", "started", "stopped"]);
+    });
+
+    it("keeps the record of the run line wavesrv sends, once, and Approve off until it is recorded", async () => {
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE }));
+        const io = fakeIO();
+        const handback = brainstormHandback(AGENT, STATE.path, io);
+        handback.handedOff!();
+        expect(getBrainstorm(AGENT.id)!.starting).toEqual({ runId: null });
+        handback.started("run-42");
+        handback.started("run-42");
+        await flush();
+        expect(io.calls).toEqual([]); // wavesrv tells the agent the run's id
+        expect(getBrainstorm(AGENT.id)!.starting).toEqual({ runId: "run-42" });
+        expect(brainstormAnswers(AGENT.id)).toMatchObject([
+            { kind: "run", runId: "run-42", text: "brainstorm: run run-42", seen: 0 },
+        ]);
+        handback.stopped!();
+        expect(getBrainstorm(AGENT.id)!.starting).toBeNull();
+    });
+
+    it("tells the agent the queued entry's id and sets the mark to it", async () => {
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE }));
+        const io = fakeIO();
+        brainstormHandback(AGENT, STATE.path, io).queued!("q-3f2a");
+        await flush();
+        expect(io.sent).toEqual([["blk-1", "brainstorm: queued q-3f2a"]]);
+        expect(getBrainstorm(AGENT.id)!.starting).toEqual({ runId: null, entryId: "q-3f2a" });
+    });
+
+    it("leaves a brainstorm attached in the saved one's place alone", () => {
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE }));
+        const handback = brainstormHandback(AGENT, STATE.path, fakeIO());
+        attachBrainstorm(AGENT.id, { topic: "other", cwd: "/p" }, 0);
+        handback.handedOff!();
+        expect(getBrainstorm(AGENT.id)!.starting).toBeNull();
     });
 });
 

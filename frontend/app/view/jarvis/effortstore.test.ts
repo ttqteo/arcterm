@@ -89,6 +89,23 @@ describe("effortChunkRows", () => {
         expect(rows.map((r) => r.later)).toEqual([true, undefined]);
     });
 
+    it("carries the design a chunk keeps, absent on a chunk that keeps none", () => {
+        const design = {
+            title: "Dark mode",
+            plan: "/p/plan.md",
+            shape: "orchestrator",
+            brainstorm: { tab: "t1", path: "/p/brainstorm.json" },
+            savedts: 7,
+        };
+        const rows = effortChunkRows({
+            chunks: [
+                { label: "A", status: "pending", later: true, design },
+                { label: "B", status: "pending" },
+            ],
+        } as unknown as Effort);
+        expect(rows.map((r) => r.design)).toStrictEqual([design, undefined]);
+    });
+
     it("has no latest note for a chunk with no notes", () => {
         const [row] = effortChunkRows({ chunks: [{ label: "A", status: "pending" }] } as unknown as Effort);
         expect([row.latestNote, row.trail]).toStrictEqual([undefined, []]);
