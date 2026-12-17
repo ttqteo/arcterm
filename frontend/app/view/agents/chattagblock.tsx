@@ -2,16 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // A tagged block of your message as a folded card in your bubble (chattagblocks.ts says which): a paste the harness
-// wrapped, a system reminder, a slash command's blocks, command output, or any other <tag>…</tag>. Closed it is a chip as wide
-// as its label ("Pasted · 12 lines"); open it takes the bubble's width and shows the body in mono, scrolling past 320 px, with a copy button. TaggedPromptText is the
-// whole message: its text as the bubble draws it, its blocks as these cards, so your bubble and its pending copy split a
+// wrapped, a system reminder, a slash command's blocks, command output, or any other <tag>…</tag>. Closed it is a chip as
+// wide as its label ("Pasted · 12 lines"); open it takes the bubble's width and shows the body, scrolling past 320 px,
+// with a copy button: a pasted note as markdown, the rest in mono (tagReadsAsMarkdown). TaggedPromptText is the whole
+// message: its text as the bubble draws it, its blocks as these cards, so your bubble and its pending copy split a
 // message the same way.
 
 import { CopyButton } from "@/app/element/copybutton";
 import { cn } from "@/util/util";
 import { Braces, ChevronDown, ChevronRight, ClipboardPaste, Terminal } from "lucide-react";
 import { useState } from "react";
-import { bubbleParts, tagHeading, type TagPart } from "./chattagblocks";
+import { splitFenceInfo } from "./chatfences";
+import { endQuotes } from "./chatmarks";
+import { bubbleParts, tagHeading, tagReadsAsMarkdown, type TagPart } from "./chattagblocks";
+import { MarkdownMessage } from "./markdownmessage";
 import { PromptText } from "./narrationtimeline";
 
 function TagIcon({ tag }: { tag: string }) {
@@ -62,9 +66,20 @@ export function ChatTagBlock({ tag, attrs, body, label }: Omit<TagPart, "kind">)
             )}
             {canOpen && open ? (
                 <div data-chat-tag-body className="relative border-t border-edge-faint">
-                    <div className="max-h-[320px] overflow-auto px-3 py-2 pr-9 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap text-ink-mid [overflow-wrap:anywhere]">
-                        {body}
-                    </div>
+                    {tagReadsAsMarkdown({ tag, body }) ? (
+                        // a code block's head sticks under the transcript's pinned prompt (codeblock.tsx), an offset that
+                        // would push it down over its own code in this box's scroll, so here it scrolls with the block
+                        <div className="max-h-[320px] overflow-auto px-3 py-2 pr-9 [&_[data-code-head]]:static">
+                            <MarkdownMessage
+                                text={splitFenceInfo(endQuotes(body))}
+                                className="[overflow-wrap:anywhere] [&_p]:whitespace-pre-wrap"
+                            />
+                        </div>
+                    ) : (
+                        <div className="max-h-[320px] overflow-auto px-3 py-2 pr-9 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap text-ink-mid [overflow-wrap:anywhere]">
+                            {body}
+                        </div>
+                    )}
                     <div className="absolute right-1 top-1 rounded-md bg-surface">
                         <CopyButton title="Copy" content={body} className="p-1 text-[12px]" />
                     </div>

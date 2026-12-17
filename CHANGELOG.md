@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In Chat, a "Pasted" card you open now draws a pasted note as it should look: bold, titles, lists and tables. Pasted
+  code and logs still show as plain text.
+
 ## 1.19.7 — 2026-12-17
 
 ### Added
