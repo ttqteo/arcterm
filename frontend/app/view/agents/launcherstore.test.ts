@@ -33,6 +33,7 @@ import {
     launcherOwnProjectAtom,
     launcherPageAtom,
     launcherPrefillAtom,
+    launcherPrefillNoteAtom,
     launcherProjectAtom,
     launcherPrototypeAtom,
     launcherRestoredAtom,
@@ -72,6 +73,7 @@ import {
     setRunShape,
     shapePickedAtom,
     startAtom,
+    startPickedAtom,
 } from "./runconfigstore";
 
 vi.mock("@/app/store/wshclientapi", () => ({
@@ -444,6 +446,81 @@ describe("applyLauncherPrefill", () => {
         applyLauncherPrefill(["arcterm"]);
         expect(globalStore.get(launcherSpecPathAtom)).toBe("");
         expect(globalStore.get(launcherBrainstormAtom)).toBeNull();
+    });
+
+    describe("a plan to start from", () => {
+        const fromPlan = { projectName: "arcterm", goal: "", shape: "orchestrator" as const, planPath: "C:/p/plan.md" };
+        it("fills the plan field and opens on the plan start, with no goal, and leaves the draft untouched", () => {
+            globalStore.set(launcherGoalAtom, "an old goal");
+            globalStore.set(launcherPrefillAtom, fromPlan);
+            applyLauncherPrefill(["arcterm"]);
+            expect(globalStore.get(startAtom)).toBe("plan");
+            expect(globalStore.get(planPathAtom)).toBe("C:/p/plan.md");
+            expect(globalStore.get(launcherGoalAtom)).toBe("");
+            expect(globalStore.get(runShapeAtom)).toBe("orchestrator");
+            expect(globalStore.get(configTouchedAtom)).toBe(false);
+        });
+        it("is replaced by a later goal prefill, which starts from its goal again and puts the flag down", () => {
+            globalStore.set(launcherPrefillAtom, fromPlan);
+            applyLauncherPrefill(["arcterm"]);
+            expect(globalStore.get(startPickedAtom)).toBe(true);
+            globalStore.set(launcherPrefillAtom, prefill);
+            applyLauncherPrefill(["arcterm"]);
+            expect(globalStore.get(startAtom)).toBe("goal");
+            expect(globalStore.get(planPathAtom)).toBe("");
+            expect(globalStore.get(startPickedAtom)).toBe(false);
+        });
+        it("survives what the dialog does after it applies a prefill: its own project reset and the profile arriving", () => {
+            globalStore.set(launcherPrefillAtom, fromPlan);
+            applyLauncherPrefill(["arcterm"]);
+            resetRunConfigForChannel("chan-arcterm", true);
+            hydrateRunConfigFromProfile({ playbook: [], autonomous: true, parallelism: 5 } as JarvisProfile);
+            expect(globalStore.get(startAtom)).toBe("plan");
+            expect(globalStore.get(planPathAtom)).toBe("C:/p/plan.md");
+            expect(globalStore.get(autonomousAtom)).toBe(true);
+            expect(globalStore.get(parallelismAtom)).toBe(5);
+        });
+        it("goes with the draft: Clear and a launch put the flag down, so a reset goes back to a goal start", () => {
+            globalStore.set(launcherPrefillAtom, fromPlan);
+            applyLauncherPrefill(["arcterm"]);
+            clearLauncherDraft();
+            expect(globalStore.get(startPickedAtom)).toBe(false);
+            expect(globalStore.get(planPathAtom)).toBe("");
+            resetRunConfigForChannel("chan-arcterm", true);
+            expect(globalStore.get(startAtom)).toBe("goal");
+            globalStore.set(launcherPrefillAtom, fromPlan);
+            applyLauncherPrefill(["arcterm"]);
+            endLauncherDraft();
+            expect(globalStore.get(startPickedAtom)).toBe(false);
+        });
+    });
+
+    describe("the line about what the prefill left out", () => {
+        const note = "The board is gone, so this opens without it.";
+        it("is kept with the draft, and replaced by a later prefill with none", () => {
+            globalStore.set(launcherPrefillAtom, { ...prefill, note });
+            applyLauncherPrefill(["arcterm"]);
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe(note);
+            globalStore.set(launcherPrefillAtom, prefill);
+            applyLauncherPrefill(["arcterm"]);
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe("");
+        });
+        it("stays through a close and goes with the draft: Clear and a launch drop it", () => {
+            globalStore.set(launcherPrefillAtom, { ...prefill, note });
+            applyLauncherPrefill(["arcterm"]);
+            closeLauncher(model());
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe(note);
+            clearLauncherDraft();
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe("");
+            globalStore.set(launcherPrefillNoteAtom, note);
+            endLauncherDraft();
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe("");
+        });
+        it("waits for the project list with the rest of the prefill", () => {
+            globalStore.set(launcherPrefillAtom, { ...prefill, note });
+            expect(applyLauncherPrefill([])).toBe(false);
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe("");
+        });
     });
 
     describe("the To review chunks of the run it starts", () => {

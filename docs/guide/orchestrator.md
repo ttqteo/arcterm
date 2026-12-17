@@ -185,6 +185,17 @@ Engine mở một lead **chỉ ở sự kiện cần xét đoán đầu tiên**,
 
 Dùng palette: mở command palette bằng `Ctrl+P` rồi gõ một goal (app bar không có ô tìm kiếm); chữ không khớp gì được coi là goal, và **Quick** hay **Orchestrate** mở hộp New ở dòng run với goal đã điền sẵn và project vừa dùng được chọn sẵn, để bạn xác nhận project trước khi chạy gì cả. Một run mà một session bắt đầu bằng `wsh runs start` mang link về session đó: `↰ <session>` trên header của lead (hay của agent run Quick) và dòng **started from** trên run sheet; header của session có link `↳` tới các run nó đã bắt đầu.
 
+### Bắt đầu từ một thiết kế đã lưu
+
+Một thiết kế hay plan đã duyệt mà bạn chưa muốn build có thể giữ lại bằng **Save for later** (trên thẻ Approve của brainstorm, hoặc thẻ Handoff của plan): nó thành một chunk *later* của initiative, mang theo đường dẫn spec, plan, board, dạng run (Quick hay Orchestrate) và brainstorm nguồn. Khi quay lại:
+
+- **New run** hiện ở hàng của chunk trong mục **Later** của Brief (cạnh **Ask agent**) và ở đầu panel của chunk, dù chunk còn ở Later hay đã nằm trong plan. Chunk không có thiết kế thì không có nút.
+- Bấm vào mở hộp New đã điền sẵn project của thiết kế, và chunk này đi kèm run. Lưu từ brainstorm thì hộp có goal, spec, board và dạng run mà Approve sẽ mở; lưu từ plan thì hộp là **Orchestrate từ một plan file** với đường dẫn plan và không có goal (thiết kế có plan thì New run luôn bắt đầu từ plan). Không có gì chạy cho tới khi bạn bấm Start; đóng hộp thì chunk giữ nguyên.
+- Run đã tạo thì chunk bỏ dấu *later*, thành việc của initiative và gắn run đó. Run xếp hàng (After run…, Queue): chunk ở lại Later, nút thành **Queued** (hoặc **Queued, but blocked: <lý do>**), và gỡ mục khỏi hàng thì New run trở lại. Run bị hủy: chunk nằm trong plan ở trạng thái pending và New run hiện lại ở panel. Run đã xong thì chunk vẫn giữ New run cho tới khi bạn tick nó.
+- Spec hoặc plan mà thiết kế nêu không còn trên đĩa: New run tắt và ghi tên file bên cạnh; file được đọc lúc vẽ nút và đọc lại lúc bấm. Chỉ board mất thì hộp mở không có board, kèm một dòng nói vậy; dòng đó đi theo bản nháp của hộp.
+- Dòng drift ở panel (`Written N commits ago`) vẫn hiện như mọi chunk và không chặn gì: code có thể đã đi xa thiết kế, và bạn quyết định.
+- Tab agent của brainstorm nguồn mà còn mở thì nghe id của run như sau Approve (`brainstorm: run <id>`); tab đã đóng, hay đã gắn một brainstorm khác, thì run vẫn bắt đầu mà không báo ai, để id không bị ghi vào nhầm file.
+
 ### Chọn lúc bắt đầu: Run now, After run…, Queue
 
 Hộp New ở dòng run (**+ Run** với một goal hay một plan file, và **Approve** trên Builder check của một brainstorm) có dòng **When** với ba nút liền nhau: **Run now**, **After run…** và **Queue**. Jarvis chọn sẵn một nút, gắn nhãn mờ **Jarvis suggests**, và một dòng lý do nằm dưới hàng nút. Bạn đổi được trước khi bấm Start; không có gì tự bắt đầu. Hộp mở ra ngay với **Run now** và dòng `Checking…`, rồi áp câu trả lời khi nó về (và hỏi lại 400 ms sau khi bạn sửa goal, plan, project hay spec). Câu trả lời đến muộn không đè lên nút bạn đã tự bấm.

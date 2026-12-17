@@ -21,7 +21,7 @@ import {
 import { planShapeText, planWarnings } from "../orchestrate/dagdigest";
 import { CapacityWarn } from "./capacitywarn";
 import { leadRuntimesAtom } from "./harnessstore";
-import { launcherGoalAtom, launcherPrototypeAtom } from "./launcherstore";
+import { launcherGoalAtom, launcherPrefillNoteAtom, launcherPrototypeAtom } from "./launcherstore";
 import { ROW_LABEL, SEGMENT_GROUP, segmentTone, WhenRow } from "./launcherwhenrow";
 import { RoutePicker } from "./routepicker";
 import { approvalsNote, START_OPTIONS, startNote } from "./runconfig";
@@ -405,12 +405,19 @@ const QUICK_NOTE = "One fresh worker. It stops and asks if the goal turns out bi
 export function RunRows({ projectPath, channelId }: { projectPath: string; channelId: string | null }) {
     const shape = useAtomValue(runShapeAtom);
     const start = useAtomValue(startAtom);
+    const prefillNote = useAtomValue(launcherPrefillNoteAtom);
     const orchestrator = shape === "orchestrator";
     return (
         <div data-launcher-run-rows className="flex min-w-0 flex-col gap-2 px-4 pt-3">
             <span className="text-[12px] leading-normal text-muted">
                 {orchestrator ? startNote(start) : QUICK_NOTE}
             </span>
+            {/* what the prefill left out (New run on a saved design whose board is gone): it goes with the draft */}
+            {prefillNote !== "" ? (
+                <span data-launcher-prefill-note className="text-[12px] leading-normal text-ink-mid">
+                    {prefillNote}
+                </span>
+            ) : null}
             {orchestrator ? (
                 <>
                     <RunModels />
