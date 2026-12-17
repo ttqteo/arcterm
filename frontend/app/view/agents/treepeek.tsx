@@ -33,6 +33,7 @@ import { toolsStatusAtom } from "./toolsstore";
 import {
     PEEK_CLOSE_GRACE_MS,
     PEEK_OPEN_DELAY_MS,
+    peekFolds,
     peekGroups,
     peekShown,
     peekStripItems,
@@ -250,8 +251,8 @@ function PeekCard({ model, altHeld, onPicked }: { model: AgentsViewModel; altHel
                         data-tree-peek-block={g.block}
                         className="flex flex-col gap-px"
                     >
-                        {g.folded != null ? (
-                            <FoldedHeader group={g} />
+                        {g.folded != null || peekFolds(g) ? (
+                            <FoldHeader group={g} />
                         ) : g.label !== "" ? (
                             <div
                                 className="truncate px-2 pb-0.5 pt-1.5 text-[11px] text-muted"
@@ -301,16 +302,19 @@ function depthIndent(depth: number | undefined) {
     return depth ? { paddingLeft: 8 + depth * 10 } : undefined;
 }
 
-// A folded folder's or block's header: its name, what it holds and a › that unfolds it in the tree, so the card fills in
-// with its rows (the card stays open). An asking dot when any of them waits on you, since folding hides that row's dot.
-function FoldedHeader({ group }: { group: PeekGroup }) {
-    const { project, label, block } = group;
-    const folded = group.folded!;
+// A folder's or block's header: a chevron and its name, and a press folds or unfolds it in the tree too, so the card
+// empties or fills in with its rows (the card stays open). Folded it also says what it holds, with an asking dot when any
+// of them waits on you, since folding hides that row's dot. The same height both ways, so it stays under the pointer.
+function FoldHeader({ group }: { group: PeekGroup }) {
+    const { project, label, block, folded } = group;
+    const open = folded == null;
     return (
         <button
             type="button"
-            data-tree-peek-folded={block ?? project}
-            title={`Unfold ${label}`}
+            data-tree-peek-fold={block ?? project}
+            data-tree-peek-folded={open ? undefined : (block ?? project)}
+            aria-expanded={open}
+            title={`${open ? "Fold" : "Unfold"} ${label}`}
             onClick={() =>
                 block != null
                     ? globalStore.set(collapsedBlocksAtom, toggleFold(globalStore.get(collapsedBlocksAtom), block))
@@ -322,10 +326,17 @@ function FoldedHeader({ group }: { group: PeekGroup }) {
             style={depthIndent(group.depth)}
             className="mt-0.5 flex h-[24px] min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-[11px] text-muted hover:bg-surface-hover hover:text-secondary"
         >
-            <ChevronRight size={10} aria-hidden className="shrink-0" />
+            <ChevronRight
+                size={10}
+                aria-hidden
+                className={cn(
+                    "shrink-0 transition-transform duration-[140ms] motion-reduce:transition-none",
+                    open && "rotate-90"
+                )}
+            />
             <span className="min-w-0 truncate">{label}</span>
-            <span className="shrink-0 tabular-nums">{folded.count}</span>
-            {folded.attn > 0 ? (
+            {open ? null : <span className="shrink-0 tabular-nums">{folded.count}</span>}
+            {!open && folded.attn > 0 ? (
                 <span
                     data-tree-peek-folded-attn
                     aria-label={`${folded.attn} asking`}
