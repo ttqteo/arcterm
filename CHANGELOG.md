@@ -37,6 +37,14 @@ and a picture given to a line that is not big.
 
 - The quota beside New has its bars again on a wide window: one for the 5-hour window and one for the week, each with a
   tick at how much of the window has passed.
+- A board's row in the sidebar has a × when you point at it, which does what Close in its menu does: the row goes, the
+  board stays in Library.
+
+### Fixed
+
+- Chat shows the Canvas card, with its pictures, whenever an agent opens a canvas for you: the card was missing when the
+  boards were written by a script, or when the agent only opened the canvas again.
+- The window drags by the agent's name and the empty room in its header, and by the logo.
 
 ## 1.19.9 — 2026-12-17
 
