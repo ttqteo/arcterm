@@ -44,6 +44,8 @@ const (
 	Event_RunEvent      = "run:event"        // type: wshrpc.RunEventData
 	// the run queue (pkg/runqueue): the whole list, after every change the server makes to it
 	Event_RunQueueChanged = "runqueue:changed" // type: wshrpc.RunQueueChangedData
+	// initiative chunks held by runs: a run took or let go of chunks; it carries no data, the reader re-reads its view
+	Event_RunChunksChanged = "runchunks:changed" // type: none (a run took or let go of initiative chunks)
 
 	Event_MemHygieneUpdate = "memhygiene:update" // type: none (the setup memory tab re-lists on it)
 
@@ -109,6 +111,7 @@ var AllEvents []string = []string{
 	DagEventTaskRetried,
 	Event_RunEvent,
 	Event_RunQueueChanged,
+	Event_RunChunksChanged,
 	Event_MemHygieneUpdate,
 	Event_ServicesChanged,
 	Event_VerifyChanged,

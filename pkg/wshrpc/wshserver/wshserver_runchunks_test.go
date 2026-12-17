@@ -463,3 +463,154 @@ func TestRunChunksCancelOfADagOwnerReleasesThem(t *testing.T) {
 		}
 	}
 }
+
+// rcWatchPublish swaps the app's runchunks:changed event for a counter, and puts it back; peek, when set, looks at the
+// initiative inside each publish, which is what the app would read on hearing it.
+func rcWatchPublish(t *testing.T, peek func()) *int {
+	t.Helper()
+	old := runChunksPublish
+	n := new(int)
+	runChunksPublish = func() {
+		*n++
+		if peek != nil {
+			peek()
+		}
+	}
+	t.Cleanup(func() { runChunksPublish = old })
+	return n
+}
+
+// rcLaterEffort stores an initiative whose one chunk is saved for later, as a saved design leaves it.
+func rcLaterEffort(t *testing.T, label string) string {
+	t.Helper()
+	e := &waveobj.Effort{Title: "saved designs", Status: "active", Chunks: []waveobj.EffortChunk{{Label: label, Status: "pending", Later: true}}}
+	if err := effortstore.Create(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	cleanupEffort(t, e.OID)
+	return e.OID
+}
+
+// a run that takes chunks tells the app once, after it holds them: the later chunk is the run's and has lost its later mark
+// by the time the app reads it
+func TestRunChunksApplyTellsTheAppOnceTheyAreHeld(t *testing.T) {
+	ctx := context.Background()
+	a := rcLaterEffort(t, "design")
+	run := jarvis.NewRun("the goal", "ws-1", t.TempDir(), nil, jarvis.RunMode_Quick, jarvis.QuickPlaybook(), 1)
+	var held, later bool
+	n := rcWatchPublish(t, func() {
+		c := rcChunk(t, a, "design")
+		held, later = rcHolds(c, run.ID), c.Later
+	})
+
+	applyRunChunks(ctx, wshrpc.CommandCreateRunData{Chunks: []waveobj.RunEffortRef{{EffortOID: a, ChunkLabel: "design"}}}, &run)
+	if *n != 1 {
+		t.Fatalf("runchunks:changed went out %d times, want once", *n)
+	}
+	if !held || later {
+		t.Fatalf("when it went out the chunk was held %v and later %v; want held, no longer later", held, later)
+	}
+}
+
+// an initiative that cannot take the run does not keep the app from hearing: the others may have taken it
+func TestRunChunksApplyTellsTheAppEvenWhenAnInitiativeRefuses(t *testing.T) {
+	ctx := context.Background()
+	a := rcLaterEffort(t, "design")
+	run := jarvis.NewRun("the goal", "ws-1", t.TempDir(), nil, jarvis.RunMode_Quick, jarvis.QuickPlaybook(), 1)
+	n := rcWatchPublish(t, nil)
+
+	applyRunChunks(ctx, wshrpc.CommandCreateRunData{Chunks: []waveobj.RunEffortRef{
+		{EffortOID: "no-such-initiative", ChunkLabel: "x"}, {EffortOID: a, ChunkLabel: "design"},
+	}}, &run)
+	if *n != 1 {
+		t.Fatalf("runchunks:changed went out %d times, want once", *n)
+	}
+	if c := rcChunk(t, a, "design"); !rcHolds(c, run.ID) {
+		t.Fatalf("the initiative that could take the run does not hold it")
+	}
+}
+
+// a run that was started on no chunks says nothing
+func TestRunChunksApplyForARunWithNoChunksSaysNothing(t *testing.T) {
+	run := jarvis.NewRun("the goal", "ws-1", t.TempDir(), nil, jarvis.RunMode_Quick, jarvis.QuickPlaybook(), 1)
+	n := rcWatchPublish(t, nil)
+
+	applyRunChunks(context.Background(), wshrpc.CommandCreateRunData{}, &run)
+	if *n != 0 {
+		t.Fatalf("runchunks:changed went out %d times for a run with no chunks, want none", *n)
+	}
+}
+
+// a release tells the app once, after the chunk is free and the finish note is on it; a second release finds nothing to let
+// go of and says nothing
+func TestRunChunksReleaseTellsTheAppOnceTheChunkIsFree(t *testing.T) {
+	ctx := context.Background()
+	for _, status := range []string{jarvis.RunStatus_Done, jarvis.RunStatus_Cancelled} {
+		a := rcEffort(t, "a1")
+		run := rcHeldRun(t, status, waveobj.RunEffortRef{EffortOID: a, ChunkLabel: "a1"})
+		var held bool
+		var notes int
+		n := rcWatchPublish(t, func() {
+			c := rcChunk(t, a, "a1")
+			held, notes = rcHolds(c, run.ID), rcFinishNotes(c, run.ID)
+		})
+
+		releaseRunChunks(ctx, &run, "test")
+		if *n != 1 {
+			t.Fatalf("%s run: runchunks:changed went out %d times, want once", status, *n)
+		}
+		wantNotes := 0
+		if status == jarvis.RunStatus_Done {
+			wantNotes = 1
+		}
+		if held || notes != wantNotes {
+			t.Fatalf("%s run: when it went out the chunk was held %v with %d finish notes; want free, %d", status, held, notes, wantNotes)
+		}
+
+		releaseRunChunks(ctx, &run, "test")
+		if *n != 1 {
+			t.Fatalf("%s run: a second release made it go out %d times in all, want once", status, *n)
+		}
+	}
+}
+
+// a release of a run that held nothing, and one that only has its EffortRef's note to leave, takes no chunk from anyone
+func TestRunChunksReleaseOfARunHoldingNothingSaysNothing(t *testing.T) {
+	a := rcEffort(t, "a1")
+	run := rcHeldRun(t, jarvis.RunStatus_Done)
+	run.EffortRef = &waveobj.RunEffortRef{EffortOID: a, ChunkLabel: "a1"}
+	n := rcWatchPublish(t, nil)
+
+	releaseRunChunks(context.Background(), &run, "test")
+	if *n != 0 {
+		t.Fatalf("runchunks:changed went out %d times for a run that held no chunk, want none", *n)
+	}
+}
+
+// the whole path: a start tells the app once, and the cancel that frees the chunk tells it once more
+func TestRunChunksAStartAndItsCancelEachTellTheApp(t *testing.T) {
+	ctx := context.Background()
+	stubRunServer(t, "pi", nil)
+	a := rcLaterEffort(t, "design")
+	n := rcWatchPublish(t, nil)
+
+	ch, rtn, err := rcCreate(t, ctx, "runchunks-publish", wshrpc.CommandCreateRunData{
+		Mode: jarvis.RunMode_Quick, DeferStart: true,
+		Chunks: []waveobj.RunEffortRef{{EffortOID: a, ChunkLabel: "design"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *n != 1 {
+		t.Fatalf("after the start: runchunks:changed went out %d times, want once", *n)
+	}
+	if err := (&WshServer{}).CancelRunCommand(ctx, wshrpc.CommandCancelRunData{ChannelId: ch.OID, RunId: rtn.Run.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if *n != 2 {
+		t.Fatalf("after the cancel: runchunks:changed went out %d times in all, want twice", *n)
+	}
+	if c := rcChunk(t, a, "design"); rcHolds(c, rtn.Run.ID) || c.Later {
+		t.Fatalf("after the cancel the chunk is held %v, later %v; want free, and still the plan's work", rcHolds(c, rtn.Run.ID), c.Later)
+	}
+}

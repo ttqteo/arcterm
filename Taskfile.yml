@@ -392,6 +392,7 @@ tasks:
             - frontend/app/view/agents/councilsetupmodel.ts
             - frontend/app/view/agents/docreviewparse.ts
             - frontend/app/view/agents/finalstage.ts
+            - frontend/app/view/agents/handoffsave.ts
             - frontend/app/view/agents/launch.ts
             - frontend/app/view/agents/modellabel.ts
             - frontend/app/view/agents/modelname.ts

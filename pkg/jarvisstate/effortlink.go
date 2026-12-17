@@ -44,8 +44,11 @@ func DetachRunFromChunk(ctx context.Context, effortOID, runORef string) error {
 	})
 }
 
-// AttachRunToChunks is the hold a run started from To review takes on every chunk ticked for it: each chunk that is
-// still proposed turns pending (it is being worked now), and the run is attached to all of them. One effort is one
+// AttachRunToChunks is the hold a run takes on every chunk it was started on (CommandCreateRunData.Chunks): each chunk
+// that is still proposed turns pending (it is being worked now), each chunk that is later (a New run on a saved design)
+// loses its later mark, so it leaves the Later section and is the initiative's work, and the run is attached to all of
+// them. A chunk keeps its design through it, so a run that is cancelled leaves it pending in the plan with New run on its
+// panel again. The mark goes in the same batch as the attach, so nothing sees the chunk held and still later. One effort is one
 // batch, so a run can hold two chunks of one initiative: ApplyEffortOps checks every op against the effort as it was
 // before the batch, and attachWork's "one live chunk at a time" rule only looks at chunks other than the target. A
 // later lone AttachRunToChunk of the same run to a third chunk is still refused. Idempotent. An initiative that
@@ -69,7 +72,7 @@ func AttachRunToChunks(ctx context.Context, refs []waveobj.RunEffortRef, runORef
 		// a chunk the run already holds is done: attaching it again would be refused beside the hold it has on its
 		// sibling, which is what makes a second identical call a no-op instead of an error
 		attachOps := func(e *waveobj.Effort) ([]wshrpc.EffortOp, error) {
-			var flip, attach []wshrpc.EffortOp
+			var flip, unlater, attach []wshrpc.EffortOp
 			for _, label := range chunks {
 				idx, err := jarvis.ResolveChunkIndex(e, label)
 				if err != nil {
@@ -81,9 +84,12 @@ func AttachRunToChunks(ctx context.Context, refs []waveobj.RunEffortRef, runORef
 				if e.Chunks[idx].Status == "proposed" {
 					flip = append(flip, wshrpc.EffortOp{Op: "setChunkStatus", Chunk: label, Status: "pending"})
 				}
+				if e.Chunks[idx].Later {
+					unlater = append(unlater, wshrpc.EffortOp{Op: "setChunkLater", Chunk: label, Later: false})
+				}
 				attach = append(attach, wshrpc.EffortOp{Op: "attachWork", Chunk: label, Kind: "run", ORef: runORef})
 			}
-			return append(flip, attach...), nil
+			return slices.Concat(flip, unlater, attach), nil
 		}
 		cur, err := effortstore.Get(ctx, oid)
 		if err == nil {

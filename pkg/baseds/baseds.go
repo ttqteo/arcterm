@@ -118,8 +118,9 @@ type AgentStatusData struct {
 	// Woken (idle): a background task's <task-notification> started its last turn, not a message from you or arcterm.
 	// One after a turn already unread adds nothing to the agent's unread count (unreadagents.ts nextUnread).
 	Woken bool `json:"woken,omitempty"`
-	// Notice (idle): Arc's notice of a brainstorm's run (`brainstorm: run <id>`, `brainstorm: queued <id>`) started its
-	// last turn, which the agent only writes down. Such a turn never adds to the agent's unread count.
+	// Notice (idle): Arc's notice of a brainstorm's run (`brainstorm: run <id>`, `brainstorm: queued <id>`) or of its Save
+	// for later (`brainstorm: saved <initiative>`) started its last turn, which the agent only writes down or stops on.
+	// Such a turn never adds to the agent's unread count.
 	Notice         bool        `json:"notice,omitempty"`
 	TranscriptPath string      `json:"transcriptpath,omitempty"`
 	Ts             int64       `json:"ts"`

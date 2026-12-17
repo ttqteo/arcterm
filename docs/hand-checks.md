@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **New run on a saved design, started for real** (`designrun.ts`, `designrunbutton.tsx`; `save-design-run`
+  uses deferred runs, so no real start). On a later chunk with a design saved from a brainstorm whose agent tab is still
+  open, press New run and Start: the run starts, the chunk leaves Later and sits in the plan with the run, and that agent
+  hears `brainstorm: run <id>`. Save one from the plan Handoff card and press New run: the launcher is on "A plan file" with
+  the path and no goal, and still is a few seconds later once the project's profile has loaded. Queue it instead (After run…
+  or Queue): the chunk stays in Later reading Queued until the entry starts.
 - [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
   The guides' text describes the project list and the task card, but `docs/guide/images/agent-launcher.png`,
   `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old
@@ -361,3 +367,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   only for this case). Open "N unmodified lines" in a file, then let the agent edit that file: after its turn the lines are
   folded again and the diff is the new one. Edit a file on disk and click a bar before the tab reads again: the bar says
   the file no longer matches, the diff is read again, and a second click opens the lines.
+- [ ] (arcterm) **A real agent that hears Save for later, stops, and sleeps** (`saveForLater` in `brainstormsend.ts`,
+  `saveHandoffPlan` in `chatpane.tsx`, `agentssleepaftersave` in the server; the `save-design-approve` and
+  `save-design-handoff` scenarios record the page's `agentprompt`, `answeragent` and sleep calls and never forward them,
+  and the server's sleep is covered by unit tests with a fake clock only). With Sleep idle agents on, run a brainstorm to
+  an approved design in a real Claude agent and press Save for later on the Approve card: the agent writes nothing and
+  starts nothing, answers with one short line, goes idle, and falls asleep about 15 seconds after that turn ends (a row
+  in the tree reads asleep). Write to it: it wakes. Do the same on a plan's handoff card (the agent hears the saved
+  answer, stops, sleeps). Press Undo before the 15 seconds pass: it stays awake. With Sleep idle agents off the agent
+  stops and stays awake.

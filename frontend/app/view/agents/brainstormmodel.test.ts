@@ -43,6 +43,7 @@ import {
     clockText,
     compactedSummary,
     confirmableGuesses,
+    designGoal,
     designLabel,
     designUnder,
     dismissedMarkerPath,
@@ -685,6 +686,52 @@ describe("shownFile", () => {
     it("leaves a working line the file sets itself alone", () => {
         const w = file({ working: "Writing it" });
         expect(shownFile(w, { at: 1, modifiedMs: 1, kind: "answer" })).toBe(w);
+    });
+
+    it("reads a pending saved line as nothing: the agent was told to stop, not to write", () => {
+        expect(shownFile(f, { at: 1, modifiedMs: 1, kind: "saved" })).toBe(f);
+    });
+});
+
+describe("a design saved for later", () => {
+    const review = file({
+        done: true,
+        parts: [part("a", "yours")],
+        check: { yours: [{ q: "a?", a: "x" }], calls: [], answered: [] },
+    });
+
+    it("types its line with the initiative's title, on one line", () => {
+        expect(brainstormLine({ kind: "saved", initiative: "Parser work" })).toBe("brainstorm: saved Parser work");
+        expect(brainstormLine({ kind: "saved", initiative: "Parser\n  work " })).toBe("brainstorm: saved Parser work");
+    });
+
+    it("always has words after `saved `, whatever the title", () => {
+        expect(brainstormLine({ kind: "saved", initiative: "  \n" })).toBe("brainstorm: saved its initiative");
+    });
+
+    it("is a sent kind of its own", () => {
+        expect(sentKind({ kind: "saved", initiative: "x" })).toBe("saved");
+        expect(sentKind({ kind: "keep-talking" })).toBe("line");
+        expect(sentKind({ kind: "check" })).toBe("check");
+    });
+
+    it("waits on nobody once saved, where the review waited on the user", () => {
+        expect(waitsOnUser(review)).toBe(true);
+        const saved = { ...review, saved: true as const };
+        expect(waitsOnUser(saved)).toBe(false);
+        expect(waitsOnUser({ ...file({ question: { n: 1, text: "?", part: "a" } }), saved: true })).toBe(false);
+    });
+
+    it("reads `saved for later` as the sidebar line, after a run, a start and a queued run", () => {
+        expect(treeLine({ ...review, saved: true }, true)).toEqual({ text: "saved for later" });
+        expect(treeLine({ ...review, saved: true }, false)).toEqual({ text: "saved for later" });
+        expect(treeLine({ ...review, saved: true, run: "abcdef0123456789" }, false).text).toBe("run abcdef01");
+        expect(treeLine({ ...review, saved: true, starting: true }, false).text).toBe("starting run");
+        expect(treeLine({ ...review, saved: true, queued: true }, false).text).toBe("run queued");
+    });
+
+    it("leaves the row's Approve and Hand off buttons off", () => {
+        expect(rowApproveAction({ ...review, saved: true }, false)).toBeNull();
     });
 });
 
@@ -2604,6 +2651,18 @@ describe("suggestedShape", () => {
     });
 });
 
+describe("designGoal", () => {
+    it("names the spec when there is one", () => {
+        expect(designGoal("Lag alerts", "/p/docs/lag.md")).toBe("Build Lag alerts as specified in /p/docs/lag.md.");
+    });
+
+    it("names none when the design kept none: an absent spec and an empty one read alike", () => {
+        expect(designGoal("Lag alerts")).toBe("Build Lag alerts.");
+        expect(designGoal("Lag alerts", undefined)).toBe("Build Lag alerts.");
+        expect(designGoal("Lag alerts", "")).toBe("Build Lag alerts.");
+    });
+});
+
 describe("runPrefill", () => {
     const base = { projectName: "proj", cwd: "C:\\proj" };
 
@@ -2622,6 +2681,12 @@ describe("runPrefill", () => {
 
     it("names no spec in the goal when the brainstorm wrote none", () => {
         expect(runPrefill(file({ title: "T" }), base).goal).toBe("Build T.");
+    });
+
+    it("writes the goal designGoal gives, so a New run on a saved design opens with the same words", () => {
+        const withSpec = file({ title: "Lag alerts", spec: "docs/specs/lag.md" });
+        expect(runPrefill(withSpec, base).goal).toBe(designGoal("Lag alerts", "C:\\proj\\docs\\specs\\lag.md"));
+        expect(runPrefill(file({ title: "T" }), base).goal).toBe(designGoal("T"));
     });
 
     it("carries the absolute spec as data, for the launcher to compare its files with the live runs'", () => {

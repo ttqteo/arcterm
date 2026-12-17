@@ -78,6 +78,26 @@ describe("chatTurns", () => {
         expect(sinceYourLast(items.slice(0, 4), chatTurns(items.slice(0, 4)))).toEqual([{ start: "y1", end: "a2" }]);
     });
 
+    it("puts the reply to Arc's notice of a save for later in the turn before it too, whatever words name the initiative", () => {
+        const notice = (key: string, text: string): ChatItem => ({ kind: "you", key, text });
+        const items = [
+            you("y1"),
+            agent("a1"),
+            notice("s1", "brainstorm: saved Dark mode and the theme tokens"),
+            agent("a2"),
+            notice("x1", "brainstorm: saved"), // no initiative: not Arc's line, a message that starts a turn
+            agent("a3"),
+            notice("x2", "tell me about brainstorm: saved lines"),
+            agent("a4"),
+        ];
+        expect(chatTurns(items)).toEqual([
+            { start: "y1", end: "a2" },
+            { start: "x1", end: "a3" },
+            { start: "x2", end: "a4" },
+        ]);
+        expect(sinceYourLast(items.slice(0, 4), chatTurns(items.slice(0, 4)))).toEqual([{ start: "y1", end: "a2" }]);
+    });
+
     it("makes woken turns that follow each other one turn, as the unread count does", () => {
         const items = [
             you("y1"),

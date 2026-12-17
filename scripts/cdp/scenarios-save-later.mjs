@@ -7,6 +7,10 @@
 // agent linked to none the click opens the picker at the pointer: Recent first, then the other projects behind a count and
 // "+ New initiative from this session", which makes an idea in the agent's project holding the later chunk.
 //
+// Both pickers are the cockpit's one (LaterPickerHost in the cockpit root, laterpickerstore.ts) and both toasts latertoast.ts's,
+// shared with Save for later on a design (scenarios-save-design-handoff.mjs), so the picker is the same element at the same
+// place whichever card asked: every step below reads it as it did when Chat's menu held it.
+//
 // Two fixture Claude agents over real tabs (one linked to an initiative, one not), each with a fixture roster row (the page's dev
 // mock roster) and a fixture transcript; four real initiatives with plan chunks (the picker leaves ideas out): two in the agents'
 // project, two in another, so "Other projects" draws whatever else the app holds. No agent is launched. Teardown deletes every
