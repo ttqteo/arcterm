@@ -211,7 +211,9 @@ export function openRunLauncher(
 }
 
 // why a Save for later made on `s` is not saved now, read again at the press and after the picker: the brainstorm another
-// one replaced, or the design no longer settled (Approve's own reasons)
+// one replaced, a design a run took, or the design no longer settled (Approve's own reasons). The run is asked first and
+// here: approveBlocker answers null once the file has a `run` (Approve relies on that, since a started run has nothing to
+// block), which would let a design that is being built be saved for later, and the agent told to stop
 function notSavable(agentId: string, path: string): string | null {
     const cur = getBrainstorm(agentId);
     if (cur == null || cur.path !== path) {
@@ -220,6 +222,9 @@ function notSavable(agentId: string, path: string): string | null {
     const f = shownBrainstormFile(cur);
     if (f == null) {
         return "The brainstorm is not read yet, so nothing was saved.";
+    }
+    if (f.run != null) {
+        return "A run was started for this design, so nothing was saved.";
     }
     return f.queued === true ? "A run is queued for this design" : approveBlocker(f, cur.starting);
 }

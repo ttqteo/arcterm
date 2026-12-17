@@ -26,6 +26,11 @@
 // does it for the answer: no real agent hears a line, and none is put to sleep. A failed write is made by the page's
 // `effortmutate` refusing once, when a step asks it to. Teardown deletes every initiative of the fixture project, closes the
 // toasts, the picker, the launcher and the sheet, puts the roster, the grid and the chat modes back and removes the folders.
+//
+// A save that does not happen is told where the person will see it: on the card's error line while the card is up (A-fails: the
+// write was refused), else in a toast, "Couldn't save it for later" (A-run-taken: a run took the design while the picker was
+// open, so the file gained its run and Chat's Approve card folded away; the pick is refused with the reason, and the agent
+// hears nothing). The picker lives in the cockpit root and outlives the card.
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -41,6 +46,8 @@ const SESSION = "save-design-approve-main";
 const SPEC_REL = "docs/superpowers/specs/2026-12-17-save-approve-fixture-design.md";
 const BOARD = "Around.dc.html";
 const DESIGN_TITLE = "Save design approve fixture";
+// the run a step has the file name: no run of this id exists, and the page reads one it cannot find as nothing
+const TAKEN_RUN = "5dacafe0-0000-4000-8000-00000000a0a0";
 const SENT_KEY = "chat.brainstorm.sent";
 const HINTS_KEY = "brainstorm.hintsSeen";
 const TITLE = {
@@ -772,6 +779,48 @@ export default function (kit) {
                             kept.length === 0 &&
                             again,
                         { pressed, errUp, card, calls: orderOf(calls), kept: kept.length, again }
+                    );
+                });
+
+                // A-run-taken. a run takes the design while the picker is open: no card is left to carry a line, so the refusal is a toast
+                await run("A-run-taken: a design a run takes while the picker is open (the file gains its run, and Chat's Approve card folds away) is not saved: the pick writes no chunk, tells the agent nothing and arms nothing, and a toast, \"Couldn't save it for later\", says a run was started for it", async (name) => {
+                    await reset(settledFile(), { linked: false });
+                    await polishWaitFor(h, `(${CHAT_CARD(A)}?.querySelector("[data-chat-bscard-save]")?.getAttribute("title") ?? "").includes("an initiative you pick")`, WAIT_MS);
+                    const pressed = await chatSavePress();
+                    const { up } = await pickerUp("Save for later in…");
+                    // the run starts while the picker is open: the file gains its run, the card goes, the picker stays
+                    const wrote = await writeFile(settledFile({ run: TAKEN_RUN }));
+                    const folded = await polishWaitFor(h, `${CHAT_CARD(A)} == null`, WAIT_MS);
+                    const stillUp = await h.ev(`!!document.querySelector(${JSON.stringify(pickerSel("Save for later in…") + " [data-picker-row]")})`);
+                    const picked = up && stillUp ? await pressElement(h, rowOf(oref(O.third))) : null;
+                    const toast = picked != null && (await polishWaitFor(h, `!!${toastBody("Couldn't save it for later")}`, 8000));
+                    await polishNap(400);
+                    const t = await readToast("Couldn't save it for later");
+                    // told once, with no chunk anywhere and the picker closed on the pick
+                    const told = await h.ev(`(() => ({
+                        toasts: [...document.querySelectorAll("[data-notification-toast]")].filter((x) => (x.textContent || "").includes("Couldn't save it for later")).length,
+                        picker: !!document.querySelector("[data-initiative-picker]"),
+                    }))()`);
+                    const kept = await holders(h);
+                    const calls = await log();
+                    await shot("A-run-taken");
+                    // the steps after this one start from a file with no run
+                    await writeFile(settledFile());
+                    rec(
+                        name,
+                        pressed != null &&
+                            up &&
+                            wrote &&
+                            folded &&
+                            stillUp === true &&
+                            picked != null &&
+                            toast &&
+                            /A run was started for this design/.test(t?.text ?? "") &&
+                            told.toasts === 1 &&
+                            told.picker === false &&
+                            kept.length === 0 &&
+                            !calls.some((e) => e.command === "agentprompt" || e.command === "agentssleepaftersave"),
+                        { pressed, up, wrote, folded, stillUp, picked, toast, text: t?.text, told, kept: kept.length, calls: orderOf(calls) }
                     );
                 });
 

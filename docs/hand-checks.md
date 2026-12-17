@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **New run on a saved design, started for real** (`designrun.ts`, `designrunbutton.tsx`; `save-design-run`
+  uses deferred runs, so no real start). On a later chunk with a design saved from a brainstorm whose agent tab is still
+  open, press New run and Start: the run starts, the chunk leaves Later and sits in the plan with the run, and that agent
+  hears `brainstorm: run <id>`. Save one from the plan Handoff card and press New run: the launcher is on "A plan file" with
+  the path and no goal, and still is a few seconds later once the project's profile has loaded. Queue it instead (After run…
+  or Queue): the chunk stays in Later reading Queued until the entry starts.
 - [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
   The guides' text describes the project list and the task card, but `docs/guide/images/agent-launcher.png`,
   `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old

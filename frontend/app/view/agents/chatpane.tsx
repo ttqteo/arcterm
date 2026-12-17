@@ -230,7 +230,8 @@ function TurnStatsText({ stats }: { stats: TurnStats }) {
 
 // Save for later on the handoff card: the plan is kept as a later chunk (saveDesign), then the ask is answered in words
 // that say so (handoffsave.ts), through the same answer path. Bound to the ask the press was made on: one answered
-// meanwhile (from the terminal, say, or another bar, while the picker was open) saves nothing, and the card says so.
+// meanwhile (from the terminal, say, or another bar, while the picker was open) saves nothing, and says so: on the card's
+// line while the card is up, else in a toast (the card goes with the ask, and the picker outlives it; useSaveFromCard).
 function saveHandoffPlan(
     model: AgentsViewModel,
     agent: AgentVM,
@@ -276,6 +277,9 @@ function ChatAsk({ model, agent, exited }: { model: AgentsViewModel; agent: Agen
     const sent = sentIds.has(askSentKey(agent) ?? "");
     return (
         <ChatHandoffCard
+            // one card per ask: a second Handoff question never inherits the first one's error line or its "saving" state,
+            // and a save pressed on the first finds its card gone (a toast tells it)
+            key={askSentKey(agent)}
             question={question}
             state={exited ? "static" : "waiting"}
             agent={agent}

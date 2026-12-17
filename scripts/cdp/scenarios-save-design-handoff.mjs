@@ -20,6 +20,11 @@
 // write is made by the page's `effortmutate` refusing once, when a step asks it to. Teardown deletes every initiative of the
 // fixture project, closes the toasts and the picker, puts the roster, the grid and the chat modes back and removes the folders.
 //
+// A save that does not happen is told where the person will see it: on the card's error line while the card is up (H-answered:
+// the ask was answered on another surface while the picker was open, the card still drawn; H-fails: the write was refused), else
+// in a toast, "Couldn't save it for later" (H-cleared: the ask left the agent's row while the picker was open, which is what an
+// answer typed in the terminal does, so the card is gone and the picker, which lives in the cockpit root, is not).
+//
 // H-card calls h.whatsnewShot("save-for-later", { selector }) on the card: the picture the CHANGELOG line's
 // `<!-- shot: … -->` names.
 
@@ -759,6 +764,53 @@ export default function (kit) {
                             (after?.chunks ?? []).length === (before?.chunks ?? []).length &&
                             !calls.some((e) => e.command === "answeragent" || e.command === "agentssleepaftersave"),
                         { pressed, up, marked, picked, errUp, error: card.error, before: before?.chunks?.length, after: after?.chunks?.length, calls: calls.map((e) => e.command) }
+                    );
+                });
+
+                // H-cleared. the ask leaves while the picker is open: no card is left to carry a line, so the refusal is a toast
+                await run("H-cleared: an ask that leaves the agent's row while the picker is open (an answer typed in the terminal) takes the card away and leaves the picker up; the pick saves nothing, writes nothing, answers nothing and arms nothing, and a toast, \"Couldn't save it for later\", says the question was already answered", async (name) => {
+                    await clearToasts(h);
+                    ctx.idleSince = Date.now();
+                    await clearSaved(h, ctx);
+                    await setAgent({ linked: false });
+                    await waitCard();
+                    await waitDetail("an initiative you pick");
+                    await resetLog();
+                    const before = await effortOf(h, O.fourth);
+                    const pressed = await savePress();
+                    const { up } = await pickerUp("Save for later in…");
+                    // the answer typed in the terminal takes the ask off the roster row: the card goes, the picker stays
+                    await setAgent({ linked: false, noAsk: true });
+                    const cardGone = await polishWaitFor(h, `${CARD} == null`, SHORT_MS);
+                    const stillUp = await h.ev(`!!document.querySelector(${JSON.stringify(pickerSel("Save for later in…") + " [data-picker-row]")})`);
+                    const picked = up && stillUp ? await pressElement(h, rowOf(oref(O.fourth))) : null;
+                    const toast = picked != null && (await polishWaitFor(h, `!!${toastBody("Couldn't save it for later")}`, 8000));
+                    await polishNap(400);
+                    const t = await readToast("Couldn't save it for later");
+                    // told once, on no card, and the picker has closed on the pick
+                    const told = await h.ev(`(() => ({
+                        toasts: [...document.querySelectorAll("[data-notification-toast]")].filter((x) => (x.textContent || "").includes("Couldn't save it for later")).length,
+                        line: !!document.querySelector("[data-chat-hcard-save-error]"),
+                        picker: !!document.querySelector("[data-initiative-picker]"),
+                    }))()`);
+                    const after = await effortOf(h, O.fourth);
+                    const calls = await log();
+                    await shot("H-cleared");
+                    rec(
+                        name,
+                        pressed != null &&
+                            up &&
+                            cardGone &&
+                            stillUp === true &&
+                            picked != null &&
+                            toast &&
+                            /already answered/.test(t?.text ?? "") &&
+                            told.toasts === 1 &&
+                            told.line === false &&
+                            told.picker === false &&
+                            (after?.chunks ?? []).length === (before?.chunks ?? []).length &&
+                            !calls.some((e) => e.command === "effortmutate" || e.command === "answeragent" || e.command === "agentssleepaftersave"),
+                        { pressed, up, cardGone, stillUp, picked, toast, text: t?.text, told, before: before?.chunks?.length, after: after?.chunks?.length, calls: calls.map((e) => e.command) }
                     );
                 });
 

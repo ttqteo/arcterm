@@ -38,7 +38,7 @@ vi.mock("./launch", () => ({
 import { globalStore } from "@/app/store/jotaiStore";
 import type { AgentVM } from "./agentsviewmodel";
 import { attachBrainstorm, brainstormsAtom, getBrainstorm, updateBrainstorm } from "./brainstormstore";
-import { savedDesignsAtom, saveDesign, syncSavedBrainstorms } from "./saveddesignstore";
+import { savedDesignsAtom, saveDesign, saveFromCard, syncSavedBrainstorms } from "./saveddesignstore";
 
 const BS = { tab: "t1", path: "/p/.superpowers/brainstorm/a/brainstorm.json" };
 const agent = (over: Partial<AgentVM> = {}): AgentVM =>
@@ -242,6 +242,84 @@ describe("saveDesign: a new chunk", () => {
 
     it("lets a save go when nothing refuses it", async () => {
         expect(await saveDesign(input({ refuse: () => null }))).toBe(true);
+    });
+});
+
+describe("saveFromCard: where a save that did not happen is told", () => {
+    const REASON = "That question was already answered, so nothing was saved.";
+    const unlinked = () => agent({ effortId: undefined });
+    const nothingDone = () => {
+        expect(h.store.mutateEffortOps).not.toHaveBeenCalled();
+        expect(h.rpc.AgentsSleepAfterSaveCommand).not.toHaveBeenCalled();
+        expect(tell).not.toHaveBeenCalled();
+        expect(h.pushSaved).not.toHaveBeenCalled();
+    };
+
+    it("rethrows a refusal while the card is up, for its own error line, and pushes no toast", async () => {
+        h.pickInitiative.mockResolvedValue("effort:e2");
+        await expect(
+            saveFromCard(
+                () => saveDesign(input({ agent: unlinked(), refuse: () => REASON })),
+                () => true
+            )
+        ).rejects.toThrow(REASON);
+        expect(h.pushFailed).not.toHaveBeenCalled();
+        nothingDone();
+    });
+
+    it("tells a refusal once the card has gone in a toast, and resolves: the ask cleared while the picker was open", async () => {
+        // the card is up when the save is pressed and gone when the pick comes back (an answer typed in the terminal)
+        const card = { up: true };
+        h.pickInitiative.mockImplementation(async () => {
+            card.up = false;
+            return "effort:e2";
+        });
+        const refuse = () => (card.up ? null : REASON);
+        await expect(
+            saveFromCard(
+                () => saveDesign(input({ agent: unlinked(), refuse })),
+                () => card.up
+            )
+        ).resolves.toBeUndefined();
+        expect(h.pickInitiative).toHaveBeenCalledTimes(1);
+        expect(h.pushFailed).toHaveBeenCalledTimes(1);
+        expect(h.pushFailed).toHaveBeenCalledWith("save it for later", new Error(REASON));
+        nothingDone();
+    });
+
+    it("tells a failed write of a card that has gone in a toast too", async () => {
+        h.store.mutateEffortOps.mockRejectedValue(new Error("EC-LOCKED"));
+        await expect(
+            saveFromCard(
+                () => saveDesign(input()),
+                () => false
+            )
+        ).resolves.toBeUndefined();
+        expect(h.pushFailed).toHaveBeenCalledWith("save it for later", new Error("EC-LOCKED"));
+        expect(tell).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])("pushes no failure for a save that works, the card up or not (up: %s)", async (up) => {
+        await expect(
+            saveFromCard(
+                () => saveDesign(input()),
+                () => up
+            )
+        ).resolves.toBeUndefined();
+        expect(h.store.mutateEffortOps).toHaveBeenCalledTimes(1);
+        expect(tell).toHaveBeenCalledTimes(1);
+        expect(h.pushFailed).not.toHaveBeenCalled();
+    });
+
+    it("pushes no failure for a picker closed with no pick", async () => {
+        h.pickInitiative.mockResolvedValue(null);
+        await expect(
+            saveFromCard(
+                () => saveDesign(input({ agent: unlinked() })),
+                () => false
+            )
+        ).resolves.toBeUndefined();
+        expect(h.pushFailed).not.toHaveBeenCalled();
     });
 });
 
