@@ -105,6 +105,9 @@ export function ViewSwitch({
                                 "relative flex h-[26px] w-[26px] flex-none items-center justify-center rounded-[6px] border-0 bg-transparent p-0",
                                 FOCUS_RING,
                                 o.disabled || dimmed ? "cursor-default" : "cursor-pointer",
+                                // a disabled option is drawn dimmed; in a dimmed switch the group's opacity is the only one,
+                                // so a disabled option there is not dimmed a second time
+                                o.disabled && !dimmed && "disabled:opacity-40",
                                 on ? "text-primary" : cn("text-muted", !o.disabled && !dimmed && "hover:text-primary"),
                                 !on && !o.disabled && !dimmed && "hover:bg-surface-hover"
                             )}
