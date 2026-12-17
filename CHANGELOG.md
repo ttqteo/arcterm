@@ -45,6 +45,8 @@ and a picture given to a line that is not big.
   A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
 - A markdown file opened in its own window has the outline on its right edge, as the File tab has, and keeps its text
   to a centred reading column with roomier lines, so a wide window no longer runs each line across the whole screen.
+- arcterm uses less CPU while your screen is locked or the display is off (Windows): its windows stop drawing until you
+  are back, while questions, toasts and the tray badge still arrive on time.
 
 ### Fixed
 
