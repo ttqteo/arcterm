@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The count of background tasks beside an agent's tabs has an icon of its own, a pulse, instead of the same terminal icon
+  as the Terminal button above it.
+
 ## 1.19.8 — 2026-12-17
 
 ### Added

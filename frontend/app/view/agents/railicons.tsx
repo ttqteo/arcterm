@@ -4,6 +4,7 @@
 // Lucide glyphs for collapsible rail section strips (Agent details + Channels).
 
 import {
+    Activity,
     BarChart3,
     Bell,
     Coins,
@@ -16,7 +17,6 @@ import {
     Paperclip,
     Server,
     Settings,
-    SquareTerminal,
     Users,
     Wrench,
 } from "lucide-react";
@@ -36,7 +36,8 @@ export const RAIL_ICON: Record<string, ReactNode> = {
     gear: <Settings {...iconProps} />,
     fleet: <Users {...iconProps} />,
     bell: <Bell {...iconProps} />,
-    terminal: <SquareTerminal {...iconProps} />,
+    // the pulse the count strip uses for Background tasks (agentrailpanel.tsx), so the count and its section match
+    bgtasks: <Activity {...iconProps} />,
     folder: <Folder {...iconProps} />,
     artifacts: <LayoutTemplate {...iconProps} />,
     attach: <Paperclip {...iconProps} />,

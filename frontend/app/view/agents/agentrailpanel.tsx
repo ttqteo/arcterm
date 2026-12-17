@@ -10,6 +10,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import {
+    Activity,
     Diamond,
     FileDiff,
     FolderTree,
@@ -26,7 +27,6 @@ import {
     Paperclip,
     ScrollText,
     Server,
-    SquareTerminal,
     X,
     type LucideIcon,
 } from "lucide-react";
@@ -483,7 +483,7 @@ const STAT_ICON: Record<AgentRailStatId, LucideIcon> = {
     artifacts: LayoutTemplate,
     uploads: Paperclip,
     servers: Server,
-    bgtasks: SquareTerminal,
+    bgtasks: Activity, // not a terminal glyph: that is the Terminal button of the view switch just above (viewswitch.tsx)
     verify: Monitor, // the strip's own figures (the stat's `verify`) pick the glyph
 };
 
