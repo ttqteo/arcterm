@@ -30078,6 +30078,13 @@ const launcherEmpty = {
             return steps;
         }
         await h.goto("cockpit");
+        // the dialog keeps its pick while the page lives, and a fix round runs parked-launch, which picks No folder, first
+        await h.ev(`(async () => {
+            ${agentPageFixtures.PAGE_LIB}
+            const L = await mod("app/view/agents/launcherstore.ts");
+            L.pickLauncherProject("", globalStore.get(L.launcherProjectAtom));
+            return true;
+        })()`);
         await h.ev(OPEN_NEW_AGENT);
         await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
         await polishNap(400);
@@ -73096,8 +73103,18 @@ const toolsLauncher = {
         );
 
         // T-reading (board ToolReading): until the first read answers the list says Reading the tool list… in its own place,
-        // the muted words beside the button say it too, and the button is off. The atoms are the store's: unset, then read again.
+        // the muted words beside the button say it too, and the button is off. The status read itself is held, then failed for
+        // T-error: the store reads again on a window focus or a config event, and a real answer would put the list back
         await toolStore(`
+            const { RpcApi } = await mod("app/store/wshclientapi.ts");
+            await S.loadTools();
+            const hold = { orig: RpcApi.ToolsStatusCommand, waiting: [], failing: false };
+            window.__arcToolsHold = hold;
+            RpcApi.ToolsStatusCommand = () => new Promise((_, reject) => {
+                const fail = () => reject(new Error("verify: the status read failed"));
+                if (hold.failing) fail();
+                else hold.waiting.push(fail);
+            });
             globalStore.set(S.toolsStatusAtom, null);
             globalStore.set(S.toolsErrorAtom, null);
             return true;`);
@@ -73129,8 +73146,10 @@ const toolsLauncher = {
 
         // T-error (board ToolError): a failed read is an alert in the list with the real error; the button stays off
         await toolStore(`
-            globalStore.set(S.toolsStatusAtom, null);
-            globalStore.set(S.toolsErrorAtom, "verify: the status read failed");
+            const hold = window.__arcToolsHold;
+            hold.failing = true;
+            hold.waiting.splice(0).forEach((fail) => fail());
+            await S.loadTools();
             return true;`);
         await polishWaitFor(h, `${LAUNCHER}?.querySelector("[data-launcher-tool-status]")?.getAttribute("role") === "alert"`, 3000);
         await polishNap(300);
@@ -73143,7 +73162,11 @@ const toolsLauncher = {
         })`);
         await h.shot("cdp-shots/tools-launcher-2c-error.png");
         // read the tools again: the list is back, with its rows, and the error is gone
-        await toolStore(`await S.loadTools(); return true;`);
+        await toolStore(`
+            const { RpcApi } = await mod("app/store/wshclientapi.ts");
+            RpcApi.ToolsStatusCommand = window.__arcToolsHold.orig;
+            await S.loadTools();
+            return true;`);
         const listBack = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector("[data-launcher-tool]") && !${LAUNCHER}?.querySelector("[data-launcher-tool-status]")`, 8000);
         rec(
             "T-error. a failed read is an alert in the list naming the real error, with no rows, the muted words say Could not read the tool list and the button is off; reading the tools again brings the list back",
