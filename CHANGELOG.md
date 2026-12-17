@@ -45,6 +45,8 @@ and a picture given to a line that is not big.
 - The agent list now folds and opens at once, with no slide.
 - In the Sidebar panel, the apps you hid and your other machines share one part, Also in the list, with a switch each.
 - A `wsh detach` command that stopped now leaves the Agent tree by itself after 5 minutes. Its × still closes it sooner.
+- A message in Chat that is only a long paste now shows its text, with Show more under the first lines, instead of a
+  "Pasted · 21 lines" chip. A paste sent with words you typed is still a chip.
 
 ### Fixed
 
