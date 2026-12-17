@@ -5,7 +5,9 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { MarkdownMessage } from "@/app/view/agents/markdownmessage";
+import { labelOf, projectLabelsAtom } from "@/app/view/agents/projectsstore";
 import { cn } from "@/util/util";
+import { useAtomValue } from "jotai";
 import { useEffect, useState } from "react";
 import { REGION_LABEL } from "../briefstyle";
 import { kindNoun } from "../peekitemmodel";
@@ -15,6 +17,7 @@ import { noteMetaLine, notePeekFacts } from "./peeknotemodel";
 export function PeekNoteBody({ target }: { model: AgentsViewModel; target: PeekTarget }) {
     const noteId = target.kind === "note" ? target.noteId : "";
     const [note, setNote] = useState<CommandReadVaultNoteRtnData | null>(null);
+    const labels = useAtomValue(projectLabelsAtom);
     useEffect(() => {
         let live = true;
         RpcApi.ReadVaultNoteCommand(TabRpcClient, { id: noteId }).then(
@@ -37,7 +40,7 @@ export function PeekNoteBody({ target }: { model: AgentsViewModel; target: PeekT
     if (note == null) {
         return null;
     }
-    const meta = noteMetaLine(note);
+    const meta = noteMetaLine({ ...note, project: labelOf(labels, note.project ?? "") });
     return (
         <>
             <div className="flex items-center gap-2.5 border-b border-border px-3.5 py-3">

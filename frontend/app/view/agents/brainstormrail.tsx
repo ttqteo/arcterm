@@ -34,6 +34,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { AgentVM } from "./agentsviewmodel";
+import { headerInBarAtom } from "./barheaderstore";
 import { useBoardDrawn } from "./boarddrawn";
 import {
     boardPick,
@@ -356,6 +357,9 @@ export function BrainstormRail({ agent, s, f, second, minWidth = RAIL_MIN_W, que
     // in the slot the rail keeps one width whether the question has boards or not, so a question with boards never
     // resizes it; beside the question, only a rail with boards is dragged
     const sized = hasBoards || place.slotted;
+    // the rail starts right under the app bar; while the agent's header is in the bar it draws no line of its own, so the
+    // rail gets one on top
+    const barHeader = useAtomValue(headerInBarAtom);
     return (
         <aside
             ref={rootRef}
@@ -364,6 +368,7 @@ export function BrainstormRail({ agent, s, f, second, minWidth = RAIL_MIN_W, que
             style={sized ? ({ "--rail-w": `${width}px` } as CSSProperties) : undefined}
             className={cn(
                 "flex flex-none overflow-hidden border-l border-border bg-surface",
+                barHeader && "border-t border-border",
                 sized ? "w-[var(--rail-w)]" : check ? "w-[460px]" : "w-[32%] min-w-[280px] max-w-[500px]",
                 !place.slotted && stack.aside
             )}

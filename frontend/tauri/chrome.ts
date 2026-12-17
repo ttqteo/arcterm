@@ -64,6 +64,29 @@ function applyZoom(f: number) {
 export function restoreZoom() {
     applyZoom(loadSavedZoom() ?? DefaultZoom);
 }
+// A second window (a file window) shows at the main window's zoom: the saved one at boot, then again when the main
+// window saves a new one (a storage event reaches the origin's other pages) or the window comes to the front (in case a
+// webview did not pass the event on). It never saves one of its own.
+export function followZoom() {
+    let shown = 0;
+    const sync = () => {
+        let f = DefaultZoom;
+        try {
+            f = readZoom(ZoomStorageKey) ?? DefaultZoom;
+        } catch {
+            // storage blocked: the default
+        }
+        if (f === shown) return;
+        shown = f;
+        zoomFactor = f;
+        getCurrentWebview().setZoom(f).catch(noop);
+    };
+    sync();
+    window.addEventListener("storage", (e) => {
+        if (e.key === ZoomStorageKey) sync();
+    });
+    window.addEventListener("focus", sync);
+}
 export function zoomIn() {
     applyZoom(zoomFactor + ZoomDelta);
 }

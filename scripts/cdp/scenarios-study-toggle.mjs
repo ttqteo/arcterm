@@ -1,7 +1,8 @@
 // English study mode (docs/superpowers/specs/2026-12-09-english-study-mode-design.md): the English only label under the
 // composer, its placeholder and the nudge. The scenario study-toggle shows the board Toggle.dc.html.
 //
-//   study-toggle: in an agent's Chat, [data-chat-study] sits in the footer row left of the model chip. Off, it reads
+//   study-toggle: in an agent's Chat, [data-chat-study] sits in the footer row left of the model chip. It draws one word,
+//   the badge "ENG" (inactive off, the accent pill on); the words below are its screen-reader text. Off, it reads
 //   "English: off" (data-chat-study="off", aria-pressed false) and the empty box says "Reply to <agent>, …"; a click sends
 //   StudySet{englishonly: true}, and it becomes the pill "English" with the level "Easy" beside it
 //   (data-chat-study="on"), the box saying "Write to <agent> in English. Stuck? Vietnamese is fine."; the second fixture
@@ -274,6 +275,9 @@ export default function (kit) {
                         drawn: true,
                         state: chip.getAttribute("data-chat-study"),
                         pressed: chip.getAttribute("aria-pressed"),
+                        // the badge draws one word; the state's words are its screen-reader text (studytogglechip.tsx)
+                        badge: flat(chip.querySelector("[data-chat-study-badge]")),
+                        textShown: (() => { const t = chip.querySelector("[data-chat-study-text]"); return t != null && t.getBoundingClientRect().width > 1; })(),
                         text: flat(chip.querySelector("[data-chat-study-text]")),
                         title: chip.getAttribute("title") ?? chip.getAttribute("data-arc-title") ?? "",
                         level: level ? flat(level) : null,
@@ -292,9 +296,11 @@ export default function (kit) {
                 const got = await read(A);
                 await shot(h, "1-off");
                 rec(
-                    `${name}: [data-chat-study="off"] reads "${OFF_TEXT}" with aria-pressed false and no level, sits in [data-chat-footer-group] left of the model chip, and the empty box says "Reply to <agent>, @ to mention, / for commands"`,
+                    `${name}: [data-chat-study="off"] draws the badge "ENG" (its words "${OFF_TEXT}" for a screen reader only) with aria-pressed false and no level, sits in [data-chat-footer-group] left of the model chip, and the empty box says "Reply to <agent>, @ to mention, / for commands"`,
                     up &&
                         got.drawn &&
+                        got.badge === "ENG" &&
+                        got.textShown === false &&
                         got.text === OFF_TEXT &&
                         got.pressed === "false" &&
                         got.level === null &&
@@ -316,15 +322,17 @@ export default function (kit) {
                 const got = await read(A);
                 await shot(h, "2-click-on");
                 rec(
-                    `${name}: a click sends one studyset with englishonly true, then [data-chat-study="on"] reads "${ON_TEXT}" with aria-pressed true and the level "Easy" in [data-chat-study-level], and the empty box says "Write to <agent> in English. Stuck? Vietnamese is fine."`,
+                    `${name}: a click sends one studyset with englishonly true, then [data-chat-study="on"] draws the badge "ENG" (its words "${ON_TEXT}") with aria-pressed true and the level "Easy" in [data-chat-study-level], and the empty box says "Write to <agent> in English. Stuck? Vietnamese is fine."`,
                     clicked &&
                         sent &&
                         up &&
                         calls.length === 1 &&
                         calls[0].data?.englishonly === true &&
+                        got.badge === "ENG" &&
                         got.text === ON_TEXT &&
                         got.pressed === "true" &&
                         got.level === "Easy" &&
+                        got.title.includes("level Easy") &&
                         ON_PLACEHOLDER.test(got.placeholder ?? ""),
                     { clicked, sent, up, calls, got }
                 );

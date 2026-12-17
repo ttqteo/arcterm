@@ -7,11 +7,10 @@
 // side is the empty state and the tree is on the right all the same. A board's panel draws it too, once a file is open
 // (`agent` null there). The tree strip is laid over room FileTab keeps free (its `inset`) instead of sitting inside FileTab:
 // in there the tree's Esc would close the file, its Ctrl+F would open the file's find and its names would be part of
-// [data-rail-file]'s text. The strip's width and that inset are one motion value on MOTION.spring, so the two edges never
-// part; the strip's content keeps its 250px while it slides.
+// [data-rail-file]'s text. The tree shows and hides at once, with no slide: a toggle the person presses to get room back
+// should give it the same frame.
 
 import { FileIcon } from "@/app/element/fileicon";
-import { MOTION } from "@/app/element/motiontokens";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { buildRailFilesBindings } from "@/app/store/keybindings/bindings";
 import { useKeybindings } from "@/app/store/keybindings/store";
@@ -22,8 +21,7 @@ import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { Folder, PanelRight, X } from "lucide-react";
-import { animate, motion, useMotionValue, type MotionValue } from "motion/react";
-import { useEffect, useMemo, useReducer, useRef, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { useSideScroll } from "./agentrailpanel";
 import { closeRailFile, keepRailFile, railFilesTreeAtom, selectRailFile, toggleRailFilesTree } from "./agentrailstore";
 import {
@@ -45,35 +43,6 @@ import { RailTreePane } from "./railtreepane";
 // the Hide file tree key; the binding itself is buildRailFilesBindings' (bindings.ts)
 const TREE_CHORD = "Ctrl:Shift:y";
 const NO_BINDINGS: Binding[] = [];
-
-// A width is neither a transform nor a layout animation, so MotionConfig's reducedMotion does not drop it: asked when the
-// tree shows or hides, not at mount, so a setting changed while arcterm runs counts too
-const reducedMotionNow = () =>
-    typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-// The tree strip's width: RAIL_FILES_TREE_PX while the tree shows, 0 while it is hidden, sliding between them on
-// MOTION.spring (at once under reduced motion). It starts at its target, so a view that mounts with the tree shown, or
-// hidden, plays nothing. `present`: the strip is in the page, which it is while shown and while it slides out, so it
-// unmounts only once it has gone; hidden, its tree has no focus to keep and no effects to run.
-function useTreeSlide(shown: boolean): { width: MotionValue<number>; present: boolean } {
-    const width = useMotionValue(shown ? RAIL_FILES_TREE_PX : 0);
-    const [, settled] = useReducer((n: number) => n + 1, 0);
-    useEffect(() => {
-        const target = shown ? RAIL_FILES_TREE_PX : 0;
-        if (width.get() === target) {
-            return;
-        }
-        if (reducedMotionNow()) {
-            width.set(target);
-            settled();
-            return;
-        }
-        // a run that finishes draws the view once more, which is what lets a strip that has slid out go
-        const run = animate(width, target, { ...MOTION.spring, onComplete: settled });
-        return () => run.stop();
-    }, [shown, width]);
-    return { width, present: shown || width.get() > 0.5 };
-}
 
 // `owner`: the panel's key (railowner.ts). `agent`: the agent the panel is, null for a board's. `treeCwd`: the folder the
 // tree lists, null when the owner has nothing to list (a subagent's interior): files alone then, with no tree and no Hide
@@ -104,7 +73,9 @@ export function RailFilesView({
     const hasTree = treeCwd != null;
     const mode = filesTreeMode({ hasTree, fileOpen, on, width });
     const toggle = filesTreeToggle({ hasTree, fileOpen, on, width }, formatChordString(TREE_CHORD));
-    const slide = useTreeSlide(mode === "shown");
+    // hidden, the strip is out of the page: its tree has no focus to keep and no effects to run
+    const shown = treeCwd != null && mode === "shown";
+    const inset = shown ? RAIL_FILES_TREE_PX : 0;
     // the chord is registered only while a file shows beside a tree that has room: the button's own enabled state
     const bindings = useMemo(buildRailFilesBindings, []);
     useKeybindings(toggle != null && !toggle.disabled ? bindings : NO_BINDINGS);
@@ -120,34 +91,29 @@ export function RailFilesView({
                         agent={agent}
                         file={open}
                         cwd={cwd}
-                        inset={slide.width}
+                        inset={inset}
                         headEnd={toggle != null ? <TreeToggle toggle={toggle} /> : undefined}
                     />
                 ) : (
-                    <FilesEmpty inset={slide.width} />
+                    <FilesEmpty inset={inset} />
                 )}
-                {treeCwd != null && slide.present ? (
+                {shown ? (
                     // from the file header's bottom to the panel's bottom; with no file open there is no header, so the top
-                    <motion.nav
+                    <nav
                         aria-label="File tree"
                         data-rail-files-tree-strip
-                        style={{ width: slide.width, top: fileOpen ? HEAD_ROW_PX : 0 }}
-                        className="absolute bottom-0 right-0 overflow-hidden"
+                        style={{ width: RAIL_FILES_TREE_PX, top: fileOpen ? HEAD_ROW_PX : 0 }}
+                        className="absolute bottom-0 right-0 flex flex-col border-l border-border"
                     >
-                        <div
-                            style={{ width: RAIL_FILES_TREE_PX }}
-                            className="flex h-full flex-col border-l border-border"
-                        >
-                            {/* keyed by owner and cwd: the pane's reload bookkeeping (railtreepane.tsx) belongs to one of each */}
-                            <RailTreePane
-                                key={`${owner}:${treeCwd}`}
-                                model={model}
-                                owner={owner}
-                                cwd={treeCwd}
-                                agentState={agentState}
-                            />
-                        </div>
-                    </motion.nav>
+                        {/* keyed by owner and cwd: the pane's reload bookkeeping (railtreepane.tsx) belongs to one of each */}
+                        <RailTreePane
+                            key={`${owner}:${treeCwd}`}
+                            model={model}
+                            owner={owner}
+                            cwd={treeCwd}
+                            agentState={agentState}
+                        />
+                    </nav>
                 ) : null}
             </div>
         </div>
@@ -155,9 +121,9 @@ export function RailFilesView({
 }
 
 // No file open: the Files view keeps its width, and the tree is beside this
-function FilesEmpty({ inset }: { inset: MotionValue<number> }) {
+function FilesEmpty({ inset }: { inset: number }) {
     return (
-        <motion.div
+        <div
             data-rail-files-empty
             style={{ marginRight: inset }}
             className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-4 text-center"
@@ -165,7 +131,7 @@ function FilesEmpty({ inset }: { inset: MotionValue<number> }) {
             <Folder size={22} strokeWidth={1.6} aria-hidden className="text-muted" />
             <div className="text-[13px] font-semibold text-primary">Open files appear here</div>
             <div className="text-[12.5px] text-muted">Pick a file in the tree.</div>
-        </motion.div>
+        </div>
     );
 }
 

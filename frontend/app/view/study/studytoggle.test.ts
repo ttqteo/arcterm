@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { englishOffInText, englishOnlyFor, offProjectFor, studyAppliesTo, studyToggleView } from "./studytoggle";
+import {
+    englishOffInText,
+    englishOnlyFor,
+    offProjectFor,
+    studyAppliesTo,
+    studyChipTitle,
+    studyToggleView,
+} from "./studytoggle";
 
 const state = (patch: Partial<StudyState> = {}): StudyState => ({
     englishonly: false,
@@ -275,5 +282,20 @@ describe("a project English only leaves out", () => {
             fixed: true,
             text: "English · tutor",
         });
+    });
+});
+
+describe("studyChipTitle", () => {
+    it("names the level in the tip's heading, since the ENG badge no longer draws it", () => {
+        expect(
+            studyChipTitle({ title: "English only is on for every agent\n\nReplies in English.", level: "Easy" })
+        ).toBe("English only is on for every agent · level Easy\n\nReplies in English.");
+    });
+
+    it("leaves a tip with no level as it is, and names the level after a one-line tip", () => {
+        expect(studyChipTitle({ title: "English only is off\n\nTurn it on.", level: null })).toBe(
+            "English only is off\n\nTurn it on."
+        );
+        expect(studyChipTitle({ title: "English tutor", level: "Hard" })).toBe("English tutor · level Hard");
     });
 });

@@ -8,6 +8,7 @@
 // shows its picture, never an icon: a column of icons read as clutter, and an icon tells nothing a picture would.
 
 import { Segmented } from "@/app/element/segmented";
+import { useClamped } from "@/app/element/useclamped";
 import { ModalShell } from "@/app/modals/modalshell";
 import { displayKeys } from "@/app/store/keybindings/matcher";
 import { bindingsAtom } from "@/app/store/keybindings/store";
@@ -21,7 +22,7 @@ import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { ArrowRight, Bug, ChevronRight, PartyPopper, RefreshCw, Sparkles, type LucideIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatBuildTime, versionInfoAtom } from "./versioninfo";
 import {
     entryLead,
@@ -321,24 +322,6 @@ function EntryRow({ entry, model }: { entry: Entry; model: AgentsViewModel }) {
             ) : null}
         </li>
     );
-}
-
-// Whether the line-clamped text in `ref` is cut. Measured only while `active` (the clamp on): opened, the text shows in
-// full, so the closed measure stands.
-function useClamped(ref: RefObject<HTMLElement | null>, active: boolean): boolean {
-    const [clamped, setClamped] = useState(false);
-    useLayoutEffect(() => {
-        const el = ref.current;
-        if (el == null || !active) {
-            return;
-        }
-        const measure = () => setClamped(el.scrollHeight > el.clientHeight + 1);
-        measure();
-        const ro = new ResizeObserver(measure);
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, [ref, active]);
-    return clamped;
 }
 
 function useTryBinding(entry: Entry, model: AgentsViewModel) {

@@ -63,6 +63,7 @@ export async function loadRailCommits(agentId: string, cwd: string, from: string
             cwd,
             ref: `${from}..HEAD`,
             limit: RAIL_COMMITS_CAP + 1,
+            body: true, // a selected commit shows its whole message at once, with no read of its own
         });
         if (seq.get(agentId) !== n) {
             return;

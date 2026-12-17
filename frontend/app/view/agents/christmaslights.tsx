@@ -11,6 +11,9 @@
 // One ResizeObserver on the bar and its groups re-measures the boxes when one of them changes size or a chip comes or
 // goes; at rest it measures nothing and renders nothing. Lit and still, the bulbs carry no PULSES class, so they cost
 // no frames.
+// While the agent's header is in the bar (barheader.ts), its two parts are boxes of their own: the first swag hangs from
+// the right of [data-header-title] to the left of [data-header-side], so no bulb ever sits over the header's words, and the
+// header's parts are observed too, since they change size with the agent and with the window.
 // While an agent needs you (the Cockpit badge's own count) every bulb turns `asking` and blinks through PulseDriver's
 // `pulse-blink`, every other one half a period behind, so the string chases; under reduced motion PulseDriver writes
 // nothing, so they stay lit in `asking`. Absolutely placed in the bar: the bar's height and layout never change.
@@ -21,6 +24,7 @@ import { PULSES } from "@/app/element/pulse";
 import { cn } from "@/util/util";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import type { AgentsViewModel } from "./agents";
+import { headerLightsAnchors, type BarBox } from "./barheader";
 import { swagShape, swagsFor, type Post, type Swag } from "./christmasswag";
 import { useCockpitWaitingCount } from "./navrail";
 
@@ -37,10 +41,11 @@ function bulbCount(): number {
 const START_GAP = 12;
 const END_GAP = 4;
 
-export function ChristmasLights({ model }: { model: AgentsViewModel }) {
+// header: the agent's header is in the bar (the app bar knows: barheaderstore.ts)
+export function ChristmasLights({ model, header = false }: { model: AgentsViewModel; header?: boolean }) {
     const asking = useCockpitWaitingCount(model) > 0;
     const ref = useRef<HTMLDivElement>(null);
-    const swags = useBarSwags(ref);
+    const swags = useBarSwags(ref, header);
     const shapes = swags.map(swagShape);
     let n = 0;
     // no z-index: the bar renders this first and its groups are positioned, so they paint over it in tree order
@@ -85,10 +90,12 @@ export function ChristmasLights({ model }: { model: AgentsViewModel }) {
 
 // The swags across the bar this row sits in. The boxes are every child of the right group (data-xmas-posts) but the
 // window controls; the first swag starts after the left group (data-xmas-start) and hangs across the bar's empty middle
-// to the first box, and the last ends at the bar's right edge unless window controls sit there. A box moves only when
+// to the first box, and the last ends at the bar's right edge unless window controls sit there. With the agent's header
+// in the bar (`header`) the first swag starts at the right of its title part and hangs to its side part, which is then the
+// first box, and the project box's gap to the title has no lights. A box moves only when
 // one of these groups or the bar changes size, so observing them catches every move; the swags are set again only when
 // they change.
-function useBarSwags(ref: RefObject<HTMLDivElement | null>): Swag[] {
+function useBarSwags(ref: RefObject<HTMLDivElement | null>, header: boolean): Swag[] {
     const [swags, setSwags] = useState<Swag[]>([]);
     useEffect(() => {
         const row = ref.current;
@@ -97,25 +104,51 @@ function useBarSwags(ref: RefObject<HTMLDivElement | null>): Swag[] {
             return;
         }
         let last = "";
-        const measure = () => {
-            const o = row.getBoundingClientRect();
-            const posts: Post[] = [...bar.querySelectorAll("[data-xmas-posts] > :not([data-window-controls])")].map(
+        const ro = new ResizeObserver(() => measure());
+        // the header's parts, which come and go with the agent: found again at every measure
+        const watchHeader = (): { title: Element | null; side: Element | null } => {
+            const title = header ? bar.querySelector("[data-header-title]") : null;
+            const side = header ? bar.querySelector("[data-header-side]") : null;
+            if (title != null) {
+                ro.observe(title);
+            }
+            if (side != null) {
+                ro.observe(side);
+            }
+            return { title, side };
+        };
+        const boxOf = (el: Element | null, o: DOMRect): BarBox | null => {
+            if (el == null) {
+                return null;
+            }
+            const r = el.getBoundingClientRect();
+            return { left: r.left - o.left, right: r.right - o.left, top: r.top - o.top };
+        };
+        function measure() {
+            const o = row!.getBoundingClientRect();
+            const posts: Post[] = [...bar!.querySelectorAll("[data-xmas-posts] > :not([data-window-controls])")].map(
                 (el) => {
                     const r = el.getBoundingClientRect();
                     return { left: r.left - o.left, right: r.right - o.left, top: r.top - o.top };
                 }
             );
-            const startEl = bar.querySelector("[data-xmas-start]");
-            const start = startEl == null ? null : startEl.getBoundingClientRect().right - o.left + START_GAP;
-            const end = bar.querySelector("[data-window-controls]") == null ? o.width - END_GAP : null;
-            const next = swagsFor(start, posts, end);
+            const { title, side } = watchHeader();
+            const anchors = headerLightsAnchors(boxOf(title, o), boxOf(side, o));
+            const startEl = bar!.querySelector("[data-xmas-start]");
+            const start =
+                anchors != null
+                    ? anchors.start + START_GAP
+                    : startEl == null
+                      ? null
+                      : startEl.getBoundingClientRect().right - o.left + START_GAP;
+            const end = bar!.querySelector("[data-window-controls]") == null ? o.width - END_GAP : null;
+            const next = swagsFor(start, anchors != null ? [anchors.post, ...posts] : posts, end);
             const key = JSON.stringify(next);
             if (key !== last) {
                 last = key;
                 setSwags(next);
             }
-        };
-        const ro = new ResizeObserver(measure);
+        }
         ro.observe(bar);
         bar.querySelectorAll("[data-xmas-start], [data-xmas-posts]").forEach((el) => {
             ro.observe(el);
@@ -123,8 +156,19 @@ function useBarSwags(ref: RefObject<HTMLDivElement | null>): Swag[] {
                 ro.observe(el.parentElement);
             }
         });
-        return () => ro.disconnect();
-    }, [ref]);
+        // the header's parts are drawn into the slot after this runs, and replaced as the agent changes
+        const slot = header ? bar.querySelector("[data-bar-header-slot]") : null;
+        const mo = slot == null ? null : new MutationObserver(measure);
+        if (slot != null) {
+            ro.observe(slot);
+            mo?.observe(slot, { childList: true, subtree: true });
+        }
+        measure();
+        return () => {
+            ro.disconnect();
+            mo?.disconnect();
+        };
+    }, [ref, header]);
     return swags;
 }
 

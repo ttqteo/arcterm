@@ -13,6 +13,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { fireAndForget } from "@/util/util";
 import { atom } from "jotai";
+import { sendDagAction } from "../orchestrate/dagsend";
 import { buildAskAnswers, canSubmitAsk, toAskQuestions, toggleSelection } from "./agentsviewmodel";
 import { childAskKey } from "./childaskmodel";
 
@@ -127,7 +128,7 @@ export function takeOverChildAsk(channelId: string, runId: string, ask: DagAskIt
     globalStore.set(childAskErrorAtom, withoutKey(globalStore.get(childAskErrorAtom), key));
     fireAndForget(async () => {
         try {
-            await RpcApi.DagActionCommand(TabRpcClient, {
+            await sendDagAction({
                 channelid: channelId,
                 runid: runId,
                 taskid: ask.taskid,

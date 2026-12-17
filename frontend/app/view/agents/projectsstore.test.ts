@@ -6,7 +6,9 @@ import {
     buildProjectList,
     groupSwitcherProjects,
     knownGroups,
+    labelOf,
     projectDisplayName,
+    projectLabelMap,
     pushRecentProject,
     RECENT_PROJECTS_CAP,
     recentFirst,
@@ -80,6 +82,29 @@ describe("buildProjectList display fields", () => {
         expect(rows[0]).toEqual({ name: "a", path: "/a", channel: undefined, label: "Alpha", group: "G" });
         expect("label" in rows[1]).toBe(false);
         expect("group" in rows[1]).toBe(false);
+    });
+});
+
+describe("projectLabelMap", () => {
+    it("maps each labelled project's key to its label, and leaves the rest out", () => {
+        const map = projectLabelMap({
+            My_Software_Engineer_Resume: { path: "/r", label: "resume" },
+            arcterm: { path: "/a" },
+        });
+        expect([...map]).toEqual([["My_Software_Engineer_Resume", "resume"]]);
+        expect(projectLabelMap(null).size).toBe(0);
+    });
+});
+
+describe("labelOf", () => {
+    const labels = new Map([["My_Software_Engineer_Resume", "resume"]]);
+    it("shows a labelled project by its label, any other by its key", () => {
+        expect(labelOf(labels, "My_Software_Engineer_Resume")).toBe("resume");
+        expect(labelOf(labels, "arcterm")).toBe("arcterm");
+    });
+    it("keeps an empty name empty, and works before the labels load", () => {
+        expect(labelOf(labels, "")).toBe("");
+        expect(labelOf(undefined, "arcterm")).toBe("arcterm");
     });
 });
 

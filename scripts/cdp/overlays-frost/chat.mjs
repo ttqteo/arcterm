@@ -2,7 +2,7 @@
 // the plan's Task 4). One step per changed site: it opens the panel, runs frostVerdict on it (the frost class's blur over the panel
 // colour, no backdrop root above it) and screenshots. The sites, by phase:
 //   chat      the footer's model menu, its Effort and More models submenus (each a sibling of the menu's panel, picked with a
-//             real click), the permission mode menu, the + menu, and the initiative card's chunk list
+//             real click), the + menu, and the initiative card's chunk list
 //   outline   the document Outline popover (the file tab of an agent's panel)
 //   route     the route picker (Settings > Runs & limits), reusing route-picker-flat's catalog mock
 //   harness   the harness picker (the Jarvis peek's consult destination)
@@ -16,7 +16,7 @@
 // kit plus scenario(name), the registered scenario of that name, whose arrange / teardown a phase runs for the fixtures
 // that live in scenarios.mjs (route-picker-flat, line-review, council-discussion).
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "../agent-page-fixtures.mjs";
@@ -29,7 +29,6 @@ const WAIT_MS = 15000;
 const SHORT_MS = 6000;
 const LS_KEYS_EXTRA = ["agent.chatmode", "chat.initiative.handled", "chat.initiative.cards", "chat.initiative.drafts", "chat.initiative.pending"];
 // the screens a Claude Code footer draws (the same fixtures agent-chat writes into the terminal)
-const SCREENS = JSON.parse(readFileSync(new URL("../../../frontend/app/view/agents/tuiscreen.fixtures.json", import.meta.url), "utf8"));
 
 const q = (s) => JSON.stringify(s);
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
@@ -241,27 +240,6 @@ export default function (kit) {
                 subUp && main.ok && sub.ok && nested === false && clicked && applied && closed,
                 { main: main.detail, sub: sub.detail, nested, clicked, applied, closed }
             );
-        });
-
-        await run("4. permission mode menu", async (name) => {
-            const wrote = await h.ev(`(() => {
-                const t = window.__arcTerms?.[${q(ctx.tab.blockId)}]?.terminal;
-                if (!t) return { ok: false, why: "no xterm in window.__arcTerms" };
-                const lines = ${JSON.stringify(SCREENS.mode3)}.slice(-t.rows);
-                const first = t.rows - lines.length;
-                let out = "\\x1b[2J\\x1b[H";
-                lines.forEach((l, i) => { out += "\\x1b[" + (first + i + 1) + ";1H\\x1b[2K" + l.slice(0, t.cols); });
-                t.write(out);
-                return { ok: true };
-            })()`);
-            const chipUp = await until(h, `!!${layerOf(A)}?.querySelector("button[data-chat-mode]")`, WAIT_MS);
-            await h.ev(`${layerOf(A)}?.querySelector("button[data-chat-mode]")?.click()`);
-            const up = await until(h, `!!document.querySelector(${q(menuOf("Permission mode"))})`);
-            const v = await probePanel(h, parentOf(menuOf("Permission mode")));
-            await shot(h, "4-mode-menu");
-            await press(h, KEYS.escape);
-            const closed = await until(h, `!document.querySelector(${q(menuOf("Permission mode"))})`);
-            rec(`${name}: the permission mode menu is a frosted panel, and Escape closes it`, wrote?.ok === true && chipUp && up && v.ok && closed, { wrote, v: v.detail, closed });
         });
 
         await run("5. plus menu", async (name) => {

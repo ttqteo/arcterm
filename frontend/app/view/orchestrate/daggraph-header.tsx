@@ -1,6 +1,4 @@
 import { globalStore } from "@/app/store/jotaiStore";
-import { RpcApi } from "@/app/store/wshclientapi";
-import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { RunSettingsPanel } from "@/app/view/jarvis/briefrunsheet";
 import { useAtomValue } from "jotai";
 import { useState } from "react";
@@ -9,6 +7,7 @@ import { RunMenu } from "../agents/runmenu";
 import { useRunUsage } from "../agents/runtokenstore";
 import { modelsText, summarizeUsage, usageText } from "../agents/runusage";
 import { chipGroups, pickNext, type ChipGroup } from "./dagcanvas";
+import { sendDagAction } from "./dagsend";
 import { dagActionError, selectedTaskIdAtom } from "./dagstore";
 import { dagCancellable, dagStatusPill, reviewersChip, workersChip, type DagStatusPill } from "./taskroute";
 
@@ -119,7 +118,7 @@ export function DagGraphHeader({ group, owner }: { group: TaskGroup; owner: Run 
                             data-dag-cancel
                             onClick={() => {
                                 setCancelError("");
-                                RpcApi.DagActionCommand(TabRpcClient, {
+                                sendDagAction({
                                     channelid: group.channelid,
                                     runid: group.runid,
                                     taskid: "",

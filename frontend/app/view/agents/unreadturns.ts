@@ -8,7 +8,7 @@
 // them, and the leftover goes with the last one found. Turns a background task woke the agent for, one after another,
 // are one turn here, as they are one in the count (unreadagents.ts nextUnread). No React, no DOM.
 
-import type { ChatItem } from "./chatmodel";
+import { wakesAgent, type ChatItem } from "./chatmodel";
 import type { PlaceAnchor } from "./transcriptplace";
 
 /** One turn of a conversation, by item key: the item that set the agent working, and the last item of its reply. */
@@ -36,7 +36,7 @@ function startsTurn(item: ChatItem): boolean {
         case "sent":
             return true;
         case "marker":
-            return item.item.kind === "notification";
+            return wakesAgent(item);
         default:
             return false;
     }
@@ -44,7 +44,7 @@ function startsTurn(item: ChatItem): boolean {
 
 // a finished background task's notification woke the agent (a Monitor event, a background shell or subagent ending)
 function wakes(item: ChatItem): boolean {
-    return item.kind === "marker" && item.item.kind === "notification";
+    return wakesAgent(item);
 }
 
 /** Pure: the turns of a conversation, oldest first. Each runs from an item that set the agent working up to the next

@@ -92,11 +92,19 @@ function parseNumstat(
 }
 
 export function parseGitChanges(statusZ: string, numstat: string): GitChanges {
+    return countChanges(parseStatusZ(statusZ), numstat);
+}
+
+// The line counts of a list read without them (a branch's, railbranchcounts.ts), or read again: the rows keep their order.
+export function countChanges(
+    listed: readonly { path: string; status: string; from?: string }[],
+    numstat: string
+): GitChanges {
     const stat = parseNumstat(numstat);
     const files: GitChange[] = [];
     let adds = 0;
     let dels = 0;
-    for (const { path, status, from } of parseStatusZ(statusZ)) {
+    for (const { path, status, from } of listed) {
         const n = stat.get(path);
         const change: GitChange = { path, status, adds: n?.adds ?? 0, dels: n?.dels ?? 0 };
         if (from) {

@@ -35,6 +35,7 @@ import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { ArrowRight, ChevronRight, CircleAlert, Ellipsis, Moon, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { sendDagAction } from "../orchestrate/dagsend";
 import { confirmCloseAgents, confirmCloseSession } from "./agentactions";
 import type { AgentsViewModel } from "./agents";
 import { sleepWithConfirm, wakeAgent, wakeErrorToast } from "./agentsleep";
@@ -70,6 +71,7 @@ import {
 import { consumersOpenAtom, consumersOpenerAtom, consumersReadingAtom, useConsumersPoll } from "./consumersstore";
 import { useFallingAsleep } from "./fallasleepstore";
 import { officeAnimation, officeAnimationAtom } from "./officestore";
+import { ProjectName } from "./projectnametext";
 import { TickBox } from "./tickbox";
 import { usePlanDonuts } from "./usagemeters";
 import { fmt, usd } from "./usagestats";
@@ -138,7 +140,7 @@ function rerunOnSonnet(row: ConsumerRow): void {
                         { ...base, action: "stop" },
                         { timeout: STOP_TIMEOUT_MS }
                     );
-                    await RpcApi.DagActionCommand(TabRpcClient, { ...base, action: "escalate", model: "sonnet" });
+                    await sendDagAction({ ...base, action: "escalate", model: "sonnet" });
                     pushToast({
                         title: `Worker ${dag.taskid} re-runs on Sonnet`,
                         message: "Its task starts over with a fresh worker.",
@@ -284,7 +286,9 @@ function Row({
             >
                 {inRun ? runRowName(row) : row.name}
                 {row.project && !underProject && !inRun ? (
-                    <span className="ml-1.5 text-[11px] text-ink-faint">{row.project}</span>
+                    <span className="ml-1.5 text-[11px] text-ink-faint">
+                        <ProjectName project={row.project} />
+                    </span>
                 ) : null}
             </button>
             <span
@@ -1182,7 +1186,7 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
                                                                 />
                                                             </span>
                                                             <span className="truncate text-[11.5px] font-medium text-secondary">
-                                                                {b.project}
+                                                                <ProjectName project={b.project} />
                                                             </span>
                                                         </div>
                                                     ) : null}

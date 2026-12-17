@@ -6,13 +6,40 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { modalsModel } from "@/app/store/modalmodel";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { atom, type PrimitiveAtom } from "jotai";
+import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { resolveTargetChannel } from "./channelderive";
 import { channelsAtom, primeChannels } from "./channelsstore";
 
 // The registered projects (name -> {path}), surfaced live from the full config.
 export const projectsAtom = atom((get) => get(atoms.fullConfigAtom)?.projects ?? {});
+
+// The switcher's display names (projects.json `label`), key -> label, for the projects that have one. The key stays the
+// project's identity; only what a row shows changes.
+export function projectLabelMap(
+    registry: Record<string, ProjectKeywords> | null | undefined
+): ReadonlyMap<string, string> {
+    const out = new Map<string, string>();
+    for (const [name, p] of Object.entries(registry ?? {})) {
+        if (p?.label) {
+            out.set(name, p.label);
+        }
+    }
+    return out;
+}
+
+// What the Agent sidebar shows a folder by (agentsidebarmodel projectLabel).
+export const projectLabelsAtom = atom((get) => projectLabelMap(get(projectsAtom)));
+
+// The name every view shows a project by: its label, else its key ("" stays ""). The key stays what a view acts on.
+export function labelOf(labels: ReadonlyMap<string, string> | undefined, name: string): string {
+    return (name && labels?.get(name)) || name;
+}
+
+// labelOf for a component: re-renders when the person renames the project.
+export function useProjectLabel(name: string): string {
+    return labelOf(useAtomValue(projectLabelsAtom), name);
+}
 
 // One row per registered project that has a path: the single project list every picker shows. The registry
 // is the source; a folder an agent happens to run in, or a leftover channel, is not a project until it is

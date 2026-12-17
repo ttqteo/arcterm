@@ -11,7 +11,7 @@ import { CopyButton } from "@/app/element/copybutton";
 import { cn } from "@/util/util";
 import { Braces, ChevronDown, ChevronRight, ClipboardPaste, Terminal } from "lucide-react";
 import { useState } from "react";
-import { foldCommandParts, splitTagged, tagHeading, type TagPart } from "./chattagblocks";
+import { bubbleParts, tagHeading, type TagPart } from "./chattagblocks";
 import { PromptText } from "./narrationtimeline";
 
 function TagIcon({ tag }: { tag: string }) {
@@ -75,9 +75,9 @@ export function ChatTagBlock({ tag, attrs, body, label }: Omit<TagPart, "kind">)
 }
 
 /** Your message as a bubble holds it: its text as PromptText (an `@path` drawn as a pill) and each tagged block in it as
- *  a folded card, full width of the bubble. */
+ *  a folded card, full width of the bubble; a message that is only a paste is drawn as text (bubbleParts). */
 export function TaggedPromptText({ text }: { text: string }) {
-    const parts = foldCommandParts(splitTagged(text));
+    const parts = bubbleParts(text);
     return (
         <>
             {parts.map((part, i) =>

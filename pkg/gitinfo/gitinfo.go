@@ -147,7 +147,17 @@ func noRepo(ctx context.Context) (*Changes, error) {
 }
 
 func GetChanges(ctx context.Context, cwd, ref string) (*Changes, error) {
-	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	return getChanges(ctx, cwd, ref, true, gitTimeout)
+}
+
+// GetChangesList is GetChanges against ref without the line counts, which BranchNumstat reads: Numstat stays empty.
+func GetChangesList(ctx context.Context, cwd, ref string) (*Changes, error) {
+	return getChanges(ctx, cwd, ref, false, max(gitTimeout, branchListTimeout))
+}
+
+// counts off skips the numstat of a ref read; a live read (ref "") always counts
+func getChanges(ctx context.Context, cwd, ref string, counts bool, timeout time.Duration) (*Changes, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	facts := readRepoFacts(ctx, cwd)
 	if !facts.isRepo {
@@ -204,13 +214,15 @@ func GetChanges(ctx context.Context, cwd, ref string) (*Changes, error) {
 	untrackedZ := untrackedEntriesZ(statusZ)
 	// as in live mode, a failed count is carried beside the list, so an agent's or a run's scope shows its counts as
 	// unavailable rather than as +0 −0 (the ref is a commit, so unlike live mode an unborn HEAD is no excuse)
-	refNumstatArgs := []string{"diff-index", "--numstat", "-M", "--relative", ref}
-	numstat, nerr := run(ctx, cwd, refNumstatArgs...)
-	refNumstatError := ""
-	if nerr != nil {
-		refNumstatError = describeGitError(refNumstatArgs, nerr)
+	numstat, refNumstatError := "", ""
+	if counts {
+		refNumstatArgs := []string{"diff-index", "--numstat", "-M", "--relative", ref}
+		out, nerr := run(ctx, cwd, refNumstatArgs...)
+		if nerr != nil {
+			refNumstatError = describeGitError(refNumstatArgs, nerr)
+		}
+		numstat = out + untrackedNumstat(ctx, cwd, untrackedZ)
 	}
-	numstat += untrackedNumstat(ctx, cwd, untrackedZ)
 	// the name-status error is not checked (a ref git cannot diff leaves the untracked rows), but one that ran out of
 	// time dropped every tracked change
 	if err := ctx.Err(); err != nil {
@@ -244,18 +256,34 @@ func GetRangeChanges(ctx context.Context, cwd, base, end string) (*Changes, erro
 func readRangeChanges(ctx context.Context, cwd, base, end string) (*Changes, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	inside, err := run(ctx, cwd, "rev-parse", "--is-inside-work-tree")
-	if err != nil || strings.TrimSpace(inside) != "true" {
+	rangeSpec := base + ".." + end
+	// the three reads need nothing of each other, and a click on a commit waits for all of them: one after another they
+	// cost their sum (1.1 s for a commit of a large repo on a hard disk), together the slowest one
+	var inside, nameStatus, numstat string
+	var insideErr, nameStatusErr, numstatErr error
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		inside, insideErr = run(ctx, cwd, "rev-parse", "--is-inside-work-tree")
+	}()
+	go func() {
+		defer wg.Done()
+		nameStatus, nameStatusErr = run(ctx, cwd, "diff", "--name-status", "-z", "--relative", rangeSpec)
+	}()
+	go func() {
+		defer wg.Done()
+		numstat, numstatErr = run(ctx, cwd, "diff", "--numstat", "--relative", rangeSpec)
+	}()
+	wg.Wait()
+	if insideErr != nil || strings.TrimSpace(inside) != "true" {
 		return noRepo(ctx)
 	}
-	rangeSpec := base + ".." + end
-	nameStatus, err := run(ctx, cwd, "diff", "--name-status", "-z", "--relative", rangeSpec)
-	if err != nil {
-		return nil, err
+	if nameStatusErr != nil {
+		return nil, nameStatusErr
 	}
-	numstat, err := run(ctx, cwd, "diff", "--numstat", "--relative", rangeSpec)
-	if err != nil {
-		return nil, err
+	if numstatErr != nil {
+		return nil, numstatErr
 	}
 	return &Changes{StatusZ: nameStatusToStatusZ(nameStatus), Numstat: numstat, IsRepo: true}, nil
 }
@@ -1137,6 +1165,7 @@ type HistoryCommit struct {
 	// commit replayed onto a branch would read "20m" by Ts. Git GUIs show this one.
 	AuthorTs int64    `json:"authorts,omitempty"`
 	Subject  string   `json:"subject"`
+	Body     string   `json:"body,omitempty"` // the message under the subject; read only when HistoryOpts.Body asks
 	Refs     []string `json:"refs,omitempty"`
 }
 
@@ -1148,6 +1177,7 @@ type HistoryOpts struct {
 	Author string
 	Grep   string
 	Path   string
+	Body   bool // read each commit's message body too; off for long walks, which show subjects only
 }
 
 // History is a page of commits plus the current HEAD, which the surface needs to anchor a synthetic
@@ -1185,9 +1215,13 @@ func HistoryLog(ctx context.Context, cwd string, opts HistoryOpts) (*History, er
 	// "origin/main" identically, so nothing downstream can tell a slashed local branch from a remote.
 	// Full form carries the refs/heads/ | refs/remotes/ | refs/tags/ namespace, which classifyRef
 	// (frontend historyrows.ts) keys off. Labels are stripped back to the short name there.
+	body := ""
+	if opts.Body {
+		body = "%x1f%b"
+	}
 	args := []string{"log", "--date-order", "--no-color", "--decorate=full",
 		// git's %x escapes rather than the raw bytes, so a failure's command reads cleanly in the panel
-		"--pretty=format:%H%x1f%P%x1f%an%x1f%ae%x1f%ct%x1f%D%x1f%s%x1f%at%x1e",
+		"--pretty=format:%H%x1f%P%x1f%an%x1f%ae%x1f%ct%x1f%D%x1f%s" + body + "%x1f%at%x1e",
 		"--max-count=" + strconv.Itoa(limit)}
 	if opts.Skip > 0 {
 		args = append(args, "--skip="+strconv.Itoa(opts.Skip))
@@ -1221,10 +1255,11 @@ func HistoryLog(ctx context.Context, cwd string, opts HistoryOpts) (*History, er
 		return &History{IsRepo: true, Failure: failureOf(args, err)}, nil
 	}
 	head, _ := run(ctx, cwd, "rev-parse", "HEAD")
-	return &History{Commits: parseHistory(out), Head: strings.TrimSpace(head), IsRepo: true}, nil
+	return &History{Commits: parseHistory(out, opts.Body), Head: strings.TrimSpace(head), IsRepo: true}, nil
 }
 
-func parseHistory(out string) []HistoryCommit {
+// withBody: the records carry %b between the subject and the author time
+func parseHistory(out string, withBody bool) []HistoryCommit {
 	var commits []HistoryCommit
 	for _, rec := range strings.Split(out, recordSep) {
 		rec = strings.TrimLeft(rec, "\r\n")
@@ -1243,6 +1278,10 @@ func parseHistory(out string) []HistoryCommit {
 				authorSecs = a
 			}
 		}
+		body := ""
+		if withBody && len(f) >= 9 {
+			body = strings.TrimSpace(strings.Join(f[7:len(f)-1], fieldSep))
+		}
 		commits = append(commits, HistoryCommit{
 			Hash:     f[0],
 			Parents:  strings.Fields(f[1]),
@@ -1252,6 +1291,7 @@ func parseHistory(out string) []HistoryCommit {
 			AuthorTs: authorSecs * 1000,
 			Refs:     parseDecoration(f[5]),
 			Subject:  f[6],
+			Body:     body,
 		})
 	}
 	return commits
@@ -1530,18 +1570,6 @@ func LastChange(ctx context.Context, cwd, path string) (hash, subject string, er
 	}
 	hash, subject, _ = strings.Cut(strings.TrimRight(out, "\r\n"), "\n")
 	return strings.TrimSpace(hash), strings.TrimSpace(subject), nil
-}
-
-// FileChanged reports whether path (relative to cwd) differs from HEAD: edited, staged, deleted or untracked. git
-// answers it rather than a byte compare, so a checkout that converts line endings does not read every file as changed.
-func FileChanged(ctx context.Context, cwd, path string) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
-	defer cancel()
-	out, err := run(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--", path)
-	if err != nil {
-		return false, err
-	}
-	return out != "", nil
 }
 
 // FileInWorktree is FileAtRef for the file on disk under cwd: the "after" side of a live diff, which a
@@ -2120,8 +2148,8 @@ func CommitMessage(ctx context.Context, cwd, ref string) (string, error) {
 // partial index reads as a complete one.
 const maxListFiles = 20000
 
-// maxIgnored caps the ignored entries the same way. They stay few in practice: a directory that is
-// ignored as a whole is one entry, however much it holds.
+// maxIgnored caps the ignored entries the same way. They are usually few, since a directory ignored as a
+// whole is one entry, but a results folder can hold thousands of ignored directories (capIgnored).
 const maxIgnored = 5000
 
 // FileList is every path git knows about in cwd: tracked files plus untracked files that
@@ -2207,13 +2235,26 @@ func ListFiles(ctx context.Context, cwd string) (*FileList, error) {
 	// listing.
 	ignored := []string{}
 	if ignoredErr == nil {
-		ignored = splitNul(ignoredOut)
-		sort.Strings(ignored)
-		if len(ignored) > maxIgnored {
-			ignored = ignored[:maxIgnored]
-		}
+		ignored = capIgnored(splitNul(ignoredOut), maxIgnored)
 	}
 	return &FileList{Paths: paths, Ignored: ignored, IsRepo: true, Truncated: truncated}, nil
+}
+
+// capIgnored sorts the ignored entries and keeps at most max, the shallowest first, for the reason capListing does: one
+// folder of thousands of ignored directories must not push a top-level one out of the tree.
+func capIgnored(entries []string, max int) []string {
+	if len(entries) > max {
+		depth := func(p string) int { return strings.Count(strings.TrimSuffix(p, "/"), "/") }
+		sort.Slice(entries, func(i, j int) bool {
+			if a, b := depth(entries[i]), depth(entries[j]); a != b {
+				return a < b
+			}
+			return entries[i] < entries[j]
+		})
+		entries = entries[:max]
+	}
+	sort.Strings(entries)
+	return entries
 }
 
 // capListing turns `ls-files -t` entries ("H path", "? path") into sorted paths, at most max. Past the cap it keeps the

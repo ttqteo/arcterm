@@ -10,6 +10,7 @@
 import { PopoverReveal } from "@/app/element/popoverreveal";
 import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { InlineMarkdown } from "@/app/view/agents/inlinemarkdown";
+import { ProjectName } from "@/app/view/agents/projectnametext";
 import { cn } from "@/util/util";
 import { autoUpdate, offset, shift, useFloating, type Placement } from "@floating-ui/react";
 import { X } from "lucide-react";
@@ -60,7 +61,9 @@ export function EventLabel({ event, className }: { event: PetEvent; className?: 
             {tone.dot != null ? <span className={cn("h-1.5 w-1.5 flex-none rounded-full", tone.dot)} /> : null}
             {eventLabel(event)}
             {event.project ? (
-                <span className="font-normal normal-case tracking-normal text-muted">· {event.project}</span>
+                <span className="font-normal normal-case tracking-normal text-muted">
+                    · <ProjectName project={event.project} />
+                </span>
             ) : null}
         </span>
     );
@@ -188,7 +191,7 @@ export function PetBubble({
                                             data-pet-bubble-agent-project
                                             className="flex-none text-[10px] text-muted"
                                         >
-                                            {agent.project}
+                                            <ProjectName project={agent.project} />
                                         </span>
                                     ) : null}
                                 </span>

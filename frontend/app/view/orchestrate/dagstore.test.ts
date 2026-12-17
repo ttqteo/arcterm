@@ -172,6 +172,9 @@ describe("node actions", () => {
         expect(dagActionRoute("retry")).toBe("action");
     });
     it("words a refused action with its task and the server's reason", () => {
+        expect(dagActionError("retry", "t-3", new Error("EC-TIME: timeout waiting for response"))).toBe(
+            "retry t-3 failed: no answer from the engine yet, and it may still go through"
+        );
         expect(dagActionError("retry", "t-3", new Error("task t-3 is running"))).toBe("retry t-3 failed: task t-3 is running");
     });
 });

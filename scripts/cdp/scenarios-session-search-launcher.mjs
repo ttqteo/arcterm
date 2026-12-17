@@ -329,16 +329,16 @@ export default function (kits) {
                 await polishNap(300);
                 const total = (await project())?.rows.length ?? 0;
 
-                // 1. the project chips have no header and no box: / opens the search, or the "+N more" chip past nine
+                // 1. the project list's header holds the magnifier and no box: the magnifier, / or the "N more" row opens the search
                 let p = await project();
                 await h.shot("cdp-shots/session-search-launcher-1-project-header.png");
                 rec(
-                    "1. the project chips show no search box until asked",
-                    p != null && !p.box && !p.magnifier && total >= 2,
+                    "1. the project list shows its magnifier and no search box until asked",
+                    p != null && !p.box && p.magnifier && /^Project/.test(p.header ?? "") && total >= 2,
                     JSON.stringify({ ...p, total })
                 );
 
-                // 2. / in the chips opens a focused box over them; typing narrows the projects, the count reads "N of M"
+                // 2. / in the project list opens a focused box over its header; typing narrows the projects, the count reads "N of M"
                 await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-column="project"]')?.focus()`);
                 await press(h, "/", polishNap, { type: true });
                 await waitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-search="project"] input')`, 3000);

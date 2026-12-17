@@ -22,7 +22,7 @@ import { HarnessPicker } from "@/app/view/agents/harnesspicker";
 import { harnessPreferenceAtom, harnessesAtom } from "@/app/view/agents/harnessstore";
 import { NO_FOLDER_LABEL } from "@/app/view/agents/launcher";
 import { MarkdownMessage } from "@/app/view/agents/markdownmessage";
-import { channelProjectLabel } from "@/app/view/agents/projectlabel";
+import { channelProjectShown } from "@/app/view/agents/projectlabel";
 import { projectsAtom } from "@/app/view/agents/projectsstore";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
@@ -221,7 +221,7 @@ export function PetErrand({
                                 title={
                                     dest.kind === "no-folder"
                                         ? "Jarvis picks the project"
-                                        : `Reply lands in ${channelProjectLabel(dest.channel, projects)}`
+                                        : `Reply lands in ${channelProjectShown(dest.channel, projects)}`
                                 }
                                 value={dest.kind === "no-folder" ? NO_FOLDER_DEST : dest.channel.oid}
                                 onChange={(event) => onPick(event.target.value)}
@@ -237,7 +237,7 @@ export function PetErrand({
                                 </option>
                                 {options.map((channel) => (
                                     <option key={channel.oid} value={channel.oid}>
-                                        {channelProjectLabel(channel, projects)}
+                                        {channelProjectShown(channel, projects)}
                                     </option>
                                 ))}
                             </select>

@@ -54,7 +54,7 @@ notes it holds (`CommentCountBadge`, `changedfilelist.tsx`).
 The rail draws only the patch's hunks, so a note on a line they do not show (made on the Diff surface on a far line,
 moved by `relocate`, or marked `lost` after the agent edited the file) shows in a short list under its file header:
 "2 notes outside the shown lines", each with its saved quote and text, which can be read, edited or deleted there. The
-rail reads no full file text for them; `loadChangesPatch` stays its only read (builder question 2).
+rail reads no full file text for them; `loadChangesPatch` stays its only read (builder question 2). *(Since 2026-12-17 a click on a fold reads the file: 2026-12-17-changes-tab-context-design.md.)*
 
 ### Reviewed marks
 

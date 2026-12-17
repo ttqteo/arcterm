@@ -70,6 +70,24 @@ export const peerListAtom = atomFamily((_machine: string) => atom<PeerListState>
 /** The machines whose block is open. Not kept across launches: a block starts folded, so nothing is read unasked. */
 export const peerOpenAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
 
+/** The machines whose block the person switched off in the Sidebar panel (railmodebutton.tsx). Kept across launches; read
+ *  at once on load, so a block that is off never flashes in the list first. */
+export const peerHiddenAtom = atomWithStorage<string[]>("agent.peer.hidden", [], undefined, {
+    getOnInit: true,
+}) as PrimitiveAtom<string[]>;
+
+/** Takes a machine's block out of the Agent list or puts it back. Taking it out folds it, so it comes back as a block
+ *  starts: folded, and read when opened, rather than open on agents read long ago. */
+export function setPeerHidden(machine: string, hidden: boolean): void {
+    const rest = globalStore.get(peerHiddenAtom).filter((m) => m !== machine);
+    globalStore.set(peerHiddenAtom, hidden ? [...rest, machine] : rest);
+    if (hidden) {
+        const open = new Set(globalStore.get(peerOpenAtom));
+        open.delete(machine);
+        globalStore.set(peerOpenAtom, open);
+    }
+}
+
 /** The project each machine's block is narrowed to, by machine ("" or absent: every project). Kept across launches:
  *  it is where the person works on that machine. */
 export const peerProjectAtom = atomWithStorage<Record<string, string>>("agent.peer.project", {});

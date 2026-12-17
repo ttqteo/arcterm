@@ -757,6 +757,16 @@ describe("runInfoOf", () => {
         });
     });
 
+    it("reads the initiative whose conductor started the run off the lead's run, and none for any other run", () => {
+        const started = { oid: "r-3", conductoreffort: "eff-1" } as unknown as Run;
+        expect(runInfoOf("r-3", started, undefined, undefined).conductorEffort).toBe("eff-1");
+        const person = { oid: "r-4" } as unknown as Run;
+        expect(runInfoOf("r-4", person, undefined, undefined).conductorEffort).toBeUndefined();
+        const blank = { oid: "r-5", conductoreffort: "" } as unknown as Run;
+        expect(runInfoOf("r-5", blank, undefined, undefined).conductorEffort).toBeUndefined();
+        expect(runInfoOf("r-6", undefined, undefined, undefined).conductorEffort).toBeUndefined();
+    });
+
     it("names the tabs the run's phases hold as its lead now, and no one for a run not loaded", () => {
         // a relaunch drops the old lead's tab from the phases and adds the new one's
         const run = {

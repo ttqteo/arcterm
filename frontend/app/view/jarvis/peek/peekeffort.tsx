@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { AgentsViewModel } from "@/app/view/agents/agents";
+import { ProjectName } from "@/app/view/agents/projectnametext";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { Check } from "lucide-react";
@@ -62,7 +63,11 @@ export function PeekEffortBody({ target }: { model: AgentsViewModel; target: Pee
                     <div className="flex items-baseline gap-2">
                         <span className="text-[12.5px] font-semibold text-secondary">{m.progress}</span>
                         <span className="flex-1" />
-                        {m.project ? <span className="text-[10.5px] text-muted">{m.project}</span> : null}
+                        {m.project ? (
+                            <span className="text-[10.5px] text-muted">
+                                <ProjectName project={m.project} />
+                            </span>
+                        ) : null}
                     </div>
                     {m.segments.length > 0 ? (
                         <div

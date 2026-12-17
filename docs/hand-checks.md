@@ -24,6 +24,86 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-17
+- [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
+  The guides' text describes the project list and the task card, but `docs/guide/images/agent-launcher.png`,
+  `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old
+  three-column dialog. Retake them on the dev app (New agent on Claude Code with a task; New run on Orchestrate, from a goal
+  and from a plan file), and reword the alt text of the last three, which still describes the old pictures.
+- [ ] (arcterm) **The Boards header stays in view under a long Decided list** (`railbrainstormpane.tsx` `Fold`; the
+  `brainstorm-mode` scenario opens the folds but has no list long enough to scroll). In an agent's Brainstorm tab with three
+  or more answered questions, open "Decided so far" and scroll it: its header holds the top of the list and "Boards" holds
+  the bottom. Open Boards too and scroll down: the Boards header holds the top. Nothing shows through either header.
+  Drop this line if the decided-in-rail redesign lands first.
+- [ ] (arcterm) **A long message between two Claude sessions scrolls in its own box** (`narrationtimeline.tsx`
+  `PeerMessageRow`; the `chat-peer-messages` scenario has only short texts). In an agent's Chat, ask it to send a chat in
+  Claude Desktop a message of 15 lines or more, and have Desktop answer: the "To" and "From" rows each show the text in
+  a box about four lines high that scrolls to the last line, and Chat itself keeps its place. (ad46fd9e0)
+- [ ] (arcterm) **The window drags by the agent header and by the empty bar** (`app-bar.tsx` `data-tauri-drag-region="deep"`
+  over `data-bar-header-slot`; no scenario can press and drag a native window). On Windows with an agent open on the
+  Agent surface: press on its name, then on the empty stretch of the bar between the header's right side and New, and
+  drag: the window moves each time. A press on ⋯, on an option of the view switch, on Ship or on any other button acts
+  and starts no drag; a double-click on the empty bar maximizes the window. With a split open (no header in the bar) the
+  empty bar drags too.
+- [ ] (arcterm) **The Mac bar keeps the window lights' room and its left part's width** (`app-bar.tsx`, `barheader.ts`
+  `barSidebarPx`; no Mac build compiled this). On a Mac: the lights sit clear of the logo and the project box; with the
+  sidebar open the bar's left part is as wide as the nav rail plus the Agent list and its right border lines up with the
+  sidebar's; a long project name ends in an ellipsis and the two buttons after it stay whole; the header starts 20px
+  after that border; in macOS fullscreen (lights hidden) the logo moves back to 16px from the edge.
+- [ ] (arcterm) **Scenarios whose reads of the agent header changed and that the Final does not run** (the Final runs
+  `agent-header-redesign`, `app-bar-narrow`, `initiative-link`, `pair-header`, `rail-tabs-split` and `agent-chat`; these were
+  edited against the new DOM in an Arc run that ran no CDP). Run `task verify:ui -- canvas-swap proto-chips proto-pane
+  doc-review-mode rail-initiative-tab chunk-priority-rail agent-start-failed boards-split chat-judge-reply code-peek
+  remote-hand worker-capacity consumers-popover jobqueue-chip overlays-frost-jarvis` and expect every step green.
+  `proto-chips` and `proto-pane` are unedited: they reach the view switch through `clickCanvasSwap`, which now finds the
+  option by `data-view-option`, as does `canvas-swap`. `worker-capacity`, `consumers-popover` and `jobqueue-chip` now set
+  a window below 1536 CSS px first, where the bar still holds the 5h figure and the warning chip; the footer's own
+  figures are read by `app-bar-narrow`.
+- [ ] (arcterm) **An initiative's count leaves deferred chunks out of done** (`initiativepopovermodel.ts`
+  `popoverProgress`; unit tests only). Focus an agent on "Calmer work lines in Chat: bugs left after run 0b3a8217" and
+  open the rail's Initiative tab: the count reads `10/17 · 6 deferred` (not 16/17), and the header's ◇ chip reads
+  `10/17`.
+- [ ] (arcterm) **A file window follows arcterm's zoom** (`chrome.ts` `followZoom`; a unit test, and the `file-window`
+  scenario checks only the zoom at open). Open a markdown file in a new window, then press Ctrl+= twice in the main
+  window: the file window grows to match (at once, or when you click it). On a Mac, the same with ⌘=. Its Preview shows
+  the outline dashes on the right edge and keeps the text to a centred column when maximized.
+- [ ] (arcterm) **A project's display name everywhere** (`projectsstore.ts` `useProjectLabel`, `projectnametext.tsx`,
+  `projectlabel.ts` `channelProjectShown`; unit tests, and the `project-groups` scenario for the New agent dialog only).
+  With `My_Software_Engineer_Resume` labelled `resume`, focus an agent there: the header's folder line and the rail's
+  facts and Changes line read `resume`. Then look at the same project in Jarvis (a run's sheet and peek, an initiative
+  peek, session ideas), Setup › Memory and Context, Settings › Agents (its Claude account), Code's project picker, a
+  Library board row and the Tools form's folder list: each reads `resume`, never the folder key.
+- [ ] (arcterm) **A very large branch lists first, then counts** (`railbranchcounts.ts`, `pkg/gitinfo/branchcounts.go`; unit
+  tests and the `rail-changes-commits` scenario on a two-file branch, the reads alone timed on the large one). In a SIEM
+  worktree open Changes, choose Branch vs origin/BD-v2.5.19: 15,435 files show with "counting lines…", and within a
+  minute the bar shows about +1.48M −1.37M. Come back to the window: the counts stay, with no new wait. Then on Session
+  rest the pointer on a commit for a moment and click: its files are there at once, the whole message above them.
+- [ ] (arcterm) **Chat shows no permission mode** (`chatfooter.tsx`, `tuiscreen.ts`; unit tests only, the `agent-chat` and
+  `chat-redesign` scenarios were updated but not run). Open a Claude agent in Auto, then press Shift+Tab in its terminal
+  through Manual, Accept edits and Plan: the line under the message box shows ENG, the model with its effort and the
+  context ring, with no mode and no gap. Run `/effort high` in the terminal: the effort beside the model still follows.
+- [ ] (arcterm) **A renamed project's folder shows its new name** (`projectsstore.ts` `projectLabelsAtom`,
+  `agentsidebarmodel.ts` `projectLabel`, `agenttree.tsx` FolderRow; unit tests only, the `project-groups` scenario's
+  projects have no agent, so no folder). Give a project with a sleeping agent a display name in the project switcher
+  (My_Software_Engineer_Resume → resume): its folder in the By project sidebar reads "resume" at once, without a reload;
+  in No grouping its rows read "resume" beside them; the folded sidebar's peek card names the group "resume". Clear
+  the name and the key comes back.
+- [ ] (arcterm) **The Sidebar panel's Auto sort row folds in and out** (`railmodebutton.tsx`, `springFoldHeight`; the CDP
+  scenario `rail-mode` checks the end states only). Open the app bar's sliders icon: pick None, then Work, quickly twice.
+  The Auto sort row should fold away and back on the spring with the panel's height following, never jumping and never
+  left half-open.
+- [ ] (arcterm) **Ctrl+Shift+T opens the closed agent's tab at once** (`cockpit-actions.ts` `reopenSession`; unit tests only).
+  Close an idle Claude agent, then press Ctrl+Shift+T right away: its tab should open asleep with its Chat whole, with no
+  half-second wait, and read as asleep since the close. Try it once more within a second of the close, while the old tab
+  is still closing.
+- [ ] (arcterm) **A conductor's count line opens and folds on the tree's reveal** (`agenttree.tsx` `ParentRow`, the
+  `AnimatePresence` over `ConductorCount`, `composerReveal`; the CDP scenario `conductor-tree` steps 1 and 8 check the
+  end states, written in an Arc run that ran no CDP, so the motion was never watched). In the Agent tree with a
+  conductor on the roster, reload the app: when its summary loads, the count line (`2/6 chunks`) opens under the runs
+  chip with the rows below sliding down with it, not from under it. Give that conductor's tab a kickoff brainstorm and
+  press Hand off: the brainstorm's line leaves the second line and the count line opens under it the same way. A
+  kickoff opening on a conductor folds the count line shut. Under reduced motion each of these happens at once.
+
 ## 2026-12-16
 - [ ] (arcterm) **Sprout steps on his own again** (`onscreen.ts` `followOnScreen`, `petview.tsx`; unit tests only, the CDP run
   has no app for it). Settings → Jarvis → Form → Character, with an agent's terminal on Agent: Sprout walks along the
@@ -53,11 +133,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   appears. Scroll down while it opens: the rows still opening finish, and what was waiting is drawn below the view with
   no flash.
 - [ ] (arcterm) **Show earlier leaves the end of a long Chat still** (`chatarrival.ts` `drawnStill`,
-  `chatconversation.tsx`; positions checked in CDP by chat-switch-back, motion not traced; 5e5f24d7b, d4302db4c). In a
-  long Chat read to the end, scroll to the top and press Show earlier a few times, then scroll back down: the rows at
-  the end did not open again on the spring. A turn that ends afterwards still opens on the spring. Open a "Worked"
-  stretch in the top turn and press Show earlier: the stretch stays open on its turn, and the turn stays where it was
-  (the last may move by the stretch's height: the spec's out-of-scope note).
+  `chatconversation.tsx`, `chathold.ts`; positions checked in CDP by chat-switch-back, motion not traced; 5e5f24d7b,
+  d4302db4c). In a long Chat read to the end, scroll to the top and press Show earlier a few times, then scroll back
+  down: the rows at the end did not open again on the spring. A turn that ends afterwards still opens on the spring.
+  Open a "Worked" stretch in the top turn and press Show earlier: the stretch stays open on its turn, and the turn stays
+  where it was. Watch the stretch on the press: it does not fold or open again, even while it is still springing open.
+  Scroll a little while the earlier lines are read: the view is not pulled back to where it stood at the press.
 - [ ] (arcterm) **Selecting text in Chat copies it** (`chatquotemenu.tsx` copy on select; commit "feat(chat): selecting text copies it"; the
   `chat-quote` scenario's step 3d stubs the clipboard). In an agent's Chat, drag over a passage, then paste it in
   another app: it is the passage, and the selection bar's Copy shows its check for a moment. A right-click on the
@@ -90,7 +171,7 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 - [ ] (arcterm) **A finished Chat turn folds and opens on the spring** (`chatconversation.tsx` with `chatfold.ts`,
   `workedline.tsx`; the `chat-calm-work` scenario reads the end states and that no node is redrawn, but nobody watched
   the motion). Watch an agent's Chat while its turn ends: the step lines and short updates close up into one "Worked
-  for …" line with no jump of the answer under it, and the file line arrives softly under the answer. Click the line:
+  for …" line with no jump of the answer under it, and the file card arrives softly under the answer. Click the line:
   the updates and step lines open in order, a little muted, with no flicker, and a second click closes them again;
   the same on a turn cut by a question card (a line before the card, a line after it). Press the line again mid-motion:
   it settles on the state you pressed, with no jump.
@@ -232,7 +313,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   not run in the app). Point at an agent row's name: the status mark stays and no checkbox shows. Point at the row's
   left end: the checkbox shows on a tinted square, and a click there picks the row. In select mode every row shows it.
 - [ ] (arcterm) **The Agent list button's panel icon sits centered** (`railmodebutton.tsx`; not run in the app). On
-  Agent, Tab to the panel icon right of the project filter: the focus ring and hover sit evenly around the icon.
+  Agent, Tab to the panel icon and then the sliders right of the project filter: the focus ring and hover sit evenly
+  around each icon.
 - [ ] (arcterm) **Chat keeps the Confirm the design card with the rail on Brainstorm** (`railPointerLine` in
   `chatbrainstorm.ts`; unit tests only, scenarios `chat-brainstorm-review` 1c and `brainstorm-rail-chat` 4 were updated
   but not run). Finish a brainstorm's design with the rail on its Brainstorm tab: Chat should show the Confirm card, not
@@ -271,3 +353,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   Copy; each does what it says. Right-click off the selection: no menu. Click the Preview, press Ctrl+A: only the
   document is selected, not the tray or the rail; with a comment card in it, Ctrl+C pastes the document without the
   card's note.
+- [ ] (arcterm) **The card of a turn's files in Chat** (`chatturnfiles.tsx`, `turnfilecard.ts`; the `chat-calm-work` and
+  `agent-chat` scenarios read its rows and a row's click, not these two). On a finished turn that changed six files or
+  more, press "N more files": the rest open on the spring inside the card with no jump of the rows above, and Show fewer
+  closes them. Press Open Diff: the Diff opens on that agent's working tree.
+- [ ] (arcterm) **Opened lines in the Changes tab while the agent works** (`railfolds.ts`, `openChangesFold`; unit tests
+  only for this case). Open "N unmodified lines" in a file, then let the agent edit that file: after its turn the lines are
+  folded again and the diff is the new one. Edit a file on disk and click a bar before the tab reads again: the bar says
+  the file no longer matches, the diff is read again, and a second click opens the lines.

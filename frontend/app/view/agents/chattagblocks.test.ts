@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+    bubbleParts,
     foldCommandParts,
     lineCount,
+    lonePaste,
     splitTagged,
     tagHeading,
     tagLabel,
@@ -175,6 +177,32 @@ describe("unwrapWholePaste", () => {
         expect(unwrapWholePaste('read this\n\n<\\pasted_content from="chat">\nlog\n<\\/pasted_content>')).toBe(
             'read this\n\n<pasted_content from="chat">\nlog\n</pasted_content>'
         );
+    });
+});
+
+describe("bubbleParts", () => {
+    const paste = (body: string) => `<pasted_content from="chat">\n${body}\n</pasted_content>`;
+
+    it("draws a message that is only a paste as its text", () => {
+        expect(bubbleParts(paste("I made the file.\n\nIt holds:\n- 5 blockers"))).toEqual([
+            { kind: "text", text: "I made the file.\n\nIt holds:\n- 5 blockers" },
+        ]);
+    });
+
+    it("fences a paste that reads as code", () => {
+        const code = "const a = 1;\nconst b = 2;\nreturn a + b;";
+        expect(bubbleParts(paste(code))).toEqual([{ kind: "text", text: "```\n" + code + "\n```" }]);
+    });
+
+    it("keeps a paste beside typed words, two pastes, and any other lone block as cards", () => {
+        expect(bubbleParts(`look\n\n${paste("log")}`).map((p) => p.kind)).toEqual(["text", "tag"]);
+        expect(bubbleParts(`${paste("one")}\n\n${paste("two")}`).map((p) => p.kind)).toEqual(["tag", "tag"]);
+        expect(bubbleParts("<system-reminder>\nbe brief\n</system-reminder>").map((p) => p.kind)).toEqual(["tag"]);
+    });
+
+    it("has no lone paste in plain text or an empty block", () => {
+        expect(lonePaste("fix the bug")).toBeNull();
+        expect(lonePaste(paste(""))).toBeNull();
     });
 });
 

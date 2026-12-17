@@ -22,6 +22,7 @@ import { youBubbleBox } from "./chatconversation";
 import { PromptImages } from "./narrationtimeline";
 import { heldLine, machineNow, parkedMeta, parkedTitle, suggestInitiative } from "./parkedmodel";
 import { parkedLaunchesAtom, parkedToInitiative, removeParkedWithUndo, startHeld, useMachine } from "./parkedstore";
+import { ProjectName } from "./projectnametext";
 import { runtimeMeta } from "./runtimemeta";
 import { formatGB } from "./workercapacity";
 
@@ -111,7 +112,7 @@ function HeldBody({ model, p }: { model: AgentsViewModel; p: ParkedLaunch }) {
                 <span className="min-w-0 truncate text-[14px] font-semibold text-primary">{title}</span>
                 <span className="flex-none text-[12px] text-secondary">{parkedMeta(p).split(" · ")[0]}</span>
                 <span className="flex-none text-[12px] text-muted">
-                    {runtimeMeta(p.runtime).label} · {p.project}
+                    {runtimeMeta(p.runtime).label} · <ProjectName project={p.project} />
                 </span>
             </div>
 

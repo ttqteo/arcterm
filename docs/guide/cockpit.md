@@ -5,7 +5,7 @@
 Trang này gồm hai phần:
 
 1. **Màn Cockpit** — dải tab trạng thái, dải **Needs you**, lưới thẻ, rail **Events** và các phím triage.
-2. **Khung ứng dụng** — những thứ luôn có mặt ở mọi surface: app bar (chọn project, **+ New**, quota 5 giờ của từng provider, chip cảnh báo khi có gì đó không ổn), nav rail bên trái, thông báo, con vật Jarvis và command palette (nơi có **Servers**, báo lỗi, phím tắt và số phiên bản). Cửa sổ rộng từ 1536 px có thêm footer và đủ số liệu trên app bar; hẹp hơn thì gọn lại ([Cửa sổ rộng và hẹp](#cửa-sổ-rộng-và-hẹp)).
+2. **Khung ứng dụng** — những thứ luôn có mặt ở mọi surface: app bar (chọn project, **+ New**, quota 5 giờ của từng provider, chip cảnh báo khi có gì đó không ổn), nav rail bên trái, thông báo, con vật Jarvis và command palette (nơi có **Servers**, báo lỗi, phím tắt và số phiên bản). Cửa sổ rộng từ 1536 px có thêm footer, nơi có RAM trống, CPU và quota; hẹp hơn thì gọn lại ([Cửa sổ rộng và hẹp](#cửa-sổ-rộng-và-hẹp)).
 
 Các trang liên quan: [Agent](agent.md) (terminal thật của từng agent), [Jarvis](jarvis.md) (brief, run, initiative), [Orchestrator](orchestrator.md) (thẻ của một run), [Usage](usage.md) (thống kê token), [Settings](settings.md), và danh sách đầy đủ ở [Phím tắt](../keyboard-shortcuts.md).
 
@@ -22,7 +22,7 @@ Các trang liên quan: [Agent](agent.md) (terminal thật của từng agent), [
 └──────┴──────────────────────────────────────────────────────┴─────────────┘
 ```
 
-Giữa app bar để trống (kéo để di chuyển cửa sổ; `Ctrl+P` mở palette) và đáy cửa sổ là footer khi cửa sổ rộng, hoặc mép của surface khi hẹp. Hình trên là cửa sổ hẹp.
+Giữa app bar để trống trên Cockpit (kéo để di chuyển cửa sổ; `Ctrl+P` mở palette; trên surface Agent chỗ đó là header của agent đang chọn) và đáy cửa sổ là footer khi cửa sổ rộng, hoặc mép của surface khi hẹp. Hình trên là cửa sổ hẹp.
 
 ![Toàn cảnh Cockpit với app bar, nav rail, bốn tab trạng thái, vài thẻ agent (một thẻ đang hỏi) và rail Events bên phải; ảnh chụp trước khi dải gợi ý phím ở đáy bị bỏ, nay đáy cửa sổ không còn dải nào](images/cockpit-overview.png)
 
@@ -273,15 +273,15 @@ Thanh trên cùng cao 38 px, luôn hiện ở mọi surface. Kéo vào chỗ tr�
 |---|---|
 | Logo **arcterm** (kèm `(dev)` ở bản dev) | — |
 | `/ <project> ▾` | **Bộ chọn project**. Xem bên dưới |
-| Khoảng trống ở giữa | Chỗ kéo để di chuyển cửa sổ. Không có ô tìm kiếm: `Ctrl+P` mở command palette, và một mục tiêu cũng gõ thẳng trong palette |
+| Khoảng trống ở giữa | Chỗ kéo để di chuyển cửa sổ. Không có ô tìm kiếm: `Ctrl+P` mở command palette, và một mục tiêu cũng gõ thẳng trong palette. Trên surface **Agent**, khi có một agent đang xem, chỗ này là [header của agent](agent.md#terminal-ở-giữa): một hàng trong app bar, bắt đầu cách mép sidebar 20 px (tên và vùng trống vẫn kéo được cửa sổ, nút thì không) |
 | Pill `x.y.z / a.b.c` màu cam | Chỉ hiện khi app và backend build từ hai phiên bản khác nhau (bản dev quên `task build:backend`). Rê chuột để xem lời nhắc |
-| Quota 5 giờ | Logo từng provider, chữ `5h` và phần trăm đã dùng (vàng trên 60%, đỏ trên 85%). Bấm mở **Consumers** ở dạng Tokens. Cửa sổ rộng còn có RAM trống, CPU, thanh `5h` và `wk` kèm đếm ngược; bấm vào nửa RAM thì mở **Consumers** ở dạng RAM |
-| Chip **Jobs** | Chỉ ở cửa sổ rộng, khi hàng đợi lệnh nặng có gì. Bấm mở popover **Heavy jobs** |
+| Quota 5 giờ | Chỉ ở cửa sổ hẹp (dưới 1536 px): logo từng provider, chữ `5h` và phần trăm đã dùng (vàng trên 60%, đỏ trên 85%). Bấm mở **Consumers** ở dạng Tokens. Cửa sổ rộng thì quota, RAM trống và CPU nằm ở footer |
+| Chip **Jobs** | Không ở app bar: cửa sổ rộng thì ở footer, khi hàng đợi lệnh nặng có gì; bấm mở popover **Heavy jobs** |
 | Chip cảnh báo (kèm ⚠) | Chỉ ở cửa sổ hẹp. Không hiện khi mọi thứ ổn. Hiện đúng một chip khi RAM, remote, hàng đợi lệnh nặng, cửa sổ tuần của một provider ngoài Claude, Arc hoặc server không có chủ báo. Xem bên dưới |
 | **+ New** | Mở hộp thoại tạo agent / run. Xem [Agent](agent.md#khởi-chạy-agent-mới) |
 | Nút cửa sổ (Windows) | Thu nhỏ, phóng to, đóng. Trên macOS dùng đèn giao thông gốc của hệ điều hành |
 
-Dưới 1536 px app bar chỉ giữ quota 5 giờ và chip cảnh báo; dưới 1200 px các nút bỏ bớt chữ (Review, chế độ của danh sách). Quota 5 giờ chỉ hiện khi đã có số liệu. Nút của app bar không còn chip phím (`Ctrl+N` và các phím khác nằm trong tooltip của từng nút).
+Trên surface **Agent** với sidebar đang mở, app bar thành hai cột: phần trái rộng bằng nav rail cộng cây Agent, cùng nền và đường viền phải của sidebar (tên project quá dài thì bị cắt bằng dấu ba chấm bên trong), phần còn lại cùng nền với Chat và không có đường kẻ bên dưới khi header agent đang ở trong. Gập cây Agent thì app bar là một khối với một vạch mảnh trước header. Các surface khác giữ app bar như cũ. Dưới 1536 px app bar chỉ giữ quota 5 giờ và chip cảnh báo; dưới 1200 px các nút bỏ bớt chữ (Review, chế độ của danh sách). Quota 5 giờ chỉ hiện khi đã có số liệu. Nút của app bar không còn chip phím (`Ctrl+N` và các phím khác nằm trong tooltip của từng nút).
 
 ### Bộ chọn project
 
@@ -381,7 +381,9 @@ arcterm không thấy tab Chrome hay Safari, nên ứng dụng mở ở trình d
 
 - **Ghim / bỏ ghim:** công tắc **On the rail** ở Setup → Tools, trên trang của tool (xem [Thư viện: Setup → Tools](agent.md#thư-viện-setup--tools)), dùng được cả khi service đang ngủ. Cũng ghim được từ menu chuột phải của hàng service trong cây Agent (**Pin to the rail** / **Unpin from the rail**); hàng đó chỉ có khi service đang chạy hoặc gặp sự cố. Khi rail đã đủ ba, công tắc và mục ghim bị mờ và giải thích lý do. Nút **Unpin** trên header, hoặc menu chuột phải của chính mục trên rail (**Unpin from the rail**, **Move up**, **Move down**), cũng bỏ ghim được. Bỏ ghim ứng dụng đang mở sẽ đưa bạn về Agent với đúng service đó.
 - **Menu chuột phải trên rail** còn có các mục của hàng service trong cây: **Stop**, **Restart**, **Open in the browser**, **Keep running**, **Edit in Setup → Tools**, và **Show in the Agent tree** khi bạn đã ẩn nó.
-- **Ứng dụng đã ẩn:** **Hide** ở hàng service đưa nó ra khỏi cây Agent. Mở menu của danh sách (nút **By work ▾** trên thanh trên cùng): phần **Hidden apps** dưới các chế độ liệt kê từng ứng dụng đã ẩn, bấm **Show <tên>** để hiện lại, hoặc **Show all**. Phần này chỉ có khi đang ẩn ít nhất một ứng dụng. Mở ứng dụng từ rail, hay bấm **Show in the Agent tree** ở Setup → Tools, cũng đưa hàng trở lại.
+- **Ứng dụng đã ẩn:** **Hide** ở hàng service đưa nó ra khỏi cây Agent. Mở bảng **Sidebar** của danh sách (biểu tượng thanh trượt cạnh bộ lọc project trên thanh trên cùng): phần **Also in the list** có một công tắc cho mỗi ứng dụng đã ẩn, bật nó để hiện lại. Mở ứng dụng từ rail, hay bấm **Show in the Agent tree** ở Setup → Tools, cũng đưa hàng trở lại.
+- **Máy khác:** cũng trong **Also in the list**, mỗi máy khác của bạn trên tailnet có một công tắc. Tắt công tắc thì khối agent của máy đó biến khỏi cuối danh sách Agent, bật lại thì nó trở về ở dạng gập. Phần này chỉ có khi có máy khác hoặc ứng dụng đã ẩn.
+- **Gập danh sách Agent:** biểu tượng khung bên trái cạnh đó, hoặc `Ctrl`+`\`, gập danh sách thành một dải hẹp và mở lại, ngay lập tức.
 - **Chấm trên biểu tượng:** đỏ khi service crash hoặc đang thử lại, vàng khi cổng bị chiếm hoặc không có trang. Rê chuột để đọc trạng thái.
 - **Đổi biểu tượng:** mục **Change icon…** trong menu chuột phải của mục trên rail mở một bảng chọn cạnh rail: 18 biểu tượng, **Page favicon** (biểu tượng chính trang đó khai báo trong `<link rel="icon">`, hoặc `/favicon.ico`), **First letter** (chữ cái đầu của tên) và **Default icon** (biểu tượng cửa sổ). Favicon chỉ đọc được khi ứng dụng đang chạy; trang không có favicon thì dòng đó bị mờ và ghi rõ lý do. Mũi tên di chuyển trong bảng, Enter chọn, Esc đóng.
 - Ứng dụng ghim không có phím `Ctrl+số`. Danh sách ghim nằm trong trình duyệt của app (localStorage `apps.rail`), không phải trong `tools.json`; biểu tượng đã chọn và favicon đã đọc cũng vậy (`apps.rail.icons`, `apps.rail.favicons`), nên favicon vẫn hiện khi ứng dụng đang ngủ. Service bị xoá khỏi `tools.json` sẽ biến khỏi rail.
@@ -390,7 +392,7 @@ arcterm không thấy tab Chrome hay Safari, nên ứng dụng mở ở trình d
 
 Mốc là 1536 px CSS (khoảng 1690 px thật ở mức zoom mặc định 1.1), đổi ngay khi bạn kéo cửa sổ qua mốc.
 
-- **Rộng**: app bar có chip Jobs, RAM trống và đủ các thanh quota; đáy cửa sổ có footer. Bên trái footer là gợi ý phím của surface đang mở, danh sách phím khi bạn giữ `Ctrl` hay `Alt`, và các phím tiếp theo sau `Ctrl+G`. Bên phải là Remote, **Servers**, nút báo lỗi, nút `?` và số phiên bản.
+- **Rộng**: đáy cửa sổ có footer, app bar không còn số liệu nào. Bên trái footer là gợi ý phím của surface đang mở, danh sách phím khi bạn giữ `Ctrl` hay `Alt`, và các phím tiếp theo sau `Ctrl+G` (thiếu chỗ thì gợi ý phím nhường trước). Bên phải là chữ thường, không khung và không thanh: chip **Jobs**, `<RAM trống> GB free · <CPU>% CPU`, rồi logo từng provider với `5h <%> · <đếm ngược>` và `wk <%>` (màu cảnh báo giữ nguyên, bấm vào mở đúng panel cũ, hướng lên), sau đó Remote, **Servers**, nút báo lỗi, nút `?` và số phiên bản. Mỗi số chỉ hiện một lần: khi bạn giữ `Ctrl` hay phím dẫn trên Cockpit thì chỉ thanh riêng của Cockpit mang chúng.
 - **Hẹp**: không có footer, app bar chỉ còn quota 5 giờ và chip cảnh báo. Mọi phím vẫn chạy như cũ; khi giữ `Ctrl`, chỉ có số hàng trên nav rail và cây Agent.
 
 Ở cửa sổ hẹp, những thứ của footer nằm ở đây (các lệnh palette dùng được ở mọi độ rộng):

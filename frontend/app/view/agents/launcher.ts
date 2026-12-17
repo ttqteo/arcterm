@@ -166,6 +166,35 @@ export function footerLine(input: FooterInput): FooterLine {
     };
 }
 
+// The line above the card's button row (spec section 5): the one thing the launch has to say, since the button row has
+// no room beside the model label. `kind` names which, for the scenarios and for the card's `data-launcher-footer`.
+export interface StatusLine {
+    tone: "error" | "warning";
+    kind: "error" | "held" | "ram";
+    text: string;
+    // the full words behind a short one (a held launch's reason)
+    title?: string;
+}
+
+// The first of: an error; "RAM high · will be held" for a launch the busy machine holds; the low-memory line of a launch
+// that is not held. null when there is none, so the card draws no line.
+export function statusLine(input: {
+    error: string | null;
+    held: { short: string; full: string } | null;
+    ram: string | null;
+}): StatusLine | null {
+    if (input.error) {
+        return { tone: "error", kind: "error", text: input.error };
+    }
+    if (input.held != null) {
+        return { tone: "warning", kind: "held", text: input.held.short, title: input.held.full };
+    }
+    if (input.ram) {
+        return { tone: "warning", kind: "ram", text: input.ram };
+    }
+    return null;
+}
+
 // The Project chips show at most the nine projects a digit picks, last used first: more would wrap past three rows. The
 // rest are a search away (the "+N more" chip, or /).
 export const CHIP_PROJECTS = 9;
@@ -220,9 +249,12 @@ export function liveCounts(projects: readonly string[]): Map<string, number> {
     return counts;
 }
 
-export function filterProjects<T extends { name: string }>(rows: T[], query: string): T[] {
+// A project matches by its key or by the label its chip shows.
+export function filterProjects<T extends { name: string; label?: string }>(rows: T[], query: string): T[] {
     const q = query.trim().toLowerCase();
-    return q === "" ? rows : rows.filter((r) => r.name.toLowerCase().includes(q));
+    return q === ""
+        ? rows
+        : rows.filter((r) => r.name.toLowerCase().includes(q) || (r.label ?? "").toLowerCase().includes(q));
 }
 
 // The project a filter leaves selected: the current one while it still matches, else the first match. With no match
@@ -407,7 +439,7 @@ export function draftShown(draft: LauncherDraft): boolean {
 export type FocusZone = "project" | "tools" | "resume" | "task" | "textarea" | "input" | "other";
 
 // What an Escape can close before the dialog, innermost first.
-export type LauncherInner = "flags" | "branches" | "account" | "model" | "filter";
+export type LauncherInner = "flags" | "branches" | "model" | "filter";
 
 export interface LauncherKeyCtx {
     zone: FocusZone;
@@ -416,8 +448,8 @@ export interface LauncherKeyCtx {
     projectCount: number;
     // Home is offered and matches the filter
     homeShown: boolean;
-    // the pick's own list: an agent's sessions (the resume step's), or the Tool list under the projects, which ↓ from
-    // them steps into; null when there is none (a run, a terminal, an agent in Home)
+    // the pick's own list: an agent's sessions (the resume step's), or the Tool list at the card's left, which → from the
+    // projects steps into; null when there is none (a run, a terminal, an agent in Home)
     third: "resume" | "tools" | null;
     // the tools in the Tool list; 0 while no Tool is picked
     toolCount: number;
@@ -425,10 +457,8 @@ export interface LauncherKeyCtx {
     // shown on screen, not just set: a branch list with no branches draws nothing
     flagMenuOpen: boolean;
     branchListOpen: boolean;
-    // the footer's Claude account menu; optional, as only a claude launch with accounts to pick has one
-    accountMenuOpen?: boolean;
-    // the title row's Claude model menu, open (its digits 1 to `modelCount` pick a model); and whether there is one (a
-    // claude launch): Alt+M cycles its pick
+    // the card's Claude model menu, open (its digits 1 to `modelCount` pick a model, and it stays open); and whether there
+    // is one (a claude launch): Alt+M steps its pick
     modelMenuOpen?: boolean;
     modelCount?: number;
     modelOffered?: boolean;
@@ -503,9 +533,7 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
         if (ctx.branchListOpen) {
             return { kind: "dismiss-inner", what: "branches" };
         }
-        if (ctx.accountMenuOpen) {
-            return { kind: "dismiss-inner", what: "account" };
-        }
+        // the account is a submenu of the model menu: one Escape shuts both
         if (ctx.modelMenuOpen) {
             return { kind: "dismiss-inner", what: "model" };
         }
@@ -590,11 +618,12 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
         const index = Number(k.key) - 1;
         return index < ctx.projectCount ? { kind: "pick-project", index } : NONE;
     }
-    // the project chips flow in a line: ← → walk them, and ↓ steps down into the Tool list under them
-    if (k.key === "ArrowLeft" || k.key === "ArrowRight") {
-        return { kind: "move", column: "project", delta: k.key === "ArrowRight" ? 1 : -1 };
+    // the projects are a list down the dialog's left: ↑ ↓ walk them. With Tool picked → steps over to the tool list at the
+    // card's left, and ← there comes back; with anything else picked → (and ←) does nothing here.
+    if (k.key === "ArrowUp" || k.key === "ArrowDown") {
+        return { kind: "move", column: "project", delta: k.key === "ArrowDown" ? 1 : -1 };
     }
-    if (k.key === "ArrowDown") {
+    if (k.key === "ArrowRight") {
         return ctx.third === "tools" ? { kind: "column", to: "third" } : NONE;
     }
     // / opens the projects' search box, whether or not there is a Task box: it is no letter of a task

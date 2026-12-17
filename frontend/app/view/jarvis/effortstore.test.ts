@@ -6,16 +6,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const rpc = vi.hoisted(() => ({ EffortPinCommand: vi.fn(), EffortMutateCommand: vi.fn(), EffortGetCommand: vi.fn() }));
 const pushToast = vi.hoisted(() => vi.fn());
 const loadBriefing = vi.hoisted(() => vi.fn(async () => {}));
+const loadSummaries = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("@/app/store/wshclientapi", () => ({ RpcApi: rpc }));
+vi.mock("@/app/view/agents/conductorsummarystore", () => ({ loadConductorSummaries: () => loadSummaries() }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 vi.mock("@/app/cockpit/notificationstore", () => ({ pushToast: (...a: unknown[]) => pushToast(...a) }));
 vi.mock("./briefingstore", async () => {
     const { atom } = await import("jotai");
+    const state = atom({ snapshot: null, loading: false, error: null });
     return {
         loadBriefingAsync: () => loadBriefing(),
         stateRpcTimeoutMs: 1000,
-        briefingStateAtom: atom({ snapshot: null, loading: false, error: null }),
+        briefingStateAtom: state,
+        fetchedBriefingStateAtom: state,
+        fetchedArchivedAtom: atom({ efforts: [], askedAt: 0 }),
     };
 });
 
@@ -239,6 +244,30 @@ describe("setChunkLater", () => {
             { op: "setChunkLater", chunk: "Saved item", later: true },
         ]);
         expect(globalStore.get(effortDetailAtom).get("effort:l1")).toEqual({ oid: "l1", chunks: [] });
+    });
+});
+
+// An idle conductor starts no turn when the person edits its initiative, so the Agent tree's conductor row (its count
+// reads the summaries store) follows the write itself.
+describe("an edit of an initiative reloads the conductor summaries", () => {
+    beforeEach(() => {
+        rpc.EffortMutateCommand.mockReset();
+        rpc.EffortMutateCommand.mockResolvedValue({ effort: { oid: "l1", chunks: [] } });
+        loadBriefing.mockClear();
+        loadSummaries.mockClear();
+    });
+
+    it("loads them once, beside the briefing", async () => {
+        await setChunkLater("effort:l1", "Saved item", true);
+        expect(loadBriefing).toHaveBeenCalledTimes(1);
+        expect(loadSummaries).toHaveBeenCalledTimes(1);
+    });
+
+    it("loads none when the write is refused, as the briefing is not reloaded either", async () => {
+        rpc.EffortMutateCommand.mockRejectedValue(new Error("EC-EFFORT: no such chunk"));
+        await expect(setChunkLater("effort:l1", "Saved item", true)).rejects.toThrow("EC-EFFORT");
+        expect(loadBriefing).not.toHaveBeenCalled();
+        expect(loadSummaries).not.toHaveBeenCalled();
     });
 });
 

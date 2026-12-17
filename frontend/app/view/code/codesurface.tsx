@@ -17,7 +17,7 @@ import { useKeybindings } from "@/app/store/keybindings/store";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { DivergenceBanner } from "@/app/view/agents/divergencebanner";
 import { subjectDecision } from "@/app/view/agents/focussubject";
-import { projectsAtom } from "@/app/view/agents/projectsstore";
+import { labelOf, projectLabelsAtom, projectsAtom } from "@/app/view/agents/projectsstore";
 import { SurfaceEmptyState, SurfaceError, SurfaceHeader } from "@/app/view/agents/surfacescaffold";
 import { formatChordString } from "@/util/keysym";
 import { sameRepoPath } from "@/util/paths";
@@ -104,6 +104,7 @@ import { CodeTreePane, CodeTreeTools } from "./codetreepane";
 
 export function CodeSurface({ model }: { model: AgentsViewModel }) {
     const registry = useAtomValue(projectsAtom);
+    const labels = useAtomValue(projectLabelsAtom);
     const project = useAtomValue(codeProjectAtom);
     const stored = useAtomValue(lastCodeProjectAtom);
     const index = useAtomValue(codeIndexAtom);
@@ -247,7 +248,7 @@ export function CodeSurface({ model }: { model: AgentsViewModel }) {
                                 className="flex cursor-pointer items-center gap-1.5 rounded-[8px] border border-border bg-surface px-2.5 py-1 text-[12px] text-secondary hover:text-primary"
                             >
                                 <FolderGit2 size={13} strokeWidth={1.8} />
-                                <span>{project?.name ?? "Pick a project"}</span>
+                                <span>{project != null ? labelOf(labels, project.name) : "Pick a project"}</span>
                                 <ChevronDown size={13} strokeWidth={1.8} />
                             </button>
                             {/* a click outside closes it; the popover sits above this, the rest of the page under it */}
@@ -266,7 +267,7 @@ export function CodeSurface({ model }: { model: AgentsViewModel }) {
                                     projects.map((p) => (
                                         <PickerRow
                                             key={p.name}
-                                            label={p.name}
+                                            label={labelOf(labels, p.name)}
                                             detail={p.path}
                                             current={p.path === project?.path}
                                             onClick={() => pick(p.path, () => selectProject(p))}
@@ -293,7 +294,7 @@ export function CodeSurface({ model }: { model: AgentsViewModel }) {
                                         {shownRecents.map((r) => (
                                             <PickerRow
                                                 key={r.path}
-                                                label={r.name}
+                                                label={labelOf(labels, r.name)}
                                                 detail={r.path}
                                                 current={sameRepoPath(r.path, project?.path ?? "")}
                                                 onClick={() => openPicked(r.path)}

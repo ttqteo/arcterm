@@ -1,16 +1,13 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Reads four things off the rows of Claude Code's own screen (the xterm that stays mounted under the chat view):
-// the permission mode its footer names, the effort its effort line names, the numbered options of a permission
+// Reads these off the rows of Claude Code's own screen (the xterm that stays mounted under the chat view):
+// whether its footer shows (the prompt is up), the effort its effort line names, the numbered options of a permission
 // dialog, and any other dialog whole (its title, text and options). Pure: the rows come in as
 // strings, the caller (the chat's footer, permission card and screen dialog card) reads them with readTermLines.
 //
 // Every marker below is a string captured from Claude Code 2.1.319 (tuiscreen.fixtures.json), never written from
-// memory. A later Claude Code that words the footer differently makes tuiMode return null, and the chat keeps the
-// last mode it read.
-
-export type ClaudeMode = "default" | "acceptEdits" | "plan" | "auto" | "bypassPermissions";
+// memory.
 
 export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -18,11 +15,6 @@ export interface TuiOption {
     n: number;
     label: string;
 }
-
-// the footer row: a mode glyph (⏵⏵ or ⏸), the mode's words, then "on" (e.g. "⏵⏵ auto mode on (shift+tab to cycle)",
-// "⏸ manual mode on · ? for shortcuts", "⏵⏵ accept edits on (…)", "⏵⏵ bypass permissions on (…)"). Anchored at the
-// row's start so a marker quoted in the conversation above never counts.
-const modeFooter = /^\s*(?:⏵⏵|⏸)\s*(bypass permissions|accept edits|plan mode|auto mode|manual mode) on\b/i;
 
 // a rule at the front of a row, solid (─) or dashed (╌), and what follows it
 const ruleHead = /^(\s*(?:─{8,}|╌{8,}))(.*)$/;
@@ -37,46 +29,21 @@ export function splitRules(lines: string[]): string[] {
     });
 }
 
-const modeByWords: Record<string, ClaudeMode> = {
-    "bypass permissions": "bypassPermissions",
-    "accept edits": "acceptEdits",
-    "plan mode": "plan",
-    "auto mode": "auto",
-    // Claude Code 2.1.319 names the ask-for-everything mode "manual"
-    "manual mode": "default",
-};
-
 // how far up from the last non-empty row the footer can sit (a notice or the effort line may share the box's foot)
 const footerRows = 6;
-
-// the mode the footer names, or null when no footer shows (a dialog or a menu covers it, or the screen is empty)
-export function tuiMode(screen: string[]): ClaudeMode | null {
-    const lines = splitRules(screen);
-    let seen = 0;
-    for (let i = lines.length - 1; i >= 0 && seen < footerRows; i--) {
-        if (lines[i].trim() === "") {
-            continue;
-        }
-        seen++;
-        const m = modeFooter.exec(lines[i]);
-        if (m) {
-            return modeByWords[m[1].toLowerCase()];
-        }
-    }
-    return null;
-}
 
 // The effort line Claude Code draws over the input box for a while after the effort changes, right-aligned: a glyph
 // per level (○ low, ◐ medium, ● high, ◉ xhigh, ◈ max, from Claude Code 2.1.323's own table), the level, then
 // "· /effort" (e.g. "◐ medium · /effort"). Anchored at the row's end, so a line quoted mid-row never counts.
 const effortLine = /[○◐●◉◈]\s+(low|medium|high|xhigh|max)\b[^·]*·\s*\/effort\s*$/i;
 
-// a footer row by its glyph alone, whatever words follow it
+// the footer row: a mode glyph (⏵⏵ or ⏸), then the mode's words (e.g. "⏵⏵ auto mode on (shift+tab to cycle)", "⏸ manual
+// mode on · ? for shortcuts"), read by its glyph alone, whatever words follow it. Anchored at the row's start so a marker
+// quoted in the conversation above never counts.
 const footerGlyph = /^\s*(?:⏵⏵|⏸)\s*\S/;
 
 /** Whether the footer under Claude Code's input box shows, so the prompt is up, read by its glyph (⏵⏵ or ⏸) and not by
- *  the mode's words: a Claude Code that words a mode in a way tuiMode does not know (2.1.319 brought "manual mode") still
- *  shows its prompt. */
+ *  the mode's words: a Claude Code that words a mode in a new way (2.1.319 brought "manual mode") still shows its prompt. */
 export function tuiPromptUp(screen: string[]): boolean {
     const lines = splitRules(screen);
     let seen = 0;

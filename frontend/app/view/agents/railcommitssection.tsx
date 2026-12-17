@@ -8,11 +8,15 @@
 import { SkeletonLine } from "@/app/element/skeleton";
 import { cn } from "@/util/util";
 import { ArrowUpRight, ChevronRight, CircleAlert, GitCommitHorizontal } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { assignLanes } from "./gitgraph";
 import { graphGeometry } from "./gitgraphgeom";
 import { GraphGutter } from "./graphgutter";
 import { refChipClass } from "./historyrows";
 import { RAIL_MAX_LANES, RAIL_ROW_H, railCommitTitle, type RailCommitRows } from "./railcommits";
+
+// the pointer rests on a row this long before its files are read ahead: crossing the list reads nothing
+const HOVER_REST_MS = 80;
 
 export function RailCommitsSection({
     view,
@@ -24,6 +28,7 @@ export function RailCommitsSection({
     selectedHash,
     onToggle,
     onSelectCommit,
+    onRestCommit,
     onOpenCommit,
     onUncommitted,
     onMore,
@@ -38,11 +43,19 @@ export function RailCommitsSection({
     selectedHash?: string; // the commit the Changes tab shows alone (railcommitselect.ts)
     onToggle: () => void;
     onSelectCommit: (hash: string) => void; // a click on a row: selects the commit, or deselects the selected one
+    onRestCommit?: (hash: string) => void; // the pointer rested on a row: a click is likely next
     onOpenCommit: (hash: string) => void; // the row's arrow: the Diff surface on that commit
     onUncommitted: () => void;
     onMore: () => void;
     onRetry: () => void;
 }) {
+    const restTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+    const endRest = () => clearTimeout(restTimer.current);
+    useEffect(() => endRest, []);
+    const startRest = (hash: string) => {
+        endRest();
+        restTimer.current = setTimeout(() => onRestCommit?.(hash), HOVER_REST_MS);
+    };
     const laned = assignLanes(view.rows);
     // stubs: an edge into the commits before the range, and past the cap the line running on into the More row
     const geom = graphGeometry(laned, { rowH: RAIL_ROW_H, maxLanes: RAIL_MAX_LANES, stubs: true });
@@ -172,6 +185,8 @@ export function RailCommitsSection({
                                     // commit mode lists what is not committed yet: a commit's own view waits for it
                                     disabled={committing}
                                     onClick={() => onSelectCommit(row.hash)}
+                                    onPointerEnter={() => startRest(row.hash)}
+                                    onPointerLeave={endRest}
                                     title={railCommitTitle(row)}
                                     style={pad}
                                     className={cn(
