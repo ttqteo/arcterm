@@ -495,6 +495,8 @@ Skill `doc-review` đi kèm arcterm dạy agent khi nào nên xin duyệt một 
 
 Agent dùng skill arc:design có thể đính kèm một **canvas** — các board `.dc.html` — vào chính nó. Khi có canvas, header có nút chuyển **Terminal | Canvas**; `c` chuyển qua lại, `[` / `]` đổi board, `m` đánh dấu các vùng của board, `Ctrl+Enter` gửi các dấu cho agent. Canvas thay terminal nhưng sidebar, header và rail vẫn giữ nguyên. Các board hiện ở mục **Artifacts** của rail.
 
+Trong Chat, lượt nào vẽ board hoặc mở canvas cho bạn thì kết thúc bằng một thẻ **Canvas** có hình của các board: bấm vào hình để xem lớn, **Open in Canvas** để sang view Canvas. Nếu agent đang gắn với một canvas khác thì thẻ chỉ có tên, không có hình.
+
 ### Thư viện canvas
 
 Mọi canvas mà agent đã vẽ trong các project của bạn nằm ở **Library → Canvases**: mở Library (`Ctrl+7`) rồi bấm tab **Canvases** (hoặc phím `2`), hoặc `Ctrl+G` `v`. Mỗi canvas là một thẻ có ảnh xem trước (chụp một lần, khi bạn mở board của nó lần đầu), xếp mới nhất trước theo Today / Yesterday / Earlier; `/` tìm theo tên topic, board và project, `↑` `↓` `←` `→` chọn thẻ, `Enter` mở.

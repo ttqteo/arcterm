@@ -99,6 +99,15 @@ function boardFlag(words: readonly string[]): string | null {
     return null;
 }
 
+/** Pure: the words after `wsh` of every call of it in a command line, where `wsh` is the program itself (through a path, as
+ *  `wsh.exe`, quoted, after `cd x &&`, an assignment or a `$(`), not a word of another program's line. */
+export function wshCalls(command: string): string[][] {
+    return simpleCommands(command).flatMap((all) => {
+        const program = all.findIndex((w) => !ASSIGNMENT.test(w));
+        return program >= 0 && WSH_PROGRAM.test(all[program]) ? [all.slice(program + 1)] : [];
+    });
+}
+
 /** Pure: the board a `wsh board draw` command draws on, as `--board` spells it (quoted or bare, `--board=x` too), or null
  *  for any other command: `wsh` must be the program itself (through a path, as `wsh.exe`, quoted, after `cd x &&`, an
  *  assignment or a `$(` ), not a word of another program's line (`echo wsh board draw`), and the call must name a board. */
@@ -107,13 +116,11 @@ export function boardDrawName(command: string): string | null {
     if (!command.includes("wsh") || !command.includes("board")) {
         return null;
     }
-    for (const all of simpleCommands(command)) {
-        const program = all.findIndex((w) => !ASSIGNMENT.test(w));
-        const words = program < 0 ? [] : all.slice(program);
-        if (words.length < 3 || !WSH_PROGRAM.test(words[0]) || words[1] !== "board" || words[2] !== "draw") {
+    for (const words of wshCalls(command)) {
+        if (words[0] !== "board" || words[1] !== "draw") {
             continue;
         }
-        const board = boardFlag(words.slice(3));
+        const board = boardFlag(words.slice(2));
         if (board != null) {
             return board;
         }
