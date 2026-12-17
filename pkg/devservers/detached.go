@@ -26,6 +26,10 @@ import (
 // detachedKeep bounds the file: past it the oldest launches that are done with go, a running one never does
 const detachedKeep = 64
 
+// detachedStoppedShowMs is how long a stopped launch stays listed after it was first seen stopped: long enough to see
+// that it ended and the last line of its log, after which its row goes by itself
+const detachedStoppedShowMs = 5 * 60 * 1000
+
 // detachStartSlackMs is how far the root process's creation time may sit from the launch time wsh recorded: wsh
 // stamps the launch just after the process starts, so a pid created further off is another process that reused it
 const detachStartSlackMs = 5000
@@ -202,7 +206,8 @@ func stoppedDetached(l DetachedLaunch, probe ProcProbe) bool {
 	return d < -detachStartSlackMs || d > detachStartSlackMs
 }
 
-// ListDetached is the launches at path that are not dismissed, oldest first, with those that have stopped marked: the
+// ListDetached is the launches at path that are not dismissed and did not stop more than detachedStoppedShowMs ago,
+// oldest first, with those that have stopped marked: the
 // first time one is seen stopped its stop time (nowMs) and the tail of its log are written to the file, and they stay
 // as written, so a launch never reads running again. A version-1 file migrates here, once: the launches already
 // stopped are written dismissed (they were done with before this existed), the rest list as usual, and the file
@@ -241,7 +246,7 @@ func ListDetached(path string, probe *ProcProbe, nowMs int64) ([]DetachedLaunch,
 	}
 	out := make([]DetachedLaunch, 0, len(cur))
 	for _, l := range cur {
-		if !l.Dismissed {
+		if !l.Dismissed && (l.StopMs == 0 || nowMs-l.StopMs < detachedStoppedShowMs) {
 			out = append(out, l)
 		}
 	}

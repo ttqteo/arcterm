@@ -38,6 +38,10 @@ and a picture given to a line that is not big.
 - The Sidebar panel (the Agent list's mode button in the app bar) has an Other machines part: a switch for each of your
   other machines shows or hides its agents at the end of the list. It shows only when arcterm knows another machine.
 
+### Changed
+
+- A `wsh detach` command that stopped now leaves the Agent tree by itself after 5 minutes. Its × still closes it sooner.
+
 ### Fixed
 
 - The file tree no longer loses an ignored folder at the top of a project that has thousands of ignored files deeper
