@@ -40,6 +40,14 @@ const RAIL_PX = [56, 78];
 const TREE_PX = 280;
 // the shot of a step: its name, as the boards are
 const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
+// a computed 1px border as the window draws it: at a fractional display scale Chromium snaps it to whole device pixels, so it
+// reads 0.909091px at 110% (acHairline in scenarios.mjs). "no border" stays a compare with "0px"
+const hairline = (w) => {
+    const n = parseFloat(w ?? "");
+    return n > 0.5 && n <= 1;
+};
+// the reason the failed agent's header shows (the fixture's own, scenarios.mjs agentHeader)
+const FAILED_REASON = "claude: command not found";
 
 // the app's own module instances, and the app's one AgentsViewModel (as scenarios-agent-start-failed.mjs reads them)
 const LIB = `
@@ -85,6 +93,20 @@ const seedObjects = (h, objs) =>
         }
         return true;`
     );
+
+// a run the engine holds, with `patch` set in the page's object cache only (the engine never sees it); gives the object the page
+// held, for putRun. The header reads a started run's status from that object (runoriginstore.ts useRunsStartedBy)
+const patchRun = (h, runId, patch) =>
+    pageEval(
+        h,
+        `const oref = WOS.makeORef("run", ${JSON.stringify(runId)});
+        await WOS.loadAndPinWaveObject(oref).catch(() => null);
+        const prev = WOS.getObjectValue(oref);
+        if (prev == null) return null;
+        WOS.setObjectValue({ ...prev, ...${JSON.stringify(patch)} });
+        return prev;`
+    );
+const putRun = (h, run) => (run == null ? Promise.resolve(false) : seedObjects(h, [run]));
 
 const setQueue = (h, data) =>
     pageEval(
@@ -370,6 +392,30 @@ export default function (kit) {
             return true;`
         );
     };
+    // The failed agent is the one whose refusal the header must show as the fixture has it, and the controller's start error
+    // (agentcontrollerstore.ts) wins over the roster's `startError`: its pane's own "error getting block: not found" would
+    // show instead. So the page is waited for that error to be raised (a later one would take the place of what is set),
+    // and then the reason this step wants is set into the same atom, which the header reads
+    const startErrorOf = (h, id) =>
+        pageEval(
+            h,
+            `const { getStartErrorAtom } = await mod("app/view/agents/agentcontrollerstore.ts");
+            return globalStore.get(getStartErrorAtom(${JSON.stringify(`fx-blk-${id.slice(3)}`)})) ?? null;`
+        );
+    const setStartError = (h, id, reason) =>
+        pageEval(
+            h,
+            `const { getStartErrorAtom } = await mod("app/view/agents/agentcontrollerstore.ts");
+            globalStore.set(getStartErrorAtom(${JSON.stringify(`fx-blk-${id.slice(3)}`)}), ${JSON.stringify(reason)});
+            return true;`
+        );
+    const paneRaisedError = async (h, id, ms = 4000) => {
+        for (let waited = 0; waited < ms; waited += 250) {
+            if ((await startErrorOf(h, id)) != null) return true;
+            await polishNap(250);
+        }
+        return false;
+    };
     const show = async (h, id, mode = "chat") => {
         await showRaw(h, id, mode);
         if (id === IDS.failed || id.startsWith("ended:")) {
@@ -446,7 +492,7 @@ export default function (kit) {
                     };
                     // two runs the plain session started: the lead's run, and one more; and one the busy agent started
                     ctx.leadRunId = await mk("Schedule runs", IDS.plain);
-                    await mk("Quiet hours for notifications", IDS.plain);
+                    ctx.quietRunId = await mk("Quiet hours for notifications", IDS.plain);
                     ctx.busyRunId = await mk("Mute the weekend digest", IDS.busy);
                     const effort = await h.rpc("effortcreate", { title: INITIATIVE, project: "mit-thesis", chunks: [{ label: "Fix the figures" }] });
                     ctx.effortOids.push(effort.effortoid);
@@ -546,7 +592,7 @@ export default function (kit) {
                         RAIL_PX.includes(railPx) &&
                         near(main.leftBox.width, railPx + TREE_PX) &&
                         main.leftBg === main.surface &&
-                        main.leftBorderRight === "1px" &&
+                        hairline(main.leftBorderRight) &&
                         main.barBg === main.background &&
                         near(main.titleBox.left - main.leftBox.right, 20) &&
                         main.nameBox.left > main.titleBox.left &&
@@ -722,12 +768,12 @@ export default function (kit) {
                     rail != null &&
                         rail.tab === "changes" &&
                         near(rail.top, railBar.barBox.bottom, 1.5) &&
-                        rail.borderTop === "1px" &&
-                        rail.borderLeft === "1px" &&
+                        hairline(rail.borderTop) &&
+                        hairline(rail.borderLeft) &&
                         railBar.header &&
                         railBar.barBg === railBar.background &&
                         railBar.slotBox.right > rail.left,
-                    { rail, bar: railBar.barBox, slot: railBar.slotBox }
+                    { rail, bar: railBar.barBox, slot: railBar.slotBox, header: railBar.header, barBg: railBar.barBg, background: railBar.background }
                 );
 
                 // Rail-folded. The panel folded to its strip: the strip has the line on its top too
@@ -743,8 +789,8 @@ export default function (kit) {
                 await shot(h, "Rail-folded");
                 rec(
                     "Rail-folded. the folded strip is under the bar with the line on its top",
-                    strip != null && strip.width < 80 && strip.borderTop === "1px" && near(strip.top, stripBar.barBox.bottom, 1.5) && stripBar.header,
-                    { strip, bar: stripBar.barBox }
+                    strip != null && strip.width < 80 && hairline(strip.borderTop) && near(strip.top, stripBar.barBox.bottom, 1.5) && stripBar.header,
+                    { strip, bar: stripBar.barBox, header: stripBar.header }
                 );
 
                 // Rail-overview. With the Overview tab open the rail holds model and context, so the row leaves them; a session
@@ -977,6 +1023,10 @@ export default function (kit) {
 
                 await show(h, IDS.failed, "terminal");
                 await waitHeader(h, "Check secrets before push", `!!${HEADER}.querySelector("[data-agent-start-error]")`);
+                // the pane's refusal of its made-up block wins over the roster's reason: wait for it, then set the fixture's
+                const raised = await paneRaisedError(h, IDS.failed);
+                await setStartError(h, IDS.failed, FAILED_REASON);
+                await wait(h, `${flatText}(${HEADER}?.querySelector("[data-agent-start-error]")) === ${JSON.stringify(FAILED_REASON)}`, 4000);
                 await polishNap(300);
                 const failed = await h.ev(readHeader());
                 await shot(h, "States-failed");
@@ -988,7 +1038,7 @@ export default function (kit) {
                         failed.model == null &&
                         failed.views.length === 0 &&
                         /^failed to start\s*:\s*claude: command not found$/.test(failed.stateText),
-                    failed
+                    { raised, ...failed }
                 );
 
                 // States-failed-narrow. The same agent with a long reason, in a header 470px wide and then in a split cell about
@@ -997,7 +1047,8 @@ export default function (kit) {
                 // is lengthened so it is cut at both widths whatever the font draws it at (a header only 13px short of it
                 // would read no cut)
                 const longError = "claude: command not found: it is on neither PATH nor ~/.claude/local, so install Claude Code and start this agent again";
-                await setRoster(h, ctx.roster.map((a) => (a.id === IDS.failed ? { ...a, startError: longError } : a)));
+                // set through the controller's start error, which the header reads over the roster's (see setStartError)
+                await setStartError(h, IDS.failed, longError);
                 await wait(h, `(${HEADER}?.querySelector("[data-agent-start-error]")?.textContent ?? "").includes("install Claude Code")`, 4000);
                 await fixWidth(h, 470);
                 await settle(h);
@@ -1026,6 +1077,13 @@ export default function (kit) {
                 );
                 await wait(h, `!!${CELL_HEADER}`, 6000);
                 await clearStartError(h, IDS.lead);
+                // opening the lead's cell focused it, and the focused cell is the one with the full header (CELL_HEADER): the
+                // failed agent's cell takes the focus back, and its header is waited for before the window is sized and read
+                await pageEval(h, `globalStore.set(agentsModel().focusIdAtom, ${JSON.stringify(IDS.failed)}); return true;`);
+                const cellIsFailed = await wait(h, `${CELL_HEADER}?.getAttribute("data-agent-header-in-cell") === ${JSON.stringify(IDS.failed)}`, 6000);
+                // its pane may have raised its refusal again on the way: the long reason is set once more, and shows in the cell
+                await setStartError(h, IDS.failed, longError);
+                await wait(h, `(${CELL_HEADER}?.querySelector("[data-agent-start-error]")?.textContent ?? "").includes("install Claude Code")`, 4000);
                 await polishNap(600);
                 // the window that gives the cell about 520px: two cells share the room, so it narrows by twice the difference
                 const cellWide = (await h.ev(readHeader(CELL_HEADER)))?.hd?.width ?? 520;
@@ -1038,14 +1096,16 @@ export default function (kit) {
                 // × takes the cell out of the split: it is there to press, and the header is back in the bar
                 await mouse(h, "[data-agent-header-in-cell] [data-agent-cell-remove]");
                 const failedBack = await wait(h, `!${CELL_HEADER} && !!${HEADER}`, 6000);
-                await setRoster(h, ctx.roster);
+                // the fixture's reason back, as the roster has it
+                await setStartError(h, IDS.failed, FAILED_REASON);
                 rec(
                     "States-failed-narrow. the failed agent with a long reason, in a 470px header and in a cell of about 520px: the reason is cut with an ellipsis and its text is the title, \"failed to start\" is whole, ⋯ (and the cell's ×, after ⋯) sit inside the row's right edge, and the name keeps min(120px, its whole width)",
                     failedFits(failedNarrow) &&
                         cellOpened === true &&
+                        cellIsFailed === true &&
                         failedFits(failedCell, "cell") &&
                         failedBack === true,
-                    { narrow: failedNarrow, cell: failedCell, cellOpened, cellWide, failedBack }
+                    { narrow: failedNarrow, cell: failedCell, cellOpened, cellIsFailed, cellWide, failedBack }
                 );
 
                 await show(h, IDS.worker, "terminal");
@@ -1112,7 +1172,10 @@ export default function (kit) {
 
                 // Menus-run. The plain session's run menu: its sections as a submenu, "Close the finished run" and "Hide the
                 // finished run" in it. A third run is cancelled (finished) with a working session still open in it, so Close asks
-                // first, naming it; Escape cancels (the fixture's tabs are not real, so nothing is closed)
+                // first, naming it; Escape cancels (the fixture's tabs are not real, so nothing is closed). Hide is for a finished
+                // run among the shown ones, and the cancelled run is not one (startedRunsShown leaves it out while the session
+                // has others, as the run chip does): the session's second run is failed in the page's own copy of it for the
+                // step and put back after
                 const LOGS = { id: "fx-hdr-logs", name: "logs worker", project: "mit-thesis", task: "Tidy the logs", state: "working", agent: "claude", model: "sonnet 4.5", activeMs: 60_000, blockId: "fx-blk-hdr-logs", previousInfo: [] };
                 const CLOSE_ROW = "Close the finished run";
                 const HIDE_ROW = "Hide the finished run";
@@ -1123,6 +1186,7 @@ export default function (kit) {
                 );
                 ctx.runIds.push(logsRun.run.id);
                 await h.rpc("cancelrun", { channelid: ctx.channelId, runid: logsRun.run.id }, RPC);
+                const quietBefore = await patchRun(h, ctx.quietRunId, { status: "failed" });
                 await setRoster(h, [...ctx.roster, { ...LOGS, runId: logsRun.run.id }]);
                 await show(h, IDS.plain, "chat");
                 await waitHeader(h, "Pull history and sync");
@@ -1138,7 +1202,7 @@ export default function (kit) {
                         await polishNap(400);
                     }
                 };
-                const offered = await runSub((rows) => rows.some((r) => r.kind === "close-runs"));
+                const offered = await runSub((rows) => rows.some((r) => r.kind === "close-runs") && rows.some((r) => r.kind === "hide-runs"));
                 await shot(h, "Menus-run");
                 const pressed = await h.ev(`(() => {
                     const el = document.querySelector('[data-context-menu] [data-run-menu-close="finished"]');
@@ -1156,6 +1220,7 @@ export default function (kit) {
                 await setRoster(h, ctx.roster);
                 const after = await runSub((rows) => !rows.some((r) => r.kind === "close-runs"));
                 await bye(h);
+                await putRun(h, quietBefore);
                 const heads = offered.sub?.subs?.at(-1)?.length ?? 0;
                 rec(
                     `Menus-run. the run row is a submenu: its rows are the runs (the sections as headings), then "${CLOSE_ROW}" and "${HIDE_ROW}"; Close asks first, naming logs worker as working, with a "${CLOSE_ROW}" button (Escape cancels); with no session of it open Close is gone and Hide stays`,
@@ -1170,7 +1235,7 @@ export default function (kit) {
                         cancelled === true &&
                         !after.rows.some((r) => r.kind === "close-runs") &&
                         after.rows.some((r) => r.kind === "hide-runs"),
-                    { offered: offered.rows.map((r) => [r.kind, r.label]), pressed, asked, dialog, cancelled, after: after.rows.map((r) => [r.kind, r.label]) }
+                    { quietWas: quietBefore?.status ?? null, offered: offered.rows.map((r) => [r.kind, r.label]), pressed, asked, dialog, cancelled, after: after.rows.map((r) => [r.kind, r.label]) }
                 );
 
                 // Menus-ended. A done task's worker has no terminal: ⋯ is there with the first group alone, the project's name
@@ -1452,7 +1517,7 @@ export default function (kit) {
                     away?.scene === "plain" &&
                         !away.header &&
                         away.barBg === away.surface &&
-                        away.barBorderBottom === "1px" &&
+                        hairline(away.barBorderBottom) &&
                         !away.line &&
                         away.leftBorderRight === "0px" &&
                         awayHeaders === 0 &&
