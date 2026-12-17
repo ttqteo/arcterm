@@ -24,6 +24,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-18
+- [ ] (arcterm) **A final stage whose Verify failed** (`final.go`, `verifybase.go`, `finalstage.ts`; e7b78efd4, tested with
+  stub commands only). On the next orchestrator run whose Verify fails in the final stage: the Final still runs, the
+  stage pane draws Verify failed while it does, the headline names both when both fail, and the lead's one fix plan
+  covers both. When every failed test fails on the base too, the stage goes on and the run lists them as unverified.
+
 ## 2026-12-17
 - [ ] (arcterm) **Locked or with the display off, the page stops drawing but keeps listening**
   (`src-tauri/src/pagevisible.rs`; unit tests only, Windows, needs a build). With a few claude agents working and one
@@ -34,6 +40,73 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   old frame or blank flash, and typing goes to the focused terminal. Then, with the window in front and no lock, let the
   display go dark (Power settings › screen off after 1 minute): `hidden (display off)`, the same toasts and badge while
   dark, and on a mouse move `shown`, drawn at once, typing still reaching the terminal. A dimmed display keeps drawing.
+- [ ] (arcterm) **New run on a saved design, started for real** (`designrun.ts`, `designrunbutton.tsx`; `save-design-run`
+  uses deferred runs, so no real start). On a later chunk with a design saved from a brainstorm whose agent tab is still
+  open, press New run and Start: the run starts, the chunk leaves Later and sits in the plan with the run, and that agent
+  hears `brainstorm: run <id>`. Save one from the plan Handoff card and press New run: the launcher is on "A plan file" with
+  the path and no goal, and still is a few seconds later once the project's profile has loaded. Queue it instead (After run…
+  or Queue): the chunk stays in Later reading Queued until the entry starts.
+- [ ] (arcterm) **The background tasks count has a pulse icon** (`agentrailpanel.tsx` `STAT_ICON`, `railicons.tsx`). With
+  an agent that has a background task, look at the counts after the details panel's tabs: the task count shows a pulse, not
+  the terminal icon of the Terminal button above it. A click on it opens Background tasks on Overview.
+- [ ] (arcterm) **The light bulb, the changed files and the paperclip show once** (`switchListsBrainstorm`, `planRailStats`,
+  `agentrailpanel.tsx`; scenarios `brainstorm-mode`, `brainstorm-rail-chat`, `rail-brainstorm-tab`, `rail-tabs-split`,
+  `agent-rail-sections` and `agent-uploads` were updated and not run). With an agent whose brainstorm is done, in Chat: the
+  header's switch has Chat and Terminal only, the bulb with its dot is in the panel's tabs, Changes carries its number, and
+  there is no paperclip. Review the design opens it in the middle and the bulb joins the switch, pressed; Chat leads back
+  and it goes. In fullscreen (`f`) with Chat up the bulb is in the switch. On Terminal the paperclip is back.
+- [ ] (arcterm) **Groups fold in the folded sidebar's list** (`treepeek.tsx` `FoldHeader`; unit test only, no live pass).
+  Fold the sidebar, rest the pointer on the strip, press Boards: its rows go and the list stays open with the count beside
+  the name; press again and they are back. Unfold the sidebar: its Boards is folded or open as the list left it.
+- [ ] (arcterm) **The Canvas card for boards a script wrote, and the × on a board's row** (`chatcanvaspeek.ts` `turnReveal`,
+  `agenttree.tsx` `BoardRow`; unit tests only, no live pass). Have an agent write boards from a shell script and run
+  `wsh ui reveal canvas:<topic>`: its turn ends in the Canvas card with every board's picture. In the sidebar's Boards,
+  point at a board: a × shows at the end of its name, and a press on it takes the row away, opens nothing, and leaves the
+  board in Library → Boards.
+- [ ] (arcterm) **The quota is beside New on a wide window** (`usagemeters.tsx` `PlanUsage`; `app-bar-narrow` was updated and
+  not run). From 1536 CSS px: each provider's logo, then a 5h and a wk bar with a tick for the time passed, the percent
+  and the 5h countdown, in a box before New, a click opens
+  Consumers by tokens under it, and the footer has the free RAM and CPU alone. With two providers and the sidebar open the
+  agent's header still fits.
+- [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
+  The guides' text describes the project list and the task card, but `docs/guide/images/agent-launcher.png`,
+  `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old
+  three-column dialog. Retake them on the dev app (New agent on Claude Code with a task; New run on Orchestrate, from a goal
+  and from a plan file), and reword the alt text of the last three, which still describes the old pictures.
+- [ ] (arcterm) **The Boards header stays in view under a long Decided list** (`railbrainstormpane.tsx` `Fold`; the
+  `brainstorm-mode` scenario opens the folds but has no list long enough to scroll). In an agent's Brainstorm tab with three
+  or more answered questions, open "Decided so far" and scroll it: its header holds the top of the list and "Boards" holds
+  the bottom. Open Boards too and scroll down: the Boards header holds the top. Nothing shows through either header.
+  Drop this line if the decided-in-rail redesign lands first.
+- [ ] (arcterm) **A long message between two Claude sessions scrolls in its own box** (`narrationtimeline.tsx`
+  `PeerMessageRow`; the `chat-peer-messages` scenario has only short texts). In an agent's Chat, ask it to send a chat in
+  Claude Desktop a message of 15 lines or more, and have Desktop answer: the "To" and "From" rows each show the text in
+  a box about four lines high that scrolls to the last line, and Chat itself keeps its place. (ad46fd9e0)
+- [ ] (arcterm) **The window drags by the agent header and by the empty bar** (`app-bar.tsx` `data-tauri-drag-region="deep"`
+  on `data-bar-header-slot` itself since 2026-12-17: a bare one there stopped every press on the header; no scenario can
+  press and drag a native window). On a Mac and on Windows, with an agent open on the
+  Agent surface: press on its name, then on the empty stretch of the bar between the header's right side and New, and
+  drag: the window moves each time. A press on ⋯, on an option of the view switch, on Ship or on any other button acts
+  and starts no drag; a double-click on the empty bar maximizes the window. With a split open (no header in the bar) the
+  empty bar drags too.
+- [ ] (arcterm) **The Mac bar keeps the window lights' room and its left part's width** (`app-bar.tsx`, `barheader.ts`
+  `barSidebarPx`; no Mac build compiled this). On a Mac: the lights sit clear of the logo and the project box; with the
+  sidebar open the bar's left part is as wide as the nav rail plus the Agent list and its right border lines up with the
+  sidebar's; a long project name ends in an ellipsis and the two buttons after it stay whole; the header starts 20px
+  after that border; in macOS fullscreen (lights hidden) the logo moves back to 16px from the edge.
+- [ ] (arcterm) **Scenarios whose reads of the agent header changed and that the Final does not run** (the Final runs
+  `agent-header-redesign`, `app-bar-narrow`, `initiative-link`, `pair-header`, `rail-tabs-split` and `agent-chat`; these were
+  edited against the new DOM in an Arc run that ran no CDP). Run `task verify:ui -- canvas-swap proto-chips proto-pane
+  doc-review-mode rail-initiative-tab chunk-priority-rail agent-start-failed boards-split chat-judge-reply code-peek
+  remote-hand worker-capacity consumers-popover jobqueue-chip overlays-frost-jarvis` and expect every step green.
+  `proto-chips` and `proto-pane` are unedited: they reach the view switch through `clickCanvasSwap`, which now finds the
+  option by `data-view-option`, as does `canvas-swap`. `worker-capacity`, `consumers-popover` and `jobqueue-chip` now set
+  a window below 1536 CSS px first, where the bar still holds the 5h figure and the warning chip; the footer's own
+  figures are read by `app-bar-narrow`.
+- [ ] (arcterm) **An initiative's count leaves deferred chunks out of done** (`initiativepopovermodel.ts`
+  `popoverProgress`; unit tests only). Focus an agent on "Calmer work lines in Chat: bugs left after run 0b3a8217" and
+  open the rail's Initiative tab: the count reads `10/17 · 6 deferred` (not 16/17), and the header's ◇ chip reads
+  `10/17`.
 - [ ] (arcterm) **A file window follows arcterm's zoom** (`chrome.ts` `followZoom`; a unit test, and the `file-window`
   scenario checks only the zoom at open). Open a markdown file in a new window, then press Ctrl+= twice in the main
   window: the file window grows to match (at once, or when you click it). On a Mac, the same with ⌘=. Its Preview shows
@@ -332,3 +405,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   only for this case). Open "N unmodified lines" in a file, then let the agent edit that file: after its turn the lines are
   folded again and the diff is the new one. Edit a file on disk and click a bar before the tab reads again: the bar says
   the file no longer matches, the diff is read again, and a second click opens the lines.
+- [ ] (arcterm) **A real agent that hears Save for later, stops, and sleeps** (`saveForLater` in `brainstormsend.ts`,
+  `saveHandoffPlan` in `chatpane.tsx`, `agentssleepaftersave` in the server; the `save-design-approve` and
+  `save-design-handoff` scenarios record the page's `agentprompt`, `answeragent` and sleep calls and never forward them,
+  and the server's sleep is covered by unit tests with a fake clock only). With Sleep idle agents on, run a brainstorm to
+  an approved design in a real Claude agent and press Save for later on the Approve card: the agent writes nothing and
+  starts nothing, answers with one short line, goes idle, and falls asleep about 15 seconds after that turn ends (a row
+  in the tree reads asleep). Write to it: it wakes. Do the same on a plan's handoff card (the agent hears the saved
+  answer, stops, sleeps). Press Undo before the 15 seconds pass: it stays awake. With Sleep idle agents off the agent
+  stops and stays awake.

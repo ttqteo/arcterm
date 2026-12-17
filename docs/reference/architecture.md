@@ -71,6 +71,16 @@ whose memory has a change to review.
   (`terminaldock.ts`) is never a cell. Re-parenting a pane or rendering the stack conditionally remounts the xterm and
   replays the TUI. Panes refit through `term.tsx`'s ResizeObserver, so keep the tracks `minmax(0, 1fr)`, the cells
   `min-w-0 min-h-0`, and nothing animating a cell's size.
+- **The agent's header is drawn into the app bar through a portal, and stays a child of the surface.** `AgentSurface` renders
+  `AgentHeader` (`agentheader.tsx`) with `createPortal` into the bar's slot (`[data-bar-header-slot]` in `cockpit/app-bar.tsx`,
+  held in `barHeaderSlotAtom`), so the header keeps its React parent, its handlers and the surface's model, and no terminal
+  pane changes parent. `headerInBar` (`barheader.ts`, pure) is the one rule that says whether it is there (the Agent surface
+  on screen, an agent rather than a plain terminal, not Float, not a split cell's, not a board with no live bubble in focus,
+  not under a maximized dock, the stack not hidden unless it shows a pair's conversation); the surface writes the answer to
+  `headerInBarAtom` in a layout effect, and the bar's grounds and line, the rails' top line and the Christmas lights read
+  it. A split draws the header in its active cell instead (`cell` prop, 36px). Focus on a button of the bar's header counts
+  as focus on the surface (`chattypingtarget.ts`), so a letter typed after pressing the view switch still goes to Chat.
+  The ⋯ menu's rows are the pure `agentheadermenu.ts`; `agentheader.tsx` only maps a row to an icon and a click.
 - **A box around transcript content clips with `overflow-clip`, never `overflow-hidden` or a scroller.** A code
   block's head and an opened step row are sticky below the pinned prompt band (`top: var(--pinned-prompt-h)`); a box
   that hides or scrolls becomes their scroller, so they pin that far down inside the box, over its first line. This
@@ -127,7 +137,7 @@ whose memory has a change to review.
 Frontend structure:
 
 - **`frontend/app/store/`** — the state + IPC core: jotai atoms (`global-atoms`, `global`), `GlobalModel`, the wshrpc client plumbing (`wshclient`, `wshclientapi` [generated], `wshrouter`, `wshrpcutil`, `tabrpcclient`), **WOS** (`wos.ts` — `loadAndPinWaveObject`, ORef objects mirrored from Go), `wps` (wave pub/sub events), and keybindings (`keybindings/` — matcher, dispatcher, g-leader chords; `keymodel.ts` is the older layer).
-- **`frontend/app/cockpit/`** — window chrome + global overlays: `cockpit-root`, `app-bar`, `command-palette`, `hints-footer`, `shortcuts-cheatsheet`. From 1536 CSS px (`widewindow.ts`) the app bar draws the full status and the footer is mounted; a narrower window has neither, and what they carry is a palette row or the warning chip (`compactalert.ts`).
+- **`frontend/app/cockpit/`** — window chrome + global overlays: `cockpit-root`, `app-bar`, `command-palette`, `hints-footer`, `shortcuts-cheatsheet`. From 1536 CSS px (`widewindow.ts`) the footer is mounted and carries the status as plain text (the Jobs chip, free RAM and CPU, `footerstatus.tsx`), and the app bar's quota beside New shows every plan window (`usagemeters.tsx`); a narrower window has no footer, and the bar has each provider's 5h figure and the warning chip (`compactalert.ts`). On the Agent surface the bar is two columns while the sidebar is open (`barSidebarPx` in `barheader.ts`: the left part is the nav rail plus the Agent list wide, on the sidebar's ground), and it holds the agent's header in its slot (see the header's portal under Agent surface rules).
 - **`frontend/app/view/agents/`** — by far the largest area (~350 files): the surfaces themselves plus their stores. It surfaces external Claude Code / pi agents driven by hooks/reporters that live **outside this repo** (under `~/.claude`); see `docs/agents/`.
 - **`frontend/app/view/jarvis/`** — the Jarvis surface: the Brief, the record peek, the run sheet, and the `openref.ts` cross-surface router, which splits each target into a load (proves it exists, writes nothing) and a select (writes the destination's selection, open only), so `peekTarget` can show the item view in the avatar popup (`petpeek.tsx`) without landing on it.
 - **`frontend/app/view/library/`** — the Library surface (`librarysurface.tsx`: the tab strip and the tab's body) and `librarystore.ts`, its module-level state and every route into it (`showLibrary`, `showLibrarySession`, `openCouncil`, `LIBRARY_COUNCIL_HOST`). The views it shows (Conversation History, the Canvas gallery, the council views, the session and run panes) are still under `view/agents/`.

@@ -3,13 +3,28 @@
 
 import { savedBody } from "@/app/view/agents/chatsaveselection";
 import { describe, expect, it } from "vitest";
-import { isLater, laterChunkOp, planChunks, quotedPassage, uniqueLabel } from "./laterchunk";
+import { isLater, isOpenChunk, laterChunkOp, planChunks, quotedPassage, uniqueLabel } from "./laterchunk";
 
 describe("isLater", () => {
     it("is true only for a chunk carrying the mark", () => {
         expect(isLater({ later: true })).toBe(true);
         expect(isLater({ later: false })).toBe(false);
         expect(isLater({})).toBe(false);
+    });
+});
+
+// the statuses the Brief's Later section lists (jarvisstate laterItemOf), and the chunks New run is offered on
+describe("isOpenChunk", () => {
+    it("is true for pending, active and blocked", () => {
+        expect(isOpenChunk("pending")).toBe(true);
+        expect(isOpenChunk("active")).toBe(true);
+        expect(isOpenChunk("blocked")).toBe(true);
+    });
+
+    it("is false for a chunk that is settled, set aside, or only proposed", () => {
+        for (const status of ["done", "skipped", "deferred", "proposed", "", "Pending"]) {
+            expect(isOpenChunk(status)).toBe(false);
+        }
     });
 });
 
@@ -100,6 +115,22 @@ describe("laterChunkOp", () => {
         expect("session" in op).toBe(false);
         expect("conversation" in op).toBe(false);
         expect("due" in op).toBe(false);
+    });
+
+    it("carries a saved design on the op, with the time it was saved", () => {
+        const design = { title: "Save a design", plan: "/p/plan.md", shape: "orchestrator", savedts: 1700 };
+        expect(laterChunkOp({ label: "x", note: "n", design })).toEqual({
+            op: "addChunk",
+            label: "x",
+            later: true,
+            note: "n",
+            design,
+        });
+    });
+
+    it("leaves the design off when there is none", () => {
+        expect("design" in laterChunkOp({ label: "x", note: "n" })).toBe(false);
+        expect("design" in laterChunkOp({ label: "x", note: "n", design: undefined })).toBe(false);
     });
 });
 

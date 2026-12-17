@@ -11,6 +11,7 @@ import {
     applyLauncherPrefill,
     beginLauncherLaunch,
     checkRunStart,
+    claudeSettingsAtom,
     clearLauncherDraft,
     closeLauncher,
     endLauncherDraft,
@@ -32,6 +33,7 @@ import {
     launcherOwnProjectAtom,
     launcherPageAtom,
     launcherPrefillAtom,
+    launcherPrefillNoteAtom,
     launcherProjectAtom,
     launcherPrototypeAtom,
     launcherRestoredAtom,
@@ -42,6 +44,7 @@ import {
     launcherTaskAtom,
     launcherWhenAtom,
     launcherWorktreeAtom,
+    loadClaudeSettings,
     loadLauncherSessions,
     loadMoreLauncherSessions,
     markRunStartChecking,
@@ -50,6 +53,7 @@ import {
     pickLauncherProject,
     pickLauncherRuntime,
     pickWhen,
+    pinClaudeSettings,
     reopenLauncher,
     RESUME_PICK_KEEP_MS,
     takeLauncherHandback,
@@ -69,13 +73,15 @@ import {
     setRunShape,
     shapePickedAtom,
     startAtom,
+    startPickedAtom,
 } from "./runconfigstore";
 
 vi.mock("@/app/store/wshclientapi", () => ({
-    RpcApi: { GetRecentSessionsCommand: vi.fn(), RunStartSuggestCommand: vi.fn() },
+    RpcApi: { GetRecentSessionsCommand: vi.fn(), RunStartSuggestCommand: vi.fn(), GetClaudeSettingsCommand: vi.fn() },
 }));
 const recent = vi.mocked(RpcApi.GetRecentSessionsCommand);
 const suggest = vi.mocked(RpcApi.RunStartSuggestCommand);
+const readSettings = vi.mocked(RpcApi.GetClaudeSettingsCommand);
 
 // the cast: without strictNullChecks, null picks atom's read-only overload
 const model = () => ({ launcherAtom: atom<LauncherKind | null>(null) as PrimitiveAtom<LauncherKind | null> });
@@ -442,6 +448,81 @@ describe("applyLauncherPrefill", () => {
         expect(globalStore.get(launcherBrainstormAtom)).toBeNull();
     });
 
+    describe("a plan to start from", () => {
+        const fromPlan = { projectName: "arcterm", goal: "", shape: "orchestrator" as const, planPath: "C:/p/plan.md" };
+        it("fills the plan field and opens on the plan start, with no goal, and leaves the draft untouched", () => {
+            globalStore.set(launcherGoalAtom, "an old goal");
+            globalStore.set(launcherPrefillAtom, fromPlan);
+            applyLauncherPrefill(["arcterm"]);
+            expect(globalStore.get(startAtom)).toBe("plan");
+            expect(globalStore.get(planPathAtom)).toBe("C:/p/plan.md");
+            expect(globalStore.get(launcherGoalAtom)).toBe("");
+            expect(globalStore.get(runShapeAtom)).toBe("orchestrator");
+            expect(globalStore.get(configTouchedAtom)).toBe(false);
+        });
+        it("is replaced by a later goal prefill, which starts from its goal again and puts the flag down", () => {
+            globalStore.set(launcherPrefillAtom, fromPlan);
+            applyLauncherPrefill(["arcterm"]);
+            expect(globalStore.get(startPickedAtom)).toBe(true);
+            globalStore.set(launcherPrefillAtom, prefill);
+            applyLauncherPrefill(["arcterm"]);
+            expect(globalStore.get(startAtom)).toBe("goal");
+            expect(globalStore.get(planPathAtom)).toBe("");
+            expect(globalStore.get(startPickedAtom)).toBe(false);
+        });
+        it("survives what the dialog does after it applies a prefill: its own project reset and the profile arriving", () => {
+            globalStore.set(launcherPrefillAtom, fromPlan);
+            applyLauncherPrefill(["arcterm"]);
+            resetRunConfigForChannel("chan-arcterm", true);
+            hydrateRunConfigFromProfile({ playbook: [], autonomous: true, parallelism: 5 } as JarvisProfile);
+            expect(globalStore.get(startAtom)).toBe("plan");
+            expect(globalStore.get(planPathAtom)).toBe("C:/p/plan.md");
+            expect(globalStore.get(autonomousAtom)).toBe(true);
+            expect(globalStore.get(parallelismAtom)).toBe(5);
+        });
+        it("goes with the draft: Clear and a launch put the flag down, so a reset goes back to a goal start", () => {
+            globalStore.set(launcherPrefillAtom, fromPlan);
+            applyLauncherPrefill(["arcterm"]);
+            clearLauncherDraft();
+            expect(globalStore.get(startPickedAtom)).toBe(false);
+            expect(globalStore.get(planPathAtom)).toBe("");
+            resetRunConfigForChannel("chan-arcterm", true);
+            expect(globalStore.get(startAtom)).toBe("goal");
+            globalStore.set(launcherPrefillAtom, fromPlan);
+            applyLauncherPrefill(["arcterm"]);
+            endLauncherDraft();
+            expect(globalStore.get(startPickedAtom)).toBe(false);
+        });
+    });
+
+    describe("the line about what the prefill left out", () => {
+        const note = "The board is gone, so this opens without it.";
+        it("is kept with the draft, and replaced by a later prefill with none", () => {
+            globalStore.set(launcherPrefillAtom, { ...prefill, note });
+            applyLauncherPrefill(["arcterm"]);
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe(note);
+            globalStore.set(launcherPrefillAtom, prefill);
+            applyLauncherPrefill(["arcterm"]);
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe("");
+        });
+        it("stays through a close and goes with the draft: Clear and a launch drop it", () => {
+            globalStore.set(launcherPrefillAtom, { ...prefill, note });
+            applyLauncherPrefill(["arcterm"]);
+            closeLauncher(model());
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe(note);
+            clearLauncherDraft();
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe("");
+            globalStore.set(launcherPrefillNoteAtom, note);
+            endLauncherDraft();
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe("");
+        });
+        it("waits for the project list with the rest of the prefill", () => {
+            globalStore.set(launcherPrefillAtom, { ...prefill, note });
+            expect(applyLauncherPrefill([])).toBe(false);
+            expect(globalStore.get(launcherPrefillNoteAtom)).toBe("");
+        });
+    });
+
     describe("the To review chunks of the run it starts", () => {
         const chunks: RunEffortRef[] = [
             { effortoid: "eff-1", chunklabel: "Fix the lag" },
@@ -658,6 +739,94 @@ describe("the Resume list's pages", () => {
         await loadLauncherSessions("terminal", "/p/a");
         await loadLauncherSessions("claude", "");
         expect(recent).not.toHaveBeenCalled();
+    });
+});
+
+describe("what settings.json says about the model and the effort", () => {
+    const NONE = { model: "", effortLevel: "", modelEfforts: {} };
+    const opus = { model: "claude-opus-5-5", effortLevel: "xhigh", modelEfforts: { "claude-opus-5-5": "high" } };
+
+    beforeEach(() => {
+        readSettings.mockReset();
+        pinClaudeSettings(null);
+        globalStore.set(claudeSettingsAtom, NONE);
+    });
+    afterEach(() => {
+        pinClaudeSettings(null);
+    });
+
+    it("reads the answer into the atom, by the names the card uses", async () => {
+        readSettings.mockResolvedValueOnce({
+            model: "claude-opus-5-5",
+            effortlevel: "xhigh",
+            modelefforts: { "claude-opus-5-5": "high" },
+        });
+        await loadClaudeSettings();
+        expect(globalStore.get(claudeSettingsAtom)).toEqual(opus);
+    });
+
+    it("reads an answer with its empty fields left out (omitempty) as empty strings and an empty map", async () => {
+        globalStore.set(claudeSettingsAtom, opus);
+        readSettings.mockResolvedValueOnce({});
+        await loadClaudeSettings();
+        expect(globalStore.get(claudeSettingsAtom)).toEqual(NONE);
+    });
+
+    it("a load that fails leaves an empty settings object, and says so", async () => {
+        globalStore.set(claudeSettingsAtom, opus);
+        readSettings.mockRejectedValueOnce(new Error("rpc down"));
+        const err = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            await loadClaudeSettings();
+            expect(globalStore.get(claudeSettingsAtom)).toEqual(NONE);
+            expect(err).toHaveBeenCalled();
+        } finally {
+            err.mockRestore();
+        }
+    });
+
+    it("the DEV seam's value fills the atom and survives a load, which then asks nothing", async () => {
+        readSettings.mockResolvedValue({ model: "sonnet" });
+        pinClaudeSettings(opus);
+        expect(globalStore.get(claudeSettingsAtom)).toEqual(opus);
+        await loadClaudeSettings();
+        expect(globalStore.get(claudeSettingsAtom)).toEqual(opus);
+        expect(readSettings).not.toHaveBeenCalled();
+    });
+
+    it("a read already out when the seam pins does not overwrite the pin", async () => {
+        let answer!: (v: CommandGetClaudeSettingsRtnData) => void;
+        readSettings.mockReturnValueOnce(new Promise((r) => (answer = r)));
+        const load = loadClaudeSettings();
+        pinClaudeSettings(opus);
+        answer({ model: "sonnet" });
+        await load;
+        expect(globalStore.get(claudeSettingsAtom)).toEqual(opus);
+    });
+
+    it("pinning null lets the next load read again", async () => {
+        pinClaudeSettings(opus);
+        pinClaudeSettings(null);
+        readSettings.mockResolvedValueOnce({ model: "sonnet" });
+        await loadClaudeSettings();
+        expect(globalStore.get(claudeSettingsAtom)).toEqual({ ...NONE, model: "sonnet" });
+    });
+
+    it("window.__setClaudeSettings is the seam to it in DEV, and pins null to let go", async () => {
+        vi.resetModules();
+        vi.stubGlobal("window", {});
+        try {
+            const store = await import("./launcherstore");
+            const { globalStore: fresh } = await import("@/app/store/jotaiStore");
+            const win = window as unknown as { __setClaudeSettings?: (s: unknown) => void };
+            expect(typeof win.__setClaudeSettings).toBe("function");
+            win.__setClaudeSettings?.(opus);
+            expect(fresh.get(store.claudeSettingsAtom)).toEqual(opus);
+            win.__setClaudeSettings?.(null);
+        } finally {
+            vi.unstubAllGlobals();
+            vi.resetModules();
+        }
     });
 });
 

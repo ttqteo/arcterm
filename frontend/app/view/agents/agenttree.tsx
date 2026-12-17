@@ -3455,7 +3455,7 @@ function SleepingCloseButton({
     );
 }
 
-// The × itself, a sleeping agent's and a plain terminal's: it needs a `relative` box to sit at the end of and a row that
+// The × itself, a sleeping agent's, a plain terminal's and a board's: it needs a `relative` box to sit at the end of and a row that
 // is `group/agentrow`.
 function RowCloseButton({
     name,
@@ -3471,6 +3471,7 @@ function RowCloseButton({
     title: string;
     "data-agent-sleep-close"?: string;
     "data-terminal-close"?: string;
+    "data-tree-board-close"?: string;
 }) {
     return (
         <button
@@ -4709,11 +4710,14 @@ function boardRenameId(b: TreeBoard): string {
 // A board row's menu: Open, the chat it reads, Rename (in place, as Library → Boards renames), Copy name, Copy link (the
 // address another board's shape links to), Open in Library; then
 // Close, which only lets the row go, and Delete board…, which asks first and moves the board to ~/.arc/trash.
+// The row's × on hover does what the menu's Close does.
 function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
     const ref = { project: b.boardProject, boardId: b.boardId };
     const key = `${b.boardProject}/${b.boardId}`;
     const onStage = useAtomValue(stageShownAtom(model)) === key;
     const show = () => openBoard(model, undefined, ref.project, ref.boardId);
+    // the row goes too, until the board is drawn on again or opened; the board itself stays, in Library → Boards
+    const close = () => dismissBoard(model, ref, b.activets);
     const onContextMenu = (e: React.MouseEvent) => {
         const items: ContextMenuItem[] = [{ label: "Open", icon: <PenTool size={15} />, click: show }];
         if (b.chatId !== "") {
@@ -4745,8 +4749,7 @@ function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
             click: () => showLibraryBoard(model, ref.project, ref.boardId),
         });
         items.push({ type: "separator" });
-        // the row goes too, until the board is drawn on again or opened; the board itself stays, in Library → Boards
-        items.push({ label: "Close", icon: <X size={15} />, click: () => dismissBoard(model, ref, b.activets) });
+        items.push({ label: "Close", icon: <X size={15} />, click: close });
         items.push({
             label: `${DELETE_BOARD_LABEL}…`,
             icon: <Trash2 size={15} />,
@@ -4755,7 +4758,7 @@ function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
         });
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
-    return { show, onContextMenu, selected: onStage };
+    return { show, close, onContextMenu, selected: onStage };
 }
 
 // A board, under its Boards divider (agentsidebarmodel.ts's "board" row): the board's name, and on a second line the
@@ -4763,7 +4766,7 @@ function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
 // never had a chat has one line. Its bubbles keep their own rows, each with ` › <board>` (WhereLabel). A click opens it
 // on the stage; it reads as open while it is the board in front. No focus target: j/k and Ctrl+Tab step over it.
 function BoardRow({ model, row }: { model: AgentsViewModel; row: Extract<ProjectTreeRow, { kind: "board" }> }) {
-    const { show, onContextMenu, selected: open } = useBoardActions(model, row);
+    const { show, close, onContextMenu, selected: open } = useBoardActions(model, row);
     const renaming = useAtomValue(renamingRowAtom) === boardRenameId(row);
     const drawnBy = boardChatLine(row);
     // lit while the pointer is on one of its bubbles' rows (bubbleHoverProps); only this row redraws when it changes
@@ -4782,7 +4785,7 @@ function BoardRow({ model, row }: { model: AgentsViewModel; row: Extract<Project
             onClick={show}
             onContextMenu={onContextMenu}
             className={cn(
-                "relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms]",
+                "group/agentrow relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms]",
                 open ? "bg-surface-selected" : "hover:bg-surface-hover",
                 lit && "isolate"
             )}
@@ -4810,15 +4813,25 @@ function BoardRow({ model, row }: { model: AgentsViewModel; row: Extract<Project
                         }}
                     />
                 ) : (
-                    <span
-                        data-tree-board-name
-                        className={cn(
-                            "min-w-0 flex-1 truncate text-[12px]",
-                            open ? "text-ink-hi" : unread > 0 ? "text-primary" : "text-secondary",
-                            unread > 0 && "font-semibold"
-                        )}
-                    >
-                        {row.name}
+                    <span className="relative flex min-w-0 flex-1">
+                        <span
+                            data-tree-board-name
+                            className={cn(
+                                "min-w-0 flex-1 truncate text-[12px]",
+                                open ? "text-ink-hi" : unread > 0 ? "text-primary" : "text-secondary",
+                                unread > 0 && "font-semibold"
+                            )}
+                        >
+                            {row.name}
+                        </span>
+                        <RowCloseButton
+                            data-tree-board-close={row.boardId}
+                            title="Close: the board stays in Library → Boards"
+                            name={row.name}
+                            selected={open}
+                            className="right-0"
+                            onClose={close}
+                        />
                     </span>
                 )}
                 {unread > 0 ? <BoardUnreadBadge count={unread} attr="data-tree-board-unread" /> : null}

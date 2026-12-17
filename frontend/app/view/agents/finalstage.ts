@@ -142,8 +142,8 @@ export function finalStepOutputPath(outDir: string, key: FinalStepKey): string {
     return `${outDir}-steps/${key}.txt`;
 }
 
-type StepEvent = { ts: number; ms: number; ok: boolean };
-type StepEventDetail = { round?: number; step?: string; ms?: number; ok?: boolean };
+type StepEvent = { ts: number; ms: number; ok: boolean; failed: boolean };
+type StepEventDetail = { round?: number; step?: string; ms?: number; ok?: boolean; failed?: boolean };
 type Commands = Pick<TaskGroup, "check" | "verify" | "finalcmd">;
 
 function stepKeys(group: Commands, stage: FinalStage | undefined): FinalStepKey[] {
@@ -168,7 +168,7 @@ function roundEvents(events: RunEvent[], round: number): Map<string, StepEvent> 
         if (d?.round !== round || !d.step || (byStep.get(d.step)?.ts ?? -Infinity) >= e.ts) {
             continue;
         }
-        byStep.set(d.step, { ts: e.ts, ms: d.ms ?? 0, ok: d.ok === true });
+        byStep.set(d.step, { ts: e.ts, ms: d.ms ?? 0, ok: d.ok === true, failed: d.failed === true });
     }
     return byStep;
 }
@@ -208,8 +208,12 @@ function stepStates(
     evs: Map<string, StepEvent>
 ): FinalStepState[] {
     const commands = keys.slice(0, -1);
-    // a step the stage went on past: not ok means it could not verify, since a failure ends the stage
-    const settled = (k: FinalStepKey): FinalStepState => (evs.get(k)?.ok === false ? "unverified" : "passed");
+    // a step the stage went on past: a failed Verify still lets the Final run, and one that is not ok without having
+    // failed could not verify
+    const settled = (k: FinalStepKey): FinalStepState => {
+        const ev = evs.get(k);
+        return ev?.failed ? "failed" : ev?.ok === false ? "unverified" : "passed";
+    };
     const state = stage?.state ?? "";
     if (state === "") {
         return keys.map(() => "waiting");
@@ -236,7 +240,14 @@ function stepStates(
     if (at < 0) {
         return [...commands.map(settled), ending];
     }
-    return keys.map((k, i) => (i < at ? settled(k) : i === at ? ending : "notrun"));
+    // a step after the failed one ran when its event is the newer: an older one is from before a rerun of the stage
+    const endedTs = evs.get(commands[at])?.ts ?? Infinity;
+    return keys.map((k, i) => {
+        if (i === at) {
+            return ending;
+        }
+        return i < at || (evs.get(k)?.ts ?? -Infinity) > endedTs ? settled(k) : "notrun";
+    });
 }
 
 // the stage as its commands and verifier left it: the end review's Detail block and reasons taken out, and a stage
@@ -319,10 +330,9 @@ function finalTally(stage: FinalStage | undefined): FinalTally | undefined {
     return failed.length > 0 ? { ran, failed } : undefined;
 }
 
-// the tally of a stage whose Final command is the step that failed
+// the tally of a stage whose Final command failed, after a passed Verify or a failed one
 function failedFinalTally(stage: FinalStage | undefined, steps: FinalStep[]): FinalTally | undefined {
-    const failed = steps.find((s) => s.state === "failed");
-    return failed?.key === "final" ? finalTally(stage) : undefined;
+    return steps.some((s) => s.key === "final" && s.state === "failed") ? finalTally(stage) : undefined;
 }
 
 // "Final: paired-button failed", "Final: 3 steps failed in pair-header", "Final: 3 steps failed"
@@ -399,11 +409,15 @@ function outcomeText(stage: FinalStage, steps: FinalStep[], named = false): stri
         return `failed, stopped at ${stopped.label}`;
     }
     const tally = failedFinalTally(stage, steps);
+    const failed = steps.filter((s) => s.state === "failed" && s.key !== "review");
     if (tally) {
-        return named ? failedStepsText(tally) : `Final: ${tally.failed.length} of ${plural(tally.ran, "step")} failed`;
+        const text = named
+            ? failedStepsText(tally)
+            : `Final: ${tally.failed.length} of ${plural(tally.ran, "step")} failed`;
+        return failed[0].key === "final" ? text : `failed at ${failed[0].label} · ${text}`;
     }
-    const failed = steps.find((s) => s.state === "failed");
-    return failed ? `failed at ${failed.label}` : "failed";
+    const at = failed.length > 0 ? failed : steps.filter((s) => s.state === "failed");
+    return at.length > 0 ? `failed at ${at.map((s) => s.label).join(" and ")}` : "failed";
 }
 
 function plural(n: number, word: string): string {

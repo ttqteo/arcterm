@@ -25,7 +25,7 @@ import {
     type WhenChoice,
     type WhenState,
 } from "./launcherwhen";
-import { pickRunShape, planPathAtom, startAtom } from "./runconfigstore";
+import { pickGoalStart, pickPlanStart, pickRunShape, planPathAtom, startPickedAtom } from "./runconfigstore";
 
 export const launcherKindAtom = atom<LauncherKind>("agent") as PrimitiveAtom<LauncherKind>;
 // the agent row; null until the first open defaults it from the harness preference
@@ -50,6 +50,10 @@ export const launcherBrainstormAtom = atom<RunQueueBrainstorm | null>(null) as P
 // them; a close keeps them with that goal.
 const NO_CHUNKS: RunEffortRef[] = [];
 export const launcherChunksAtom = atom<RunEffortRef[]>(NO_CHUNKS) as PrimitiveAtom<RunEffortRef[]>;
+// The one line the run launcher shows about what its prefill left out (New run on a saved design whose board is gone), under
+// the run's fields. A prefill sets it (empty when it has none), and it goes with the draft: a close keeps it with the goal
+// it belongs to, Clear and a launch drop it.
+export const launcherPrefillNoteAtom = atom("") as PrimitiveAtom<string>;
 // The run launcher's When row: Run now, After run… or Queue, with Jarvis's suggestion (launcherwhen.ts). It lasts as the
 // draft does, so a pick survives a close; a launch ends it.
 export const launcherWhenAtom = atom<WhenState>(WHEN_START) as PrimitiveAtom<WhenState>;
@@ -64,27 +68,68 @@ export const launcherBranchAtom = atom<string | null>(null) as PrimitiveAtom<str
 // the open one on Escape wherever focus is (the flag menu opens while focus sits in the Task box).
 export const launcherFlagMenuAtom = atom(false) as PrimitiveAtom<boolean>;
 export const launcherBranchListAtom = atom(false) as PrimitiveAtom<boolean>;
-// The footer's Claude account menu, and its pick for this launch (DEFAULT_ACCOUNT_PICK or an account id); null follows
-// the project's account, else the active one (claudeaccount.ts pickedLaunchAccount).
-export const launcherAccountMenuAtom = atom(false) as PrimitiveAtom<boolean>;
+// The Claude account picked for this launch, in the model menu's Account submenu (DEFAULT_ACCOUNT_PICK or an account id);
+// null follows the project's account, else the active one (claudeaccount.ts pickedLaunchAccount).
 export const launcherAccountAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
-// The title row's Claude model menu, and its model and effort picks for this launch (launchermodel.ts). Unlike the
-// draft, the picks never outlive the open: each open starts on Default.
+// The card's Claude model menu (the account is a submenu of it), and the model and effort picked for this launch
+// (launchermodel.ts): a real model id and level, "default" for no pick. Unlike the draft, the picks never outlive the open:
+// each open starts on no pick, which shows what settings.json (a resume's session) says.
 export const launcherModelMenuAtom = atom(false) as PrimitiveAtom<boolean>;
 export const launcherModelAtom = atom<LaunchModel>("default") as PrimitiveAtom<LaunchModel>;
 export const launcherEffortAtom = atom<LaunchEffort>("default") as PrimitiveAtom<LaunchEffort>;
-// The model ~/.claude/settings.json names, which Default runs on ("" when it names none or the read failed). Re-read each
-// time a model picker mounts or opens, so an edit to settings.json shows at the next look.
-export const claudeSettingsModelAtom = atom("") as PrimitiveAtom<string>;
+// What ~/.claude/settings.json says about the model and the effort (GetClaudeSettingsCommand), which the model label is
+// worded from. Empty strings and an empty map when it says none or the read failed. effortLevel and each modelEfforts
+// value are one of low, medium, high, xhigh: the levels Claude Code saves.
+export interface ClaudeSettings {
+    model: string; // what a launch with no --model runs on
+    effortLevel: string; // the top-level effort
+    modelEfforts: Record<string, string>; // the effort each model saved, by model id as written in the file
+}
+const NO_SETTINGS: ClaudeSettings = { model: "", effortLevel: "", modelEfforts: {} };
+// Re-read each time a model picker mounts or opens, so an edit to settings.json shows at the next look.
+export const claudeSettingsAtom = atom<ClaudeSettings>(NO_SETTINGS) as PrimitiveAtom<ClaudeSettings>;
+// DEV only, from window.__setClaudeSettings: a scenario pins what the file says, so its words do not depend on the
+// machine's own ~/.claude/settings.json. null while no pin is held.
+let pinnedSettings: ClaudeSettings | null = null;
 
-export async function loadClaudeSettingsModel(): Promise<void> {
+export function pinClaudeSettings(s: ClaudeSettings | null): void {
+    pinnedSettings = s;
+    if (s != null) {
+        globalStore.set(claudeSettingsAtom, s);
+    }
+}
+
+export async function loadClaudeSettings(): Promise<void> {
+    if (pinnedSettings != null) {
+        return;
+    }
     try {
-        globalStore.set(claudeSettingsModelAtom, (await RpcApi.GetClaudeSettingsModelCommand(TabRpcClient)) ?? "");
+        const r = await RpcApi.GetClaudeSettingsCommand(TabRpcClient);
+        if (pinnedSettings != null) {
+            return; // a pin landed while the read was out
+        }
+        globalStore.set(claudeSettingsAtom, {
+            model: r?.model ?? "",
+            effortLevel: r?.effortlevel ?? "",
+            modelEfforts: r?.modelefforts ?? {},
+        });
     } catch (e) {
         // the label falls back to a bare Default, which is still true: no --model is added either way
-        console.error("reading the settings.json model failed", e);
-        globalStore.set(claudeSettingsModelAtom, "");
+        console.error("reading settings.json failed", e);
+        if (pinnedSettings == null) {
+            globalStore.set(claudeSettingsAtom, NO_SETTINGS);
+        }
     }
+}
+
+declare global {
+    interface Window {
+        __setClaudeSettings?: (s: ClaudeSettings | null) => void;
+    }
+}
+
+if (import.meta.env.DEV && typeof window !== "undefined") {
+    window.__setClaudeSettings = pinClaudeSettings;
 }
 // the recent sessions the agent half offers to resume; null until this open's load lands
 export const launcherSessionsAtom = atom<SessionInfo[] | null>(null) as PrimitiveAtom<SessionInfo[] | null>;
@@ -208,7 +253,6 @@ export function closeLauncher(model: LauncherModel): void {
     closeSessionSearch();
     globalStore.set(launcherFlagMenuAtom, false);
     globalStore.set(launcherBranchListAtom, false);
-    globalStore.set(launcherAccountMenuAtom, false);
     globalStore.set(launcherModelMenuAtom, false);
     globalStore.set(launcherHandbackAtom, null);
     globalStore.set(model.launcherAtom, null);
@@ -220,10 +264,13 @@ export function clearLauncherDraft(): void {
     globalStore.set(launcherTaskAtom, "");
     globalStore.set(launcherGoalAtom, "");
     globalStore.set(planPathAtom, "");
+    // the path a prefill picked is gone with the rest of the draft: nothing keeps the start against a reset any more
+    globalStore.set(startPickedAtom, false);
     globalStore.set(launcherPrototypeAtom, "");
     globalStore.set(launcherSpecPathAtom, "");
     globalStore.set(launcherBrainstormAtom, null);
     globalStore.set(launcherChunksAtom, NO_CHUNKS);
+    globalStore.set(launcherPrefillNoteAtom, "");
     globalStore.set(launcherWorktreeAtom, false);
     globalStore.set(launcherBranchAtom, null);
     globalStore.set(launcherResumeAtom, null);
@@ -394,14 +441,21 @@ export function applyLauncherPrefill(projectNames: string[]): boolean {
     }
     // A prefill (a brainstorm's Approve, a canvas's Build this…) is a door, like the dialog's Orchestrate row: it must
     // not mark the run config touched by hand, or the project's saved profile (Approvals, workers, width) never fills
-    // the dialog. pickRunShape keeps its shape over the profile's; the start is set directly for the same reason.
+    // the dialog. pickRunShape keeps its shape over the profile's, and pickPlanStart a plan start, for the same reason.
     pickRunShape(p.shape);
-    globalStore.set(startAtom, p.start);
+    // a plan start fills the plan field and, like the shape, outlives the dialog's own project reset and the profile arriving
+    // (runconfigstore.ts startPickedAtom); a prefill that starts from a goal drops an earlier prefill's plan start
+    if (p.start === "plan") {
+        pickPlanStart(p.planPath ?? "");
+    } else {
+        pickGoalStart();
+    }
     globalStore.set(launcherGoalAtom, p.goal);
     globalStore.set(launcherPrototypeAtom, p.prototype);
     globalStore.set(launcherSpecPathAtom, p.specPath ?? "");
     globalStore.set(launcherBrainstormAtom, p.brainstorm ?? null);
     globalStore.set(launcherChunksAtom, p.chunks ?? NO_CHUNKS);
+    globalStore.set(launcherPrefillNoteAtom, p.note ?? "");
     // a new run is no earlier draft's pick: the row asks again for its own (its inputs have just changed)
     globalStore.set(launcherWhenAtom, WHEN_START);
     return true;

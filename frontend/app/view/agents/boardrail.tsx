@@ -17,6 +17,7 @@ import { RailResizeGrip, RailTabStrip, useWideWidth } from "./agentrailpanel";
 import { railPanelsAtom, selectRailTab } from "./agentrailstore";
 import { activeFile, panelFor, RAIL_OVERVIEW_PX, shownTab } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
+import { headerInBarAtom } from "./barheaderstore";
 import { KeyTip } from "./keytip";
 import { RailFilesView } from "./railfilesview";
 import { RailJarvisSlot } from "./railjarvisslot";
@@ -41,6 +42,11 @@ export function BoardRail({ model, board }: { model: AgentsViewModel; board: str
     const onFile = root != null && shown === "tree" && openTab != null && fileRef != null;
     const wide = useWideWidth("files");
     const surface = useAtomValue(model.surfaceAtom);
+    // the panel starts right under the app bar; while an agent's header is in the bar the bar draws no line of its own, so
+    // the panel gets one on top, as the agent's panel does. Over a board with no live bubble in focus (the only time this
+    // panel shows) the header is hidden and the bar's own line is there, so today this stays off: it follows the bar if
+    // that ever changes
+    const barHeader = useAtomValue(headerInBarAtom);
     const showFiles = () => {
         selectRailTab(owner, "tree", has);
         globalStore.set(railVisibleAtom, true);
@@ -50,6 +56,7 @@ export function BoardRail({ model, board }: { model: AgentsViewModel; board: str
         <CollapsibleRail
             openAtom={railVisibleAtom}
             ariaLabel="Board panel"
+            topLine={barHeader}
             sections={[]}
             width={onFile ? wide.width : RAIL_OVERVIEW_PX}
             title={root == null ? project : undefined}

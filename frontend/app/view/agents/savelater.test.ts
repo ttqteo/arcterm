@@ -47,6 +47,20 @@ describe("laterBatch", () => {
         ]);
     });
 
+    it("carries an item's saved design on its op, and no design on one that has none", () => {
+        const design = { title: "Save a design", plan: "/p/plan.md", shape: "orchestrator", savedts: 0 };
+        const ops = laterBatch(
+            [],
+            [
+                { label: "a", note: "n", design },
+                { label: "b", note: "n" },
+            ],
+            FROM
+        );
+        expect(ops[0].design).toEqual(design);
+        expect("design" in ops[1]).toBe(false);
+    });
+
     it("leaves the conversation off the op when the agent has none", () => {
         const [op] = laterBatch([], [{ label: "a", note: "n" }], { agentId: "tab1", name: "Fixer" });
         expect(op).toEqual({ op: "addChunk", label: "a", later: true, note: "n", session: "agent:tab1" });
@@ -166,6 +180,18 @@ describe("moveOps", () => {
     it("names an all-digit label with the form that is never read as a position", () => {
         const { remove } = moveOps({ ...saved, label: "42" }, []);
         expect(remove).toEqual([{ op: "removeChunk", chunk: "=42" }]);
+    });
+
+    it("carries the design a chunk keeps, with the time it was saved, so a moved save does not read as saved again", () => {
+        const design = {
+            title: "Save a design",
+            spec: "/p/spec.md",
+            brainstorm: { tab: "t1", path: "/p/brainstorm.json" },
+            savedts: 1234,
+        };
+        const { add } = moveOps({ ...saved, design }, []);
+        expect(add[0].design).toEqual(design);
+        expect("design" in moveOps(saved, []).add[0]).toBe(false);
     });
 
     it("moves a chunk that has no note and no due without inventing either", () => {
@@ -424,6 +450,15 @@ describe("moveLaterChunk", () => {
         const [removeOref, removeOps] = store.mutateEffortOps.mock.calls[1];
         expect(removeOref).toBe("effort:e1");
         expect(removeOps).toEqual([{ op: "removeChunk", chunk: "decide which parser" }]);
+    });
+
+    it("moves a saved design with the chunk, as the chunk stored it", async () => {
+        const design = { title: "T", plan: "/p/plan.md", savedts: 777 };
+        const withDesign = first();
+        withDesign.chunks![0].design = design;
+        serve([withDesign, second()]);
+        await moveLaterChunk("effort:e1", "decide which parser", "effort:e2");
+        expect(store.mutateEffortOps.mock.calls[0][1][0].design).toEqual(design);
     });
 
     it("writes nothing when the add fails", async () => {

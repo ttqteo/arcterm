@@ -2,6 +2,7 @@ package jarvisstate
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -279,6 +280,137 @@ func TestAttachRunToChunksNothingToDo(t *testing.T) {
 	if err := AttachRunToChunks(context.Background(), nil, "run:none"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func savedDesignChunk(label, status string) waveobj.EffortChunk {
+	return waveobj.EffortChunk{Label: label, Status: status, Later: true, Design: &waveobj.SavedDesign{
+		Title: label, Project: "arcterm", Spec: "/p/spec.md", Shape: "orchestrator", SavedTs: 5,
+		Brainstorm: &waveobj.DesignBrainstorm{Tab: "t1", Path: "/p/brainstorm.json"}}}
+}
+
+func noteTexts(c waveobj.EffortChunk) []string {
+	var out []string
+	for _, n := range c.Notes {
+		out = append(out, n.Text)
+	}
+	return out
+}
+
+// a run started on a saved design takes its later chunk out of Later in the batch that attaches the run: the chunk is the
+// initiative's work now, holds the run and keeps its design; a later chunk the run did not take stays, and a proposed
+// chunk still turns pending
+func TestAttachRunToChunksDropsTheLaterMarkOfAChunkItTakes(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEffort(t,
+		savedDesignChunk("saved design", "pending"),
+		savedDesignChunk("other saved", "pending"),
+		waveobj.EffortChunk{Label: "proposed", Status: "proposed"},
+		waveobj.EffortChunk{Label: "plain", Status: "pending"})
+	const run = "run:new-run-on-design"
+	before, err := effortstore.Get(ctx, e.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = AttachRunToChunks(ctx, []waveobj.RunEffortRef{
+		{EffortOID: e.OID, ChunkLabel: "saved design"}, {EffortOID: e.OID, ChunkLabel: "proposed"},
+	}, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := chunkOf(t, e.OID, "saved design")
+	if c.Later || c.Status != "pending" || !holdsRun(c, run) {
+		t.Fatalf("taken chunk: later %v status %q held %v, want not later, pending, held", c.Later, c.Status, holdsRun(c, run))
+	}
+	if c.Design == nil || c.Design.Brainstorm == nil || c.Design.Brainstorm.Tab != "t1" || c.Design.SavedTs != 5 {
+		t.Fatalf("the run took the design off its chunk: %+v", c.Design)
+	}
+	// the trail says what happened, once each
+	if got, want := noteTexts(c), []string{"no longer for later", "run attached: " + run}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("notes = %v, want %v", got, want)
+	}
+	other := chunkOf(t, e.OID, "other saved")
+	if !other.Later || other.Status != "pending" || holdsRun(other, run) || len(other.Notes) != 0 {
+		t.Fatalf("a later chunk the run did not take changed: %+v", other)
+	}
+	if p := chunkOf(t, e.OID, "proposed"); p.Status != "pending" || !holdsRun(p, run) || p.Later {
+		t.Fatalf("a proposed chunk: %+v, want pending and held", p)
+	}
+	if plain := chunkOf(t, e.OID, "plain"); len(plain.Notes) != 0 || holdsRun(plain, run) {
+		t.Fatalf("a chunk the run did not name changed: %+v", plain)
+	}
+	// one batch: the mark and the hold land in one write of the initiative
+	after, err := effortstore.Get(ctx, e.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Version != before.Version+1 {
+		t.Fatalf("version %d -> %d, want one write for the whole attach", before.Version, after.Version)
+	}
+}
+
+// the same call again changes nothing: the later mark is already down and the run already holds the chunk
+func TestAttachRunToChunksSecondCallAfterTheLaterMarkChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEffort(t, savedDesignChunk("saved design", "pending"), waveobj.EffortChunk{Label: "plain", Status: "pending"})
+	refs := []waveobj.RunEffortRef{{EffortOID: e.OID, ChunkLabel: "saved design"}}
+	if err := AttachRunToChunks(ctx, refs, "run:twice-on-design"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := effortstore.Get(ctx, e.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AttachRunToChunks(ctx, refs, "run:twice-on-design"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := effortstore.Get(ctx, e.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("a second call changed the initiative:\n first %+v\nsecond %+v", first.Chunks, second.Chunks)
+	}
+}
+
+// a run that is cancelled lets go of its chunk and nothing more: it stays in the plan, pending, with its design, so New
+// run is on its panel again (a chunk that was never taken, a queued start's, stays later with nothing written)
+func TestAttachRunToChunksCancelledRunLeavesTheChunkPendingWithItsDesign(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEffort(t, savedDesignChunk("saved design", "pending"), savedDesignChunk("queued one", "pending"))
+	const run = "run:cancelled-on-design"
+	if err := AttachRunToChunks(ctx, []waveobj.RunEffortRef{{EffortOID: e.OID, ChunkLabel: "saved design"}}, run); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DetachRunEverywhere(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	c := chunkOf(t, e.OID, "saved design")
+	if c.Later || c.Status != "pending" || holdsRun(c, run) || len(c.WorkRefs) != 0 {
+		t.Fatalf("after the cancel: later %v status %q workrefs %+v, want in the plan, pending, no run", c.Later, c.Status, c.WorkRefs)
+	}
+	if c.Design == nil || c.Design.Brainstorm == nil || c.Design.Spec != "/p/spec.md" {
+		t.Fatalf("the cancel took the design: %+v", c.Design)
+	}
+	// the summary shows it as a plan chunk carrying the design, which is what puts New run back on its panel
+	s := EffortSummaryOf(chunkEffort(t, e.OID))
+	if len(s.Chunks) != 1 || s.Chunks[0].Label != "saved design" || s.Chunks[0].Design == nil {
+		t.Fatalf("summary chunks: %+v", s.Chunks)
+	}
+	// the chunk of a start that is still queued was never taken: still later, nothing written
+	q := chunkOf(t, e.OID, "queued one")
+	if !q.Later || len(q.Notes) != 0 || len(q.WorkRefs) != 0 {
+		t.Fatalf("a chunk no run has taken changed: %+v", q)
+	}
+}
+
+func chunkEffort(t *testing.T, oid string) *waveobj.Effort {
+	t.Helper()
+	e, err := effortstore.Get(context.Background(), oid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
 }
 
 // a release clears the run from every chunk of every initiative that holds it, and says which chunks those were;

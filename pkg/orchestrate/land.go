@@ -763,7 +763,19 @@ func reverifyHold(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup) (
 			continue
 		}
 		checkCtx := jobqueue.WithSource(ctx, jobqueue.Source{RunId: run.ID, Label: c.name + " · land", Always: c.name == "Verify"})
-		if _, err := runPlanCommand(withRunCmdOwner(checkCtx, run.ID, c.name, ""), run.LandPath, c.cmd, c.env, VerifyTimeout, nil); err != nil {
+		checkCtx = withRunCmdOwner(checkCtx, run.ID, c.name, "")
+		var err error
+		if c.name == PlanCmd_Verify {
+			base := verifyBase{runID: run.ID, project: run.ProjectPath, commit: checkedBase, setup: g.Setup}
+			var v baseVerified
+			// a test the base itself fails would hold every land until someone fixes the base
+			if v, err = verifyOverBase(checkCtx, base, run.LandPath, c.cmd, c.env, nil); err == nil && len(v.shared) > 0 {
+				note = strings.TrimPrefix(note+"; "+sharedVerifyFailure(checkedBase, v.shared), "; ")
+			}
+		} else {
+			_, err = runPlanCommand(checkCtx, run.LandPath, c.cmd, c.env, VerifyTimeout, nil)
+		}
+		if err != nil {
 			// the final stage let this through as unverified; holding here would leave no way to land
 			if c.name == PlanCmd_Check && baseCheckFailed(g) {
 				note = sharedCheckFailure(g, "the run merged with "+run.BaseBranch, failureDetail(err))

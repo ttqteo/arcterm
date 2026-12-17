@@ -134,36 +134,48 @@ export type NewRunPrefill = {
     // the To review chunks this start works: the launcher keeps them for that open and sends them on both its start
     // paths (start now and queue), and a prefill-less open clears them
     chunks?: RunEffortRef[];
+    // a plan file (absolute) to start from, in place of a goal: New run on a design saved from the plan Handoff card. The
+    // start is then an orchestrator run from this plan, whatever shape says, and the goal is empty
+    planPath?: string;
+    // one line the launcher shows under the run's fields about what the prefill left out (a board that is gone); it goes
+    // with the draft
+    note?: string;
 };
 
 // What the window opens on when something filled it (a canvas's Build this…, the palette's Quick and Orchestrate):
 // a goal start in the prefill's shape, except that a prototype only rides an orchestrator run, so one that
-// came with a prototype is corrected to orchestrator. The project is picked only if it is registered: one
-// unregistered since must not preselect a row that is no longer there.
+// came with a prototype is corrected to orchestrator, and a prefill with a plan path starts from that plan as an
+// orchestrator run. The project is picked only if it is registered: one unregistered since must not preselect a row
+// that is no longer there.
 export function prefillToLaunch(
     prefill: NewRunPrefill,
     projectNames: string[]
 ): {
     picked: string | null;
     shape: RunShape;
-    start: "goal";
+    start: StartFrom;
     goal: string;
     prototype: string;
     specPath?: string;
     brainstorm?: RunQueueBrainstorm;
     chunks?: RunEffortRef[];
+    planPath?: string;
+    note?: string;
 } {
     const { projectName, goal } = prefill;
     const prototype = prefill.prototype ?? "";
+    const fromPlan = prefill.planPath != null && prefill.planPath !== "";
     return {
         picked: projectName !== "" && projectNames.includes(projectName) ? projectName : null,
-        shape: prototype !== "" ? "orchestrator" : prefill.shape,
-        start: "goal",
-        goal,
+        shape: fromPlan || prototype !== "" ? "orchestrator" : prefill.shape,
+        start: fromPlan ? "plan" : "goal",
+        goal: fromPlan ? "" : goal,
         prototype,
         specPath: prefill.specPath,
         brainstorm: prefill.brainstorm,
         chunks: prefill.chunks,
+        planPath: fromPlan ? prefill.planPath : undefined,
+        note: prefill.note,
     };
 }
 

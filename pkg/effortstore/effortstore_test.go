@@ -338,6 +338,59 @@ func TestConductorIsDeepCopied(t *testing.T) {
 	}
 }
 
+// a chunk's design is a pointer holding a pointer (the brainstorm): a caller's change to a copy must reach neither the
+// cache nor the next read, whether the copy came from Get, GetAll, the value Create was handed, or what an Update left
+func TestChunkDesignIsDeepCopied(t *testing.T) {
+	useTempRoot(t)
+	design := func() *waveobj.SavedDesign {
+		return &waveobj.SavedDesign{Title: "Dark mode", Project: "arcterm", Spec: "/p/spec.md", Shape: "quick", SavedTs: 5,
+			Brainstorm: &waveobj.DesignBrainstorm{Tab: "tab-1", Path: "/p/brainstorm.json"}}
+	}
+	e := mustCreate(t, &waveobj.Effort{Title: "d", Chunks: []waveobj.EffortChunk{
+		{Label: "a", Later: true, Design: design()}, {Label: "b"}}})
+	mutate := func(x *waveobj.Effort) {
+		x.Chunks[0].Design.Title = "mutated"
+		x.Chunks[0].Design.Spec = "mutated"
+		x.Chunks[0].Design.Brainstorm.Tab = "mutated"
+		x.Chunks[0].Design.Brainstorm.Path = "mutated"
+	}
+	got, err := Get(context.Background(), e.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutate(got)
+	all, err := GetAll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutate(all[0])
+	mutate(e)
+	// the design an Update's callback wrote is cloned before it is cached
+	var kept *waveobj.SavedDesign
+	if err := Update(context.Background(), e.OID, func(x *waveobj.Effort) error {
+		kept = design()
+		x.Chunks[1].Design = kept
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	kept.Title = "mutated"
+	kept.Brainstorm.Tab = "mutated"
+	x, err := Get(context.Background(), e.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.Chunks[0].Design == nil || !reflect.DeepEqual(*x.Chunks[0].Design, *design()) {
+		t.Fatalf("cache corrupted by a caller's mutation of a design: %+v", x.Chunks[0].Design)
+	}
+	if x.Chunks[1].Design == nil || !reflect.DeepEqual(*x.Chunks[1].Design, *design()) {
+		t.Fatalf("cache follows the design an Update left in a caller's hands: %+v", x.Chunks[1].Design)
+	}
+	if x.Chunks[0].Design.Brainstorm == nil || x.Chunks[0].Design.Brainstorm.Tab != "tab-1" {
+		t.Fatalf("cache corrupted through the design's brainstorm: %+v", x.Chunks[0].Design.Brainstorm)
+	}
+}
+
 // `wsh effort list` prints each effort as an oref, and agents paste it straight into show/update/delete
 func TestGetUpdateDeleteAcceptTheORef(t *testing.T) {
 	root := useTempRoot(t)

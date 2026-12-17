@@ -28,7 +28,8 @@ type turnGit struct {
 	// unread add nothing to the agent's unread count (unreadagents.ts nextUnread).
 	Woken bool
 	// Arc's notice started it: the line wavesrv or the launcher sends a brainstorm's agent with the id of the run its
-	// Approve started or queued (`brainstorm: run <id>`, `brainstorm: queued <id>`), which the agent only writes down.
+	// Approve started or queued (`brainstorm: run <id>`, `brainstorm: queued <id>`), or the line that says its Save for later
+	// kept the design on an initiative (`brainstorm: saved <initiative>`), which the agent only writes down or stops on.
 	// Such a turn never adds to the agent's unread count (unreadagents.ts nextUnread).
 	Notice bool
 }
@@ -36,8 +37,10 @@ type turnGit struct {
 // the prompt Claude Code wakes an agent with when one of its background tasks reports
 const taskNotificationPrefix = "<task-notification>"
 
-// the notices Arc sends a brainstorm's agent once its Approve started or queued a run (brainstormmodel.ts brainstormLine)
-var arcNoticePrefixes = []string{"brainstorm: run ", "brainstorm: queued "}
+// the notices Arc sends a brainstorm's agent once its Approve started or queued a run, or its Save for later kept the
+// design on an initiative (brainstormmodel.ts brainstormLine). The save's line ends in the initiative's title in words,
+// so it is matched by its prefix alone, as the unread count's ARC_NOTICE_RE does (unreadturns.ts).
+var arcNoticePrefixes = []string{"brainstorm: run ", "brainstorm: queued ", "brainstorm: saved "}
 
 // isArcNotice reports whether a turn's prompt is one of Arc's notices (arcNoticePrefixes)
 func isArcNotice(text string) bool {

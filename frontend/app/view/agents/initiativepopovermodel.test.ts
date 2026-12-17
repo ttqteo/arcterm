@@ -195,19 +195,20 @@ describe("popoverProgress", () => {
     it("counts the plan without the proposed chunks, a skipped one as settled in its own tone", () => {
         const p = popoverProgress({ chunks: [...effort.chunks, chunk("S", "skipped")] });
         expect(p.done).toBe(2);
+        expect(p.deferred).toBe(0);
         expect(p.total).toBe(6);
         expect(p.segments).toEqual(["done", "active", "pending", "pending", "pending", "skipped"]);
     });
 
     it("reads full once every chunk is done or skipped", () => {
         const p = popoverProgress({ chunks: [chunk("A", "done"), chunk("S", "skipped")] });
-        expect(p).toEqual({ segments: ["done", "skipped"], done: 2, total: 2 });
+        expect(p).toEqual({ segments: ["done", "skipped"], done: 2, deferred: 0, total: 2 });
     });
 
-    it("counts a deferred chunk beside the done ones, in its own tone", () => {
+    it("keeps a deferred chunk in the total and the bar but counts it apart from the done ones", () => {
         const p = popoverProgress({ chunks: [chunk("A", "done"), chunk("S", "skipped"), chunk("D", "deferred")] });
-        expect(p).toEqual({ segments: ["done", "skipped", "deferred"], done: 3, total: 3 });
-        expect(chipCount({ chunks: [chunk("A", "done"), chunk("D", "deferred"), chunk("B", "pending")] })).toBe("2/3");
+        expect(p).toEqual({ segments: ["done", "skipped", "deferred"], done: 2, deferred: 1, total: 3 });
+        expect(chipCount({ chunks: [chunk("A", "done"), chunk("D", "deferred"), chunk("B", "pending")] })).toBe("1/3");
     });
 });
 
@@ -297,7 +298,12 @@ describe("chunks saved for later", () => {
     });
 
     it("is not counted in the bar, the done count or the chip", () => {
-        expect(popoverProgress(withLater)).toEqual({ segments: ["done", "pending", "pending"], done: 1, total: 3 });
+        expect(popoverProgress(withLater)).toEqual({
+            segments: ["done", "pending", "pending"],
+            done: 1,
+            deferred: 0,
+            total: 3,
+        });
         expect(chipCount(withLater)).toBe("1/3");
         expect(chipCount({ chunks: [later("L1"), later("L2", "done")] })).toBeNull();
     });

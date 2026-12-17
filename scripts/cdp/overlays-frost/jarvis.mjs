@@ -386,15 +386,17 @@ export default function (kit) {
                 rec(`${name}: the terminal's find bar draws the frost class with no backdrop root above it, over the terminal, and Escape closes it`, pane && up && v.ok && closed, { pane, up, closed, ...v });
             });
 
-            // 4. Chat's initiative picker, from the header's link chip
+            // 4. Chat's initiative picker, from the ⋯ menu's link row (the header's ⋯ button is the link's anchor)
             await run("4. initiative picker", async (name) => {
                 await AC.focusAgent(h, A);
                 await polishWaitFor(h, `!!document.querySelector("[data-agent-header] [data-initiative-link]")`, WAIT_MS);
-                const clicked = await click(h, "[data-agent-header] [data-initiative-link]");
+                let clicked = await click(h, "[data-agent-header] [data-initiative-link]");
+                await polishWaitFor(h, `!!document.querySelector('[data-context-menu] [data-header-menu="link"]')`, 3000);
+                clicked = clicked && (await click(h, '[data-context-menu] [data-header-menu="link"]'));
                 const v = await look(h, PANEL.picker, "4-initiative-picker");
                 await key(h, KEYS.escape);
                 const closed = await gone(h, "[data-initiative-picker]");
-                rec(`${name}: the Chat header's link chip opens the initiative picker, which draws the frost class with no backdrop root above it once its fade ends, and Escape closes it`, clicked && v.up && v.faded && v.ok && closed, { clicked, closed, ...v });
+                rec(`${name}: the Chat header's ⋯ menu opens the initiative picker (its Link to an initiative… row), which draws the frost class with no backdrop root above it once its fade ends, and Escape closes it`, clicked && v.up && v.faded && v.ok && closed, { clicked, closed, ...v });
             });
 
             // 5-6. the Jarvis surface: the autonomy ladder, then the sheet's tracker menu and the chunk view's status menu

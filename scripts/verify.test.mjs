@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BATCH_TESTS, LOAD_FAILED, SHARDS, SHARD_MIN_TESTS, countTopLevelTests, dealShards, failedVitestFiles, failedVitestTests, goSummary, goTestEnv, limiter, needsGoGraph, packageResults, partitionPackages, planVerify, readChanged, readChangedFile, reportFlaky, rerunVitestAlone, rerunnableTests, runPattern, testSharded, typechecked } from "./verify.mjs";
+import { BATCH_TESTS, LOAD_FAILED, SHARDS, SHARD_MIN_TESTS, SOURCE_SCANS, countTopLevelTests, dealShards, failedVitestFiles, failedVitestTests, goSummary, goTestEnv, limiter, needsGoGraph, newReport, packageResults, partitionPackages, planVerify, readChanged, readChangedFile, reportFailed, reportFlaky, rerunVitestAlone, rerunnableTests, runPattern, sourceScans, splitTests, testSharded, typechecked } from "./verify.mjs";
 
 const MOD = "github.com/wavetermdev/waveterm";
 const graph = [
@@ -50,6 +50,55 @@ describe("planVerify", () => {
     });
     it("selects nothing for docs", () => {
         expect(planVerify(["docs/open-issues.md", "AGENTS.md"], graph, universe, MOD)).toEqual({ goAll: false, goPkgs: [], vitest: "none" });
+    });
+});
+
+describe("sourceScans", () => {
+    it("picks the tests that read what changed, which vitest related cannot find", () => {
+        expect(sourceScans(["frontend/app/view/agents/chatmarks.ts"])).toEqual([
+            "frontend/tauri/browsershim/browsershim.test.ts",
+            "frontend/app/view/agents/runlistcallers.test.ts",
+            "pkg/remotemode/web/projectors.test.js",
+        ]);
+        expect(sourceScans(["Taskfile.yml"])).toEqual(["pkg/remotemode/web/projectors.test.js", "scripts/taskfile.test.mjs"]);
+        expect(sourceScans(["pkg/util/a.go", "docs/x.md"])).toEqual([]);
+    });
+    it("names files that exist", () => {
+        expect(SOURCE_SCANS.filter((s) => !existsSync(s.test))).toEqual([]);
+    });
+    // a new scanner left out of the list fails first in a final stage, and costs the run a fix round
+    it("holds every frontend test that walks the source tree", () => {
+        const walkers = readdirSync("frontend", { recursive: true, encoding: "utf8" })
+            .map((p) => `frontend/${p.replaceAll("\\", "/")}`)
+            .filter((p) => /\.test\.tsx?$/.test(p) && !p.includes("node_modules") && /\breaddirSync\(/.test(readFileSync(p, "utf8")));
+        expect(walkers.length).toBeGreaterThan(0);
+        expect(walkers.filter((p) => !SOURCE_SCANS.some((s) => s.test === p))).toEqual([]);
+    }, 90_000);
+});
+
+describe("reportFailed", () => {
+    const write = (report, named = true) => {
+        const file = join(mkdtempSync(join(tmpdir(), "verify-failed-")), "failed.txt");
+        writeFileSync(file, "");
+        reportFailed(report, named ? { ARC_VERIFY_FAILED: file } : {});
+        return readFileSync(file, "utf8");
+    };
+    it("writes the failed tests when they are the whole failure", () => {
+        expect(write({ flaky: [], failed: ["m/pkg/a TestA", "x.test.ts > one > two"], unnamed: false })).toBe("m/pkg/a TestA\nx.test.ts > one > two\n");
+    });
+    it("writes nothing when something else failed too: the base cannot excuse a build error", () => {
+        expect(write({ flaky: [], failed: ["m/pkg/a TestA"], unnamed: true })).toBe("");
+    });
+    it("needs no file when the engine did not name one", () => {
+        expect(write({ flaky: [], failed: ["m/pkg/a TestA"], unnamed: false }, false)).toBe("");
+    });
+});
+
+describe("splitTests", () => {
+    it("reads the names back as they were reported", () => {
+        const { go, files } = splitTests(["m/pkg/a TestA", "m/pkg/a TestB", "m/pkg/b TestC", "x.test.ts > one > two", "x.test.ts > three"]);
+        expect([...go]).toEqual([["m/pkg/a", ["TestA", "TestB"]], ["m/pkg/b", ["TestC"]]]);
+        expect(files).toEqual(["x.test.ts"]);
     });
 });
 
@@ -227,12 +276,12 @@ describe("rerunning failed vitest files alone", () => {
         expect(failedVitestTests(xml)).toEqual([{ file: A, name: "bad" }]);
     });
 
-    const run = (failed, ok) => {
+    const run = (failed, ok, still = []) => {
         const calls = [];
-        const flaky = [];
+        const report = newReport();
         const out = [];
-        const result = rerunVitestAlone(failed, flaky, (files) => (calls.push(files), { ok }), (s) => out.push(s));
-        return { result, calls, flaky, out: out.join("") };
+        const result = rerunVitestAlone(failed, report, (files) => (calls.push(files), { ok, failed: still }), (s) => out.push(s));
+        return { result, calls, report, flaky: report.flaky, out: out.join("") };
     };
     const failed = [
         { file: A, name: "exits nonzero" },
@@ -246,11 +295,15 @@ describe("rerunning failed vitest files alone", () => {
         expect(flaky).toEqual([`${A} > exits nonzero`, `${B} > starts empty`, `${B} > other`]);
         expect(out).toContain(`verify: rerunning ${A}, ${B} alone`);
     });
-    it("fails, recording nothing, when the files fail again alone", () => {
-        const { result, calls, flaky } = run(failed, false);
+    it("fails on the tests that fail again alone, and calls none flaky", () => {
+        const { result, calls, report } = run(failed, false, [failed[1]]);
         expect(result).toBe(false);
         expect(calls).toEqual([[A, B]]);
-        expect(flaky).toEqual([]);
+        expect(report).toEqual({ flaky: [], failed: [`${B} > starts empty`], unnamed: false });
+    });
+    it("has no full list of failures when the rerun left no report", () => {
+        expect(run(failed, false, null).report.unnamed).toBe(true);
+        expect(run(null, true).report.unnamed).toBe(true);
     });
     it("reruns nothing when the failure names no test to rerun", () => {
         const { result, calls, flaky } = run(null, true);
@@ -347,9 +400,9 @@ const pkgsNamed = (...tags) => tags.map((tag) => ({ importPath: `m/pkg/${tag}`, 
 
 async function runAll(pkgs, limit, fake) {
     const writes = [];
-    const flaky = [];
-    const ok = await testSharded(pkgs, limit, fake.proc, (s) => writes.push(s), flaky);
-    return { ok, writes, flaky, out: writes.join("") };
+    const report = newReport();
+    const ok = await testSharded(pkgs, limit, fake.proc, (s) => writes.push(s), report);
+    return { ok, writes, report, flaky: report.flaky, out: writes.join("") };
 }
 
 describe("limiter", () => {
@@ -441,10 +494,17 @@ describe("testSharded", () => {
         // a list and one batch per package (6 tests), and the rerun
         expect(fake.stats.runs).toBe(2 * (1 + 1) + 1);
     });
+    it("names every failed test, whichever batch or package it is in", async () => {
+        const fake = fakeProcs({ tests: BATCH_TESTS + 2, fails: ["Testa0", "Testa1", "Testb3"] });
+        const { report } = await runAll(pkgsNamed("a", "b"), SHARDS + 2, fake);
+        expect(report.unnamed).toBe(false);
+        expect(report.failed.sort()).toEqual(["m/pkg/a Testa0", "m/pkg/a Testa1", "m/pkg/b Testb3"]);
+    });
     it("fails a package that does not build and still tests the others", async () => {
-        const { ok, out } = await runAll(pkgsNamed("a", "b"), SHARDS + 2, fakeProcs({ broken: ["m/pkg/a"] }));
+        const { ok, out, report } = await runAll(pkgsNamed("a", "b"), SHARDS + 2, fakeProcs({ broken: ["m/pkg/a"] }));
         expect(ok).toBe(false);
         expect(out).toContain("# m/pkg/a\nsyntax error\n");
+        expect(report.unnamed).toBe(true);
         expect(packageResults(out).map((r) => [r.pkg, r.ok]).sort()).toEqual([
             ["m/pkg/a", false],
             ["m/pkg/b", true],

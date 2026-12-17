@@ -566,17 +566,21 @@ function boardFlag(words) {
   }
   return null;
 }
+function wshCalls(command) {
+  return simpleCommands(command).flatMap((all) => {
+    const program = all.findIndex((w) => !ASSIGNMENT.test(w));
+    return program >= 0 && WSH_PROGRAM.test(all[program]) ? [all.slice(program + 1)] : [];
+  });
+}
 function boardDrawName(command) {
   if (!command.includes("wsh") || !command.includes("board")) {
     return null;
   }
-  for (const all of simpleCommands(command)) {
-    const program = all.findIndex((w) => !ASSIGNMENT.test(w));
-    const words = program < 0 ? [] : all.slice(program);
-    if (words.length < 3 || !WSH_PROGRAM.test(words[0]) || words[1] !== "board" || words[2] !== "draw") {
+  for (const words of wshCalls(command)) {
+    if (words[0] !== "board" || words[1] !== "draw") {
       continue;
     }
-    const board = boardFlag(words.slice(3));
+    const board = boardFlag(words.slice(2));
     if (board != null) {
       return board;
     }
@@ -1013,6 +1017,7 @@ function groupTimeline(entries, threshold = CollapseRunThreshold) {
         status: e.status,
         result: e.result,
         ...e.toolUseId != null ? { toolUseId: e.toolUseId } : {},
+        ...e.peer != null ? { peer: e.peer } : {},
         index: i
       });
     } else if (e.kind === "interrupted") {
@@ -1077,6 +1082,12 @@ function parseDocReview(ask) {
 function isDocReviewAsk(questions) {
   return parseDocReview(questions != null ? { questions } : void 0)?.kind === "doc";
 }
+
+// frontend/app/view/agents/handoffsave.ts
+var SAVED_TAIL = "The plan is kept there and is not to be built now: write nothing, start nothing, and stop.";
+var SAVED_ANSWER = new RegExp(
+  `^Saved for later in \u201C([\\s\\S]*)\u201D\\. ${SAVED_TAIL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+);
 
 // frontend/app/view/agents/chathandoff.ts
 var HANDOFF_HEADER = "Handoff";
@@ -2777,10 +2788,8 @@ function deadBranchUuids(recs) {
   return dead;
 }
 var AGENT_MESSAGE_WRAP = /^\s*<agent-message\b[^>]*>\s*([^]*?)\s*(?:<\/agent-message>\s*)?$/;
-function agentMessage(queued) {
-  const origin = queued?.origin;
-  const prompt = typeof queued?.prompt === "string" ? queued.prompt : "";
-  const wrapped = AGENT_MESSAGE_WRAP.exec(prompt);
+function agentMessage(origin, prompt) {
+  const wrapped = AGENT_MESSAGE_WRAP.exec(typeof prompt === "string" ? prompt : "");
   if (origin?.kind !== "peer" && wrapped == null) {
     return null;
   }
@@ -2789,11 +2798,32 @@ function agentMessage(queued) {
   const own = handback ? origin?.handbackReportText : origin?.body;
   const text = (typeof own === "string" && own.trim() !== "" ? own : wrapped?.[1] ?? "").trim();
   const summary = handback ? `${name ?? "A subagent"} reported back` : `Message from ${name ?? "another agent"}`;
-  return { kind: "notification", summary, ...text !== "" ? { result: text } : {} };
+  return {
+    kind: "notification",
+    summary,
+    ...text !== "" ? { result: text } : {},
+    // a hand-back is a subagent's report, drawn as one; any other is a session talking to this one
+    ...handback ? {} : { peer: { dir: "in", ...name != null ? { name } : {} } }
+  };
+}
+var SEND_MESSAGE_TOOL = "SendMessage";
+function sentMessage(input) {
+  const text = typeof input?.message === "string" ? input.message.trim() : "";
+  if (text === "") {
+    return null;
+  }
+  const to = typeof input?.to === "string" ? input.to.replace(/\s*\[[0-9a-f]+\]\s*$/i, "").trim() : "";
+  return {
+    kind: "notification",
+    summary: `Message to ${to !== "" ? to : "another agent"}`,
+    result: text,
+    peer: { dir: "out", ...to !== "" ? { name: to } : {} }
+  };
 }
 function projectTranscript(lines2) {
   const entries = [];
   const actionById = /* @__PURE__ */ new Map();
+  const sentById = /* @__PURE__ */ new Map();
   const recs = [];
   for (const line of lines2) {
     try {
@@ -2812,7 +2842,7 @@ function projectTranscript(lines2) {
       if (queued?.type !== "queued_command" || queued.commandMode !== "prompt") {
         continue;
       }
-      const fromAgent = agentMessage(queued);
+      const fromAgent = agentMessage(queued.origin, queued.prompt);
       if (fromAgent != null) {
         entries.push(fromAgent);
         continue;
@@ -2843,6 +2873,14 @@ function projectTranscript(lines2) {
         }
         if (block?.type === "tool_use" && typeof block.name === "string") {
           if (block.name === HANDBACK_TOOL) {
+            continue;
+          }
+          const sent = block.name === SEND_MESSAGE_TOOL ? sentMessage(block.input) : null;
+          if (sent != null) {
+            entries.push(sent);
+            if (typeof block.id === "string") {
+              sentById.set(block.id, sent);
+            }
             continue;
           }
           const action = { kind: "action", verb: verbFor(block.name), target: targetFor(block.input) };
@@ -2899,6 +2937,10 @@ function projectTranscript(lines2) {
     }
     if (rec.type === "user") {
       if (rec.isMeta === true) {
+        const fromAgent = rec.origin?.kind === "peer" ? agentMessage(rec.origin, null) : null;
+        if (fromAgent != null) {
+          entries.push(fromAgent);
+        }
         continue;
       }
       if (rec.isCompactSummary === true) {
@@ -2961,6 +3003,10 @@ function projectTranscript(lines2) {
         }
         if (block?.type !== "tool_result" || typeof block.tool_use_id !== "string") {
           continue;
+        }
+        const sent = sentById.get(block.tool_use_id);
+        if (sent?.peer != null && block.is_error === true) {
+          sent.peer.failed = true;
         }
         const action = actionById.get(block.tool_use_id);
         if (action == null) {

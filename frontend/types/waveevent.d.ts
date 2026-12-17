@@ -34,6 +34,7 @@ declare global {
         | "dag:task-retried"
         | "run:event"
         | "runqueue:changed"
+        | "runchunks:changed"
         | "memhygiene:update"
         | "services:changed"
         | "verify:changed"
@@ -82,6 +83,7 @@ declare global {
         { event: "dag:task-retried"; data?: string; } | 
         { event: "run:event"; data?: RunEventData; } | 
         { event: "runqueue:changed"; data?: RunQueueChangedData; } | 
+        { event: "runchunks:changed"; data?: null; } | 
         { event: "memhygiene:update"; data?: null; } | 
         { event: "services:changed"; data?: ServicesData; } | 
         { event: "verify:changed"; data?: VerifyChangedData; } | 

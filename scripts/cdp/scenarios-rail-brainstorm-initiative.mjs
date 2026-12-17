@@ -17,7 +17,7 @@
 //                         the header's "N to review" chip, Terminal view, no chunk (Pick a chunk…), a failed read and its
 //                         Retry, and the chunk chips the box offers (done: / go on with:). It carries over what the Chat band's
 //                         scenarios (chat-initiative-band, chat-brainstorm-band) and the popover's checked that has a home here.
-//   rail-tabs-split       a split of four with two linked agents: the ◇ chip and the Brainstorm switch's dot in the header of
+//   rail-tabs-split       a split of four with two linked agents: the ◇ chip in the header and the dot on the rail's Brainstorm tab of
 //                         each linked cell as it takes the focus (the surface has one AgentHeader, for the focused agent), the
 //                         chip and the Brainstorm marker with its dot in each linked cell's own 36px bar, read on cells that do
 //                         not have the focus, the strip at the rail's 300px with Council, Brainstorm, Initiative and the Verify
@@ -30,7 +30,9 @@
 // [data-rail-initiative-section="initiative-chunks|initiative-plan|initiative-note"] over section[data-rail-section][data-open],
 // rows [data-rail-initiative-row="<label>"][data-rail-initiative-row-kind], [data-rail-initiative-work-on|-all|-all-list|-menu|
 // -note|-add-note|-retry]); the board dialog [data-chat-board-dialog="<id>"] holding [data-bsband-preview="<name>"]; the header's
-// [data-initiative-link-open] and [data-plan-review-chip]; a split cell's bar [data-agent-cell-bar="<id>"] with its chip
+// [data-plan-review-chip] and, in its ⋯ menu ([data-agent-header-more], which is the link's anchor, [data-initiative-link], while
+// the agent has no initiative), the initiative's own row [data-header-menu="initiative"] (the header has no initiative chip any
+// more: docs/superpowers/specs/2026-12-17-agent-header-compact-design.md); a split cell's bar [data-agent-cell-bar="<id>"] with its chip
 // [data-agent-cell-initiative="<id>"] ([data-agent-cell-initiative-title|-progress]) and marker [data-agent-cell-brainstorm="<id>"]
 // ([data-agent-cell-brainstorm-dot="new|asking"]). The band and the popover are gone: no step may find
 // [data-chat-band], [data-initiative-band] or [data-initiative-popover] in the page, which every step checks after it runs.
@@ -73,7 +75,6 @@ const IN = (id) => `${ASIDE}?.querySelector('[data-rail-initiative="${id}"]')`;
 const DIALOG = (id) => `document.querySelector('[data-chat-board-dialog="${id}"]')`;
 const PREVIEW = (id) => `${DIALOG(id)}?.querySelector("[data-bsband-preview]")`;
 const CHIP = (name) => `${ASIDE}?.querySelector('[data-rail-board="${name}"]')`;
-const LINK_CHIP = `document.querySelector("[data-agent-header] [data-initiative-link-open]")`;
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 const inputOf = (id) => `${layerOf(id)}?.querySelector("[data-chat-input]")`;
 // what the band and the popover drew: none of it may be in the page now
@@ -214,6 +215,34 @@ export default function (kit) {
         await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode, modifiers: 1 });
         await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode, modifiers: 1 });
         await polishNap(nap);
+    }
+
+    // The header has no initiative chip any more (agentheader.tsx): the initiative is the row of its ⋯ menu, which is built as it
+    // opens, from the initiative as loaded. chipOf reads the row the way the chip read ("<title> · 1/3"; null with no row);
+    // clickChip is the chip's old click, ⋯ and then that row.
+    const MORE = `document.querySelector("[data-agent-header] [data-agent-header-more]")`;
+    const INI_ROW = `document.querySelector('[data-context-menu] [data-header-menu="initiative"]')`;
+    async function closeHeaderMenu(h) {
+        for (const type of ["keyDown", "keyUp"]) {
+            await h.cdp("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        }
+        await polishNap(300);
+    }
+    async function chipOf(h) {
+        await click(h, MORE);
+        await polishNap(350);
+        const row = await h.ev(`(() => { const r = ${INI_ROW}; return r ? { label: r.getAttribute("data-menu-item"), text: (r.innerText || "").replace(/\\s+/g, " ").trim() } : null; })()`);
+        await closeHeaderMenu(h);
+        return row == null ? null : `${row.label}${row.text.length > row.label.length ? ` · ${row.text.slice(row.label.length).trim()}` : ""}`;
+    }
+    async function clickChip(h) {
+        await click(h, MORE);
+        await polishNap(350);
+        if (!(await h.ev(`!!${INI_ROW}`))) {
+            await closeHeaderMenu(h);
+            return false;
+        }
+        return click(h, INI_ROW);
     }
 
     // A mouse click at the middle of the element `expr` evaluates to (hover first, as a person's pointer); false when none is
@@ -503,7 +532,7 @@ export default function (kit) {
                 const r3 = rows[2];
                 const r4 = rows[3];
                 rec(
-                    `${name}: the strip has a Brainstorm tab (after Changes and Transcript, before Initiative) with its accent dot while a board is new, the tab is its own width (the grip reads min(${BS_WIDTH_DEFAULT}, its maximum), not the other tabs' 300px) and its body is the timeline, not the talk view (no question is open): 4 rows numbered 1-4 over the decisions "${PART.intent}", "${PART.scope}", "${PART.policy}", "${PART.timeout}", with the two seen boards under "${PART.policy}" and the new one under "${PART.timeout}" carrying "new" and its number filled; "Open parts" lists ${OPEN_BOARD}; the head reads the title and "Decided 4 · 4 boards"; the header's Brainstorm switch has its dot`,
+                    `${name}: the strip has a Brainstorm tab (after Changes and Transcript, before Initiative) with its accent dot while a board is new, the tab is its own width (the grip reads min(${BS_WIDTH_DEFAULT}, its maximum), not the other tabs' 300px) and its body is the timeline, not the talk view (no question is open): 4 rows numbered 1-4 over the decisions "${PART.intent}", "${PART.scope}", "${PART.policy}", "${PART.timeout}", with the two seen boards under "${PART.policy}" and the new one under "${PART.timeout}" carrying "new" and its number filled; "Open parts" lists ${OPEN_BOARD}; the head reads the title and "Decided 4 · 4 boards"; the header repeats neither the Brainstorm option nor its dot`,
                     up &&
                         got.grip != null &&
                         got.grip.now === Math.min(BS_WIDTH_DEFAULT, got.grip.max) &&
@@ -533,7 +562,7 @@ export default function (kit) {
                         got.openHead === "Open parts" &&
                         got.openBoards.map((b) => b.name).join() === OPEN_BOARD &&
                         got.openBoards[0].isNew === false &&
-                        got.headerDot === true,
+                        got.headerDot === false,
                     { up, stripTabs, before: { tabDot: before.tabDot }, got, picture }
                 );
             });
@@ -917,11 +946,15 @@ export default function (kit) {
                     ],
                     PROPOSED
                 );
-            // links the agent to an initiative and waits for its chip to read it
+            // links the agent to an initiative and waits for its ⋯ menu to name it
             async function link(oid, title) {
                 await takePending();
                 await setA({ effortId: oid });
-                return polishWaitFor(h, `${FLAT}(${LINK_CHIP}).includes(${JSON.stringify(title)})`, WAIT_MS);
+                for (let n = 0; n < 12; n++) {
+                    if (((await chipOf(h)) ?? "").includes(title)) return true;
+                    await polishNap(500);
+                }
+                return false;
             }
             const takePending = () => page(h, `const S = await mod("app/view/agents/chatinitiativestore.ts"); S.takeResultLines(${JSON.stringify(A)}); return true;`);
             const pendingLines = async () => (await h.ev(`JSON.parse(localStorage.getItem(${JSON.stringify(PENDING_KEY)}) ?? "{}")[${JSON.stringify(A)}] ?? []`)) ?? [];
@@ -1397,22 +1430,22 @@ export default function (kit) {
                 rec(`${name}: with the keyboard in the tab, i selects the tab it came from (Overview) and gives the keyboard to the message box`, back && focus.box === true, { back, focus });
             });
 
-            // 11. the header's ◇ chip
-            await run("11. the ◇ chip", async (name) => {
-                const chipText = await h.ev(`${FLAT}(${LINK_CHIP})`);
-                const clicked = await click(h, LINK_CHIP);
+            // 11. the initiative's row in the header's ⋯ menu
+            await run("11. the ⋯ menu's initiative row", async (name) => {
+                const chipText = await chipOf(h);
+                const clicked = await clickChip(h);
                 const up = await polishWaitFor(h, `(${SELECTED}) === "initiative" && !!${IN(A)}`, SHORT_MS);
                 await polishNap(400);
                 const got = await read();
                 const focused = await focusedAgent(h);
-                // a second click leaves it open (the chip opens, `i` toggles)
-                await click(h, LINK_CHIP);
+                // a second click leaves it open (the row opens, `i` toggles)
+                await clickChip(h);
                 await polishNap(300);
                 const still = await h.ev(SELECTED);
                 await shot("11-chip");
                 rec(
-                    `${name}: a click on the header's ◇ chip ("${TITLE} · done/total") focuses the agent's cell, shows the rail and selects the Initiative tab with the keyboard in it; a second click leaves it open`,
-                    clicked && /· \d+\/\d+$/.test(chipText) && chipText.includes(TITLE) && up && got.selected === "initiative" && got.focusIn === true && focused === A && still === "initiative" && (await railOpen(h)) === true,
+                    `${name}: a click on the initiative's row in the header's ⋯ menu ("${TITLE}" with done/total at its right) focuses the agent's cell, shows the rail and selects the Initiative tab with the keyboard in it; a second click leaves it open`,
+                    clicked && /· \d+\/\d+$/.test(chipText ?? "") && (chipText ?? "").includes(TITLE) && up && got.selected === "initiative" && got.focusIn === true && focused === A && still === "initiative" && (await railOpen(h)) === true,
                     { chipText, clicked, up, selected: got.selected, focusIn: got.focusIn, focused, still }
                 );
             });
@@ -1449,13 +1482,13 @@ export default function (kit) {
                 );
             });
 
-            // 13. Terminal view: the chip and i open and close the tab there too
+            // 13. Terminal view: the menu's initiative row and i open and close the tab there too
             await run("13. Terminal view", async (name) => {
                 await setMode(h, A, "terminal");
                 await polishWaitFor(h, `(() => { const p = document.querySelector('[data-agent-terminal="${A}"]'); return p != null && !p.classList.contains("hidden"); })()`, SHORT_MS);
                 await polishNap(600);
                 await selectTab(h, "overview");
-                const chipClicked = await click(h, LINK_CHIP);
+                const chipClicked = await clickChip(h);
                 const viaChip = await polishWaitFor(h, `(${SELECTED}) === "initiative" && !!${IN(A)}`, SHORT_MS);
                 await polishNap(300);
                 await shot("13-terminal-chip");
@@ -1467,7 +1500,7 @@ export default function (kit) {
                 const reopened = await polishWaitFor(h, `(${SELECTED}) === "initiative" && !!${IN(A)}`, SHORT_MS);
                 const got = await read();
                 rec(
-                    `${name}: with the agent in Terminal view a click on the ◇ chip selects the Initiative tab, i (the keyboard in the tab) goes back to Overview, and i from the surface opens the tab again`,
+                    `${name}: with the agent in Terminal view a click on the ⋯ menu's initiative row selects the Initiative tab, i (the keyboard in the tab) goes back to Overview, and i from the surface opens the tab again`,
                     chipClicked && viaChip && closed && reopened && got.focusIn === true,
                     { chipClicked, viaChip, closed, reopened, focusIn: got.focusIn }
                 );
@@ -1836,17 +1869,32 @@ export default function (kit) {
                         headerInCell: !!document.querySelector('[data-agent-terminal="${T[k]}"] [data-agent-header-in-cell]'),
                     };
                 })()`);
-            const hdr = (k) =>
+            // the header's ⋯ menu names the initiative: its row is "<title>" with "1/3" at its right, read as the chip's old
+            // "<title> · 1/3". The menu is built as it opens, from the initiative as loaded
+            const menuChip = async () => {
+                await h.ev(`document.querySelector("[data-agent-header] [data-agent-header-more]")?.click()`);
+                await polishNap(400);
+                const row = await h.ev(`(() => {
+                    const r = document.querySelector('[data-context-menu] [data-header-menu="initiative"]');
+                    return r ? { label: r.getAttribute("data-menu-item"), text: (r.innerText || "").replace(/\\s+/g, " ").trim() } : null;
+                })()`);
+                for (const type of ["keyDown", "keyUp"]) {
+                    await h.cdp("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+                }
+                await polishNap(300);
+                return row == null ? null : `${row.label}${row.text.length > row.label.length ? ` · ${row.text.slice(row.label.length).trim()}` : ""}`;
+            };
+            const hdr = async (k) => ({ ...(await hdrBase(k)), chip: await menuChip() });
+            const hdrBase = (k) =>
                 h.ev(`(() => {
                     const flat = ${FLAT};
                     const header = document.querySelector("[data-agent-header]");
-                    const chip = header?.querySelector("[data-initiative-link-open]");
                     const cell = ${cellOf(k)};
                     return {
                         cell: !!cell,
-                        chip: chip ? flat(chip) : null,
                         unlinkedChip: !!header?.querySelector('[data-initiative-link="${T[k]}"]'),
-                        dot: !!header?.querySelector("[data-brainstorm-tab-new]"),
+                        dot: !!${tabOf("brainstorm")}?.querySelector("[data-rail-tab-dot]"),
+                        headerDot: !!header?.querySelector("[data-brainstorm-tab-new]"),
                         width: Math.round(header?.getBoundingClientRect().width ?? 0),
                         cellFocused: cell?.getAttribute("data-agent-focused") === "true",
                         headerName: flat(header),
@@ -1879,21 +1927,22 @@ export default function (kit) {
             await AC.focusAgent(h, T.a);
             await polishNap(1000);
 
-            // 1. each linked cell's chip and the Brainstorm switch's dot, in the header as the cell takes the focus
+            // 1. each linked cell's chip in the header, and the dot on the rail's Brainstorm tab, as the cell takes the focus
             await run("1. the chip and the dot of each cell", async (name) => {
                 const a = await focusAndRead("a");
-                await polishWaitFor(h, `${FLAT}(document.querySelector("[data-agent-header] [data-initiative-link-open]")).includes("·")`, WAIT_MS);
-                const a2 = await hdr("a");
+                let a2 = await hdr("a");
+                for (let n = 0; n < 12 && !(a2.chip ?? "").includes("·"); n++) a2 = await hdr("a");
+                
                 await closeToasts(h);
                 await shot("1-split-a");
                 const b = await focusAndRead("b");
-                await polishWaitFor(h, `${FLAT}(document.querySelector("[data-agent-header] [data-initiative-link-open]")).includes("·")`, WAIT_MS);
-                const b2 = await hdr("b");
+                let b2 = await hdr("b");
+                for (let n = 0; n < 12 && !(b2.chip ?? "").includes("·"); n++) b2 = await hdr("b");
                 await shot("1-split-b");
                 const c = await focusAndRead("c");
                 const d = await focusAndRead("d");
                 rec(
-                    `${name}: in a split of four ${four ? "(4 cells)" : "(NOT 4 cells)"} the header of each linked cell, once the cell has the focus (data-agent-focused), holds the ◇ chip with "<initiative> · done/total" (here "· 1/3") and no link chip; the cell whose brainstorm has a new board has the dot on the header's Brainstorm switch, the other has none; the two plain cells' headers hold the link chip and no ◇ chip`,
+                    `${name}: in a split of four ${four ? "(4 cells)" : "(NOT 4 cells)"} the header of each linked cell, once the cell has the focus (data-agent-focused), has the initiative's row in its ⋯ menu, read as "<initiative> · done/total" (here "· 1/3"), and no link anchor on ⋯; the cell whose brainstorm has a new board has the dot on the rail's Brainstorm tab, the other has none, and neither header repeats it; the two plain cells' headers have the link anchor on ⋯ and no initiative row`,
                     grown.every((x) => x === true) &&
                         four &&
                         a.cellFocused &&
@@ -1901,10 +1950,12 @@ export default function (kit) {
                         /· 1\/3$/.test(a2.chip) &&
                         a2.unlinkedChip === false &&
                         a2.dot === true &&
+                        a2.headerDot === false &&
                         b.cellFocused &&
                         b2.chip?.includes(TITLE_SPB) &&
                         /· 1\/3$/.test(b2.chip) &&
                         b2.dot === false &&
+                        b2.headerDot === false &&
                         c.cellFocused &&
                         c.unlinkedChip &&
                         c.chip == null &&
@@ -2044,7 +2095,8 @@ export default function (kit) {
                 const clicked = await click(h, `document.querySelector('[data-agent-cell-initiative="${T.a}"]')`);
                 const up = await polishWaitFor(h, `(${SELECTED}) === "initiative" && !!${IN(T.a)}`, WAIT_MS);
                 await polishNap(500);
-                const after = await h.ev(`({ selected: ${SELECTED}, pane: !!${IN(T.a)}, other: !!${IN(T.b)}, focusIn: !!${IN(T.a)}?.contains(document.activeElement), cellFocused: ${cellOf("a")}?.getAttribute("data-agent-focused") === "true", headerChip: ${FLAT}(${LINK_CHIP}) })`);
+                const after = await h.ev(`({ selected: ${SELECTED}, pane: !!${IN(T.a)}, other: !!${IN(T.b)}, focusIn: !!${IN(T.a)}?.contains(document.activeElement), cellFocused: ${cellOf("a")}?.getAttribute("data-agent-focused") === "true" })`);
+                after.headerChip = (await chipOf(h)) ?? "";
                 const focused = await focusedAgent(h);
                 await shot("3-bar-chip-in-split");
                 rec(
@@ -2099,25 +2151,36 @@ export default function (kit) {
                 );
             });
 
-            // 3c. the chip of the cell that has the focus, in the header: its cell, the rail and its own Initiative tab
-            await run("3c. the chip in a split", async (name) => {
+            // 3c. the initiative's row in the ⋯ menu of the cell that has the focus, in the header: its cell, the rail and its own Initiative tab
+            await run("3c. the menu's initiative row in a split", async (name) => {
                 await AC.focusAgent(h, T.b);
                 await polishNap(400);
                 await click(h, tabOf("overview"));
                 await setRail(h, false);
                 // another cell takes the focus, and the header now names it
                 await AC.focusAgent(h, T.a);
-                await polishWaitFor(h, `${FLAT}(document.querySelector("[data-agent-header] [data-initiative-link-open]")).includes(${JSON.stringify(TITLE_SPA)})`, WAIT_MS);
-                await polishNap(400);
+                // the menu is built as it opens, from the initiative as loaded: reopened until its row names the first agent's
+                let named = false;
+                for (let n = 0; n < 12 && !named; n++) {
+                    await h.ev(`document.querySelector("[data-agent-header] [data-agent-header-more]")?.click()`);
+                    await polishNap(400);
+                    named = (await h.ev(`document.querySelector('[data-context-menu] [data-header-menu="initiative"]')?.getAttribute("data-menu-item") ?? null`)) === TITLE_SPA;
+                    if (!named) {
+                        for (const type of ["keyDown", "keyUp"]) {
+                            await h.cdp("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+                        }
+                        await polishNap(400);
+                    }
+                }
                 const before = { focused: await focusedAgent(h), rail: await railOpen(h) };
-                const clicked = await click(h, `document.querySelector("[data-agent-header] [data-initiative-link-open]")`);
+                const clicked = named && (await click(h, `document.querySelector('[data-context-menu] [data-header-menu="initiative"]')`));
                 const up = await polishWaitFor(h, `(${SELECTED}) === "initiative" && !!${IN(T.a)}`, WAIT_MS);
                 await polishNap(500);
                 const after = await h.ev(`({ selected: ${SELECTED}, pane: !!${IN(T.a)}, other: !!${IN(T.b)}, focusIn: !!${IN(T.a)}?.contains(document.activeElement), cellFocused: ${cellOf("a")}?.getAttribute("data-agent-focused") === "true" })`);
                 const focused = await focusedAgent(h);
-                await shot("3-chip-in-split");
+                await shot("3-menu-row-in-split");
                 rec(
-                    `${name}: with the rail hidden and the first agent's cell focused, a click on the ◇ chip in the header keeps that cell focused (data-agent-focused), shows the rail and selects the Initiative tab of that agent (its pane, none of another agent's), the keyboard in it`,
+                    `${name}: with the rail hidden and the first agent's cell focused, a click on the initiative's row in the header's ⋯ menu keeps that cell focused (data-agent-focused), shows the rail and selects the Initiative tab of that agent (its pane, none of another agent's), the keyboard in it`,
                     before.focused === T.a &&
                         before.rail === false &&
                         clicked &&
