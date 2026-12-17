@@ -45,6 +45,22 @@ and a picture given to a line that is not big.
   the pointer rests on the row, and its parts run together.
 - "Branch vs …" in the Changes tab lists a very large branch's files first and says it is counting their lines, then
   shows the counts. Before, it waited for the count, and could show +0 −0 on every file.
+- The Sidebar panel has a switch for each of your other machines, which shows or hides its agents at the end of the list.
+- Ctrl+\ (⌘\ on a Mac) folds the agent list and shows it again, from inside the terminal and Chat too.
+
+### Changed
+
+- The app bar's Agent list button is now two icons with no words: one folds the list, the other opens the Sidebar panel.
+  The mode (By work, By project) is in its tooltip and in the panel.
+- The agent list now folds and opens at once, with no slide.
+- In the Sidebar panel, the apps you hid and your other machines share one part, Also in the list, with a switch each.
+- A `wsh detach` command that stopped now leaves the Agent tree by itself after 5 minutes. Its × still closes it sooner.
+- A message in Chat that is only a long paste now shows its text, with Show more under the first lines, instead of a
+  "Pasted · 21 lines" chip. A paste sent with words you typed is still a chip.
+
+### Fixed
+
+- The shortcut list shows Ctrl+` and Ctrl+\ as those keys, not as `c{Backquote}` and `c{Backslash}`.
 - The file tree no longer loses an ignored folder at the top of a project that has thousands of ignored files deeper
   down.
 

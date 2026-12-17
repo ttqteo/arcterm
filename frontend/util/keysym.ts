@@ -52,8 +52,14 @@ const NAMED_WIN: Record<string, string> = {
     end: "End",
 };
 
+// the keys a binding names by position (keyutil's "c{Backslash}", the same key on every layout), as their usual legend
+const BY_CODE: Record<string, string> = {
+    "c{Backquote}": "`",
+    "c{Backslash}": "\\",
+};
+
 function namedKey(token: string): string | undefined {
-    return (isMacOS() ? NAMED_MAC : NAMED_WIN)[token.toLowerCase()];
+    return BY_CODE[token] ?? (isMacOS() ? NAMED_MAC : NAMED_WIN)[token.toLowerCase()];
 }
 
 // One chord token -> display glyph. Modifier tokens branch on platform; a lone letter is kept as typed on every

@@ -282,6 +282,30 @@ func TestListDetachedOrdersOldestFirstAndKeepsStoppedBeside(t *testing.T) {
 	}
 }
 
+func TestListDetachedDropsAStoppedLaunchAfterFiveMinutes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "detached.json")
+	recordAll(t, path, DetachedLaunch{Pid: 100, StartMs: 1000}, DetachedLaunch{Pid: 101, StartMs: 2000})
+	probe := probeOf(map[int32]int64{101: 2000}) // 100 is gone, 101 runs on
+	const stop, fiveMin = int64(90_000), int64(5 * 60_000)
+	for _, c := range []struct {
+		now  int64
+		want []int32
+	}{
+		{stop, []int32{100, 101}},
+		{stop + fiveMin - 1, []int32{100, 101}},
+		{stop + fiveMin, []int32{101}},
+		{stop + 100*fiveMin, []int32{101}}, // a running launch never goes, however old
+	} {
+		got, err := ListDetached(path, probe, c.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(pidsOf(got), c.want) {
+			t.Fatalf("list at %d = %v; want %v", c.now, pidsOf(got), c.want)
+		}
+	}
+}
+
 func TestDismissDetachedDropsAStoppedLaunchForGood(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "detached.json")
 	recordAll(t, path, DetachedLaunch{Pid: 100, StartMs: 50_000}, DetachedLaunch{Pid: 101, StartMs: 50_001})

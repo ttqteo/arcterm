@@ -3,6 +3,14 @@ import { fillKeys, formatChord, formatChordString, modSymbol } from "./keysym";
 import { setPlatform } from "./platformutil";
 
 describe("keysym", () => {
+    it("a key named by its position reads as its legend, not its code", () => {
+        setPlatform("win32");
+        expect(formatChordString("Mod:c{Backslash}")).toBe("Ctrl+\\");
+        expect(formatChordString("Mod:c{Backquote}")).toBe("Ctrl+`");
+        setPlatform("darwin");
+        expect(formatChordString("Mod:c{Backslash}")).toBe("⌘\\");
+    });
+
     it("modifiers are spelled out on Windows", () => {
         setPlatform("win32");
         expect(modSymbol("Ctrl")).toBe("Ctrl");

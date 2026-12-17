@@ -9,12 +9,13 @@
 // initiative's.
 //
 // The right half opens the Sidebar panel (2026-12-17): Group by as three segments (one radio group), Auto sort under them in By
-// work, Row shows, the Hidden apps part and Review the sidebar at its foot. A pick applies at once and leaves the panel open.
+// work, Row shows, Also in the list (other machines and hidden apps) and Review the sidebar at its foot. The half is two icons:
+// the panel icon folds the list, the sliders open the panel, and the mode is in the sliders' tooltip. A pick applies at once and leaves the panel open.
 //
 // Steps 1-5 drive the button with the pointer; 6 and 7 are the keyboard: Enter from the focused button opens the panel on the
 // picked segment, → and ← move the pick along the group, and Escape closes the panel with the focus back on the button, nothing
 // else on Agent (the surface, the agent in focus and its pane) reacting to the key. They put the mode back as they found it.
-// 8 is the panel icon's fold; 9 the panel's Hidden apps part, on two fixture services set into the page's services atom; 10 the
+// 8 is the panel icon's fold, at once, and Ctrl+\; 9 the panel's hidden apps, on two fixture services set into the page's services atom; 10 the
 // Row shows chips and All settings; 11 the switch of another machine's block. Review is scenarios-sidebar-review.mjs's.
 //
 // verify.mjs pins every scenario to By project and reloads: arrange sets `agent.tree.mode` to By work itself (recording the value
@@ -55,7 +56,7 @@ const setMachines = (h, machines) =>
         return true;`
     );
 
-// step 9's two held services, which the person hides from the list and shows again from the menu's Hidden apps part: the
+// step 9's two held services, which the person hides from the list and shows again from the panel's Also in the list: the
 // first with a name too long for the menu, so its row truncates (railmodebutton.tsx). Running, so a Hide takes them out.
 const APPS = { long: "fx-rm-app-long", short: "fx-rm-app-short" };
 const APP_LIST = (now) => [
@@ -119,7 +120,7 @@ const storedMode = (h) => h.ev(`JSON.parse(localStorage.getItem("agent.tree.mode
 const SPLIT = `(() => {
     const split = document.querySelector("[data-bar-split]");
     const left = split?.querySelector('[data-project-switcher="bar"]') ?? null;
-    // the right half is a box of two buttons: the panel icon folds the list, the words and chevron open the mode menu
+    // the right half is a box of two icon buttons: the panel icon folds the list, the sliders open the Sidebar panel
     const right = split?.querySelector("[data-rail-mode-box]") ?? null;
     const modeButton = right?.querySelector("[data-rail-mode-button]") ?? null;
     const foldButton = right?.querySelector("[data-rail-fold-button]") ?? null;
@@ -134,15 +135,14 @@ const SPLIT = `(() => {
         leftJoined: left?.hasAttribute("data-project-switcher-joined") ?? null,
         leftText: left?.textContent?.trim() ?? null,
         mode: modeButton?.getAttribute("data-rail-mode-button") ?? null,
-        text: modeButton?.querySelector("[data-rail-mode-text]")?.textContent?.trim() ?? null,
-        icon: foldButton?.querySelector("[data-rail-mode-icon]")?.getAttribute("data-rail-mode-icon") ?? null,
-        iconSize: (() => { const s = foldButton?.querySelector("[data-rail-mode-icon]")?.getBoundingClientRect(); return s ? [Math.round(s.width), Math.round(s.height)] : null; })(),
-        iconInModeButton: modeButton?.querySelector("[data-rail-mode-icon]") != null,
+        text: right?.textContent?.trim() ?? null,
+        icons: [foldButton, modeButton].map((b) => { const s = b?.querySelector("svg")?.getBoundingClientRect(); return s ? [Math.round(s.width), Math.round(s.height)] : null; }),
+        sizes: [foldButton, modeButton].map((b) => (b == null ? null : Math.round(b.getBoundingClientRect().width))),
         // the tooltip host lifts a hovered title into data-arc-title (titletiphost.tsx): a step that closed the panel with the
         // words leaves the pointer resting on them
         title: modeButton?.getAttribute("title") ?? modeButton?.getAttribute("data-arc-title") ?? null,
         label: modeButton?.getAttribute("aria-label") ?? null,
-        fold: foldButton == null ? null : { title: foldButton.getAttribute("title"), label: foldButton.getAttribute("aria-label"), pressed: foldButton.getAttribute("aria-pressed"), popup: foldButton.getAttribute("aria-haspopup") },
+        fold: foldButton == null ? null : { title: foldButton.getAttribute("title") ?? foldButton.getAttribute("data-arc-title"), label: foldButton.getAttribute("aria-label"), pressed: foldButton.getAttribute("aria-pressed"), popup: foldButton.getAttribute("aria-haspopup") },
         foldLeftOfMode: (() => { const f = foldButton?.getBoundingClientRect(); const m = modeButton?.getBoundingClientRect(); return f && m ? f.right <= m.left + 0.5 : null; })(),
         width: R == null ? null : Math.round(R.width * 10) / 10,
         gap: L && R ? Math.round((R.left - L.right) * 10) / 10 : null,
@@ -265,29 +265,25 @@ const ON_BUTTON = `document.activeElement?.hasAttribute("data-rail-mode-button")
 const ON_FOLD = `document.activeElement?.hasAttribute("data-rail-fold-button") === true`;
 const MENU_OPEN = `document.querySelector("[data-rail-mode-menu]") != null`;
 
-// the panel's Hidden apps part (step 9): its count, its label, each app's name (whether it is cut) and its Show button, where
-// the focus is, and whether the list itself still draws a hidden-apps line at its foot (it must not)
+// the panel's app switches (step 9): each app's name (whether it is cut) and its switch, where the focus is, and whether the
+// list itself still draws a hidden-apps line at its foot (it must not)
 const HIDDEN_PART = `(() => {
-    const part = document.querySelector("[data-rail-mode-menu] [data-rail-hidden-apps]");
-    const right = document.querySelector("[data-rail-mode-menu]")?.getBoundingClientRect().right ?? 0;
+    const menu = document.querySelector("[data-rail-mode-menu]");
+    const right = menu?.getBoundingClientRect().right ?? 0;
     return {
-        part: part == null ? null : {
-            count: part.getAttribute("data-rail-hidden-apps"),
-            label: part.getAttribute("aria-label"),
-            text: [...part.children].find((c) => c.getAttribute("aria-hidden") != null)?.textContent?.trim() ?? null,
-            names: [...part.querySelectorAll(".truncate")].map((n) => ({
-                text: n.textContent.trim(),
-                cut: n.scrollWidth > n.clientWidth + 1,
-            })),
-            rows: [...part.querySelectorAll("[data-rail-show-app]")].map((r) => ({
-                id: r.getAttribute("data-rail-show-app"),
-                text: r.textContent.trim(),
+        part: menu?.querySelector("[data-rail-also-listed]")?.getAttribute("aria-label") ?? null,
+        rows: [...(menu?.querySelectorAll("[data-rail-app]") ?? [])].map((r) => {
+            const name = r.parentElement.querySelector(".truncate");
+            return {
+                id: r.getAttribute("data-rail-app"),
+                on: r.getAttribute("aria-checked"),
+                text: name?.textContent.trim() ?? null,
+                cut: name == null ? null : name.scrollWidth > name.clientWidth + 1,
                 name: r.getAttribute("aria-label"),
-                title: r.getAttribute("title") ?? r.getAttribute("data-arc-title"),
                 inside: r.getBoundingClientRect().right <= right + 0.5,
-            })),
-        },
-        focused: document.activeElement?.getAttribute("data-rail-show-app") ?? document.activeElement?.getAttribute("data-rail-mode-option") ?? null,
+            };
+        }),
+        focused: document.activeElement?.getAttribute("data-rail-app") ?? document.activeElement?.getAttribute("data-rail-mode-option") ?? null,
         footLine: document.querySelector("[data-agent-hidden-apps]") != null,
     };
 })()`;
@@ -380,7 +376,7 @@ export default function (kit) {
                     return { opened, ...row };
                 };
                 try {
-                    // 1. on Agent the split shows both halves; the right one reads By work with the grouped icon
+                    // 1. on Agent the split shows both halves; the right one is two icons with no words
                     const up1 = await railIs("work", true);
                     const s1 = await read(SPLIT);
                     const rail1 = await read(RAIL);
@@ -394,15 +390,15 @@ export default function (kit) {
                     c1.is("the rail is on By work and draws a block divider", up1 && rail1.mode === "work" && rail1.dividers.length >= 1, rail1);
                     c1.is("both halves are in one split", s1.split && s1.left && s1.right, s1);
                     c1.is("the left half is the joined form of the project filter", s1.leftJoined === true && s1.leftText === "All projects", { joined: s1.leftJoined, text: s1.leftText });
-                    c1.eq("the right half reads By work", s1.text, "By work");
-                    c1.eq("its icon is the grouped panel, 14px", [s1.icon, s1.iconSize], ["grouped", [14, 14]]);
+                    c1.eq("the right half has no words", s1.text, "");
+                    c1.eq("it is two icons of 14px, in buttons of one width", [s1.icons, s1.sizes[0] === s1.sizes[1]], [[[14, 14], [14, 14]], true]);
                     c1.eq(
-                        "the icon is a button of its own, left of the words, that folds the list (not the menu's)",
-                        [s1.iconInModeButton, s1.foldLeftOfMode, s1.fold],
-                        [false, true, { title: "Fold agents", label: "Fold agents", pressed: "false", popup: null }]
+                        "the first is the fold, with its key in the tooltip (not the panel's opener)",
+                        [s1.foldLeftOfMode, s1.fold],
+                        [true, { title: "Fold agents (Ctrl+\\)", label: "Fold agents", pressed: "false", popup: null }]
                     );
-                    c1.eq("its tooltip", s1.title, "Agent list: By work");
-                    c1.eq("its accessible name", s1.label, "Agent list: By work");
+                    c1.eq("the second's tooltip names the mode", s1.title, "Sidebar: by work");
+                    c1.eq("and so does its accessible name", s1.label, "Sidebar: by work");
                     c1.eq("it carries the mode it shows", s1.mode, "work");
                     c1.is("the halves touch, on one row", s1.gap === 0 && s1.sameRow === true, { gap: s1.gap, sameRow: s1.sameRow });
                     // a 1px border, which the app's zoom can draw as a fraction of a pixel: it is a rule when it is there and at most 1
@@ -418,7 +414,7 @@ export default function (kit) {
                         { left: s1.leftRadius, right: s1.rightRadius }
                     );
                     c1.is("the left half still opens the project list, and closes it", list1 && closed1, { list1, closed1 });
-                    rec("1. On Agent the app bar's split button shows both halves: the project filter, and on its right the grouped panel icon (a button of its own, Fold agents) then By work with the title `Agent list: By work`", c1, s1);
+                    rec("1. On Agent the app bar's split button shows both halves: the project filter, and on its right two icons with no words, Fold agents and the Sidebar panel's, whose tooltip names the mode", c1, s1);
 
                     // 2. the right half opens the Sidebar panel: Group by's three segments with Work picked, Auto sort, Row shows,
                     //    and Review at its foot
@@ -430,7 +426,7 @@ export default function (kit) {
                     const c2 = checks();
                     c2.is("the panel opened", open2 && menu2 != null, menu2);
                     c2.eq("it is a dialog named Sidebar, and the button says it opens one and that it is open", [menu2?.role, menu2?.label, menu2?.popup, menu2?.expanded], ["dialog", "Sidebar", "dialog", "true"]);
-                    c2.eq("its parts, in order: Group by, Row shows (no Hidden apps while nothing is hidden)", menu2?.parts, ["Group by", "Row shows"]);
+                    c2.eq("its parts, in order: Group by, Row shows (no Also in the list while it has no row)", menu2?.parts, ["Group by", "Row shows"]);
                     c2.eq("Group by is one radio group", menu2?.group, "Group by");
                     c2.eq("three segments, Work, None, Project", menu2?.rows.map((r) => r.label), ["Work", "None", "Project"]);
                     c2.eq("each named in full for a screen reader", menu2?.rows.map((r) => r.name), ["By work", "No grouping", "By project"]);
@@ -446,8 +442,8 @@ export default function (kit) {
                     c2.is("nothing sticks out of the panel", menu2?.inside === true, menu2?.inside);
                     rec("2. Opening the right half shows the Sidebar panel: Group by (Work, None, Project, Work picked and focused), Auto sort, Row shows, and Review sidebar at its foot", c2, menu2);
 
-                    // 3. pick No grouping: the panel stays open with None picked and no Auto sort; closed, the button has no text
-                    //    and the bare icon, the rail has no divider, the store and Settings agree
+                    // 3. pick No grouping: the panel stays open with None picked and no Auto sort; closed, the
+                    //    button's tooltip names the mode, the rail has no divider, the store and Settings agree
                     const picked3 = await click(h, OPTION("flat"));
                     const flat3 = await railIs("flat", false);
                     await polishNap(SETTLE_MS);
@@ -467,12 +463,10 @@ export default function (kit) {
                     const c3 = checks();
                     c3.is("the pick landed and left the panel open", picked3 && menu3 != null, { picked3, open: menu3 != null });
                     c3.eq("None is checked there, and Auto sort went with By work", [menu3?.rows.map((r) => r.checked), menu3?.autoSort], [["false", "true", "false"], null]);
-                    c3.is("the words closed it", closed3, closed3);
-                    c3.eq("the button has no text", s3.text, null);
-                    c3.eq("its icon is the bare panel", s3.icon, "bare");
-                    c3.eq("its tooltip", s3.title, "Agent list: no grouping");
+                    c3.is("the sliders closed it", closed3, closed3);
+                    c3.eq("its tooltip", s3.title, "Sidebar: no grouping");
                     c3.eq("it carries the stored word", s3.mode, "flat");
-                    c3.is("the button shrank to its icon and chevron", s3.width != null && s1.width != null && s3.width < s1.width - 20, { before: s1.width, after: s3.width });
+                    c3.eq("the box is the same width in every mode", s3.width, s1.width);
                     c3.is("the left half did not move", s3.leftText === s1.leftText && s3.left && s3.leftJoined === true, { text: s3.leftText });
                     c3.is("the rail draws No grouping: agent rows and no block divider", flat3 && rail3.mode === "flat" && rail3.dividers.length === 0 && rail3.agents >= 3, rail3);
                     c3.eq("the atom reads flat", atom3, "flat");
@@ -480,7 +474,7 @@ export default function (kit) {
                     c3.is("Settings → Agent list offers By work, No grouping and By project", settings3.opened && JSON.stringify(settings3.labels) === JSON.stringify(["By work", "No grouping", "By project"]), settings3.labels);
                     c3.eq("and shows No grouping selected", settings3.selected, ["No grouping"]);
                     c3.is("its description names the mode No grouping, not Flat", /No grouping/.test(settings3.desc ?? "") && !/\bFlat\b/.test(settings3.desc ?? ""), settings3.desc);
-                    rec("3. Picking None leaves the panel open on it (no Auto sort); closed, the button has no text and the bare icon, the rail no block divider, `agent.tree.mode` \"flat\", and Settings → Agent list is on No grouping", c3, { menu3, s3, rail3, atom3, stored3, settings3 });
+                    rec("3. Picking None leaves the panel open on it (no Auto sort); closed, the button's tooltip names the mode, the rail has no block divider, `agent.tree.mode` \"flat\", and Settings → Agent list is on No grouping", c3, { menu3, s3, rail3, atom3, stored3, settings3 });
 
                     // 4. the button is still there with no grouping; picking By work brings the dividers back
                     const there4 = await until(`document.querySelector(${q(BUTTON)}) != null`, 5000);
@@ -507,9 +501,9 @@ export default function (kit) {
                     c4.eq("its panel had None checked", menu4?.rows.map((r) => r.checked), ["false", "true", "false"]);
                     c4.is("the pick landed, and a click away closed the panel", picked4 && closed4, { picked4, closed4 });
                     c4.is("the dividers are back", back4 && rail4.mode === "work" && rail4.dividers.length >= 1, rail4);
-                    c4.eq("the button reads By work with the grouped icon again", [s4.text, s4.icon, s4.title], ["By work", "grouped", "Agent list: By work"]);
+                    c4.eq("the button's tooltip reads by work again", s4.title, "Sidebar: by work");
                     c4.eq("the stored value is work", stored4, "work");
-                    rec("4. With no grouping the button is still there; picking Work brings the block dividers and the words back, and a click away closes the panel", c4, { s4, rail4, stored4 });
+                    rec("4. With no grouping the button is still there; picking Work brings the block dividers back, and a click away closes the panel", c4, { s4, rail4, stored4 });
 
                     // 5. off the Agent surface the right half is gone and the project filter stands alone
                     await h.goto("code");
@@ -640,6 +634,13 @@ export default function (kit) {
                     //    agent dots and the peek card. A press on the icon while the menu is open folds and shuts the menu.
                     const before8 = await read(FOLD_STATE);
                     const btn8 = await read(FOLD_BUTTON);
+                    // the fold is at once: two frames after the press the list is gone and the strip is there, with no slide
+                    const atOnce = `new Promise((done) => {
+                        document.querySelector(${q(FOLD)}).click();
+                        requestAnimationFrame(() => requestAnimationFrame(() => done(${FOLD_STATE})));
+                    })`;
+                    const fast8 = [await read(atOnce), await read(atOnce)];
+                    await polishNap(SETTLE_MS);
                     const clicked8 = await click(h, FOLD);
                     const folded8 = await until(`document.querySelector("[data-agent-tree]") == null && document.querySelector('[data-agent-tree-strip="folded"]') != null`, 5000);
                     await polishNap(SETTLE_MS);
@@ -666,25 +667,37 @@ export default function (kit) {
                     const keyOpen8 = await until(`document.querySelector("[data-agent-tree]") != null && document.querySelector('[data-agent-tree-strip="folded"]') == null`, 5000);
                     await polishNap(SETTLE_MS);
                     const keyFocus8 = await read(ON_FOLD);
+                    // Ctrl+\ does the same from anywhere on the surface
+                    const chord8 = async () => {
+                        const k = { key: "\\", code: "Backslash", windowsVirtualKeyCode: 220, modifiers: 2 };
+                        await h.cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", ...k });
+                        await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", ...k });
+                        await polishNap(SETTLE_MS);
+                        return read(FOLD_STATE);
+                    };
+                    const chords8 = [await chord8(), await chord8()];
                     await shot(h, "8-unfolded");
                     const c8 = checks();
                     c8.eq("it started with the list open and no strip beside it", before8, { tree: true, strip: false, stripBesideOpen: false });
-                    c8.eq("the icon reads Fold agents, not pressed", btn8, { title: "Fold agents", pressed: "false", state: "open" });
+                    c8.eq("the icon reads Fold agents, not pressed", btn8, { title: "Fold agents (Ctrl+\\)", pressed: "false", state: "open" });
                     c8.is("a click on it folded the list to its strip", clicked8 && folded8, { clicked8, folded8 });
                     c8.eq("and opened no menu", menuAfter8, false);
                     c8.eq("folded, the strip is there and the list is gone", after8, { tree: false, strip: true, stripBesideOpen: false });
-                    c8.eq("the icon reads Show agents, pressed", pressed8, { title: "Show agents", pressed: "true", state: "folded" });
+                    c8.eq("the icon reads Show agents, pressed", pressed8, { title: "Show agents (Ctrl+\\)", pressed: "true", state: "folded" });
                     c8.eq("the fold is stored", stored8, "true");
                     c8.is("with the menu open, a click on the icon opened the list and shut the menu", open8 && back8 && shut8, { open8, back8, shut8 });
                     c8.eq("open again, no strip is left beside it and the icon is not pressed", [end8, endBtn8?.pressed], [{ tree: true, strip: false, stripBesideOpen: false }, "false"]);
+                    c8.eq("a press folds and opens it at once, with no slide", fast8, [{ tree: false, strip: true, stripBesideOpen: false }, { tree: true, strip: false, stripBesideOpen: false }]);
+                    c8.eq("Ctrl+\\ folds it, and again opens it", chords8, [{ tree: false, strip: true, stripBesideOpen: false }, { tree: true, strip: false, stripBesideOpen: false }]);
                     c8.is("from the keys, Enter on the icon folds and a second Enter opens, the focus staying on it", keyFold8 && keyOpen8 && keyFocus8, { keyFold8, keyOpen8, keyFocus8 });
-                    rec("8. The panel icon is the fold: a click folds the list to its strip without opening the menu and reads Show agents, pressed; a click with the menu open opens the list and shuts the menu; Enter on the focused icon does the same", c8, { before8, btn8, after8, pressed8, end8, stored8 });
+                    rec("8. The panel icon is the fold: a click folds the list to its strip without opening the menu and reads Show agents, pressed; a click with the menu open opens the list and shuts the menu; Enter on the focused icon and Ctrl+\\ do the same, and the list comes and goes at once", c8, { fast8, chords8, before8, btn8, after8, pressed8, end8, stored8 });
 
-                    // 9. the apps hidden from the list are named in the panel, each with its Show, and nowhere else. Two running
-                    //    services join the feed's list (set once it has answered, so its answer cannot land after ours), every app
-                    //    starts shown, and the panel has no Hidden apps part. Hidden, both leave the list and the panel names them
-                    //    with Show all; Tab walks from the pick past Auto sort and the chips to the first Show; Enter on it and a
-                    //    click on the other each put a row back, the panel staying open with the focus on the pick.
+                    // 9. the apps hidden from the list have a switch each in the panel's Also in the list, and nowhere else. Two
+                    //    running services join the feed's list (set once it has answered, so its answer cannot land after ours),
+                    //    every app starts shown, and the panel has no such part. Hidden, both leave the list and the panel lists
+                    //    them, off; Tab walks from the pick past Auto sort and the chips to the first switch; Enter on it puts the
+                    //    row back and the switch stays, on, under the focus, so a second press hides it again. The next opening
+                    //    lists only what is hidden then.
                     const fed9 = await agentPage(
                         h,
                         `const S = await mod("app/view/agents/servicesstore.ts");
@@ -721,55 +734,43 @@ export default function (kit) {
                     await key(h, "Enter", "Enter", 13);
                     const back9 = await until(appRow(APPS.long), 5000);
                     await polishNap(SETTLE_MS);
-                    const open9 = await read(MENU_OPEN);
-                    const focus9 = await read(HIDDEN_PART);
-                    const still9 = await read(appRow(APPS.short));
-                    // one left: no Show all; a click on its Show shows it, and the part goes
-                    const one9 = await read(HIDDEN_PART);
-                    await shot(h, "9-one-hidden");
-                    await click(h, `[data-rail-show-app="${APPS.short}"]`);
-                    const back9b = await until(appRow(APPS.short), 5000);
-                    await polishNap(SETTLE_MS);
-                    const after9b = await read(HIDDEN_PART);
-                    const open9b = await read(MENU_OPEN);
+                    const on9 = await read(HIDDEN_PART);
+                    await shot(h, "9-one-on");
+                    await key(h, "Enter", "Enter", 13);
+                    const again9 = await until(`!(${appRow(APPS.long)})`, 5000);
+                    await key(h, "Enter", "Enter", 13);
+                    await until(appRow(APPS.long), 5000);
                     await key(h, "Escape", "Escape", 27);
                     await until(`!(${MENU_OPEN})`, 5000);
-                    // Show all puts both back at once
-                    await hideApps(h, [APPS.long, APPS.short], true);
-                    await until(`!(${appRow(APPS.long)}) && !(${appRow(APPS.short)})`, 5000);
                     await click(h, BUTTON);
                     await until(MENU_OPEN, 5000);
                     await polishNap(SETTLE_MS);
-                    await click(h, `[data-rail-show-app="all"]`);
+                    const one9 = await read(HIDDEN_PART);
+                    await click(h, `[data-rail-app="${APPS.short}"]`);
                     const all9 = await until(`${appRow(APPS.long)} && ${appRow(APPS.short)}`, 5000);
+                    await key(h, "Escape", "Escape", 27);
+                    await until(`!(${MENU_OPEN})`, 5000);
+                    await click(h, BUTTON);
+                    await until(MENU_OPEN, 5000);
                     await polishNap(SETTLE_MS);
                     const empty9 = await read(HIDDEN_PART);
                     await key(h, "Escape", "Escape", 27);
                     await until(`!(${MENU_OPEN})`, 5000);
                     const c9 = checks();
                     c9.is("the feed answered and both apps have a row in the list", fed9 && rows9, { fed9, rows9 });
-                    c9.eq("with nothing hidden the panel has no Hidden apps part", none9.part, null);
+                    c9.eq("with nothing hidden the panel has no Also in the list", none9.part, null);
                     c9.is("hidden, both rows leave the list", gone9, gone9);
                     c9.eq("and the list draws no hidden-apps line at its foot", foot9.footLine, false);
-                    c9.eq("the panel's part counts two and is named Hidden apps", [both9.part?.count, both9.part?.label, both9.part?.text], ["2", "Hidden apps", "Hidden apps"]);
-                    c9.eq("its buttons: a Show for each app in the services' order, then Show all", both9.part?.rows.map((r) => r.id), [APPS.long, APPS.short, "all"]);
-                    c9.eq("they read Show, Show, Show all", both9.part?.rows.map((r) => r.text), ["Show", "Show", "Show all"]);
-                    c9.eq("each Show is named for its app", [both9.part?.rows[0]?.name, both9.part?.rows[1]?.name], [`Show ${APP_LIST(0)[0].name}`, "Show docs"]);
-                    c9.is("the short name reads whole", both9.part?.names[1]?.text === "docs" && both9.part?.names[1]?.cut === false, both9.part?.names[1]);
-                    c9.is(
-                        "the long name is cut inside the panel, its Show stays inside, and the Show's title carries the name whole",
-                        both9.part?.names[0]?.cut === true && both9.part?.rows[0]?.inside === true && both9.part?.rows[0]?.title === `Show ${APP_LIST(0)[0].name} in the Agent list`,
-                        { name: both9.part?.names[0], row: both9.part?.rows[0] }
-                    );
-                    c9.eq("Tab from the pick reaches the first Show", walk9.focused, APPS.long);
-                    c9.is("Enter on it put its row back, and the panel stayed open", back9 && open9, { back9, open9 });
-                    c9.eq("the focus went to the pick, not out of the panel", focus9.focused, "work");
-                    c9.eq("the other app is still hidden", still9, false);
-                    c9.eq("with one left the part counts one and has no Show all", [one9.part?.count, one9.part?.rows.map((r) => r.id)], ["1", [APPS.short]]);
-                    c9.is("a click on its Show put it back; the part went and the panel stayed, the focus on the pick", back9b && after9b.part == null && open9b && after9b.focused === "work", { back9b, open9b, after9b });
-                    c9.is("Show all put both back at once", all9, all9);
-                    c9.eq("with nothing hidden again the part is gone", empty9.part, null);
-                    rec("9. The panel names the apps hidden from the list (Hidden apps: each name with its Show, and Show all for two or more) and only while one is hidden; the list draws no line for them; Tab reaches the Shows, and a Show from the keys or the pointer puts the row back with the panel still open and the focus on the pick", c9, { none9, both9, walk9, one9, after9b, empty9 });
+                    c9.eq("the part lists both in the services' order, switched off", [both9.part, both9.rows.map((r) => [r.id, r.on])], ["Also in the list", [[APPS.long, "false"], [APPS.short, "false"]]]);
+                    c9.eq("each switch is named for its app", both9.rows.map((r) => r.name), [`Show ${APP_LIST(0)[0].name}`, "Show docs"]);
+                    c9.eq("the long name is cut and the short one whole, both switches inside the panel", both9.rows.map((r) => [r.cut, r.inside]), [[true, true], [false, true]]);
+                    c9.eq("Tab reached the first switch", walk9.focused, APPS.long);
+                    c9.is("Enter put its row back; the switch stayed, on, with the focus", back9 && on9.focused === APPS.long && on9.rows[0]?.on === "true" && on9.rows.length === 2, { back9, on9 });
+                    c9.is("a second press hid it again", again9, again9);
+                    c9.eq("opened again, the panel lists only the one still hidden", one9.rows.map((r) => r.id), [APPS.short]);
+                    c9.is("a click on its switch put it back too", all9, all9);
+                    c9.eq("with nothing hidden, the next opening has no such part", empty9.part, null);
+                    rec("9. Also in the list has a switch for each app hidden from the list, only while one is hidden; Tab reaches it, a press puts the row back at once and the switch stays so it can go back, and the next opening lists only what is hidden", c9, { none9, both9, walk9, on9, one9, empty9 });
 
                     // 10. Row shows: a chip turns a field of the agent rows off and on, the same switch Settings → Appearance →
                     //     Agent sidebar draws; All settings opens Settings on Appearance and closes the panel
@@ -814,12 +815,12 @@ export default function (kit) {
                     c10.eq("a second click turned it back on", on10, "true");
                     rec("10. A Row shows chip turns a field of the agent rows off and on (the panel staying open), the same value Settings → Appearance → Agent sidebar shows; All settings opens Settings on Appearance", c10, { before10, off10, stored10, switch10, on10 });
 
-                    // 11. Other machines: a switch per machine takes its block out of the list at once and puts it back, and the
+                    // 11. other machines: a switch per machine takes its block out of the list at once and puts it back, and the
                     //     pick is stored; with no machine known the panel has no such part
                     const SWITCH = `[data-rail-mode-menu] [data-rail-machine="${MACHINE}"]`;
                     const machine11 = () =>
                         read(`(() => ({
-                            part: document.querySelector("[data-rail-mode-menu] [data-rail-machines]")?.getAttribute("aria-label") ?? null,
+                            part: document.querySelector("[data-rail-mode-menu] [data-rail-also-listed]")?.getAttribute("aria-label") ?? null,
                             on: document.querySelector(${q(SWITCH)})?.getAttribute("aria-checked") ?? null,
                             block: document.querySelector('[data-agent-tree] [data-peer-block="${MACHINE}"]') != null,
                             stored: JSON.parse(localStorage.getItem("agent.peer.hidden") ?? "[]"),
@@ -844,10 +845,10 @@ export default function (kit) {
                     await until(`!(${MENU_OPEN})`, 5000);
                     const c11 = checks();
                     c11.eq("with no other machine known the panel has no such part", none11.part, null);
-                    c11.eq("a known machine has a switch, on, and its block in the list", [before11.part, before11.on, before11.block], ["Other machines", "true", true]);
+                    c11.eq("a known machine has a switch, on, and its block in the list", [before11.part, before11.on, before11.block], ["Also in the list", "true", true]);
                     c11.eq("switched off, its block is gone, the pick stored and the panel still open", [off11.on, off11.block, off11.stored, off11.open], ["false", false, [MACHINE], true]);
                     c11.eq("switched on again, its block is back and nothing is stored as hidden", [on11.on, on11.block, on11.stored], ["true", true, []]);
-                    rec("11. Other machines: each known machine has a switch that takes its block out of the Agent list and puts it back, the panel staying open; no part while no machine is known", c11, { none11, before11, off11, on11 });
+                    rec("11. Also in the list: each known machine has a switch that takes its block out of the Agent list and puts it back, the panel staying open; no part while no machine is known", c11, { none11, before11, off11, on11 });
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));
                 }

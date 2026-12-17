@@ -689,7 +689,8 @@ export default function (kit) {
                 c.eq("the row's group", rowOf(ctx, s, "held")?.group, "keep");
                 c.eq("its summary is haiku's, not faint", { summary: rowOf(ctx, s, "held")?.summary, faint: rowOf(ctx, s, "held")?.faint }, { summary: BY_KEY.held.answer.summary, faint: false });
                 c.eq("the header line", s.header, HEADER_7);
-                c.eq("the groups' counts", { close: s.groups?.close, keep: s.groups?.keep, reading: s.groups?.reading ?? 0, kept: s.groups?.kept }, { close: 3, keep: 6, reading: 0, kept: 2 });
+                // read once the motion settles: Still reading's head folds away on the spring, so at 300ms it can still be there
+                c.eq("the groups' counts", { close: once.s.groups?.close, keep: once.s.groups?.keep, reading: once.s.groups?.reading ?? 0, kept: once.s.groups?.kept }, { close: 3, keep: 6, reading: 0, kept: 2 });
                 c.eq("the step 2 flip is kept: Close 4 agents", { close: s.footer?.close, working: rowOf(ctx, s, "working")?.pick }, { close: "Close 4 agents", working: "close" });
                 c.eq(ONCE, once.wrong, []);
                 rec(name, c, { landed: landed.held, s: trim(s) });

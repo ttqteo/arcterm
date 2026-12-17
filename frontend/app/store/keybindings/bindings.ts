@@ -170,6 +170,7 @@ import { usageBackStep } from "@/app/view/agents/usagenav";
 import { usageLensAtom, usageListShownAtom, usageWorkItemAtom, usageWorkScopeAtom } from "@/app/view/agents/usagestore";
 import { panelShownFoldedAtom, refreshSidebar } from "@/app/view/agents/worktreesidebarstore";
 import { boardPanelAtom } from "@/app/view/boards/boardbubblesstore";
+import { treeFoldedAtom } from "@/app/view/boards/boardsplitstore";
 import { toggleBlame } from "@/app/view/code/codeblamestore";
 import { projectComments } from "@/app/view/code/codereview";
 import { codeReviewsAtom, codeReviewSendOpenAtom, startComment } from "@/app/view/code/codereviewstore";
@@ -2482,6 +2483,20 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             label: "Fold or open the terminal panel",
             when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen && globalStore.get(dockedTerminalAtom) != null,
             run: () => globalStore.set(terminalDockFoldedAtom, !globalStore.get(terminalDockFoldedAtom)),
+        },
+        {
+            // The agent list folds to its strip and opens again: the app bar's panel icon from the keys, from inside the
+            // terminal and Chat's box too. By code, so it is the same key on every layout. The same key on the Code surface
+            // is code:side. Stands down in fullscreen, where the list is off screen and a fold would happen unseen.
+            id: "agent:fold-list",
+            keys: "Mod:c{Backslash}",
+            group: "Agent",
+            label: "Fold or show the agent list",
+            when: (ctx) =>
+                ctx.surface === "agent" &&
+                !ctx.modalOpen &&
+                !(globalStore.get(terminalFullscreenAtom) && centerAtRest()),
+            run: () => globalStore.set(treeFoldedAtom, !globalStore.get(treeFoldedAtom)),
         },
         {
             // The panel's Files tab with the caret in its filter box: the Agent surface's Mod+Shift+F stays on the Agent

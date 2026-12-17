@@ -50741,6 +50741,34 @@ const agentChat = {
                 { tagged63, closed63, opened63, open63 }
             );
 
+            // 63b. A message that is only a paste Chat folded (from="chat") reads as its text, clamped with Show more, not as
+            // a Pasted card; Show more opens the whole of it
+            const lone63b = Array.from({ length: 21 }, (_, i) => (i === 0 ? "Lone paste key, the first line." : `- Point ${i} of the pasted note.`)).join("\n");
+            acAppend(ctx.files.main, AC.userText(`<pasted_content from="chat">\n${lone63b}\n</pasted_content>`, sentBy));
+            const you63b = acYouWith(A, "Lone paste key");
+            const drawn63b = await polishWaitFor(h, `!!(${you63b})`, 15000);
+            await acScrollTo(h, you63b);
+            // the new row opens on a spring: wait it out, so the shot shows the bubble whole
+            await polishNap(1200);
+            const readLone = () =>
+                h.ev(`(() => {
+                    const you = ${you63b};
+                    const b = [...(you?.querySelectorAll("button[aria-expanded]") ?? [])].find((x) => /^Show (more|less)$/.test(x.textContent.trim()));
+                    return you ? { cards: you.querySelectorAll("[data-chat-tag]").length, fold: b?.textContent.trim() ?? null, height: you.getBoundingClientRect().height, tag: you.textContent.includes("pasted_content") } : null;
+                })()`);
+            const shut63b = await readLone();
+            await h.shot("cdp-shots/agent-chat-63b-lone-paste.png");
+            await h.ev(`[...(${you63b}).querySelectorAll("button[aria-expanded]")].find((x) => x.textContent.trim() === "Show more")?.click()`);
+            await polishNap(900);
+            const open63b = await readLone();
+            await h.shot("cdp-shots/agent-chat-63b-lone-paste-open.png");
+            rec(
+                "63b. a message that is only a folded paste shows its text clamped with Show more and no Pasted card; Show more opens all of it",
+                drawn63b && shut63b?.cards === 0 && !shut63b.tag && shut63b.fold === "Show more" &&
+                    open63b?.fold === "Show less" && open63b.height > shut63b.height + 100,
+                { drawn63b, shut63b, open63b }
+            );
+
             // 70. "Typing": a file picked from the `@` list is a pill in the box, not `@../alpha.ts` text. The fixture agent has no
             // registered project (the project-wide ranking of a bare `@name` needs one), so its folder (cmd:cwd) is set to
             // <tmp>/walk/sub and the file is found by walking: @../al lists the parent's alpha.ts. Enter picks it. The pill reads
