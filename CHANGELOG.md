@@ -55,6 +55,8 @@ and a picture given to a line that is not big.
 - A project you gave a display name now shows by that name everywhere, not only in the sidebar and the project switcher:
   the New agent dialog (its filter finds the name too), the agent header and rail, Jarvis, Setup, Code, Library and the
   other places that named it by its folder.
+- An initiative's chunk count on the agent header, a split cell and the rail no longer counts deferred chunks as done:
+  the rail reads `10/17 · 6 deferred` where it read 16/17.
 
 ## 1.19.7 — 2026-12-17
 
