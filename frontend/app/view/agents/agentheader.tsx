@@ -1,11 +1,14 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Identity + controls bar shown above the focused agent's live terminal in the Agent surface.
-// Extracted from the former AgentTranscript header (now removed): the real Claude Code TUI has no
-// chrome of its own, so this keeps name/status/model/context% + the details-rail toggle visible.
+// The agent's header, one row (docs/superpowers/specs/2026-12-17-agent-header-compact-design.md): state dot, lead icon,
+// name and the ⋯ menu at the left; at the right what asks for the person (review, Verify, servers, Ship, On phone, Pair,
+// ✓ Close), then `state · model · context` as one grey text, the view switch and the Split, Float and Fullscreen buttons
+// the person turned on. With one agent on screen it is drawn into the window's top bar (agentsurface.tsx portals it into
+// the bar's slot); in a split the active agent's cell has it as the cell's own 36px row, with the Layout button and an ×
+// that takes the cell out of the split. Its ⋯ menu is headerMenu's rows (agentheadermenu.ts): this file gives them icons
+// and clicks. The real Claude Code TUI has no chrome of its own, so this keeps name/status/model/context + the menu visible.
 
-import { isPeekGesture, peekClickLabel } from "@/app/cockpit/ctrlheld";
 import { queuedJobFor } from "@/app/cockpit/jobqueue";
 import { QueuedJobTag } from "@/app/cockpit/jobqueuechip";
 import { jobQueueAtom } from "@/app/cockpit/jobqueuestore";
@@ -13,7 +16,6 @@ import { pushToast } from "@/app/cockpit/notificationstore";
 import { noteOpenRead, openProbeActive } from "@/app/cockpit/openprobe";
 import { useSettle } from "@/app/element/motionhooks";
 import { MOTION } from "@/app/element/motiontokens";
-import { Segmented } from "@/app/element/segmented";
 import { TextSwap } from "@/app/element/textswap";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -22,7 +24,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { attachAgent, createIdea, effortDetailAtom, loadEffortDetail } from "@/app/view/jarvis/effortstore";
 import { InitiativePicker } from "@/app/view/jarvis/initiativepicker";
-import { openOrPeek, openTarget } from "@/app/view/jarvis/openref";
+import { openTarget } from "@/app/view/jarvis/openref";
 import { chunkRef } from "@/app/view/jarvis/trackeredit";
 import { redrawTerminal } from "@/app/view/term/termwrap";
 import { formatChordString } from "@/util/keysym";
@@ -32,24 +34,20 @@ import { atom, useAtomValue } from "jotai";
 import {
     ArrowUpFromLine,
     Check,
-    ChevronDown,
     ChevronLeft,
     CircleStop,
     Columns2,
     CornerLeftUp,
     Diamond,
     Ellipsis,
+    EyeOff,
     FileCheck,
-    Folder,
     GitCommitHorizontal,
     GitFork,
     GripVertical,
-    LayoutGrid,
     LayoutPanelLeft,
-    Lightbulb,
     LightbulbOff,
     Maximize2,
-    MessageSquare,
     Minimize2,
     PanelRight,
     PictureInPicture2,
@@ -57,20 +55,27 @@ import {
     RotateCw,
     ShieldAlert,
     Smartphone,
-    SquareTerminal,
+    Trash2,
     Workflow,
     Wrench,
     X,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { boardCellRef } from "../boards/boardcell";
-import { closeAgentChord, confirmCloseAgents, confirmCloseSession, interruptAgent } from "./agentactions";
+import {
+    closeAgentChord,
+    confirmCloseAgents,
+    confirmCloseSession,
+    confirmDeleteAgent,
+    interruptAgent,
+} from "./agentactions";
 import { centerModeAtom, pairSelAtom, showTerminal } from "./agentcenter";
 import { getProcExitAtom } from "./agentcontrollerstore";
 import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
 import { pruneMissing } from "./agentgrid";
-import { moreMenuItems } from "./agentmoremenu";
+import { headerMenu, type HeaderMenuAction, type HeaderMenuEntry, type HeaderMenuFacts } from "./agentheadermenu";
 import { contextLevel, contextTokens } from "./agentrailmodel";
 import { openRailInitiative, railShownAtom } from "./agentrailstore";
 import { railShows } from "./agentrailtabs";
@@ -85,7 +90,6 @@ import { closeBrainstorm } from "./brainstormsend";
 import { brainstormAtom, brainstormBandAtom, shownBrainstormFile } from "./brainstormstore";
 import { isUnseen } from "./canvasmodel";
 import { canvasStateAtom } from "./canvasstore";
-import { Fold } from "./chatfooter";
 import { canForkInChat } from "./chatfork";
 import { forkFromChat } from "./chatforkaction";
 import { cellView, cellViewOptions, chatCapable, type CellView } from "./chatmode";
@@ -114,17 +118,15 @@ import { inHeader } from "./headerbuttons";
 import { headerButtonsAtom } from "./headerbuttonsstore";
 import {
     foldsIntoMore,
-    headerLayout,
-    initiativeTitle,
-    initiativeTitleShown,
-    modelShown,
+    freshHeaderFit,
+    headerMetaText,
+    headerState,
+    headerSteps,
+    nameLack,
     nextHeaderFit,
     runLink,
     runMenuSections,
-    unlinkedText,
-    UNREAD_FIT,
     type HeaderFit,
-    type HeaderWidth,
 } from "./headermodel";
 import { initiativeLinkPickerAtom } from "./initiativepopover";
 import { chipCount, linkChunk } from "./initiativepopovermodel";
@@ -146,10 +148,9 @@ import { agentProject, isEndedWorkerId, leadAgentOf } from "./runlineage";
 import { closeFinishedRunsLabel, finishedRun, finishedRunsToClose, startedRunsShown } from "./runorigin";
 import { hiddenRunIdsAtom, hideStartedRuns, openRunOrigin, useRunOrigin, useRunsStartedBy } from "./runoriginstore";
 import { runQueueAtom } from "./runqueuestore";
-import { RuntimeMark } from "./runtimemark";
 import { runtimeMeta } from "./runtimemeta";
 import { safeguardNote } from "./safeguardmark";
-import { CLOSE_AGENT_LABEL } from "./sessiondelete";
+import { canDeleteAgent, CLOSE_AGENT_LABEL } from "./sessiondelete";
 import { canShip, shipOffer } from "./shipmodel";
 import { loadShipGit, shipAgent, shipGitAtom } from "./shipstore";
 import { splitMenuState } from "./splitmenu";
@@ -158,6 +159,7 @@ import { backgroundTasksAtomFor } from "./subagentsstore";
 import { openToolPicker } from "./toolsstore";
 import { runningBackgroundTasks } from "./transcriptprojection";
 import { unreadAgentsAtom } from "./unreadagentsstore";
+import { ViewSwitch, type ViewOption } from "./viewswitch";
 import { useWaking } from "./wakingstore";
 
 export const STATE_COLOR: Record<ShownState, string> = {
@@ -186,15 +188,27 @@ export const ICON_BTN =
     "flex cursor-pointer items-center justify-center rounded-[6px] border border-transparent p-[5px] text-muted hover:bg-surface-hover hover:text-primary";
 // an icon-button that is on (split shown, fullscreen, pinned)
 export const ICON_BTN_ON = "border-accent/50 bg-accentbg text-accent hover:bg-accentbg hover:text-accent";
-// an icon-button that is off for now (Close and More while the agent wakes)
-const ICON_BTN_OFF =
-    "disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted";
-// the glyph before each word of the view switch (Chat, Terminal, Brainstorm, Canvas, Review)
-const VIEW_ICON = 13;
 
-// the view control's options as words: "chat, terminal or canvas" (or "Chat, Terminal and Canvas")
-function listViews(views: CellView[], join: "and" | "or", capital: boolean): string {
-    const words = views.map((v) => (capital ? v[0].toUpperCase() + v.slice(1) : v));
+// The row's own buttons (boards Head and Cell): 26px icon buttons on a 6px radius, and 26px text buttons with a thin
+// coloured border on a 7px one. Sizes in px, colours from the @theme tokens.
+const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+const HEAD_ICON_BTN = cn(
+    "flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-muted hover:bg-surface-hover hover:text-primary",
+    FOCUS
+);
+const HEAD_ICON_BTN_ON = "bg-accentbg text-accent hover:bg-accentbg hover:text-accent";
+const HEAD_TEXT_BTN = cn(
+    "relative flex h-[26px] flex-none cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border bg-transparent px-[9px] text-[12px] font-semibold disabled:cursor-default disabled:opacity-40",
+    FOCUS
+);
+// the context's colour: grey until it warns (contextLevel)
+const CTX_HEAD: Record<"ok" | "warn" | "hot", string> = { ok: "", warn: "text-warning", hot: "text-error" };
+// the state word's colour: only asking and a failed start keep theirs
+const STATE_TONE = { muted: "", asking: "text-warning", error: "text-error" } as const;
+
+// the view control's options as words: "chat, terminal or canvas"
+function listViews(views: CellView[], join: "and" | "or"): string {
+    const words = views.map((v) => v.toLowerCase());
     return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${join} ${words.at(-1)}`;
 }
 
@@ -224,76 +238,49 @@ function useRunLineage(model: AgentsViewModel, agent: AgentVM) {
     };
 }
 
-// the `/` between the project and its initiative
-const PATH_SLASH = (
-    <span aria-hidden className="flex-none text-ink-faint">
-        /
-    </span>
-);
+// what a menu row's click reads besides its action: the finished runs the run submenu closes and hides
+type MenuExtra = { closing: ReturnType<typeof finishedRunsToClose<AgentVM>>; closeLabel: string; hideable: string[] };
 
-// The initiative this session works on, after its project: ◇, its title and how far it is (`done/total`, as the Brief's
-// row counts it). In Chat and Terminal alike a click focuses the agent's cell (a split's unfocused one takes the rail
-// along) and opens the rail's Initiative tab, as `i` does; the peek click keeps the way to it on the Brief. Very narrow,
-// the ◇ stands alone and the title and count are its tooltip.
-function InitiativeLink({ model, agent, width }: { model: AgentsViewModel; agent: AgentVM; width: HeaderWidth }) {
-    const oref = "effort:" + agent.effortId;
-    const effort = useAtomValue(effortDetailAtom).get(oref);
-    useEffect(() => {
-        // the title is decoration: a failed load leaves the plain link, which still opens the initiative
-        loadEffortDetail(oref).catch(() => {});
-    }, [oref]);
-    // the words only: the Diamond icon below is the ◇, so initiativeLinkText's own would draw it twice
-    const text = initiativeTitle(agent.name, effort);
-    const count = chipCount(effort);
-    return (
-        <>
-            {PATH_SLASH}
-            <button
-                type="button"
-                data-peek
-                data-initiative-link-open
-                aria-label={count != null ? `${text}, ${count} chunks done` : text}
-                onClick={(e) => {
-                    if (isPeekGesture(e)) {
-                        fireAndForget(() => openOrPeek(model, { kind: "effort", effortId: agent.effortId! }, e));
-                        return;
-                    }
-                    if (globalStore.get(model.focusIdAtom) !== agent.id) {
-                        globalStore.set(model.focusIdAtom, agent.id);
-                    }
-                    openRailInitiative(agent.id);
-                }}
-                title={`${effort?.title ?? "This initiative"}${count != null ? ` · ${count}` : ""}: its tab on the rail (i), ${peekClickLabel()} to peek at it in Sprout`}
-                className="relative inline-flex min-w-0 cursor-pointer items-center gap-[4px] rounded-[5px] text-accent-soft hover:underline"
-            >
-                <Diamond size={11} strokeWidth={2} aria-hidden className="flex-none" />
-                {initiativeTitleShown(width) ? (
-                    // a floor, so a crowded header cuts it to a word or two, never to "C…"
-                    <>
-                        <span data-initiative-link-title className="min-w-[56px] max-w-[240px] truncate">
-                            {text}
-                        </span>
-                        {count != null ? (
-                            <span data-initiative-link-progress className="flex-none tabular-nums text-ink-mid">
-                                · {count}
-                            </span>
-                        ) : null}
-                    </>
-                ) : null}
-                <KeyTip id="agent:initiative-alt" />
-            </button>
-        </>
-    );
+// no run to read: a session that is no run's own
+const NO_RUN = atom<Run | undefined>(undefined);
+
+// What the run row of the ⋯ menu is built from (headermodel.runLink): a worker's or stage session's way back to its lead,
+// a lead's (or a Quick run's agent's) own run, or the runs a session started with `wsh runs start`. A cancelled run is
+// neither counted nor listed (startedRunsShown), nor one the person hid. Read on every draw, like every hook here; the
+// menu's rows are built from it when it opens.
+function useRunFacts(model: AgentsViewModel, agent: AgentVM, lineage: ReturnType<typeof useRunLineage>) {
+    const hiddenRuns = useAtomValue(hiddenRunIdsAtom);
+    const allStarted = useRunsStartedBy(agent);
+    const started = startedRunsShown(allStarted.filter((r) => !hiddenRuns.has(r.oid)));
+    // a worker's or stage session's way back is its lead
+    const back = lineage?.kind === "worker" || lineage?.kind === "stage" ? lineage : null;
+    // a lead's run, or a Quick run's agent's: a worker's or stage session's run is its task's, not its own
+    const ownRunId = back != null ? null : lineage?.kind === "lead" ? lineage.runId : agent.runId || null;
+    const ownRun = useAtomValue(ownRunId ? WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", ownRunId)) : NO_RUN);
+    const origin = useRunOrigin(model, ownRun);
+    const link = runLink({
+        lineage: back != null ? { kind: back.kind, leadName: back.lead?.name, runTitle: back.run?.title } : null,
+        ownRunId,
+        started,
+    });
+    return { allStarted, started, back, ownRunId, ownRun, origin, link };
 }
 
-// An agent with no initiative: `/ + initiative` after its project opens the picker (as `i` does; no keycap, its title
-// says so). A pick writes the tab's session:effort, and attaches the agent to the initiative's active chunk (else its
-// highest-ranked pending one, never one saved for later) so the chunk reads as its work; a new initiative made from the session is an idea with no chunk, so
+// The link picker, hung from the ⋯ button (the menu's row and the `i` key open it): a pick writes the tab's
+// session:effort, and attaches the agent to the initiative's active chunk (else its highest-ranked pending one, never one
+// saved for later) so the chunk reads as its work; a new initiative made from the session is an idea with no chunk, so
 // nothing is attached.
-function LinkToInitiative({ agent, project, width }: { agent: AgentVM; project: string; width: HeaderWidth }) {
+function InitiativeLinkPicker({
+    agent,
+    project,
+    anchor,
+}: {
+    agent: AgentVM;
+    project: string;
+    anchor: HTMLButtonElement | null;
+}) {
     const open = useAtomValue(initiativeLinkPickerAtom) === agent.id;
     const setOpen = (v: boolean) => globalStore.set(initiativeLinkPickerAtom, v ? agent.id : null);
-    const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
     // a picker left open when its header goes (Chat ↔ Terminal, another agent picked) does not reopen later
     useEffect(
         () => () => {
@@ -332,46 +319,24 @@ function LinkToInitiative({ agent, project, width }: { agent: AgentVM; project: 
             }
         });
     };
-    const word = unlinkedText(width);
     return (
-        <>
-            {PATH_SLASH}
-            <button
-                ref={setAnchor}
-                type="button"
-                data-initiative-link={agent.id}
-                aria-haspopup="dialog"
-                aria-expanded={open}
-                aria-label="Link to an initiative"
-                onClick={() => setOpen(!open)}
-                title="Link this agent to an initiative (i)"
-                className={cn(
-                    "relative inline-flex flex-none cursor-pointer items-center gap-[3px] rounded-[5px] text-ink-faint hover:text-primary",
-                    open && "bg-surface-selected text-primary"
-                )}
-            >
-                <Plus size={11} strokeWidth={2} aria-hidden />
-                {word || null}
-                <KeyTip id="agent:initiative-alt" />
-            </button>
-            <InitiativePicker
-                open={open}
-                anchor={anchor}
-                project={project}
-                onPick={link}
-                onClose={() => {
-                    setOpen(false);
-                    anchor?.focus({ preventScroll: true });
-                }}
-            />
-        </>
+        <InitiativePicker
+            open={open}
+            anchor={anchor}
+            project={project}
+            onPick={link}
+            onClose={() => {
+                setOpen(false);
+                // the focus goes back to the ⋯ button the picker hung from
+                anchor?.focus({ preventScroll: true });
+            }}
+        />
     );
 }
 
 // "N TO REVIEW": the initiative holds chunks that wait for a decision, and this opens the rail's Initiative tab on them
-// (Plan to review, unfolded and in view). It is its own flex item, after the truncating text, so a long project or
-// initiative name never clips it away.
-function PlanReviewChip({ agent }: { agent: AgentVM }) {
+// (Plan to review, unfolded and in view). Short of room it is its number, the words in its label.
+function PlanReviewChip({ agent, words }: { agent: AgentVM; words: boolean }) {
     // the header is what is on screen when the agent stops with a plan, so it reads the initiative again too (the
     // rail's own read is the same one in flight, see planreviewstore.ts)
     useInitiativeReread(agent.effortId, agent.state, false);
@@ -383,154 +348,20 @@ function PlanReviewChip({ agent }: { agent: AgentVM }) {
         <button
             type="button"
             data-plan-review-chip
+            data-header-item="plan"
+            aria-label={`${proposed} to review`}
             onClick={() => openRailInitiative(agent.id, "plan")}
             title="Review the proposed plan on the Initiative tab"
-            className="inline-flex h-[18px] flex-none cursor-pointer items-center self-center rounded-[5px] border border-asking/30 bg-askingbg px-[7px] text-[10px] font-bold uppercase tracking-[.04em] text-asking hover:border-asking/60"
+            className={cn(HEAD_TEXT_BTN, "border-warning/40 tabular-nums text-warning hover:border-warning")}
         >
-            {proposed} to review
+            {words ? `${proposed} to review` : proposed}
         </button>
     );
 }
 
-// no run to read: a session that is no run's own
-const NO_RUN = atom<Run | undefined>(undefined);
-
-// The one run link (headermodel.runLink): a worker's or stage session's way back to its lead, a lead's (or a Quick run's
-// agent's) own run, or the runs a session started with `wsh runs start`. A click focuses the lead, opens the one run, or
-// opens the run menu in sections: this run, the session it was started from, the runs this session started. A cancelled
-// run is neither counted nor listed (startedRunsShown), nor one the person hid with the × beside the link.
-function RunLinkItem({
-    model,
-    agent,
-    lineage,
-    width,
-}: {
-    model: AgentsViewModel;
-    agent: AgentVM;
-    lineage: ReturnType<typeof useRunLineage>;
-    width: HeaderWidth;
-}) {
-    const hiddenRuns = useAtomValue(hiddenRunIdsAtom);
-    const allStarted = useRunsStartedBy(agent);
-    const started = startedRunsShown(allStarted.filter((r) => !hiddenRuns.has(r.oid)));
-    // a worker's or stage session's way back is its lead
-    const back = lineage?.kind === "worker" || lineage?.kind === "stage" ? lineage : null;
-    // a lead's run, or a Quick run's agent's: a worker's or stage session's run is its task's, not its own
-    const ownRunId = back != null ? null : lineage?.kind === "lead" ? lineage.runId : agent.runId || null;
-    const ownRun = useAtomValue(ownRunId ? WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", ownRunId)) : NO_RUN);
-    const origin = useRunOrigin(model, ownRun);
-    const link = runLink({
-        lineage: back != null ? { kind: back.kind, leadName: back.lead?.name, runTitle: back.run?.title } : null,
-        ownRunId,
-        started,
-    });
-    if (link == null) {
-        return null;
-    }
-    const openRun = (runId: string) => fireAndForget(() => openTarget(model, { kind: "run", runId }));
-    const onClick = (e: React.MouseEvent) => {
-        const click = link.click;
-        if (click.kind === "lead" && back?.lead != null) {
-            globalStore.set(model.focusIdAtom, back.lead.id);
-        } else if (click.kind === "open") {
-            openRun(click.runId);
-        } else if (click.kind === "menu") {
-            const own = ownRunId ? { oid: ownRunId, goal: ownRun?.goal, status: ownRun?.status ?? "…" } : null;
-            const items: ContextMenuItem[] = [];
-            for (const section of runMenuSections(own, origin, started)) {
-                items.push({ label: section.head, type: "header" });
-                for (const row of section.rows) {
-                    const target = row.target;
-                    items.push({
-                        label: row.label,
-                        sublabel: row.meta,
-                        // the menu cuts a long goal to one line; the whole of it on hover
-                        title: row.label,
-                        enabled: target != null,
-                        attrs: { "data-run-menu-row": section.head },
-                        click:
-                            target == null
-                                ? undefined
-                                : target.kind === "run"
-                                  ? () => openRun(target.runId)
-                                  : () => openRunOrigin(model, target.origin),
-                    });
-                }
-            }
-            // the finished runs it started that still hold sessions, those hidden from the chip included
-            const closing = finishedRunsToClose(
-                allStarted,
-                globalStore.get(model.lineageAtom),
-                globalStore.get(model.agentsAtom),
-                agent.id
-            );
-            if (closing.length > 0) {
-                const label = closeFinishedRunsLabel(closing.length);
-                items.push({ type: "separator" });
-                items.push({
-                    label,
-                    icon: <X size={15} />,
-                    attrs: { "data-run-menu-close": "finished" },
-                    click: () =>
-                        confirmCloseAgents([], "agent header (finished runs)", undefined, { runs: closing, label }),
-                });
-            }
-            ContextMenuModel.getInstance().showContextMenu(items, e);
-        }
-    };
-    const Icon = link.icon === "up" ? CornerLeftUp : Workflow;
-    const text = width === "wide" ? link.text : link.short;
-    const clickable = link.click.kind !== "none";
-    // only a session's started runs can be hidden: a lead's own run and a worker's way back are not the person's to drop
-    const hideable =
-        back == null && ownRunId == null
-            ? started
-                  .filter((r) => finishedRun({ status: r.status, land: r.land, landPath: r.landpath }))
-                  .map((r) => r.oid)
-            : [];
-    const hideLabel = hideable.length === 1 ? "Hide the finished run" : `Hide the ${hideable.length} finished runs`;
-    return (
-        // on the location line after the project, set off by a dot (a run is not a step of the project's path). A worker's
-        // way back reads as its lead's name, which is often a whole run goal: capped and cut to one line, the whole of it
-        // on hover; it gives way before the project does
-        <span className="group/runlink inline-flex min-w-[48px] max-w-[220px] shrink-[2] items-center gap-[3px]">
-            <span aria-hidden className="mr-[2px] flex-none text-ink-faint">
-                ·
-            </span>
-            <button
-                type="button"
-                data-run-link={link.click.kind}
-                aria-haspopup={link.click.kind === "menu" ? "menu" : undefined}
-                onClick={clickable ? onClick : undefined}
-                disabled={!clickable}
-                title={link.title}
-                className="inline-flex min-w-0 shrink cursor-pointer items-center gap-[5px] text-accent-soft hover:underline disabled:cursor-default disabled:text-muted disabled:no-underline"
-            >
-                <Icon size={12} strokeWidth={2} aria-hidden className="flex-none" />
-                <span className={cn("min-w-0 truncate", link.mono && "font-mono text-[10.5px]")}>{text}</span>
-                {link.click.kind === "menu" ? (
-                    <ChevronDown size={11} strokeWidth={2} aria-hidden className="flex-none" />
-                ) : null}
-            </button>
-            {hideable.length > 0 ? (
-                <button
-                    type="button"
-                    data-run-link-hide
-                    title={hideLabel}
-                    aria-label={hideLabel}
-                    onClick={() => hideStartedRuns(hideable)}
-                    className="inline-flex flex-none cursor-pointer items-center rounded-[3px] text-muted opacity-0 hover:text-primary focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent group-hover/runlink:opacity-100"
-                >
-                    <X size={11} strokeWidth={2} aria-hidden />
-                </button>
-            ) : null}
-        </span>
-    );
-}
-
-// `cell`: the header sits in its agent's cell of a split, as that cell's bar (agentsurface.tsx), not over the whole grid:
-// one line, the drag handle that rearranges the cell, Split, Float and Fullscreen folded into More, and its x takes the
-// cell out of the grid (the agent keeps running; Close is in More)
+// `cell`: the header sits in its agent's cell of a split, as that cell's bar (agentsurface.tsx), not in the window's top
+// bar: one 36px row, the drag handle that rearranges the cell, Split, Float and Fullscreen folded into the ⋯ menu, the
+// Layout button, and an x that takes the cell out of the grid (the agent keeps running; Close is in ⋯)
 export function AgentHeader({
     model,
     agent,
@@ -571,10 +402,22 @@ export function AgentHeader({
     const ended = isEndedWorkerId(agent.id);
     // the final stage's own id is no session: it has no runtime, and its pane says its state
     const stage = isFinalStageId(agent.id);
-    const landed = lineage?.kind === "worker" && lineage.task?.merged;
-    // a plain session can be linked to an initiative from here; a run's worker has its task, a terminal no session
-    const canLink =
-        agent.blockId != null && agent.kind !== "terminal" && !ended && !stage && lineage?.kind !== "worker";
+    const landed = lineage?.kind === "worker" && lineage.task?.merged === true;
+    // a plain session can be linked to an initiative from here; a run's worker has its task
+    const canLink = agent.blockId != null && !ended && !stage && lineage?.kind !== "worker";
+    const linkable = canLink && agent.effortId == null;
+    // the initiative's title and progress, the menu's row
+    const effortOref = "effort:" + agent.effortId;
+    // only this initiative's detail: the map holds every initiative's, and a change to another draws no header
+    const effort = useAtomValue(useMemo(() => atom((get) => get(effortDetailAtom).get(effortOref)), [effortOref]));
+    useEffect(() => {
+        if (agent.effortId == null) {
+            return;
+        }
+        // the title is decoration: a failed load leaves the row's plain word, which still opens the initiative
+        loadEffortDetail(effortOref).catch(() => {});
+    }, [agent.effortId, effortOref]);
+    const runFacts = useRunFacts(model, agent, lineage);
     // the pair this agent is in, as the working agent or as a judge (read on every draw, like every hook here); the pair
     // controls are for a live claude or pi agent
     const paired = usePairOf(agent.id);
@@ -585,7 +428,7 @@ export function AgentHeader({
     const pairHere = paired != null && pairOnScreen(center, pairSel, paired.pair.id);
     // a judge owes an answer to the working agent's newest message: with nothing of its own running, it waits on the judge
     const waitingJudge = paired?.role === "worker" && waitingOnJudge(paired.pair);
-    // its pair is stopped: nothing is waited on, and the line says the pair is paused and why (the pause card's head words)
+    // its pair is stopped: nothing is waited on, and the row says the pair is paused and why (the pause card's head words)
     const pausedPair = paired?.role === "worker" ? pausedStateText(paired.pair) : null;
     // its turn ended but background work it started still runs: working, or waiting when that work only watches
     const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id));
@@ -596,32 +439,30 @@ export function AgentHeader({
     const shown = failed ? "idle" : shownState(agent.state, backgroundActivity(bgTasks, machineServers));
     // the dev servers it left listening, which do not count as work: a green server glyph and their ports
     const servers = ended ? [] : launchedServers(bgTasks, machineServers);
-    const liveText = agent.state === "asking" ? askingLabel(agent) : STATE_LABEL[shown];
-    // a resume still loading reads idle, which says nothing of the load: it is worded resuming, in idle's muted ink
-    const stateText = ended
-        ? landed
-            ? "landed"
-            : "done"
-        : failed
-          ? "failed to start"
-          : agent.resuming && shown === "idle"
-            ? "resuming"
-            : waitingJudge && shown === "idle"
-              ? "waiting on judge"
-              : pausedPair != null && shown === "idle"
-                ? pausedPair
-                : liveText;
-    const stateColor = ended ? "var(--color-success)" : failed ? "var(--color-error)" : STATE_COLOR[shown];
+    const asking = agent.state === "asking";
+    const state = headerState({
+        ended,
+        landed,
+        failed,
+        startError: agent.startError,
+        resuming: agent.resuming === true,
+        asleep: agent.sleeping != null,
+        waitingJudge,
+        pausedPair,
+        shown,
+        liveText: asking ? askingLabel(agent) : STATE_LABEL[shown],
+        asking,
+    });
     // a working agent whose heavy command waits its turn in the job queue reads as its place there, not as working
     const queuedJob = queuedJobFor(useAtomValue(jobQueueAtom), blockId);
     const queued = !ended && agent.state === "working" ? queuedJob : null;
-    // m4: one-shot settle on the state pill when the focused agent reaches idle
+    // m4: one-shot settle on the state word when the focused agent reaches idle
     const settling = useSettle(!ended && !failed && shown === "idle");
     const review = parseDocReview(agent.ask);
     const dialogOpen = useAtomValue(docReviewAtom) != null;
     const docReview = useAtomValue(docReviewStateAtom(agent.id));
     const sent = useAtomValue(model.sentIdsAtom).has(askSentKey(agent) ?? "");
-    // a Doc review switches in the segmented control below; the amber button opens a Spec or Plan review's dialog
+    // a Doc review switches in the view switch; the amber button opens a Spec or Plan review's dialog
     const showDialogButton = review != null && review.kind !== "doc" && !dialogOpen;
     const view: AgentView =
         docReview?.mode === "review"
@@ -631,7 +472,7 @@ export function AgentHeader({
               : hasCanvas && canvas.mode === "canvas"
                 ? "canvas"
                 : "terminal";
-    // the Brainstorm tab's dot: amber while the agent asks, else the accent while a board is new since the tab was last opened
+    // the Brainstorm option's dot: amber while the agent asks, else the accent while a board is new since it was last opened
     const brainstormDot = brainstormTabDot(brainstormBand?.newCount ?? 0, brainstormAsking, view === "brainstorm");
     // no Brainstorm in the switch while the agent asks its design questions: the rail's Brainstorm tab holds them, with its
     // own dot (switchListsBrainstorm)
@@ -650,8 +491,8 @@ export function AgentHeader({
     const chatShown = chatCapable(agent);
     const chatAsleep = chatShown && agent.sleeping != null;
     const shownView: CellView = chatShown ? cellView(view, chatAsleep ? "chat" : chatMode) : view;
-    // No header shows an Alt+C keycap: the chord still switches the view (docs/keyboard-shortcuts.md)
-    const viewControl = chatShown || hasCanvas || docReview != null || brainstormOption;
+    // a failed start has no terminal to switch to: Chat holds the Restart button
+    const viewControl = !failed && (chatShown || hasCanvas || docReview != null || brainstormOption);
     const viewOptions = cellViewOptions(chatShown, hasCanvas, docReview != null, brainstormOption);
 
     // The grid's cells, to tell the Split button whether a split is showing. Only agents and terminals with a terminal
@@ -675,23 +516,22 @@ export function AgentHeader({
         boardCellRef(id)?.boardId ??
         "";
 
-    // The header's width level (headermodel.headerWidth), read from its own width: a 2x2 split's cell is narrow. Every
-    // cluster stays; their words shorten, and Split, Float and Fullscreen fold into More.
+    // The row's fit (headermodel.nextHeaderFit): its width level, read from its own width, and the steps it takes as
+    // the row runs out of room (words to icons, the name cut, model and context out, Verify and servers bare). It is
+    // read on every draw as well as on a resize, since a longer state or token count changes the fit without changing
+    // the header's width. State is set only when the fit changed, never on every draw: while a transition waits on this
+    // header (an agent closing) and the roster moves meanwhile, jotai's useAtomValue hands React a new value on each
+    // draw, so a set that changes nothing is not dropped: it drew the header again, which read and set again, until
+    // React gave up (error 185) and the whole cockpit went blank.
     const rootRef = useRef<HTMLDivElement>(null);
-    // The right side's words (Chat, Terminal, Ship, Close · tokens) give way to their icons when the left side does not
-    // fit beside them (headermodel.nextHeaderLabels): what the header measures past its edge, plus what the name, the
-    // project and the clusters have had cut. Read on every draw as well as on a resize, since a longer state or token
-    // count changes the fit without changing the header's width.
-    // State is set only when the fit changed (headermodel.nextHeaderFit), never on every draw: while a transition waits on
-    // this header (an agent closing) and the roster moves meanwhile, jotai's useAtomValue hands React a new value on each
-    // draw, so a set that changes nothing is not dropped: it drew the header again, which read and set again, until React
-    // gave up (error 185) and the whole cockpit went blank.
-    const [{ width, labels }, setFit] = useState<HeaderFit>(UNREAD_FIT);
-    const fitRef = useRef<HeaderFit>(UNREAD_FIT);
+    const sideRef = useRef<HTMLDivElement>(null);
     const nameRef = useRef<HTMLSpanElement>(null);
-    const projectRef = useRef<HTMLSpanElement>(null);
-    const clustersRef = useRef<HTMLDivElement>(null);
-    const readFit = useCallback(() => {
+    // what the fit belongs to besides the items on the row: another agent, or a longer word or name, starts it again from
+    // the full row (in the bar the width does not change, so a step taken for one row would stay for the next)
+    const sigRef = useRef("");
+    const [fit, setFit] = useState<HeaderFit>(() => freshHeaderFit(""));
+    const fitRef = useRef(fit);
+    const readFit = useCallback((sync: boolean) => {
         const el = rootRef.current;
         if (el == null) {
             return;
@@ -699,44 +539,65 @@ export function AgentHeader({
         // a surface switch re-renders this header off screen too: its reads are timed into the switch's line
         const t0 = openProbeActive() ? performance.now() : null;
         const px = el.getBoundingClientRect().width;
+        const name = nameRef.current;
         const cut = (e: HTMLElement | null) => (e == null ? 0 : Math.max(0, e.scrollWidth - e.clientWidth));
-        const overflow = cut(el) + cut(clustersRef.current) + cut(nameRef.current) + cut(projectRef.current);
-        const next = nextHeaderFit(fitRef.current, px, overflow);
+        // the items on the row, by name: one that comes or goes starts the steps again
+        const items = Array.from(
+            sideRef.current?.querySelectorAll<HTMLElement>("[data-header-item]") ?? [],
+            (e) => e.dataset.headerItem
+        ).join(",");
+        const next = nextHeaderFit(fitRef.current, {
+            px,
+            rowCut: cut(el),
+            nameCut: cut(name),
+            // the name is cut down to its floor (120px), or stays whole when it is shorter than that
+            nameLack: name == null ? 0 : nameLack(name.scrollWidth, name.clientWidth),
+            key: `${sigRef.current}|${items}`,
+        });
         if (next !== fitRef.current) {
             fitRef.current = next;
-            setFit(next);
+            // a resize of the box is not a React event: flush it, so no frame shows the old fit
+            if (sync) {
+                flushSync(() => setFit(next));
+            } else {
+                setFit(next);
+            }
         }
         if (t0 != null) {
             noteOpenRead("header fit", performance.now() - t0);
         }
     }, []);
+    const modelText = agent.model ?? "";
+    useLayoutEffect(() => {
+        sigRef.current = [agent.id, name, state.text, modelText].join("\n");
+    });
     useLayoutEffect(() => {
         const el = rootRef.current;
         if (el == null) {
             return;
         }
-        readFit();
-        const ro = new ResizeObserver(readFit);
+        readFit(false);
+        const ro = new ResizeObserver(() => readFit(true));
         ro.observe(el);
-        // the model's Fold finishes opening (or closes) inside the clusters without a draw of this header, and the fit
-        // is read again once the clusters have their final size
-        if (clustersRef.current != null) {
-            ro.observe(clustersRef.current);
+        // the side's own size changes as an item comes or goes without a draw of this header (Verify, the plan chip)
+        if (sideRef.current != null) {
+            ro.observe(sideRef.current);
         }
         return () => ro.disconnect();
     }, [readFit]);
-    useLayoutEffect(readFit);
-    const words = labels.shown;
-    const { nameMax, clusterGap } = headerLayout(width);
+    useLayoutEffect(() => readFit(false));
+    const steps = headerSteps(fit);
+    const words = !steps.icons;
+    const width = fit.width;
     const folded = inCell || foldsIntoMore(width);
-    // Split, Float and Fullscreen each sit in the header or only in More (Settings → Appearance → Agent header); a narrow
-    // header folds them all into More
+    // Split, Float and Fullscreen each sit in the header or only in the ⋯ menu (Settings → Appearance → Agent header); a
+    // narrow header folds them all into the menu
     const headerButtons = useAtomValue(headerButtonsAtom);
     const splitInHeader = inHeader(headerButtons, "split", folded);
     const floatInHeader = inHeader(headerButtons, "float", folded);
     const fullscreenInHeader = inHeader(headerButtons, "fullscreen", folded);
-    // Hand to phone (remote mode, pkg/remotemode): an action in More; while the agent is on the phone the header says so
-    // and its pill takes it back
+    // Hand to phone (remote mode, pkg/remotemode): an action in ⋯; while the agent is on the phone the header says so
+    // and its button takes it back
     const handable = canHandToPhone(agent, useAtomValue(model.lineageAtom).roles[agent.id]);
     // read on every draw, never behind `handable &&`: the header stays mounted while its agent changes (a pick from the
     // tree or Sidecar, a terminal, a worker, a lost block), and a hook skipped on one draw shifted every hook after it, so
@@ -746,8 +607,7 @@ export function AgentHeader({
 
     // The visible way to a second cell: every other live agent and terminal of this agent's project (a split holds one
     // project's), and what to do with none (dragging a sidebar row onto the terminal works too, but nothing on screen
-    // says so). Built when opened, from the grid as it is then: the Split button's menu, or More's Split submenu when
-    // the header is narrow.
+    // says so). Built when opened, from the grid as it is then: the Split button's menu, or the ⋯ menu's Split submenu.
     const splitMenuItems = (): ContextMenuItem[] => {
         const grid = currentGrid(model);
         const roster = [...globalStore.get(model.agentsAtom), ...globalStore.get(model.terminalsAtom)];
@@ -802,17 +662,13 @@ export function AgentHeader({
     };
     const openSplitMenu = (e: React.MouseEvent) => ContextMenuModel.getInstance().showContextMenu(splitMenuItems(), e);
 
-    // Esc cancels the current Claude turn — same PTY-write path as the composer (ControllerInputCommand).
-    const interrupt = () => interruptAgent(blockId);
-
-    // Close the whole session (a tab, per launchAgent) — shared with the double-Ctrl+C handler. The
-    // header also fronts background terminals, so the noun follows what is actually focused.
-    const closeTerminal = () => confirmCloseSession(agent, model, "header");
-    // a wake relaunching it: Close would kill the process it waits on, and the More menu's Interrupt and Redraw type
-    // into the resuming TUI, so both are off until it is back (or the wake fails). Asleep, they are left out of the menu
+    // Close the whole session (a tab, per launchAgent) — shared with the double-Ctrl+C handler
+    const closeSession = () => confirmCloseSession(agent, model, "header");
+    // a wake relaunching it: Close would kill the process it waits on, and the menu's Interrupt and Redraw type into the
+    // resuming TUI, so every action is off until it is back (or the wake fails). Asleep, they are left out of the menu
     // (canDrive): there is no process to type into.
     const waking = useWaking(agent.id);
-    // a Sleep under way (the call, or the compaction before it): the same buttons stay off until it sleeps, Close aside
+    // a Sleep under way (the call, or the compaction before it): the same buttons stay off until it sleeps
     const falling = useFallingAsleep(agent.id, agent.sleeping != null);
     const held = waking || falling != null;
     const heldTitle = waking ? "Waking…" : falling != null ? fallAsleepLabel(falling) : undefined;
@@ -838,438 +694,583 @@ export function AgentHeader({
         // idleSince moves at every turn's end, so each one reads again; the agent object itself changes on every roster
         // tick and is left out
     }, [agent.id, gitTurn, agent.idleSince]);
-    const isTerminal = agent.kind === "terminal";
-    const closeLabel = isTerminal ? "Close terminal" : CLOSE_AGENT_LABEL;
-    // garbled text in the pane: repaint it and have the TUI draw itself again, without restarting the session
-    const redraw = () => {
-        if (blockId != null) {
-            redrawTerminal(blockId);
+
+    // ---- the ⋯ menu: headerMenu's rows, with an icon and a click each ----------------------------------------------
+
+    // a run, or the session it was started from
+    const openRun = (runId: string) => fireAndForget(() => openTarget(model, { kind: "run", runId }));
+    // the finished runs this session started, for the run submenu: the ones that still hold sessions, those hidden
+    // included (Close), and the ones that can be hidden (Hide)
+    const finishedRuns = () => {
+        const closing = finishedRunsToClose(
+            runFacts.allStarted,
+            globalStore.get(model.lineageAtom),
+            globalStore.get(model.agentsAtom),
+            agent.id
+        );
+        // only a session's started runs can be hidden: a lead's own run and a worker's way back are not the person's to drop
+        const hideable =
+            runFacts.back == null && runFacts.ownRunId == null
+                ? runFacts.started
+                      .filter((r) => finishedRun({ status: r.status, land: r.land, landPath: r.landpath }))
+                      .map((r) => r.oid)
+                : [];
+        return { closing, hideable };
+    };
+
+    const doAction = (a: HeaderMenuAction, extra: MenuExtra) => {
+        switch (a.kind) {
+            case "run":
+                return openRun(a.runId);
+            case "origin":
+                return openRunOrigin(model, a.origin);
+            case "initiative":
+                // focus the agent's cell (a split's unfocused one takes the rail along), then its Initiative tab
+                if (globalStore.get(model.focusIdAtom) !== agent.id) {
+                    globalStore.set(model.focusIdAtom, agent.id);
+                }
+                return openRailInitiative(agent.id);
+            case "link":
+                return globalStore.set(initiativeLinkPickerAtom, agent.id);
+            case "lead":
+                if (runFacts.back?.lead != null) {
+                    globalStore.set(model.focusIdAtom, runFacts.back.lead.id);
+                }
+                return;
+            case "close-runs":
+                return confirmCloseAgents([], "agent header (finished runs)", undefined, {
+                    runs: extra.closing,
+                    label: extra.closeLabel,
+                });
+            case "hide-runs":
+                return hideStartedRuns(extra.hideable);
+            case "interrupt":
+                return interruptAgent(blockId);
+            case "ship":
+                return fireAndForget(() => shipAgent(agent, "ship"));
+            case "commit":
+                return fireAndForget(() => shipAgent(agent, "commit"));
+            case "fork":
+                return forkFromChat(model, agent);
+            case "tool":
+                // the header is the focused agent's, which is whose folder the picker opens a tool in
+                return openToolPicker(model);
+            case "fullscreen":
+                return globalStore.set(terminalFullscreenAtom, !fullscreen);
+            case "float":
+                return fireAndForget(() => toggleFloat(model));
+            case "details":
+                return globalStore.set(railVisibleAtom, !railVisible);
+            case "phone":
+                return toggleHandToPhone(agent.id);
+            case "redraw":
+                // garbled text in the pane: repaint it and have the TUI draw itself again, without restarting the session
+                return blockId != null ? redrawTerminal(blockId) : undefined;
+            case "close-brainstorm":
+                return fireAndForget(() => closeBrainstorm(agent));
+            case "delete":
+                return confirmDeleteAgent(agent, "header menu");
+            case "close":
+                return closeSession();
         }
     };
 
-    // The "…" button and a right-click on the header open the one menu: what the button row leaves out (a tool, Redraw,
-    // Interrupt, the details toggle), then Fullscreen and Close again.
+    const menuIcon = (a: HeaderMenuAction): ReactNode => {
+        switch (a.kind) {
+            case "run":
+                return <Workflow size={15} />;
+            case "origin":
+            case "lead":
+                return <CornerLeftUp size={15} />;
+            case "initiative":
+                return <Diamond size={15} />;
+            case "link":
+                return <Plus size={15} />;
+            case "close-runs":
+            case "close":
+                return <X size={15} />;
+            case "hide-runs":
+                return <EyeOff size={15} />;
+            case "interrupt":
+                return <CircleStop size={15} />;
+            case "ship":
+                return <ArrowUpFromLine size={15} />;
+            case "commit":
+                return <GitCommitHorizontal size={15} />;
+            case "fork":
+                return <GitFork size={15} />;
+            case "tool":
+                return <Wrench size={15} />;
+            case "fullscreen":
+                return fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />;
+            case "float":
+                return <PictureInPicture2 size={15} />;
+            case "details":
+                return <PanelRight size={15} />;
+            case "phone":
+                return <Smartphone size={15} />;
+            case "redraw":
+                return <RotateCw size={15} />;
+            case "close-brainstorm":
+                return <LightbulbOff size={15} />;
+            case "delete":
+                return <Trash2 size={15} />;
+        }
+    };
+    const SUBMENU_ICON: Record<"run" | "split" | "view" | "more", ReactNode> = {
+        run: <Workflow size={15} />,
+        split: <Columns2 size={15} />,
+        view: <Maximize2 size={15} />,
+        more: <Ellipsis size={15} />,
+    };
+    // the names the CDP scenarios found these rows by before the menu was a model (kept: other scenarios read them)
+    const LEGACY_ATTR: Partial<Record<HeaderMenuAction["kind"], `data-${string}`>> = {
+        phone: "data-more-hand-to-phone",
+        float: "data-more-float",
+        "close-brainstorm": "data-more-close-brainstorm",
+        delete: "data-more-delete-agent",
+    };
+
+    // the model's entries as the context menu's items; `section` is the run submenu's heading a row sits under
+    const menuItems = (entries: HeaderMenuEntry[], extra: MenuExtra): ContextMenuItem[] => {
+        const out: ContextMenuItem[] = [];
+        let section = "";
+        for (const e of entries) {
+            if (e.type === "head") {
+                section = e.label;
+                out.push({ label: e.label, type: "header" });
+            } else if (e.type === "separator") {
+                out.push({ type: "separator" });
+            } else if (e.type === "row") {
+                const a = e.action;
+                const attrs: Record<`data-${string}`, string> = {};
+                if (a != null) {
+                    attrs["data-header-menu"] = a.kind;
+                    const legacy = LEGACY_ATTR[a.kind];
+                    if (legacy != null) {
+                        attrs[legacy] = "";
+                    }
+                    if ((a.kind === "run" || a.kind === "origin") && section !== "") {
+                        attrs["data-run-menu-row"] = section;
+                    }
+                    if (a.kind === "close-runs") {
+                        attrs["data-run-menu-close"] = "finished";
+                    }
+                }
+                out.push({
+                    label: e.label,
+                    sublabel: e.meta,
+                    accel: e.accel,
+                    title: e.title,
+                    enabled: e.enabled,
+                    danger: e.danger,
+                    icon: a != null ? menuIcon(a) : undefined,
+                    attrs,
+                    click: a != null ? () => doAction(a, extra) : undefined,
+                });
+            } else {
+                section = "";
+                out.push({
+                    label: e.label,
+                    title: e.title,
+                    enabled: e.enabled,
+                    icon: SUBMENU_ICON[e.id],
+                    attrs: { "data-header-menu": e.id, ...(e.id === "split" ? { "data-more-split": "" } : {}) },
+                    // the Split submenu's rows are the header's own, built now from the grid as it is
+                    submenu: e.id === "split" ? splitMenuItems() : menuItems(e.rows, extra),
+                });
+            }
+        }
+        return out;
+    };
+
+    // The ⋯ button and a right-click on the header open the one menu (agentheadermenu.ts), also while the agent wakes or
+    // falls asleep: the model turns its action rows off then.
     const openHeaderMenu = (e: React.MouseEvent) => {
         e.preventDefault();
         e.stopPropagation();
-        if (held) {
-            return;
-        }
-        const items: ContextMenuItem[] = [];
-        if (canShip(agent)) {
-            items.push({
-                label: "Ship",
-                sublabel: "commit, pull and resolve, then push",
-                icon: <ArrowUpFromLine size={15} />,
-                click: () => fireAndForget(() => shipAgent(agent, "ship")),
-            });
-            items.push({
-                label: "Commit only",
-                sublabel: "its own changes, no pull or push",
-                icon: <GitCommitHorizontal size={15} />,
-                click: () => fireAndForget(() => shipAgent(agent, "commit")),
-            });
-            items.push({ type: "separator" });
-        }
-        if (canForkInChat(agent)) {
-            items.push({
-                label: "Fork",
-                sublabel: "a new session from this conversation",
-                icon: <GitFork size={15} />,
-                click: () => forkFromChat(model, agent),
-            });
-        }
-        if (canSplit && !splitInHeader) {
-            // no Split button in the header (the setting, or a narrow header): its menu is here instead
-            items.push({
-                label: "Split",
-                sublabel: splitShown ? `${cellCount} shown` : "show another agent beside this one",
-                icon: <Columns2 size={15} />,
-                attrs: { "data-more-split": "" },
-                submenu: splitMenuItems(),
-            });
-        }
-        if (canSplit) {
-            // the header is the focused agent's, which is whose folder the picker opens a tool in
-            items.push({
-                label: "Open a tool…",
-                sublabel: "lazygit, yazi, btop… in this agent's folder",
-                icon: <Wrench size={15} />,
-                accel: "Mod:Shift:o",
-                click: () => openToolPicker(model),
-            });
-        }
-        if (blockId != null) {
-            // not while it sleeps: its process is gone, so a redraw or an Esc lands on a dead PTY (Wake first)
-            if (canDrive(agent)) {
-                items.push({
-                    label: "Redraw terminal",
-                    icon: <RotateCw size={15} />,
-                    // ⌘R is a Mac key only: on Windows Ctrl+R stays the shell's reverse search (bindings.ts agent:redraw)
-                    accel: isMacOS() ? "Mod:r" : undefined,
-                    click: redraw,
-                });
-                items.push({ label: "Interrupt turn", icon: <CircleStop size={15} />, click: interrupt });
-            }
-            items.push({
-                label: fullscreen ? "Exit fullscreen" : "Fullscreen terminal",
-                icon: fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />,
-                accel: "f",
-                click: () => globalStore.set(terminalFullscreenAtom, !fullscreen),
-            });
-            if (handable) {
-                items.push({
-                    label: handed ? "Take back from the phone" : "Hand to phone",
-                    sublabel: handed ? undefined : "drive it from your phone; turns remote mode on",
-                    icon: <Smartphone size={15} />,
-                    accel: "p",
-                    attrs: { "data-more-hand-to-phone": "" },
-                    click: () => toggleHandToPhone(agent.id),
-                });
-            }
-            if (!floatInHeader) {
-                // nor a Float button
-                items.push({
-                    label: floating ? "Leave float" : "Float window",
-                    icon: <PictureInPicture2 size={15} />,
-                    accel: "Shift:f",
-                    attrs: { "data-more-float": "" },
-                    click: () => fireAndForget(() => toggleFloat(model)),
-                });
-            }
-        }
-        // a brainstorm on screen has no details rail (agentsurface.tsx), so nothing to show or hide; but the design opened
-        // over Chat during the talk phase keeps the rail, which holds the question
-        if (view !== "brainstorm" || brainstormTalks(agent)) {
-            items.push({
-                label: railVisible ? "Hide details" : "Show details",
-                icon: <PanelRight size={15} />,
-                click: () => globalStore.set(railVisibleAtom, !railVisible),
-            });
-        }
-        if (brainstorm != null && blockId != null) {
-            items.push({
-                label: "Close brainstorm",
-                sublabel: "talk on in the terminal; the file stays",
-                icon: <LightbulbOff size={15} />,
-                attrs: { "data-more-close-brainstorm": "" },
-                click: () => fireAndForget(() => closeBrainstorm(agent)),
-            });
-        }
-        if (blockId != null) {
-            items.push({ type: "separator" });
-            // Delete, which cannot be undone, is a level down, under More; Close can, so it is a plain row
-            items.push(...moreMenuItems(agent, "header menu"));
-            items.push({
-                label: closeLabel,
-                icon: <X size={15} />,
-                danger: isTerminal,
-                accel: closeAgentChord(),
-                click: closeTerminal,
-            });
-        }
-        ContextMenuModel.getInstance().showContextMenu(items, e);
+        const { closing, hideable } = finishedRuns();
+        const own = runFacts.ownRunId
+            ? { oid: runFacts.ownRunId, goal: runFacts.ownRun?.goal, status: runFacts.ownRun?.status ?? "…" }
+            : null;
+        const link = stage ? null : runFacts.link;
+        const openRunId = link?.click.kind === "open" ? link.click.runId : null;
+        const facts: HeaderMenuFacts = {
+            project,
+            held,
+            initiative: agent.effortId != null ? { title: effort?.title ?? "", count: chipCount(effort) } : null,
+            canLink: linkable,
+            link,
+            runStatus: runFacts.started.find((r) => r.oid === openRunId)?.status ?? null,
+            runs: link?.click.kind === "menu" ? runMenuSections(own, runFacts.origin, runFacts.started) : [],
+            closeRuns: closing.length > 0 ? closeFinishedRunsLabel(closing.length) : null,
+            hideRuns: hideable.length,
+            live: canSplit,
+            drives: canDrive(agent),
+            turn: agent.state === "working" || agent.state === "asking",
+            ship: canShip(agent),
+            fork: canForkInChat(agent),
+            splitInHeader,
+            fullscreen,
+            // a brainstorm on screen has no details rail (agentsurface.tsx), so nothing to show or hide; but the design
+            // opened over Chat during the talk phase keeps the rail, which holds the question
+            details: view !== "brainstorm" || brainstormTalks(agent) ? railVisible : null,
+            phone: handable ? (handed ? "take" : "hand") : null,
+            brainstorm: brainstorm != null && blockId != null,
+            canDelete: blockId != null && canDeleteAgent(agent),
+            closeAccel: closeAgentChord(),
+            mac: isMacOS(),
+        };
+        ContextMenuModel.getInstance().showContextMenu(
+            menuItems(headerMenu(facts), {
+                closing,
+                closeLabel: closing.length > 0 ? closeFinishedRunsLabel(closing.length) : "",
+                hideable,
+            }),
+            e
+        );
     };
 
+    // ---- the row ------------------------------------------------------------------------------------------------------
+
+    const [moreEl, setMoreEl] = useState<HTMLButtonElement | null>(null);
+    const pickerOpen = useAtomValue(initiativeLinkPickerAtom) === agent.id;
+    // the ⋯ button: the link picker hangs from it, and `data-initiative-link` is how the `i` key finds it
+    const moreButton = (
+        <button
+            ref={setMoreEl}
+            type="button"
+            data-agent-header-more
+            data-initiative-link={linkable ? agent.id : undefined}
+            aria-haspopup="menu"
+            aria-expanded={pickerOpen ? true : undefined}
+            aria-label="More"
+            onClick={openHeaderMenu}
+            title={heldTitle ?? "More"}
+            className={cn(HEAD_ICON_BTN, pickerOpen && "bg-surface-hover text-primary")}
+        >
+            <Ellipsis size={15} strokeWidth={2.2} aria-hidden />
+        </button>
+    );
+
+    // the model and the context after the state, one grey text: left to the rail's Overview while it shows them, except
+    // for a session the safeguards moved, which keeps its shield; and the first to leave a row short of room
+    const meta = headerMetaText({ model: agent.model, runtime: rt.label, moved: !!agent.safeguard }, width);
+    const metaShown =
+        !stage && !failed && !steps.noMeta && !(railHasModel && !agent.safeguard) && !(ended && !agent.model);
+    const ctx =
+        agent.usage?.contextpct != null
+            ? {
+                  level: contextLevel(agent.usage.contextpct, agent.usage.contextmax),
+                  text:
+                      contextTokens(agent.usage.contextpct, agent.usage.contextmax) ??
+                      `${Math.round(agent.usage.contextpct)}%`,
+                  pct: Math.round(agent.usage.contextpct),
+              }
+            : null;
+
+    const viewSwitchOptions: ViewOption[] = [
+        ...(chatShown
+            ? [
+                  {
+                      key: "chat" as const,
+                      title: chatAsleep
+                          ? "Chat: the conversation so far"
+                          : `Chat (${formatChordString("Mod:Shift:k")})`,
+                  },
+              ]
+            : []),
+        {
+            key: "terminal" as const,
+            title: chatAsleep
+                ? ASLEEP_VIEW_TITLE
+                : chatShown
+                  ? `Terminal (${formatChordString("Mod:Shift:k")})`
+                  : `Terminal (${formatChordString(swapKey)}, ${formatChordString("Alt:c")} from the terminal)`,
+            disabled: chatAsleep,
+            dataAttrs: chatAsleep ? { "data-chat-view-asleep": "" } : undefined,
+        },
+        ...(brainstormOption
+            ? [
+                  {
+                      key: "brainstorm" as const,
+                      title: `Brainstorm (${formatChordString("b")}, ${formatChordString("Ctrl:Shift:b")} from the terminal)`,
+                      dot:
+                          brainstormDot === "asking"
+                              ? { tone: "asking" as const, label: "asking you" }
+                              : brainstormDot === "new"
+                                ? {
+                                      tone: "accent" as const,
+                                      label: "new boards",
+                                      attr: "data-brainstorm-tab-new" as const,
+                                  }
+                                : null,
+                  },
+              ]
+            : []),
+        ...(hasCanvas
+            ? [
+                  {
+                      key: "canvas" as const,
+                      title: `Canvas (${formatChordString("c")}, ${formatChordString("Alt:c")} from the terminal)`,
+                      dot: isUnseen(canvas)
+                          ? { tone: "accent" as const, label: "updated since you last looked" }
+                          : null,
+                  },
+              ]
+            : []),
+        ...(docReview != null
+            ? [
+                  {
+                      key: "review" as const,
+                      title: `Review (${formatChordString("r")}, ${formatChordString("Alt:c")} from the terminal)`,
+                      dot: view !== "review" && !sent ? { tone: "asking" as const, label: "waiting on you" } : null,
+                  },
+              ]
+            : []),
+    ];
+
+    const bareMarks = steps.bare;
     return (
         <div
             ref={rootRef}
             data-agent-header
             data-header-width={width}
             data-header-labels={words ? "words" : "icons"}
+            data-header-step={fit.needs.length}
             data-agent-header-in-cell={inCell ? agent.id : undefined}
             onContextMenu={openHeaderMenu}
             draggable={inCell}
             onDragStart={inCell ? (e) => beginAgentDrag(e, agent.id) : undefined}
             onDragEnd={inCell ? endAgentDrag : undefined}
             className={cn(
-                "flex shrink-0 select-none items-center whitespace-nowrap border-b border-border",
+                "flex select-none items-center gap-[10px] overflow-hidden whitespace-nowrap",
+                // in the bar the slot gives the ground, the height and the room at its start; in a cell the row is its own
                 inCell
-                    ? "h-[36px] cursor-grab gap-[8px] bg-surface pl-[8px] pr-[6px] active:cursor-grabbing"
-                    : "gap-[10px] bg-background px-[18px] py-[6px]"
+                    ? "h-[36px] shrink-0 cursor-grab border-b border-border bg-background pl-[8px] pr-[8px] active:cursor-grabbing"
+                    : "h-full min-w-0 flex-1"
             )}
         >
-            {inCell ? (
-                <span title="Drag to rearrange" className="flex flex-none">
-                    <GripVertical size={12} aria-hidden className="text-ink-faint" />
-                </span>
-            ) : null}
-            {/* on the name's line (20px tall), not centred on the two lines; the title is the header's tallest item, so
-                its top is the header's */}
-            {stage ? null : ended || failed ? (
-                <span
-                    className={cn("h-[8px] w-[8px] shrink-0 rounded-full", !inCell && "mt-[6px] self-start")}
-                    style={{ background: stateColor }}
-                />
-            ) : (
-                <span className={cn("flex shrink-0", !inCell && "mt-[6px] self-start")}>
-                    <StatusDot state={shown} pulse={shown !== "idle"} className="!h-[8px] !w-[8px]" />
-                </span>
-            )}
-            {/* two lines in the height the view switch already gives the header: the name, its runtime, its state and
-                what it left running, then where it works (project / initiative) under them. Together they keep their
-                share of a narrow header before they truncate */}
-            <div
-                data-header-title
-                // the title gives way before the clusters (shrink 3 to their 1), down to a floor it keeps
-                // in a cell, one line: the name's line, then where it works beside it
-                className={cn(
-                    "flex min-w-[120px] shrink-[3]",
-                    inCell ? "flex-row items-center gap-[10px]" : "flex-col gap-[1px]"
-                )}
-                style={nameMax ? { maxWidth: nameMax } : undefined}
-            >
-                <div data-header-name className="flex min-w-0 items-baseline gap-[8px]">
+            {/* dot, lead icon, name, ⋯: the title gives way before the side does, its name cut as far as its floor */}
+            <div data-header-title className="flex min-w-0 shrink items-center gap-[9px]">
+                {inCell ? (
+                    <span title="Drag to rearrange" className="flex flex-none">
+                        <GripVertical size={12} aria-hidden className="text-ink-faint" />
+                    </span>
+                ) : null}
+                {stage ? null : state.dot === "ended" || state.dot === "failed" ? (
                     <span
-                        ref={nameRef}
                         className={cn(
-                            "min-w-0 shrink truncate font-semibold leading-[20px] text-foreground",
-                            inCell ? "text-[13px]" : "text-[14px]"
+                            "h-[7px] w-[7px] shrink-0 rounded-full",
+                            state.dot === "ended" ? "bg-success" : "bg-error"
                         )}
-                    >
-                        {lineage?.kind === "lead" ? (
-                            <Workflow
-                                size={13}
-                                aria-hidden
-                                className="mr-[5px] inline-block align-[-1px] text-accent-soft"
-                            />
-                        ) : null}
-                        <TextSwap text={name} swapKey={agent.id} />
+                    />
+                ) : (
+                    <span className="flex shrink-0">
+                        <StatusDot state={state.dot} pulse={state.dot !== "idle"} className="!h-[7px] !w-[7px]" />
                     </span>
-                    {stage ? null : (
-                        <>
-                            <span title={rt.label} className={cn("flex-none self-center", rt.text)}>
-                                <RuntimeMark runtime={agent.agent} className="text-[12px] leading-none" />
-                            </span>
-                            {queued ? (
-                                <QueuedJobTag job={queued} />
-                            ) : (
-                                <span
-                                    data-agent-state-pill
-                                    className={cn(
-                                        "flex-none text-[11px] font-medium transition-colors duration-[140ms]",
-                                        failed && "text-error",
-                                        settling && "animate-[settle_0.5s_ease-out] motion-reduce:animate-none"
-                                    )}
-                                    style={failed ? undefined : { color: stateColor }}
-                                >
-                                    {stateText}
-                                </span>
-                            )}
-                            {/* Verify: 1 failed — only while the agent's scenario results are red or amber */}
-                            {ended || agent.blockId == null || agent.kind === "terminal" ? null : (
-                                <VerifyChip agent={agent} />
-                            )}
-                            {failed ? (
-                                // why, in the row: the full text is the title when the pane is too narrow for it
-                                <span
-                                    data-agent-start-error
-                                    title={agent.startError}
-                                    className="min-w-0 shrink truncate text-[11px] font-medium text-error"
-                                >
-                                    {agent.startError}
-                                </span>
-                            ) : null}
-                            <span className="flex-none self-center">
-                                <ServerMark servers={servers} ports={width === "wide"} count={width !== "wide"} />
-                            </span>
-                        </>
-                    )}
-                </div>
+                )}
+                {lineage?.kind === "lead" ? (
+                    <span data-header-lead role="img" aria-label="Lead" className="flex flex-none text-muted">
+                        <Workflow size={13} strokeWidth={2} aria-hidden />
+                    </span>
+                ) : null}
                 <span
-                    data-header-location
-                    className="flex min-w-0 items-center gap-[5px] text-[11px] leading-[15px] text-muted"
+                    ref={nameRef}
+                    data-header-name
+                    // the whole name and the runtime: the row cuts the one and has no mark for the other
+                    title={stage ? name : `${name} · ${rt.label}`}
+                    className="min-w-0 shrink truncate text-[13.5px] font-semibold leading-[20px] text-foreground"
                 >
-                    <Folder size={12} strokeWidth={2} aria-hidden className="flex-none text-ink-faint" />
-                    <span ref={projectRef} title={project || undefined} className="min-w-[40px] truncate">
-                        {project || "—"}
-                    </span>
-                    {agent.effortId != null ? (
-                        <InitiativeLink model={model} agent={agent} width={width} />
-                    ) : canLink ? (
-                        <LinkToInitiative agent={agent} project={project} width={width} />
-                    ) : null}
-                    {/* its run is where it works too: after the project, the name's line keeping its room */}
-                    {stage ? null : <RunLinkItem model={model} agent={agent} lineage={lineage} width={width} />}
+                    <TextSwap text={name} swapKey={agent.id} />
                 </span>
+                {inCell ? null : moreButton}
             </div>
-            {/* its model and context: a narrow header shortens their words, and they fold away only while the rail's
-                Overview beside it shows both */}
-            <div
-                ref={clustersRef}
-                data-header-clusters
-                // clipped, so a cluster that cannot shrink further is cut here and never drawn under the buttons
-                className="ml-[2px] flex min-w-0 shrink items-center overflow-hidden text-[11px] text-muted"
-                style={{ gap: clusterGap }}
-            >
-                {/* per agent: a switch swaps the words at once, where one shared fold kept the last agent's a moment longer */}
-                <AnimatePresence key={agent.id} initial={false}>
-                    {stage ||
-                    (!agent.model && agent.usage?.contextpct == null) ||
-                    // a session the safeguards moved keeps its shield, which the rail has not
-                    (railHasModel && !agent.safeguard) ? null : (
-                        // always clipped: a Fold clips only once its motion has started, one commit after it mounts, so
-                        // the fit read in that commit (readFit) would count the model's whole width as overflow at the
-                        // Fold's 0 px start and drop the buttons' words, which then wait for the window to widen
-                        <Fold key="model" className="overflow-hidden">
-                            <span data-header-model className="inline-flex flex-none items-baseline gap-[6px]">
-                                {agent.model && agent.safeguard ? (
-                                    // the safeguards moved the session: a shield, the version, and on a wide header the word
-                                    <span
-                                        data-header-safeguard
-                                        title={safeguardNote(agent.safeguard)}
-                                        className="inline-flex items-center gap-[4px] self-center text-secondary"
-                                    >
-                                        <ShieldAlert size={12} strokeWidth={2} aria-hidden className="flex-none" />
-                                        <span>{modelShown(agent.model, width, true)}</span>
-                                        {width === "wide" ? <span className="text-muted">· safeguards</span> : null}
-                                    </span>
-                                ) : agent.model ? (
-                                    <span title={agent.model}>{modelShown(agent.model, width)}</span>
-                                ) : null}
-                                {agent.usage?.contextpct != null ? (
-                                    <span
-                                        title={`context: ${Math.round(agent.usage.contextpct)}% of the window`}
-                                        className={cn(
-                                            "font-semibold tabular-nums",
-                                            CTX_TEXT[contextLevel(agent.usage.contextpct, agent.usage.contextmax)]
-                                        )}
-                                    >
-                                        {contextTokens(agent.usage.contextpct, agent.usage.contextmax) ??
-                                            `${Math.round(agent.usage.contextpct)}%`}
-                                    </span>
-                                ) : null}
-                            </span>
-                        </Fold>
-                    )}
-                </AnimatePresence>
-            </div>
-            {agent.effortId != null ? <PlanReviewChip agent={agent} /> : null}
-            <div className="flex-1" />
-            <div className="flex flex-none items-center gap-[7px]">
+            <div data-header-side ref={sideRef} className="ml-auto flex flex-none items-center gap-[6px]">
                 {showDialogButton ? (
                     <button
                         type="button"
+                        data-header-item="review"
                         onClick={() => openReview(model, agent.id)}
-                        title={`Show the review (${formatChordString("r")})`}
-                        className="relative flex cursor-pointer items-center gap-[7px] rounded-[7px] border border-warning/45 bg-askingbg px-[11px] py-[6px] text-[11px] font-semibold text-warning hover:border-warning"
+                        aria-label={DOC_REVIEW_HEADERS[review.kind]}
+                        title={`${DOC_REVIEW_HEADERS[review.kind]}: show the review (${formatChordString("r")})`}
+                        className={cn(HEAD_TEXT_BTN, "border-warning/40 text-warning hover:border-warning")}
                     >
-                        <span className="h-[6px] w-[6px] rounded-full bg-warning" aria-hidden />
-                        {DOC_REVIEW_HEADERS[review.kind]}
-                        <ChevronLeft size={12} strokeWidth={2} aria-hidden />
                         <KeyTip id="agent:review-alt" />
+                        {words ? (
+                            <>
+                                {DOC_REVIEW_HEADERS[review.kind]}
+                                <ChevronLeft size={12} strokeWidth={2} aria-hidden />
+                            </>
+                        ) : (
+                            <FileCheck size={14} strokeWidth={2} aria-hidden />
+                        )}
                     </button>
                 ) : null}
+                {agent.effortId != null ? <PlanReviewChip agent={agent} words={words} /> : null}
+                {/* Verify: 1 failed: only while the agent's scenario results are red or amber */}
+                {ended || agent.blockId == null || stage ? null : <VerifyChip agent={agent} bare={bareMarks} />}
+                {servers.length > 0 ? (
+                    <span data-header-item="servers" className="flex flex-none">
+                        <ServerMark
+                            servers={servers}
+                            ports={width === "wide" && !bareMarks}
+                            count={width !== "wide" && !bareMarks}
+                        />
+                    </span>
+                ) : null}
+                {blockId != null && ship != null ? (
+                    <button
+                        type="button"
+                        data-header-item="ship"
+                        data-agent-header-ship={ship.kind}
+                        onClick={() => fireAndForget(() => shipAgent(agent, ship.kind))}
+                        disabled={held}
+                        title={`${ship.title} (${formatChordString("Alt:s")})`}
+                        aria-label={ship.kind === "ship" ? "Ship" : "Commit"}
+                        className={cn(
+                            HEAD_TEXT_BTN,
+                            "border-accent/45 text-accent hover:border-accent disabled:hover:border-accent/45"
+                        )}
+                    >
+                        <KeyTip id="agent:ship" />
+                        {ship.kind === "ship" ? (
+                            <ArrowUpFromLine size={14} strokeWidth={2.2} aria-hidden />
+                        ) : (
+                            <GitCommitHorizontal size={14} strokeWidth={2.2} aria-hidden />
+                        )}
+                        {words ? (ship.kind === "ship" ? "Ship" : "Commit") : null}
+                    </button>
+                ) : null}
+                {blockId != null && handed ? (
+                    <button
+                        type="button"
+                        data-header-item="phone"
+                        data-hand-to-phone
+                        onClick={() => toggleHandToPhone(agent.id)}
+                        title={`On the phone: take it back (${formatChordString("p")})`}
+                        aria-label="Take back from the phone"
+                        aria-pressed
+                        className={cn(HEAD_TEXT_BTN, "border-accent bg-accentbg text-accent")}
+                    >
+                        <KeyTip id="agent:hand-to-phone-alt" />
+                        <Smartphone size={14} strokeWidth={1.9} aria-hidden />
+                        {words ? "On phone · Take back" : null}
+                    </button>
+                ) : null}
+                {/* the Pair button stands beside the view switch it switches with (board C) */}
+                {blockId != null && pairable && paired != null ? (
+                    <span data-header-item="pair" className="contents">
+                        <PairHeaderControls
+                            model={model}
+                            agent={agent}
+                            project={project}
+                            words={words}
+                            paired={paired}
+                            iconClass={HEAD_ICON_BTN}
+                        />
+                    </span>
+                ) : null}
+                {/* one Close: its work done (donesuggest.ts), the same close as the menu's, under a sign that says it is
+                    time, with the session's tokens */}
+                {blockId != null && done ? (
+                    <button
+                        type="button"
+                        data-header-item="done"
+                        data-agent-header-done
+                        onClick={closeSession}
+                        disabled={held}
+                        // with the words gone the session's tokens move into the title
+                        title={`${!agent.committed && startedRunLanded(agent.id, lineageRuns) ? ORIGIN_DONE_TITLE : DONE_TITLE} (${formatChordString("Alt:w")})${!words && sessionTokens ? ` · ${formatTokens(sessionTokens)} tokens` : ""}`}
+                        aria-label="Close"
+                        className={cn(
+                            HEAD_TEXT_BTN,
+                            "border-success/45 text-success hover:border-success disabled:hover:border-success/45"
+                        )}
+                    >
+                        <KeyTip id="agent:done-close" />
+                        <Check size={14} strokeWidth={2.2} aria-hidden />
+                        {words ? CLOSE_AGENT_LABEL : null}
+                        {words && sessionTokens ? (
+                            <span className="font-normal tabular-nums text-muted">
+                                · {formatTokens(sessionTokens)} tok
+                            </span>
+                        ) : null}
+                    </button>
+                ) : null}
+                {/* state · model · context as one grey text: only the dot has colour, save asking and a failed start */}
+                {stage ? null : (
+                    <span data-header-state className="flex flex-none items-baseline gap-[5px] text-[12px] text-muted">
+                        {queued ? (
+                            <QueuedJobTag job={queued} />
+                        ) : (
+                            <span
+                                data-agent-state-pill
+                                className={cn(
+                                    "flex-none transition-colors duration-[140ms]",
+                                    STATE_TONE[state.tone],
+                                    settling && "animate-[settle_0.5s_ease-out] motion-reduce:animate-none"
+                                )}
+                            >
+                                {state.text}
+                            </span>
+                        )}
+                        {failed ? (
+                            // why, in the row: the full text is the title when the row is too short for it
+                            <>
+                                <span aria-hidden className="text-error">
+                                    :
+                                </span>
+                                <span
+                                    data-agent-start-error
+                                    title={agent.startError}
+                                    className="max-w-[360px] truncate font-medium text-error"
+                                >
+                                    {agent.startError}
+                                </span>
+                            </>
+                        ) : null}
+                        {metaShown ? (
+                            <>
+                                <span aria-hidden>·</span>
+                                <span data-header-model className="inline-flex items-baseline gap-[5px]">
+                                    {meta.moved && agent.safeguard ? (
+                                        // the safeguards moved the session: a shield and the version, kept whole
+                                        <span
+                                            data-header-safeguard
+                                            title={safeguardNote(agent.safeguard)}
+                                            className="inline-flex items-center gap-[4px] self-center text-secondary"
+                                        >
+                                            <ShieldAlert size={12} strokeWidth={2} aria-hidden className="flex-none" />
+                                            <span>{meta.model}</span>
+                                        </span>
+                                    ) : (
+                                        <span title={agent.model || rt.label}>{meta.model}</span>
+                                    )}
+                                    {ctx != null ? (
+                                        <>
+                                            <span aria-hidden>·</span>
+                                            <span
+                                                title={`context: ${ctx.pct}% of the window`}
+                                                className={cn("tabular-nums", CTX_HEAD[ctx.level])}
+                                            >
+                                                {ctx.text}
+                                            </span>
+                                        </>
+                                    ) : null}
+                                </span>
+                            </>
+                        ) : null}
+                    </span>
+                )}
                 {viewControl ? (
                     // one control for whatever can stand in the terminal's place: a canvas or a brainstorm (never both), a
                     // Doc review, or both; and for a Claude agent, Chat or its terminal in the terminal's own slot
                     <span className="relative flex flex-none">
-                        <Segmented<CellView>
-                            role="group"
-                            ariaLabel={`Show ${listViews(viewOptions, "or", false)}`}
+                        <ViewSwitch
+                            options={viewSwitchOptions}
+                            ariaLabel={`Show ${listViews(viewOptions, "or")}`}
                             value={pairHere ? null : shownView}
-                            // the selected option's fill slides to the one picked, as the grid bar's switch does
-                            slide
-                            options={[
-                                ...(chatShown
-                                    ? [
-                                          {
-                                              key: "chat" as const,
-                                              label: (
-                                                  <>
-                                                      <MessageSquare size={VIEW_ICON} strokeWidth={1.9} aria-hidden />
-                                                      {words ? "Chat" : null}
-                                                  </>
-                                              ),
-                                              title: chatAsleep
-                                                  ? "Chat: the conversation so far"
-                                                  : `Chat (${formatChordString("Mod:Shift:k")})`,
-                                          },
-                                      ]
-                                    : []),
-                                {
-                                    key: "terminal",
-                                    label: (
-                                        <>
-                                            <SquareTerminal size={VIEW_ICON} strokeWidth={1.9} aria-hidden />
-                                            {words ? "Terminal" : null}
-                                        </>
-                                    ),
-                                    title: chatAsleep
-                                        ? ASLEEP_VIEW_TITLE
-                                        : chatShown
-                                          ? `Terminal (${formatChordString("Mod:Shift:k")})`
-                                          : `Terminal (${formatChordString(swapKey)}, ${formatChordString("Alt:c")} from the terminal)`,
-                                    disabled: chatAsleep,
-                                    dataAttrs: chatAsleep ? { "data-chat-view-asleep": "" } : undefined,
-                                },
-                                ...(brainstormOption
-                                    ? [
-                                          {
-                                              key: "brainstorm" as const,
-                                              label: (
-                                                  <>
-                                                      <Lightbulb size={VIEW_ICON} strokeWidth={1.9} aria-hidden />
-                                                      {words ? "Brainstorm" : null}
-                                                      {brainstormDot === "asking" ? (
-                                                          <span
-                                                              aria-label="asking you"
-                                                              className="h-[6px] w-[6px] rounded-full bg-warning"
-                                                          />
-                                                      ) : brainstormDot === "new" ? (
-                                                          <span
-                                                              data-brainstorm-tab-new
-                                                              aria-label="new boards"
-                                                              className="h-[6px] w-[6px] rounded-full bg-accent"
-                                                          />
-                                                      ) : null}
-                                                  </>
-                                              ),
-                                              title: `Brainstorm (${formatChordString("b")}, ${formatChordString("Ctrl:Shift:b")} from the terminal)`,
-                                          },
-                                      ]
-                                    : []),
-                                ...(hasCanvas
-                                    ? [
-                                          {
-                                              key: "canvas" as const,
-                                              label: (
-                                                  <>
-                                                      <LayoutGrid size={VIEW_ICON} strokeWidth={1.9} aria-hidden />
-                                                      {words ? "Canvas" : null}
-                                                      {isUnseen(canvas) ? (
-                                                          <span
-                                                              aria-label="updated since you last looked"
-                                                              className="h-[6px] w-[6px] rounded-full bg-accent"
-                                                          />
-                                                      ) : null}
-                                                  </>
-                                              ),
-                                              title: `Canvas (${formatChordString("c")}, ${formatChordString("Alt:c")} from the terminal)`,
-                                          },
-                                      ]
-                                    : []),
-                                ...(docReview != null
-                                    ? [
-                                          {
-                                              key: "review" as const,
-                                              label: (
-                                                  <>
-                                                      <FileCheck size={VIEW_ICON} strokeWidth={1.9} aria-hidden />
-                                                      {words ? "Review" : null}
-                                                      {view !== "review" && !sent ? (
-                                                          <span
-                                                              aria-label="waiting on you"
-                                                              className="h-[6px] w-[6px] rounded-full bg-warning"
-                                                          />
-                                                      ) : null}
-                                                  </>
-                                              ),
-                                              title: `Review (${formatChordString("r")}, ${formatChordString("Alt:c")} from the terminal)`,
-                                          },
-                                      ]
-                                    : []),
-                            ]}
                             // an agent with no Chat option (not a Claude agent) keeps its stored chat mode. Over its
                             // pair's conversation, any choice leaves the conversation for that view
                             onChange={(v) => {
@@ -1293,17 +1294,6 @@ export function AgentHeader({
                         <KeyTip id="agent:chat-toggle-alt" show={chatShown} />
                     </span>
                 ) : null}
-                {/* the Pair button stands beside the view control it switches with (board C) */}
-                {blockId != null && pairable ? (
-                    <PairHeaderControls
-                        model={model}
-                        agent={agent}
-                        project={project}
-                        words={words}
-                        paired={paired}
-                        iconClass={ICON_BTN}
-                    />
-                ) : null}
                 {canSplit && splitInHeader ? (
                     <button
                         type="button"
@@ -1312,11 +1302,59 @@ export function AgentHeader({
                         aria-pressed={splitShown}
                         onClick={openSplitMenu}
                         title="Split: show another agent beside this one (or drag a row from the sidebar onto the terminal)"
-                        className={cn(ICON_BTN, "gap-[6px] text-[12px]", splitShown && ICON_BTN_ON)}
+                        className={cn(
+                            HEAD_ICON_BTN,
+                            splitShown && cn("w-auto gap-[5px] px-[6px] text-[12px]", HEAD_ICON_BTN_ON)
+                        )}
                     >
                         <Columns2 size={15} strokeWidth={1.8} aria-hidden />
                         {splitShown ? <span className="tabular-nums">{cellCount}</span> : null}
                     </button>
+                ) : null}
+                {/* each in the header or only in the ⋯ menu, by the setting; a narrow header folds all three into it */}
+                {blockId != null && floatInHeader ? (
+                    <button
+                        type="button"
+                        data-agent-header-float
+                        onClick={() => fireAndForget(() => toggleFloat(model))}
+                        aria-pressed={floating}
+                        title={`${floating ? "Leave float" : "Float window"} (${formatChordString("Shift:f")})`}
+                        className={cn(HEAD_ICON_BTN, "relative", floating && HEAD_ICON_BTN_ON)}
+                    >
+                        <PictureInPicture2 size={15} strokeWidth={1.8} aria-hidden />
+                        <KeyTip id="agent:float-alt" />
+                    </button>
+                ) : null}
+                {blockId != null && fullscreenInHeader ? (
+                    <motion.button
+                        type="button"
+                        onClick={() => globalStore.set(terminalFullscreenAtom, !fullscreen)}
+                        title={
+                            fullscreen
+                                ? `Exit fullscreen (${formatChordString("f")} or ${formatChordString("Escape")})`
+                                : `Fullscreen terminal (${formatChordString("f")})`
+                        }
+                        aria-pressed={fullscreen}
+                        whileHover={{ scale: 1.06 }}
+                        whileTap={{ scale: 0.85 }}
+                        className={cn(HEAD_ICON_BTN, "relative", fullscreen && HEAD_ICON_BTN_ON, "active:scale-none")}
+                    >
+                        <KeyTip id="agent:fullscreen-alt" />
+                        {/* re-keyed so each toggle replays the rotate-in, reinforcing the state flip */}
+                        <motion.span
+                            key={fullscreen ? "min" : "max"}
+                            initial={{ rotate: -90, opacity: 0 }}
+                            animate={{ rotate: 0, opacity: 1 }}
+                            transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
+                            className="block"
+                        >
+                            {fullscreen ? (
+                                <Minimize2 size={15} strokeWidth={1.8} />
+                            ) : (
+                                <Maximize2 size={15} strokeWidth={1.8} />
+                            )}
+                        </motion.span>
+                    </motion.button>
                 ) : null}
                 {splitGrid != null ? (
                     <GridLayoutButton
@@ -1326,165 +1364,26 @@ export function AgentHeader({
                         nameOf={cellName}
                         ariaLabel="Layout"
                         title="Layout: pick where the cells go"
-                        className={ICON_BTN}
+                        className={HEAD_ICON_BTN}
                     >
                         <LayoutPanelLeft size={15} strokeWidth={1.8} aria-hidden />
                     </GridLayoutButton>
                 ) : null}
-                {blockId != null ? (
-                    <>
-                        {ship != null ? (
-                            <button
-                                type="button"
-                                data-agent-header-ship={ship.kind}
-                                onClick={() => fireAndForget(() => shipAgent(agent, ship.kind))}
-                                disabled={held}
-                                title={`${ship.title} (${formatChordString("Alt:s")})`}
-                                aria-label={ship.kind === "ship" ? "Ship" : "Commit"}
-                                className="relative flex cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border border-accent/45 px-[9px] py-[5px] text-[12px] font-semibold text-accent hover:border-accent disabled:cursor-default disabled:opacity-40 disabled:hover:border-accent/45"
-                            >
-                                <KeyTip id="agent:ship" />
-                                {ship.kind === "ship" ? (
-                                    <ArrowUpFromLine size={14} strokeWidth={2.2} aria-hidden />
-                                ) : (
-                                    <GitCommitHorizontal size={14} strokeWidth={2.2} aria-hidden />
-                                )}
-                                {words ? (ship.kind === "ship" ? "Ship" : "Commit") : null}
-                            </button>
-                        ) : null}
-                        {handed ? (
-                            <button
-                                type="button"
-                                data-hand-to-phone
-                                onClick={() => toggleHandToPhone(agent.id)}
-                                title={`On the phone: take it back (${formatChordString("p")})`}
-                                aria-label="Take back from the phone"
-                                aria-pressed
-                                className="relative flex cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border border-accent bg-accentbg px-[9px] py-[5px] text-[12px] font-semibold text-accent"
-                            >
-                                <KeyTip id="agent:hand-to-phone-alt" />
-                                <Smartphone size={14} strokeWidth={1.9} aria-hidden />
-                                {words ? "On phone · Take back" : null}
-                            </button>
-                        ) : null}
-                        {/* each in the header or only in More, by the setting; a narrow header folds both into More */}
-                        {floatInHeader ? (
-                            <button
-                                type="button"
-                                data-agent-header-float
-                                onClick={() => fireAndForget(() => toggleFloat(model))}
-                                aria-pressed={floating}
-                                title={`${floating ? "Leave float" : "Float window"} (${formatChordString("Shift:f")})`}
-                                className={cn(ICON_BTN, "relative", floating && ICON_BTN_ON)}
-                            >
-                                <PictureInPicture2 size={15} strokeWidth={1.8} aria-hidden />
-                                <KeyTip id="agent:float-alt" />
-                            </button>
-                        ) : null}
-                        {fullscreenInHeader ? (
-                            <motion.button
-                                type="button"
-                                onClick={() => globalStore.set(terminalFullscreenAtom, !fullscreen)}
-                                title={
-                                    fullscreen
-                                        ? `Exit fullscreen (${formatChordString("f")} or ${formatChordString("Escape")})`
-                                        : `Fullscreen terminal (${formatChordString("f")})`
-                                }
-                                aria-pressed={fullscreen}
-                                whileHover={{ scale: 1.06 }}
-                                whileTap={{ scale: 0.85 }}
-                                className={cn(ICON_BTN, "relative", fullscreen && ICON_BTN_ON, "active:scale-none")}
-                            >
-                                <KeyTip id="agent:fullscreen-alt" />
-                                {/* re-keyed so each toggle replays the rotate-in, reinforcing the state flip */}
-                                <motion.span
-                                    key={fullscreen ? "min" : "max"}
-                                    initial={{ rotate: -90, opacity: 0 }}
-                                    animate={{ rotate: 0, opacity: 1 }}
-                                    transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
-                                    className="block"
-                                >
-                                    {fullscreen ? (
-                                        <Minimize2 size={15} strokeWidth={1.8} />
-                                    ) : (
-                                        <Maximize2 size={15} strokeWidth={1.8} />
-                                    )}
-                                </motion.span>
-                            </motion.button>
-                        ) : null}
-                        {/* More sits by Close, the way a window's menu sits by its close button */}
-                        <button
-                            type="button"
-                            data-agent-header-more
-                            aria-haspopup="menu"
-                            aria-label="More"
-                            onClick={openHeaderMenu}
-                            disabled={held}
-                            title={heldTitle ?? "More: open a tool, redraw, interrupt, details"}
-                            className={cn(ICON_BTN, ICON_BTN_OFF)}
-                        >
-                            <Ellipsis size={15} strokeWidth={1.8} aria-hidden />
-                        </button>
-                        {/* one Close: its work done (donesuggest.ts), the × becomes ✓ Close with the session's tokens,
-                            the same close under a sign that says it is time */}
-                        {done ? (
-                            <button
-                                type="button"
-                                data-agent-header-done
-                                onClick={closeTerminal}
-                                disabled={held}
-                                // with the words gone the session's tokens move into the title
-                                title={`${!agent.committed && startedRunLanded(agent.id, lineageRuns) ? ORIGIN_DONE_TITLE : DONE_TITLE} (${formatChordString("Alt:w")})${!words && sessionTokens ? ` · ${formatTokens(sessionTokens)} tokens` : ""}`}
-                                aria-label="Close"
-                                className="relative flex cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border border-success/45 px-[9px] py-[5px] text-[12px] font-semibold text-success hover:border-success disabled:cursor-default disabled:opacity-40 disabled:hover:border-success/45"
-                            >
-                                <KeyTip id="agent:done-close" />
-                                <Check size={14} strokeWidth={2.2} aria-hidden />
-                                {words ? CLOSE_AGENT_LABEL : null}
-                                {words && sessionTokens ? (
-                                    <span className="font-normal tabular-nums text-muted">
-                                        · {formatTokens(sessionTokens)} tok
-                                    </span>
-                                ) : null}
-                            </button>
-                        ) : inCell ? null : (
-                            <button
-                                type="button"
-                                onClick={closeTerminal}
-                                disabled={waking}
-                                title={
-                                    waking
-                                        ? "Waking…"
-                                        : isTerminal
-                                          ? `Close terminal — ends its shell (${formatChordString(closeAgentChord())})`
-                                          : `Close — stops the agent; reopen it from History (${formatChordString(closeAgentChord())})`
-                                }
-                                aria-label={closeLabel}
-                                className={cn(
-                                    ICON_BTN,
-                                    // a shell's close loses it, an agent's Close keeps the conversation: grey, not red
-                                    isTerminal && "hover:bg-error/15 hover:text-error",
-                                    ICON_BTN_OFF
-                                )}
-                            >
-                                <X size={15} strokeWidth={1.9} />
-                            </button>
-                        )}
-                    </>
-                ) : null}
+                {inCell ? moreButton : null}
                 {cell != null ? (
                     <button
                         type="button"
                         data-agent-cell-remove={agent.id}
                         aria-label={`Remove ${agent.name} from the grid`}
-                        title="Remove from the grid (the agent keeps running; Close is in More)"
+                        title="Remove from the grid (the agent keeps running; Close is in ⋯)"
                         onClick={cell.onRemove}
-                        className={ICON_BTN}
+                        className={HEAD_ICON_BTN}
                     >
-                        <X size={15} strokeWidth={1.9} />
+                        <X size={14} strokeWidth={1.8} />
                     </button>
                 ) : null}
             </div>
+            {linkable ? <InitiativeLinkPicker agent={agent} project={project} anchor={moreEl} /> : null}
         </div>
     );
 }
