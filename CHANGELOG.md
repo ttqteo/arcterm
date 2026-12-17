@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The file tree beside an open file now shows and hides at once, with no slide.
+
 ### Fixed
 
 - A project you rename in the project switcher now shows its new name in the Agent sidebar too: on its folder, beside

@@ -6,7 +6,6 @@
 // instead of sliding, or a slide cut short that leaves a box stuck at a size between, shows only in the frames between.
 // It records every animation frame in which the elements a selector matches change size, opacity or presence, groups
 // those frames into motions, and prints each with its frame count and length; a change drawn in one frame is a SNAP.
-// The arc:ux-check skill (skills/ux-check/) is where an agent is sent here from.
 //
 //   node scripts/cdp/motion-trace.mjs --selector "[data-agent-terminal], [data-chat-bubble]" \
 //       --do "document.querySelector('[aria-label=\"Dock: show the agent alone\"]').click()" \
