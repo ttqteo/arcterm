@@ -41,7 +41,7 @@ import { historyFiltersAtom } from "@/app/view/agents/githistorystore";
 import { agentGridAtom } from "@/app/view/agents/gridstore";
 import { activeReviewKeyAtom, lineReviewsAtom } from "@/app/view/agents/linecommentstore";
 import { changesShownAtom } from "@/app/view/agents/railchangesstore";
-import { dockedTerminalAtom } from "@/app/view/agents/railstore";
+import { dockedTerminalAtom, terminalFullscreenAtom } from "@/app/view/agents/railstore";
 import { renamingRowAtom } from "@/app/view/agents/rowrenameatom";
 import { focusSubagentAtom } from "@/app/view/agents/subagentsstore";
 import { tabSwitcherAtom } from "@/app/view/agents/tabswitcherstore";
@@ -89,6 +89,7 @@ export const PREDICATE_ATOMS: Atom<unknown>[] = [
     listNavAtom, // buildListNavBindings: active
     renamingRowAtom, // buildAgentBindings: subagent:back
     focusSubagentAtom, // buildAgentBindings: subagent:back, agent:back, agent:brainstorm-back, agent:leave-center
+    terminalFullscreenAtom, // buildAgentBindings: agent:fold-list
     centerModeAtom, // buildAgentBindings: agentNav / agentNavStrict (every Agent key), agent:back, agent:leave-center; the council keys (onCouncil)
     canvasGalleryAtom, // buildAgentBindings: the canvases:* keys; libraryOpen (surface:back-home, library:back); buildGlobalBindings: surface:next / prev
     libraryTabAtom, // the canvases:* keys (onGallery), libraryOpen, library:tab-*, surface:next / prev

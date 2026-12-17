@@ -4,9 +4,11 @@
 import { springFoldHeight } from "@/app/element/motiontokens";
 import { PopoverReveal } from "@/app/element/popoverreveal";
 import { usePartMotion } from "@/app/element/springbatch";
+import { useBindingKeys } from "@/app/store/keybindings/store";
+import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
-import { ChevronDown, SquareCheckBig } from "lucide-react";
+import { PanelLeft, SlidersHorizontal, SquareCheckBig } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { treeFoldedAtom } from "../boards/boardsplitstore";
@@ -24,58 +26,30 @@ import { hiddenFromTree } from "./servicesmodel";
 import { hiddenServicesAtom, servicesAtom, setServiceHidden } from "./servicesstore";
 import { openSettingsSection } from "./settingsstore";
 import { Toggle } from "./settingsui";
-import { TREE_MODES, treeModeButtonCopy } from "./treemodes";
+import { sidebarButtonTitle, TREE_MODES } from "./treemodes";
 import { treeModeAtom } from "./treeviewstore";
 
 // The right half of the app bar's split button (the left half is the project switcher, projectswitcher.tsx `joined`), on the
-// Agent surface only (app-bar.tsx). The half is two buttons in one box: its panel icon folds the list away and opens it again
-// (treeFoldedAtom), and the words and chevron beside it open the Sidebar panel.
+// Agent surface only (app-bar.tsx). The half is two icon buttons in one box, a rule between them: the panel icon folds the list
+// away and opens it again (treeFoldedAtom, also Mod+\), and the sliders open the Sidebar panel. Until 2026-12-17 the second
+// was the mode's words and a chevron; the mode is in its tooltip now, and the panel's Group by says it.
 //
 // The Sidebar panel is the list's settings in one place, drawn the way the Settings surface draws them (a small head over
 // each part, its segmented pick, its switch): Group by (treeviewstore.ts, the atom Settings → Appearance → Agent list
 // writes, so the two never say different things; the words are treemodes.ts's), Auto sort under it in By work
-// (autoSortAtom, agentgroupstore.ts), Row shows (rowfieldsstore.ts, Settings → Appearance → Agent sidebar's switches), Other
-// machines (a switch for each machine's block at the list's foot, peerblockview.tsx; only while one is known), the apps the person hid from the list each with its Show (only while something in the filtered project is hidden, so a Hide is
-// never a dead end), and Review the sidebar as the panel's one action at its foot (reviewpage.tsx). A pick applies at once and
-// leaves the panel open, as a Settings row does; a click away, Escape or the words close it.
+// (autoSortAtom, agentgroupstore.ts), Row shows (rowfieldsstore.ts, Settings → Appearance → Agent sidebar's switches), Also in
+// the list (a switch for each other machine's block at the list's foot, peerblockview.tsx, and for each app the person hid
+// from the list, so a Hide is never a dead end; only while there is a row for it), and Review the sidebar as the panel's one
+// action at its foot (reviewpage.tsx). A pick applies at once and leaves the panel open, as a Settings row does; a click away,
+// Escape or the sliders close it.
 //
 // Review lived beside the split button as a button of its own until 2026-12-17, when the person folded it in here. What that
 // button said at rest the trigger now says: while the review page shows it carries data-rail-review="shown", and while a review
 // waits behind an agent the person opened, "waiting" and a dot, and the panel's foot reads Back to review.
 
-// A sidebar panel: a frame with a column at its left, the glyph VS Code and Edge use for their side bar. When the list is
-// grouped the column carries two short strokes, one per group; with no grouping it is bare, so the drawing itself says
-// nothing is grouped.
-function PanelIcon({ grouped }: { grouped: boolean }) {
-    return (
-        <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            data-rail-mode-icon={grouped ? "grouped" : "bare"}
-            className="flex-none"
-        >
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M11 4v16" />
-            {grouped ? (
-                <>
-                    <path d="M5.5 9.5h3" />
-                    <path d="M5.5 14.5h3" />
-                </>
-            ) : null}
-        </svg>
-    );
-}
-
 // one of the box's two buttons: the box draws the border and the corners, each button its own hover and focus ring
 const HALF =
-    "flex cursor-pointer items-center text-[12.5px] font-medium hover:bg-surface-hover hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent";
+    "flex w-[28px] flex-none cursor-pointer items-center justify-center hover:bg-surface-hover hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent";
 
@@ -83,8 +57,11 @@ const FOCUS = "focus-visible:outline-none focus-visible:ring-1 focus-visible:rin
 const OPTION = "cursor-pointer whitespace-nowrap rounded-[4px] text-[12px] font-semibold transition-colors";
 const optionTone = (on: boolean) => (on ? "bg-surface-selected text-primary" : "text-muted hover:text-primary");
 
-// the hidden apps in the project the list is filtered to (the others are not in view), in the services' order
-function useHiddenApps(model: AgentsViewModel): ServiceStatus[] {
+const NO_APPS: ReadonlySet<string> = new Set();
+
+// the panel's apps in the project the list is filtered to (the others are not in view), in the services' order: the hidden
+// ones, and `kept`, the ones switched on since the panel opened, whose row stays so the switch can go back
+function usePanelApps(model: AgentsViewModel, kept: ReadonlySet<string>): { app: ServiceStatus; on: boolean }[] {
     const list = useAtomValue(servicesAtom);
     const hidden = useAtomValue(hiddenServicesAtom);
     const focusId = useAtomValue(model.focusIdAtom);
@@ -97,10 +74,10 @@ function useHiddenApps(model: AgentsViewModel): ServiceStatus[] {
                 roots.set(name, project.path);
             }
         }
-        return hiddenFromTree(list ?? [], focusId, hidden).filter(
-            (s) => filter === ALL_PROJECTS || treeFolder(s.project, roots) === filter
-        );
-    }, [list, hidden, focusId, filter, projects]);
+        return hiddenFromTree(list ?? [], focusId, new Set([...hidden, ...kept]))
+            .filter((s) => filter === ALL_PROJECTS || treeFolder(s.project, roots) === filter)
+            .map((app) => ({ app, on: !hidden.has(app.id) }));
+    }, [list, hidden, kept, focusId, filter, projects]);
 }
 
 // one part of the panel: its head in the Settings card label's voice, a size down
@@ -119,6 +96,30 @@ function Part({
     );
 }
 
+// one row of Also in the list: what it is and its switch
+function ListSwitch({
+    name,
+    title,
+    on,
+    onToggle,
+    ...data
+}: { name: string; title: string; on: boolean; onToggle: () => void } & { [K in `data-${string}`]?: string }) {
+    return (
+        <div className="flex items-center gap-2 py-[3px] text-[12.5px] text-secondary">
+            <span className="min-w-0 flex-1 truncate" title={title}>
+                {name}
+            </span>
+            <Toggle
+                on={on}
+                onToggle={onToggle}
+                label={`Show ${title}`}
+                title={`${on ? "Hide" : "Show"} ${title} in the Agent list`}
+                {...data}
+            />
+        </div>
+    );
+}
+
 export function RailModeButton({ model }: { model: AgentsViewModel }) {
     const [mode, setMode] = useAtom(treeModeAtom);
     const [folded, setFolded] = useAtom(treeFoldedAtom);
@@ -128,10 +129,9 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
     const centre = useAtomValue(centerModeAtom);
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
-    const panel = useRef<HTMLDivElement>(null);
-    const copy = treeModeButtonCopy(mode);
-    // what comes and goes inside the open panel (Auto sort with By work, the Hidden apps part and each of its rows) folds on
-    // the spring, so the panel's height follows instead of jumping
+    const foldKeys = useBindingKeys("agent:fold-list");
+    // Auto sort comes and goes with By work inside the open panel: it folds on the spring, so the panel's height follows
+    // instead of jumping
     const fold = usePartMotion(springFoldHeight);
     const reviewShown = session != null && centre === "review";
     const reviewWaiting = session != null && !reviewShown;
@@ -151,11 +151,16 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
             loadPeerMachines();
         }
     }, [open]);
-    const hiddenApps = useHiddenApps(model);
-    const show = (apps: ServiceStatus[]) => {
-        apps.forEach((s) => setServiceHidden(s.id, false));
-        // the row (or the whole part) goes from under the focus: it lands on the mode picked, the panel's first stop
-        panel.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+    const [keptApps, setKeptApps] = useState(NO_APPS);
+    const apps = usePanelApps(model, keptApps);
+    const toggleApp = (id: string, on: boolean) => {
+        setKeptApps((kept) => new Set([...kept, id]));
+        setServiceHidden(id, on);
+    };
+    // the next opening lists only what is hidden then
+    const toggleOpen = () => {
+        setKeptApps(NO_APPS);
+        setOpen((v) => !v);
     };
     const review = () => {
         close(false);
@@ -165,14 +170,15 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
             openReview(model);
         }
     };
-    // folding shuts an open panel: the list slides away under it, and a panel left open over the gap reads as though the
+    // folding shuts an open panel: the list goes from under it, and a panel left open over the gap reads as though the
     // press had not taken
     const toggleFold = () => {
         setFolded(!folded);
         setOpen(false);
     };
     const foldTitle = folded ? "Show agents" : "Fold agents";
-    const triggerTitle = reviewWaiting ? `${copy.title} · a review is waiting` : copy.title;
+    const modeTitle = sidebarButtonTitle(mode);
+    const triggerTitle = reviewWaiting ? `${modeTitle} · a review is waiting` : modeTitle;
     const onPanelKey = (e: KeyboardEvent<HTMLDivElement>) => {
         if (e.key === "Escape") {
             e.preventDefault();
@@ -212,12 +218,11 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
         // chatfooter.tsx and chatplusmenu.tsx)
         <div className="relative" data-owns-keys={open ? "" : undefined}>
             {/* the project switcher's joined half is the left of this box: the divider rule is this box's left border, so
-                the pair reads as one. Two buttons share it, each with its own hover, and the width is the content's, so a
-                mode with no text is icon and chevron. */}
+                the pair reads as one. Two icon buttons share it, each with its own hover and a rule between them. */}
             <div
                 data-rail-mode-box
                 // while the panel is open the box stands above its click-away layer, so the icon still folds the list
-                // (and shuts the panel) and the words still close it, rather than the first press only dismissing it
+                // (and shuts the panel) and the sliders still close it, rather than the first press only dismissing it
                 className={cn(
                     "flex h-[26px] items-stretch overflow-hidden rounded-l-none rounded-r-sm border border-edge-mid bg-surface-raised",
                     open && "relative z-[55]"
@@ -226,18 +231,13 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
                 <button
                     type="button"
                     data-rail-fold-button={folded ? "folded" : "open"}
-                    title={foldTitle}
+                    title={foldKeys ? `${foldTitle} (${formatChordString(foldKeys)})` : foldTitle}
                     aria-label={foldTitle}
                     aria-pressed={folded}
                     onClick={toggleFold}
-                    className={cn(
-                        HALF,
-                        // a fixed width with the icon centered, so its focus ring and hover sit evenly around it
-                        "w-[26px] flex-none justify-center",
-                        folded ? "bg-surface-selected text-primary" : "text-secondary"
-                    )}
+                    className={cn(HALF, folded ? "bg-surface-selected text-primary" : "text-secondary")}
                 >
-                    <PanelIcon grouped={copy.grouped} />
+                    <PanelLeft size={14} strokeWidth={1.9} aria-hidden />
                 </button>
                 <button
                     ref={trigger}
@@ -248,17 +248,14 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
                     aria-label={triggerTitle}
                     aria-haspopup="dialog"
                     aria-expanded={open}
-                    onClick={() => setOpen((v) => !v)}
-                    className={cn(HALF, "relative gap-[5px] pl-[2px] pr-2 text-secondary")}
+                    onClick={toggleOpen}
+                    className={cn(
+                        HALF,
+                        "relative border-l border-edge-mid",
+                        open ? "bg-surface-selected text-primary" : "text-secondary"
+                    )}
                 >
-                    {/* below 1200px the words go and the chevron stays, the title and aria-label still naming the mode:
-                        at a 1000px window the bar pushed the window's Close past its edge (app-bar-narrow) */}
-                    {copy.text != null ? (
-                        <span data-rail-mode-text className="max-[1199px]:hidden">
-                            {copy.text}
-                        </span>
-                    ) : null}
-                    <ChevronDown size={11} aria-hidden className="flex-none text-muted" />
+                    <SlidersHorizontal size={14} strokeWidth={1.9} aria-hidden />
                     {/* a review waits behind an agent: the dot says so at rest, the panel's foot says Back to review */}
                     {reviewWaiting ? (
                         <span
@@ -275,7 +272,7 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
                 origin="top left"
                 className="absolute left-0 top-[calc(100%+7px)] z-[60] w-[300px] overflow-hidden rounded-lg border border-edge-strong frost shadow-popover"
             >
-                <div ref={panel} role="dialog" aria-label="Sidebar" data-rail-mode-menu onKeyDown={onPanelKey}>
+                <div role="dialog" aria-label="Sidebar" data-rail-mode-menu onKeyDown={onPanelKey}>
                     <div className="flex items-center px-3 pb-1.5 pt-2.5">
                         <span className="text-[12.5px] font-semibold text-primary">Sidebar</span>
                         <button
@@ -364,78 +361,33 @@ export function RailModeButton({ model }: { model: AgentsViewModel }) {
                             ))}
                         </div>
                     </Part>
-                    {machines.length > 0 ? (
-                        <Part label="Other machines" data-rail-machines={String(machines.length)}>
+                    {machines.length + apps.length > 0 ? (
+                        <Part label="Also in the list" data-rail-also-listed={String(machines.length + apps.length)}>
                             {machines.map((m) => {
                                 const on = !hiddenMachines.includes(m);
                                 return (
-                                    <div
-                                        key={m}
-                                        className="flex items-center gap-2 py-[3px] text-[12.5px] text-secondary"
-                                    >
-                                        <span className="min-w-0 flex-1 truncate" title={m}>
-                                            {machineShort(m)}
-                                        </span>
-                                        <Toggle
-                                            on={on}
-                                            onToggle={() => setPeerHidden(m, on)}
-                                            label={`Show ${m}`}
-                                            title={`${on ? "Hide" : "Show"} ${m}'s agents in the Agent list`}
-                                            data-rail-machine={m}
-                                        />
-                                    </div>
+                                    <ListSwitch
+                                        key={`machine:${m}`}
+                                        name={machineShort(m)}
+                                        title={m}
+                                        on={on}
+                                        onToggle={() => setPeerHidden(m, on)}
+                                        data-rail-machine={m}
+                                    />
                                 );
                             })}
+                            {apps.map(({ app, on }) => (
+                                <ListSwitch
+                                    key={`app:${app.id}`}
+                                    name={app.name}
+                                    title={app.name}
+                                    on={on}
+                                    onToggle={() => toggleApp(app.id, on)}
+                                    data-rail-app={app.id}
+                                />
+                            ))}
                         </Part>
                     ) : null}
-                    <AnimatePresence initial={false}>
-                        {hiddenApps.length > 0 ? (
-                            <motion.div key="hidden-apps" {...fold}>
-                                <Part label="Hidden apps" data-rail-hidden-apps={String(hiddenApps.length)}>
-                                    <AnimatePresence initial={false}>
-                                        {hiddenApps.map((s) => (
-                                            <motion.div key={s.id} {...fold}>
-                                                <div className="flex items-center gap-2 py-[3px] text-[12.5px]">
-                                                    <span
-                                                        className="min-w-0 flex-1 truncate text-secondary"
-                                                        title={s.name}
-                                                    >
-                                                        {s.name}
-                                                    </span>
-                                                    <button
-                                                        type="button"
-                                                        data-rail-show-app={s.id}
-                                                        title={`Show ${s.name} in the Agent list`}
-                                                        aria-label={`Show ${s.name}`}
-                                                        onClick={() => show([s])}
-                                                        className={cn(
-                                                            "flex-none cursor-pointer rounded-[5px] border border-edge-mid px-2 py-px text-[11.5px] text-secondary hover:bg-surface-hover hover:text-primary",
-                                                            FOCUS
-                                                        )}
-                                                    >
-                                                        Show
-                                                    </button>
-                                                </div>
-                                            </motion.div>
-                                        ))}
-                                    </AnimatePresence>
-                                    {hiddenApps.length > 1 ? (
-                                        <button
-                                            type="button"
-                                            data-rail-show-app="all"
-                                            onClick={() => show(hiddenApps)}
-                                            className={cn(
-                                                "mt-1 cursor-pointer rounded-[4px] text-[11.5px] text-accent hover:underline",
-                                                FOCUS
-                                            )}
-                                        >
-                                            Show all
-                                        </button>
-                                    ) : null}
-                                </Part>
-                            </motion.div>
-                        ) : null}
-                    </AnimatePresence>
                     <div className="border-t border-edge-mid p-2">
                         <button
                             type="button"
