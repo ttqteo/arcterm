@@ -1526,7 +1526,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         artifacts: RAIL_ICON.artifacts,
         uploads: RAIL_ICON.attach,
         servers: RAIL_ICON.server,
-        bgtasks: RAIL_ICON.terminal,
+        bgtasks: RAIL_ICON.bgtasks,
         verify: <Monitor size={20} strokeWidth={1.8} />,
         run: RAIL_ICON.autonomy,
     };

@@ -25,6 +25,9 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **The background tasks count has a pulse icon** (`agentrailpanel.tsx` `STAT_ICON`, `railicons.tsx`). With
+  an agent that has a background task, look at the counts after the details panel's tabs: the task count shows a pulse, not
+  the terminal icon of the Terminal button above it. A click on it opens Background tasks on Overview.
 - [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
   The guides' text describes the project list and the task card, but `docs/guide/images/agent-launcher.png`,
   `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old
