@@ -2620,7 +2620,7 @@ export function ChatConversation({
             showSideChat(at.agentId, at.blockId, chatId);
         }
     }, []);
-    // the card of a finished turn's files opens a file in the rail, in a tab of its own beside the terminal, and See all
+    // the card of a finished turn's files opens a file in the rail, in a tab of its own beside the terminal, and Open Diff
     // the Diff on the agent's working tree (a relative path with no cwd to read it against falls back to the Diff on it);
     // only with the cockpit and the agent around (a transcript of an ended session has nothing to open them in), through
     // a ref as above
@@ -3045,8 +3045,8 @@ export function ChatConversation({
                 // turn, a card per item would sit inside the fold). Only the item that ends a turn has an entry.
                 const turn = chatFolds.turns.get(item.key);
                 // what it draws under it, read as the folds read it (underOf): a finished turn (not the one under way) ends
-                // in a light line of the files its edits changed (chatturnfiles.tsx), and one that wrote design boards, over
-                // that line, in a card of the boards (chatcanvaspeekcard.tsx), where there is an agent to open them for; and
+                // in a card of the files its edits changed (chatturnfiles.tsx), and one that wrote design boards, over
+                // that card, in a card of the boards (chatcanvaspeekcard.tsx), where there is an agent to open them for; and
                 // a card for each board the turn drew on with `wsh board draw`, where `boardsOf` says there is one
                 const { files, canvas: drew, boards } = turn != null ? underOf(turn.parts, turn.live) : NO_UNDER;
                 // a row that folds whole is hidden by its row's wrapper, which moves it as one

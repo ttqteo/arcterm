@@ -123,7 +123,7 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 - [ ] (arcterm) **A finished Chat turn folds and opens on the spring** (`chatconversation.tsx` with `chatfold.ts`,
   `workedline.tsx`; the `chat-calm-work` scenario reads the end states and that no node is redrawn, but nobody watched
   the motion). Watch an agent's Chat while its turn ends: the step lines and short updates close up into one "Worked
-  for …" line with no jump of the answer under it, and the file line arrives softly under the answer. Click the line:
+  for …" line with no jump of the answer under it, and the file card arrives softly under the answer. Click the line:
   the updates and step lines open in order, a little muted, with no flicker, and a second click closes them again;
   the same on a turn cut by a question card (a line before the card, a line after it). Press the line again mid-motion:
   it settles on the state you pressed, with no jump.
@@ -305,3 +305,7 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   Copy; each does what it says. Right-click off the selection: no menu. Click the Preview, press Ctrl+A: only the
   document is selected, not the tray or the rail; with a comment card in it, Ctrl+C pastes the document without the
   card's note.
+- [ ] (arcterm) **The card of a turn's files in Chat** (`chatturnfiles.tsx`, `turnfilecard.ts`; the `chat-calm-work` and
+  `agent-chat` scenarios read its rows and a row's click, not these two). On a finished turn that changed six files or
+  more, press "N more files": the rest open on the spring inside the card with no jump of the rows above, and Show fewer
+  closes them. Press Open Diff: the Diff opens on that agent's working tree.
