@@ -189,3 +189,44 @@ describe("loadBriefingIfNone", () => {
         expect(rpc).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("the first briefing load", () => {
+    const freshStore = async () => {
+        vi.resetModules();
+        const store = await import("./briefingstore");
+        const atoms = (await import("@/app/store/jotaiStore")).globalStore;
+        const rpc = (await import("@/app/store/wshclientapi")).RpcApi.JarvisStateCommand as ReturnType<typeof vi.fn>;
+        rpc.mockReset();
+        let finish: (v: unknown) => void = () => {};
+        rpc.mockImplementation(() => new Promise((r) => (finish = r)));
+        return { store, atoms, rpc, finish: () => finish({ state: completeState() }) };
+    };
+
+    it("starts by itself a while after launch, unless the shell went away first", async () => {
+        const { store, rpc } = await freshStore();
+        vi.useFakeTimers();
+        try {
+            store.preloadBriefing()();
+            vi.advanceTimersByTime(store.BRIEFING_PRELOAD_DELAY_MS);
+            expect(rpc).not.toHaveBeenCalled();
+            store.preloadBriefing();
+            vi.advanceTimersByTime(store.BRIEFING_PRELOAD_DELAY_MS - 1);
+            expect(rpc).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(1);
+            expect(rpc).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("is joined by an open that comes while it runs; an open after it refreshes", async () => {
+        const { store, atoms, rpc, finish } = await freshStore();
+        store.loadBriefingIfNone();
+        store.loadBriefingOnOpen();
+        expect(rpc).toHaveBeenCalledTimes(1);
+        finish();
+        await vi.waitFor(() => expect(atoms.get(store.briefingStateAtom).snapshot).not.toBeNull());
+        store.loadBriefingOnOpen();
+        expect(rpc).toHaveBeenCalledTimes(2);
+    });
+});

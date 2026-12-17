@@ -146,6 +146,27 @@ export function loadBriefingIfNone(): void {
     }
 }
 
+// The Brief opening: a refresh, except while the first load is still on its way, which it waits for. A second request
+// would supersede that one and start the wait over.
+export function loadBriefingOnOpen(): void {
+    const st = globalStore.get(fetchedBriefingStateAtom);
+    if (st.snapshot == null && st.loading) {
+        return;
+    }
+    loadBriefing();
+}
+
+// late enough to stay out of the launch's own work (terminals, transcripts, the roster)
+export const BRIEFING_PRELOAD_DELAY_MS = 5000;
+
+// Loads the first briefing in the background after launch, so the first Jarvis open draws at once. That load is the slow
+// one: wavesrv has to parse the newest transcripts and runs first (3.7 s cold, 0.35 s after, on 5,737 runs, 2026-12-17).
+// Returns the cancel.
+export function preloadBriefing(): () => void {
+    const timer = setTimeout(loadBriefingIfNone, BRIEFING_PRELOAD_DELAY_MS);
+    return () => clearTimeout(timer);
+}
+
 // --- visit acknowledgment (dwell-based; the safe consequence of skipping it is repetition) --------
 export type BriefingAckState = "idle" | "waiting" | "saved" | "failed";
 export const briefingAckAtom = atom<BriefingAckState>("idle") as PrimitiveAtom<BriefingAckState>;

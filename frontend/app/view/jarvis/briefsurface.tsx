@@ -132,7 +132,7 @@ import {
     briefingFixtureAtom,
     briefingStateAtom,
     briefRestoreConsumedAtom,
-    loadBriefing,
+    loadBriefingOnOpen,
     markBriefingSeen,
     refreshBriefing,
 } from "./briefingstore";
@@ -657,7 +657,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
     const reveal = usePartMotion(springReveal);
 
     useEffect(() => {
-        loadBriefing();
+        loadBriefingOnOpen();
     }, []);
     // To review's rows that went through Later or Drop stay out until a snapshot no longer lists them
     useRunReviewSettling(snapshot?.state.runreview);
