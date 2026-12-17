@@ -20,6 +20,13 @@ export function modeLabel(mode: ClaudeMode): string {
     return modeLabels[mode];
 }
 
+/** Pure: whether the footer draws the permission-mode chip. Not in Bypass permissions: a session launched with it stays in
+ *  it, so the words sat on every footer and said nothing new (the person asked it gone, 2026-12-17). Shift+Tab in the
+ *  terminal still cycles the mode, and the chip comes back as soon as it reads another one. */
+export function modeChipShown(mode: ClaudeMode | null | undefined): boolean {
+    return mode != null && mode !== "bypassPermissions";
+}
+
 // the context bar turns to a warning from here, as the plan strip's "warn" band
 const CONTEXT_WARN_PCT = 80;
 

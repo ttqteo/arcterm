@@ -1,10 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// English study mode's toggle in the row under the composer, beside the model and the permission mode (board
-// Toggle.dc.html): plain words `English: off`, or an accent pill `English` with the level. The English
-// hours add `· until 18:00` to the pill inside them, and `English: off for today` after a turn-off inside them (the words
-// and the tip come from studytoggle.ts). A click flips it for every agent at once (wavesrv holds the one flag), and while
+// English study mode's toggle in the row under the composer, beside the model and the permission mode: one word, `ENG`,
+// an accent pill while English only is on and an inactive outlined badge while it is off (2026-12-17; it once drew the
+// state in words, `English: off for today`, `English · until 18:00`, with the level beside the pill). The state's words
+// still ride along for screen readers ([data-chat-study-text], [data-chat-study-level], both sr-only), and the tip names
+// them with the level (studytoggle.ts studyChipTitle). A click flips it for every agent at once (wavesrv holds the one flag), and while
 // it is off for today turns it on, in force from the next message. In a project left out (`English: off in <project>`)
 // a click puts that project back in instead. ChatFooter draws the chip inside
 // its own Fold, so this file does not import the footer back. It is not `studytoggle.tsx` because that name beside
@@ -23,10 +24,12 @@ import { atom, useAtomValue, type Atom } from "jotai";
 import { useEffect } from "react";
 import { setEnglishOnly, setStudyProjectOn, startStudyFeed, studyStateAtom } from "./studystore";
 import {
+    ENGLISH_BADGE_TEXT,
     englishOnlyFor,
     isStudyAgentEnv,
     offProjectFor,
     studyAppliesTo,
+    studyChipTitle,
     studyToggleView,
     type StudyAgentFacts,
     type StudyToggleView,
@@ -65,9 +68,31 @@ export function useEnglishOnly(agent: StudyAgentFacts): boolean {
     return englishOnlyFor({ ...agent, study }, state);
 }
 
-// plain text while off, as the model and mode chips are; the pill's accent tint is the only color in the row
-const OFF = "rounded-[6px] px-1 text-muted hover:bg-surface-hover";
-const ON = "rounded-full bg-accentbg px-[9px] text-accent";
+// one size on and off, so a flip never moves the row: the border is there in both, clear while on
+const BADGE =
+    "flex h-[18px] flex-none items-center whitespace-nowrap rounded-[5px] border px-[5px] text-[10.5px] font-semibold tracking-[0.06em]";
+// off: inactive, an outline in the row's muted ink; on: the accent tint, the only color in the row
+const OFF = "border-edge-mid text-muted hover:bg-surface-hover hover:text-secondary";
+const ON = "border-transparent bg-accentbg text-accent";
+
+// what the badge holds: the word it draws, and the state's words and level for a screen reader
+function BadgeWords({ view }: { view: StudyToggleView }) {
+    return (
+        <>
+            <span aria-hidden data-chat-study-badge>
+                {ENGLISH_BADGE_TEXT}
+            </span>
+            <span data-chat-study-text className="sr-only">
+                {view.text}
+            </span>
+            {view.level != null ? (
+                <span data-chat-study-level className="sr-only">
+                    {view.level}
+                </span>
+            ) : null}
+        </>
+    );
+}
 
 export function StudyToggleChip({ view }: { view: StudyToggleView }) {
     if (view.fixed) {
@@ -76,18 +101,10 @@ export function StudyToggleChip({ view }: { view: StudyToggleView }) {
             <span
                 data-chat-study="on"
                 data-chat-study-fixed
-                title={view.title}
-                className={cn(
-                    "flex h-[22px] flex-none cursor-default items-center gap-1.5 whitespace-nowrap text-[12.5px]",
-                    ON
-                )}
+                title={studyChipTitle(view)}
+                className={cn(BADGE, "cursor-default", ON)}
             >
-                <span data-chat-study-text>{view.text}</span>
-                {view.level != null ? (
-                    <span data-chat-study-level className="text-muted">
-                        {view.level}
-                    </span>
-                ) : null}
+                <BadgeWords view={view} />
             </span>
         );
     }
@@ -96,21 +113,17 @@ export function StudyToggleChip({ view }: { view: StudyToggleView }) {
             type="button"
             data-chat-study={view.on ? "on" : "off"}
             aria-pressed={view.on}
-            title={view.title}
+            title={studyChipTitle(view)}
             onClick={() =>
                 fireAndForget(() => (view.project != null ? setStudyProjectOn(view.project) : setEnglishOnly(!view.on)))
             }
             className={cn(
-                "flex h-[22px] flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none",
+                BADGE,
+                "cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none",
                 view.on ? ON : OFF
             )}
         >
-            <span data-chat-study-text>{view.text}</span>
-            {view.level != null ? (
-                <span data-chat-study-level className="text-muted">
-                    {view.level}
-                </span>
-            ) : null}
+            <BadgeWords view={view} />
         </button>
     );
 }
