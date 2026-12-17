@@ -25,6 +25,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **Chat shows no permission mode** (`chatfooter.tsx`, `tuiscreen.ts`; unit tests only, the `agent-chat` and
+  `chat-redesign` scenarios were updated but not run). Open a Claude agent in Auto, then press Shift+Tab in its terminal
+  through Manual, Accept edits and Plan: the line under the message box shows ENG, the model with its effort and the
+  context ring, with no mode and no gap. Run `/effort high` in the terminal: the effort beside the model still follows.
 - [ ] (arcterm) **A renamed project's folder shows its new name** (`projectsstore.ts` `projectLabelsAtom`,
   `agentsidebarmodel.ts` `projectLabel`, `agenttree.tsx` FolderRow; unit tests only, the `project-groups` scenario's
   projects have no agent, so no folder). Give a project with a sleeping agent a display name in the project switcher

@@ -106,7 +106,7 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
 - [ ] (arcterm) **The one-line Chat box's menus and asleep line.** The `chat-redesign` scenario checks the row, the
   grown box and the line under it, not these. In Chat with a live Claude agent: click the model ("Opus 5.5 High")
   under the box → its menu opens upward, its right edge on the model's, and Effort / More models open their panels to
-  the menu's left, all on screen in a narrow float window too; the permission mode opens its menu the same way. Put the
+  the menu's left, all on screen in a narrow float window too. Put the
   agent to sleep → "Asleep · …" with the moon sits at the left of the line under the box, the model muted at its right,
   `+` gone from the box and Send reading Wake. `chatfooter.tsx`, `chatcomposer.tsx`.
 - [ ] (arcterm) **The When row's choices are pill badges.** Prettier only. + Run → a project → the third column's
