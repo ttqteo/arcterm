@@ -9,6 +9,12 @@ describe("pinnedLabel", () => {
         expect(pinnedLabel(`look\n\n${FILES_HEADER}\n- /a/err.log`)).toBe("look");
     });
 
+    it("is the paste's text for a message that is only a paste, and your words for one beside them", () => {
+        const paste = '<pasted_content from="chat">\nI made the file.\nIt holds 5 blockers.\n</pasted_content>';
+        expect(pinnedLabel(paste)).toBe("I made the file.\nIt holds 5 blockers.");
+        expect(pinnedLabel(`check this\n\n${paste}`)).toBe("check this");
+    });
+
     // a message of only pictures or files is no pin: the bar keeps your last message that says something, not "(picture)"
     it("is null for a message that carries only pictures or files", () => {
         expect(pinnedLabel("Attached images:\n- /a/shot.png")).toBeNull();
