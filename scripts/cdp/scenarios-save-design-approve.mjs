@@ -1006,24 +1006,38 @@ export default function (kit) {
                     const back = await waitCard("waiting", 15000);
                     await polishWaitFor(h, `${CHAT_CARD(A)}?.querySelector("[data-chat-bscard-approve]")?.disabled === false`, SHORT_MS);
                     const approve = await pressElement(h, `${CHAT_CARD(A)}?.querySelector("[data-chat-bscard-approve]")`);
-                    const prefillOf = () =>
-                        AC.agentPage(h, `const L = await mod("app/view/agents/launcherstore.ts"); return globalStore.get(L.launcherPrefillAtom);`);
+                    // What the open launcher holds, read as save-design-run's READ_LAUNCHER reads it. The prefill atom is emptied as
+                    // soon as the dialog takes it, so it cannot be waited on: the chunks are the atom the dialog fills from it,
+                    // read with the dialog in the page. null until it holds one chunk.
+                    const launcherChunks = () =>
+                        AC.agentPage(
+                            h,
+                            `const L = await mod("app/view/agents/launcherstore.ts");
+                            const chunks = globalStore.get(L.launcherChunksAtom);
+                            return document.querySelector('[data-launcher]') != null && chunks.length === 1 ? chunks : null;`
+                        );
                     const closeLauncher = () =>
                         AC.agentPage(
                             h,
                             `const L = await mod("app/view/agents/launcherstore.ts"); L.closeLauncher(agentsModel()); globalStore.set(L.launcherPrefillAtom, null); return true;`
                         );
-                    const fromApprove = await until(async () => (await prefillOf())?.chunks != null && (await prefillOf()), 10000);
+                    const fromApprove = await until(launcherChunks, 10000);
                     const line = (await prompts()).find((p) => p.data?.text === "brainstorm: approved");
                     await polishNap(500);
                     await shot("A-approve-again");
                     await closeLauncher();
+                    // the chunks atom outlives a close: wait for the dialog to go and empty it, or Change could pass on Approve's chunk
+                    await polishWaitFor(h, `document.querySelector('[data-launcher]') == null`, SHORT_MS);
+                    await AC.agentPage(
+                        h,
+                        `const L = await mod("app/view/agents/launcherstore.ts"); globalStore.set(L.launcherChunksAtom, []); return true;`
+                    );
                     await showPane();
                     const change = await pressElement(
                         h,
                         `([...(${PANE}?.querySelectorAll("[data-brainstorm-approve-bar] button") ?? [])].find((b) => (b.textContent || "").trim() === "Change") ?? null)`
                     );
-                    const fromChange = change != null ? await until(async () => (await prefillOf())?.chunks != null && (await prefillOf()), 10000) : null;
+                    const fromChange = change != null ? await until(launcherChunks, 10000) : null;
                     await shot("A-approve-again-change");
                     await closeLauncher();
                     await leavePane();
@@ -1034,11 +1048,11 @@ export default function (kit) {
                             kept != null &&
                             back &&
                             approve != null &&
-                            JSON.stringify(fromApprove?.chunks) === JSON.stringify(want) &&
+                            JSON.stringify(fromApprove) === JSON.stringify(want) &&
                             line != null &&
                             change != null &&
-                            JSON.stringify(fromChange?.chunks) === JSON.stringify(want),
-                        { first, kept: kept && [kept.oid, kept.label], back, approve, fromApprove: fromApprove?.chunks, line: line?.data, change, fromChange: fromChange?.chunks, want }
+                            JSON.stringify(fromChange) === JSON.stringify(want),
+                        { first, kept: kept && [kept.oid, kept.label], back, approve, fromApprove: fromApprove ?? null, line: line?.data, change, fromChange: fromChange ?? null, want }
                     );
                 });
             } catch (e) {
@@ -1065,6 +1079,7 @@ export default function (kit) {
                     `const L = await mod("app/view/agents/launcherstore.ts");
                     L.closeLauncher(agentsModel());
                     globalStore.set(L.launcherPrefillAtom, null);
+                    globalStore.set(L.launcherChunksAtom, []);
                     const J = await mod("app/view/jarvis/jarvisstore.ts");
                     globalStore.set(J.briefSheetOpenAtom, false);
                     return true;`
