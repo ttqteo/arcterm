@@ -92,17 +92,42 @@ While the tab has the keyboard (its root is `data-owns-keys`):
 
 `docs/keyboard-shortcuts.md` lists the new keys.
 
+## Old bugs fixed in the same run
+
+Three chunks of the initiative "Brainstorm and canvases: bugs and polish" (`effort:ee34ea84`) touch the same tab, so this
+run fixes them too. Added by the person after the builder check.
+
+**The Decided list's padding (chunk 11).** `DecidedRail` keeps its 24px side padding inside the rail's tab, 8px right of
+the question's 16px sides. In the rail's Decided view the rows use 16px, so they line up with the switch and the
+question. The design view's column in the center keeps 24px.
+
+**Hovering an answer does not light its board (chunk 9).** With the pointer on answer B in the tab, board B in the
+center's column must be outlined and the row lit. Step 2l6 of `brainstorm-mode` fails on this: no tile and no row lights
+up. The other direction (2l7: a board lights its answer) passes, and both use the same atom (`optionHoverAtom`,
+`useOptionLink` in `brainstormui.tsx`), so find the cause first. It may be the app, or only where the step puts the
+pointer, since it widens the window past its real size. Fix whichever is wrong; do not loosen what 2l6 checks.
+
+**The gap after an answer (chunk 10).** Once the agent takes an answer, it can clear `question` before it writes
+`working` or the next question. In that gap `mainView` says "design", so `talkInRail` is false: the tab falls back to the
+timeline, and Chat draws the question it still holds (`holdCard`) as a full card. With the switch this would also take
+the switch away and bring it back. While the agent is at work, the design is not done and no check or run exists, the gap
+counts as the talk phase: the tab keeps the switch and the view the person is on, its Question view shows the writing
+note, and Chat keeps a line that points to the tab instead of the card. An idle agent with no question is not in the gap,
+so it reads as today. This was found by reading the code and never seen live: write the unit test that shows it first.
+
 ## Left to the builder
 
 - Keep `QuestionMain` mounted while another view shows, so a typed answer and ticked options survive.
 - Replace `railBrainstormFoldsAtom` with a per-agent view atom (Question, Decided or Boards); Question is the default.
-- Remove the `Fold` component and the sticky fold heads added on 2026-12-17 (uncommitted at the time of writing): the
+- Remove the `Fold` component and the sticky fold heads added on 2026-12-17 (`6c6985a9b`): the
   switch replaces them.
 - Update the `brainstorm-mode` CDP scenario steps that read the folds (`bsFolds`, steps 1b, 1c, 2b) and add steps that
   show the switch, a short row opened and closed, the Question dot, and the design column's short rows.
-- One `CHANGELOG.md` line under Changed.
+- Make step 2l6 pass, and add a scenario step or unit test for each of the other two old bugs.
+- One `CHANGELOG.md` line under Changed, and one under Fixed for each old bug a user would notice.
 
 ## Not in scope
 
-- Chat's brainstorm card.
+- Chat's brainstorm card, except that it gives way to the line in the gap after an answer.
+- Chunks 6, 7 and 8 of the same initiative (canvas marks and the canvas keys).
 - Tracking which decisions the person has seen (an earlier session's idea).
