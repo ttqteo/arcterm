@@ -25,6 +25,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
+  The guides' text describes the project list and the task card, but `docs/guide/images/agent-launcher.png`,
+  `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old
+  three-column dialog. Retake them on the dev app (New agent on Claude Code with a task; New run on Orchestrate, from a goal
+  and from a plan file), and reword the alt text of the last three, which still describes the old pictures.
 - [ ] (arcterm) **The Boards header stays in view under a long Decided list** (`railbrainstormpane.tsx` `Fold`; the
   `brainstorm-mode` scenario opens the folds but has no list long enough to scroll). In an agent's Brainstorm tab with three
   or more answered questions, open "Decided so far" and scroll it: its header holds the top of the list and "Boards" holds

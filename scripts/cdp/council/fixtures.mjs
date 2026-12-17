@@ -424,8 +424,8 @@ export async function openCouncilSetup(h, project, prefill) {
 
 /** Opens a project's council Setup the way a person does: New, the Council row, the project, Set up council. Returns
  *  what each part did, `ok` when Setup shows and the dialog has closed. The dialog is opened through its DEV seam
- *  (`__openLauncher`), which the app bar's New button calls the same way; fx.openLauncherStart (scenarios.mjs) focuses
- *  its Start column before the Council row is clicked. */
+ *  (`__openLauncher`), which the app bar's New button calls the same way; fx.openLauncherStart (scenarios.mjs) waits for
+ *  the dialog's Start rows (the agent chips and the routes under its card) before the Council route is clicked. */
 export async function openSetupFromNew(h, project, fx) {
     const until = (expr, ms = 5_000) => waitFor((e) => h.ev(e), expr, ms);
     const opened =

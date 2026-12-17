@@ -38,7 +38,8 @@ import {
     readyPaths,
 } from "./composerattachments";
 import { composeStartupCommand, runtimeStartupCommand } from "./launch";
-import { applyLaunchEffort, applyLaunchModel, type LaunchEffort, type LaunchModel } from "./launchermodel";
+import { launchCommand, type LaunchEffort, type LaunchModel } from "./launchermodel";
+import { claudeSettingsAtom } from "./launcherstore";
 import { naFlagsAtom } from "./naflagsstore";
 import { projectsAtom } from "./projectsstore";
 
@@ -252,8 +253,8 @@ export interface FirstMessage {
 }
 
 /** A board's draft sent (sendDraft): a Claude agent starts in the board's project with the flags New agent remembers, the
- *  message as its task and the draft's Model/Effort added to its command (launchermodel.ts, "keep": a flag the remembered
- *  ones set wins). The board is held in front for it at once (launchAgent has moved the focus to its tab), and the agent
+ *  message as its task and the draft's Model/Effort added to its command (launchermodel.ts launchCommand with what
+ *  settings.json says: a flag the remembered ones set wins, and the model or effort the file already gives adds none). The board is held in front for it at once (launchAgent has moved the focus to its tab), and the agent
  *  becomes the board's last bubble as soon as its tab is on the app's roster, booting. The board's reader move waits for
  *  its report in on its own (boardbubblesstore.ts syncBoardReaders: wavesrv refuses a reader that has not reported). The
  *  new tab's id, or null when nothing started: a toast says why (no folder for the project, or the launch failed) and the
@@ -281,7 +282,9 @@ export async function newBubbleAgent(
         );
         const id = await launchAgent(model, {
             runtime: "claude",
-            startupCommand: applyLaunchEffort(applyLaunchModel(command, first.model, "keep"), first.effort, "keep"),
+            startupCommand: launchCommand(command, first.model, first.effort, {
+                settings: globalStore.get(claudeSettingsAtom),
+            }),
             task: first.task,
             projectPath,
             projectName: board.project,

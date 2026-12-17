@@ -47,25 +47,25 @@ Nếu bạn đang chọn một project ở app bar mà agent đang xem thuộc p
 | `Ctrl+P` → **Start** → *New agent…* | Như `Ctrl+N` |
 | **Split ›** trong menu `⋯` của header (hoặc nút **Split**, nếu bạn bật nó ở Settings) → **New agent…** | Như `Ctrl+N` |
 
-Cùng một hộp thoại dùng cho agent, terminal, run và tool: cột **Start** bên trái chia ba nhóm, **Agent** (các harness, kèm **Terminal**), **Run** (**Quick run**, **Orchestrate**) và **Tool** (một hàng cuối, mở lazygit, yazi, btop… trong một project; xem [Tools](#tools)). Phần Run — mục tiêu, plan file, số worker, model — được mô tả ở [Orchestrator](orchestrator.md).
+Cùng một hộp thoại dùng cho agent, terminal, run và tool. Bên trái là danh sách **Project**, mỗi project một hàng (hàng **No folder** nằm riêng ở cuối); bên phải là một **thẻ** chứa ô việc cần làm (**Task**, hay **Goal** của một run), hàng nút của thẻ, và nút **Launch** nằm ngay trong thẻ, như ô chat. Dưới thẻ là các chip **Agent** (các harness, kèm **Terminal**) và, dưới nữa, **Resume…**, một đường kẻ rồi các cách khởi chạy khác: **Quick run**, **Orchestrate**, **Tool** (mở lazygit, yazi, btop… trong một project; xem [Tools](#tools)) và **Council**. Phần Run — mục tiêu, plan file, số worker, model — được mô tả ở [Orchestrator](orchestrator.md).
 
-![Hộp thoại New agent: cột Start (Claude Code, Codex, … Terminal / Quick run, Orchestrate), cột Project, ô Task, ô Command với nút Flag, công tắc Isolated git worktree, chân hộp thoại có Cancel và Launch agent](images/agent-launcher.png)
+![Hộp thoại New agent: danh sách Project ở bên trái; bên phải là thẻ Task với hàng nút Attach, Flag, Worktree, Command, nhãn model và effort (ví dụ Opus 5.5 High) và nút Launch agent; dưới thẻ là các chip agent (Claude Code, Codex, … Terminal) và hàng Resume…, Quick run, Orchestrate, Tool, Council](images/agent-launcher.png)
 
 ### Làm thế nào
 
-1. Nhấn `Ctrl+N`. Focus nằm sẵn ở cột **Start**.
-2. Chọn thứ cần mở: nhấn phím số `1`–`9` hoặc dùng `↑` / `↓`. Harness chưa cài CLI thì không có hàng; **Terminal** luôn có.
-3. `Tab` sang cột **Project**: gõ chữ để lọc theo tên, hoặc nhấn số `1`–`9` để chọn project. Project dùng gần nhất nằm đầu danh sách (*last used first*).
-4. `Tab` tiếp sang **Task** (không bắt buộc): nội dung này được gửi làm prompt đầu tiên. Để trống thì chỉ mở phiên.
-5. Nhấn `Ctrl+Enter` (hoặc `Enter` khi đang ở cột Start / Project / ô một dòng, hoặc bấm **Launch agent**).
+1. Nhấn `Ctrl+N`. Focus nằm sẵn trong ô **Task** của thẻ (Terminal, Tool và Council không có ô này: focus nằm ở danh sách **Project**).
+2. Gõ việc cần làm (không bắt buộc): nội dung này được gửi làm prompt đầu tiên. Để trống thì chỉ mở phiên.
+3. Chọn thứ cần mở: bấm một chip dưới thẻ, hoặc nhấn `Alt+1`–`Alt+9` ngay trong ô Task (phím của từng chip nằm trong tooltip). Harness chưa cài CLI thì không có chip; **Terminal** luôn có.
+4. Chọn project: `Tab` sang danh sách **Project** rồi `↑` / `↓`, nhấn số `1`–`9`, hoặc gõ `/` để tìm theo tên. Project dùng gần nhất nằm đầu danh sách (*last used first*); danh sách chỉ hiện tối đa chín project đang dùng (cộng project đang chọn), phần còn lại nằm sau hàng *N more*, bấm vào đó mở ô tìm.
+5. Nhấn `Enter` trong ô Task (`Shift+Enter` xuống dòng), `Ctrl+Enter` từ bất cứ đâu trong hộp thoại, hoặc bấm **Launch agent**.
 
 Agent mới xuất hiện trong sidebar. Có **Task** thì nó chạy nền: bạn ở lại agent đang xem, và một toast **Started “…”** có nút **Open** để mở nó (hoặc bấm hàng của nó). Để trống **Task** thì agent mới được chọn (arcterm chuyển sang surface Agent nếu bạn đang ở surface khác); con trỏ gõ phím nằm sẵn trong terminal của nó, gõ được ngay mà không cần bấm vào. Chưa có agent nào đang xem thì agent mới luôn được mở.
 
-Khi harness đã chọn có phiên gần đây trong project đó, danh sách **Resume** hiện cạnh ô **Task**: chọn một phiên rồi **Resume agent** (`Enter`) để chạy tiếp nó. Chỉ muốn đọc lại thì bấm **Transcript** trên hàng đó (hoặc `Shift+Enter`): hộp thoại đóng và transcript mở ở giữa surface Agent, không chạy lại agent nên không tốn token. Nút **Resume →** của transcript vẫn ở đó nếu bạn đổi ý.
+Khi harness đã chọn có phiên gần đây trong project đó, hàng dưới thẻ có **Resume…** (`Alt+R`; project chưa có phiên của agent này thì nút mờ, tooltip ghi *No session of this agent here yet*). Bấm vào thì danh sách phiên thay chỗ danh sách Project ở bên trái, **New session** đứng đầu, và với Claude Code, vài tin nhắn cuối của phiên đang chọn hiện phía trên thẻ như một đoạn chat (cuộn lên để đọc thêm). Thẻ lúc này hỏi *Write the next message, or leave it empty* và có nút **Back** cùng **Resume agent** (`Enter`) để chạy tiếp phiên; không có công tắc worktree, vì phiên cũ giữ thư mục của nó. Agent và project hiện ở hàng tiêu đề: bấm một trong hai, **Back**, `Alt+←`, hay `←` từ danh sách phiên để quay lại danh sách Project. Chỉ muốn đọc lại thì các tin nhắn cuối đã hiện sẵn phía trên thẻ, không chạy lại agent nên không tốn token.
 
-Chưa có project nào? Cột **Project** hiện *No projects yet* và nút **Register a project**; bạn cũng có thể dùng **New project** ở bộ chọn project (xem [Cockpit](cockpit.md#bộ-chọn-project)).
+Chưa có project nào? Danh sách **Project** hiện *No projects yet* và nút **Register a project**, thẻ ghi *Pick a project* và **Launch** mờ cho tới khi bạn chọn **No folder** hoặc đăng ký một project; bạn cũng có thể dùng **New project** ở bộ chọn project (xem [Cockpit](cockpit.md#bộ-chọn-project)).
 
-Muốn hỏi đáp mà không gắn với project nào? Hàng **No folder** ở cuối cột **Project** (chỉ có khi chọn **Claude Code**, **Terminal** hoặc một Tool) mở agent trong một thư mục trống riêng, `~/.arc/no-folder`, giống "No folder" của Claude Desktop. arcterm tạo thư mục này và đánh dấu trust sẵn trong `~/.claude.json`, nên Claude Code không hỏi trust mỗi lần như khi chạy ở thư mục home (Claude Code không bao giờ lưu trust cho home). Claude Code ở đây chạy như trong mọi project, dùng các cờ bạn chọn. Mọi phiên No folder dùng chung thư mục đó, nên cột **Session** liệt kê và resume được chúng. No folder không có worktree, không bao giờ là lựa chọn mặc định, và không chen vào danh sách *last used first*. Một phiên cũ chạy ở Home, khi resume, vẫn giữ ask-only.
+Muốn hỏi đáp mà không gắn với project nào? Hàng **No folder** ở cuối danh sách **Project**, dưới một đường kẻ mỏng (phím `0`; chỉ có khi chọn **Claude Code**, **Terminal** hoặc một Tool) mở agent trong một thư mục trống riêng, `~/.arc/no-folder`, giống "No folder" của Claude Desktop. arcterm tạo thư mục này và đánh dấu trust sẵn trong `~/.claude.json`, nên Claude Code không hỏi trust mỗi lần như khi chạy ở thư mục home (Claude Code không bao giờ lưu trust cho home). Claude Code ở đây chạy như trong mọi project, dùng các cờ bạn chọn. Mọi phiên No folder dùng chung thư mục đó, nên danh sách phiên liệt kê và resume được chúng. No folder không có worktree, không bao giờ là lựa chọn mặc định, và không chen vào danh sách *last used first*. Một phiên cũ chạy ở Home, khi resume, vẫn giữ ask-only.
 
 ### Chọn harness
 
@@ -82,25 +82,32 @@ Hàng nào có CLI chưa cài sẽ bị ẩn, và số phím tắt dồn theo c�
 
 ### Task, Command, Flag, worktree
 
-- **Task** — prompt đầu tiên (với Antigravity nó được gửi qua `-i`). Terminal không có task.
-- **Command** — lệnh khởi động, sửa tay được. Mỗi harness nhớ lệnh bạn đã sửa cho tới khi bạn khởi chạy.
-- **Flag** — bấm **+ Flag** chọn các cờ ở bảng trên; mỗi cờ đã bật hiện thành một chip có nút `×` ngay trong ô Command. Ô **Remember these flags for the next agent** giữ các cờ cho lần sau.
-- **Isolated git worktree** — bật thì agent chạy trong một git worktree riêng thay vì thư mục project, **on branch** `<tên>`. Dòng giải thích bên dưới nói rõ điều sẽ xảy ra: tạo nhánh mới `<nhánh>-agent` từ nhánh hiện tại, hay checkout nhánh có sẵn vào worktree, hay tạo nhánh mới từ HEAD. Có cho mọi harness trừ Terminal.
-- Nếu RAM trống không đủ chứa thêm một agent, hộp thoại cảnh báo (`X GB free of Y GB. Another agent (~Z GB) may make the machine lag.`) nhưng vẫn cho khởi chạy.
+- **Task** — ô ở đầu thẻ (*What should the agent do?*): prompt đầu tiên (với Antigravity nó được gửi qua `-i`). Rê chuột vào ô để đọc gợi ý đầy đủ: `Shift+Enter` xuống dòng, dán hoặc thả file vào, `@` nhắc tên file, `/` gọi lệnh (Claude Code). Terminal không có task: thẻ chỉ nói nó mở một shell trơn.
+- **Command** — nút **Command** ở hàng nút của thẻ mở một dải lệnh khởi động ngay dưới ô Task, sửa tay được (Terminal luôn hiện sẵn dải này). Mỗi harness nhớ lệnh bạn đã sửa cho tới khi bạn khởi chạy.
+- **Flag** — nút **Flag** mở một danh sách ngay dưới nút: bấm các cờ ở bảng trên để bật (bấm không đóng danh sách); mỗi cờ đã bật hiện thành một chip có nút `×` trong thẻ. Ô **Remember these flags for the next agent** giữ các cờ cho lần sau.
+- **Model và effort** (Claude Code) — nhãn cạnh nút **Launch agent**, ví dụ `Opus 5.5 High` (model màu đậm, effort màu mờ). Bấm để mở menu: các model (`1`–`4`, rồi **More models**), effort (Low, Med, High, Extra, Max) và **Account** khi có nhiều hơn một tài khoản Claude. Chưa chọn gì thì nhãn ghi đúng điều lần khởi chạy sẽ dùng: model mà `~/.claude/settings.json` ghi, với effort đã lưu cho model đó (khi resume thì là model mà phiên đã chạy); không có model nào trong file thì ghi *Claude Code decides*. Chọn trong menu không đóng menu, chỉ áp dụng cho lần này, và chỉ thêm `--model` / `--effort` khi khác điều trên. `Alt+M` đổi model mà không cần mở menu.
+- **Isolated git worktree** — nút **Worktree** bật thì hàng **Branch** hiện trong thẻ và agent chạy trong một git worktree riêng thay vì thư mục project. Ô nhánh gõ được, mũi tên ở cuối ô mở danh sách nhánh; dòng bên cạnh nói rõ điều sẽ xảy ra: tạo nhánh mới `<nhánh>-agent` từ nhánh hiện tại, hay checkout nhánh có sẵn vào worktree, hay tạo nhánh mới từ HEAD. Có cho mọi harness trừ Terminal, và không có khi resume.
+- Nếu RAM trống không đủ chứa thêm một agent, thẻ cảnh báo trên một dòng riêng phía trên hàng nút (`X GB free of Y GB. Another agent (~Z GB) may make the machine lag.`) nhưng vẫn cho khởi chạy. Khi máy đang bận (bộ nhớ căng hoặc CPU cao), dòng đó ghi `RAM high · will be held` và **Launch agent** giữ agent lại thay vì chạy ngay.
 
-Chân hộp thoại có một dòng cho biết điều sẽ xảy ra (`Starts in <thư mục> · on <nhánh>`) hoặc điều còn thiếu (`Pick a project`).
+Cạnh nút **Launch** có một dòng mờ nói điều còn thiếu (`Pick a project`; một run thì `Write the goal`). Một lỗi khi khởi chạy hiện ở dòng riêng phía trên hàng nút và giữ nguyên nội dung bạn đã gõ.
 
 ### Phím trong hộp thoại
 
 | Phím | Tác dụng |
 |---|---|
-| `1`–`9` | Chọn hàng thứ n của cột đang focus (Start hoặc Project) |
-| `↑` / `↓` | Di chuyển trong cột |
-| Gõ chữ | Ở cột Project: lọc theo tên (`Backspace` rút ngắn) |
-| `Tab` / `Shift+Tab` | Start → Project → từng ô → Cancel → nút chính, rồi quay vòng |
-| `Enter` | Khởi chạy, từ một cột hoặc ô một dòng (trong ô Task thì xuống dòng) |
+| `1`–`9` | Chọn hàng thứ n của danh sách đang focus (Project hay phiên). Khi menu model đang mở, `1`–`4` chọn model và menu vẫn mở |
+| `Alt+1`–`Alt+9` | Từ các danh sách và ô Task (hoặc Goal): chọn chip agent, rồi Quick run, Orchestrate, Tool, Council. Không dùng được trong ô một dòng (lệnh, nhánh, ô tìm, đường dẫn plan), nơi `Option`+số gõ ra một ký tự trên Mac; `Alt+R` và `Alt+M` bên dưới cũng vậy |
+| `0` | Trong danh sách Project: No folder |
+| `↑` / `↓` | Đi lên / xuống trong danh sách đang focus |
+| `→` / `←` | Có Tool đang chọn: `→` từ danh sách Project sang danh sách tool, `←` quay lại. Ở danh sách phiên, `←` về danh sách Project |
+| Gõ chữ | Ở danh sách Project hay phiên: chữ đầu tiên chuyển focus sang ô Task (hoặc Goal) kèm chữ đó; chọn thứ không có ô nhập (Terminal, Tool, Council) thì lọc Project theo tên (`Backspace` rút ngắn) |
+| `/` | Mở ô tìm của danh sách Project (hoặc danh sách phiên của Claude Code, Pi) |
+| `Tab` / `Shift+Tab` | Đi qua các điểm dừng theo thứ tự hộp thoại vẽ, rồi quay vòng: danh sách bên trái (Project, hoặc các phiên ở bước Resume), các ô của thẻ từ trên xuống (ô Task hoặc Goal, ô nhánh khi bật Worktree, ô lệnh khi mở Command), rồi các hàng dưới thẻ của một run (chọn model, Approvals, Workers at once, When và danh sách After). Nên với agent mới, `Tab` từ ô Task chỉ sang danh sách Project khi ô nhánh và ô lệnh đều đang đóng. Terminal có danh sách Project và ô lệnh; Tool có danh sách Project, danh sách tool và **All tools in Setup**; ô tìm đang mở nằm trước danh sách của nó. Nút trong thẻ, nhãn model, chip agent và hàng route dành cho chuột (chip agent có `Alt+số`) |
+| `Alt+R` / `Alt+←` | Mở bước Resume trên phiên mới nhất / quay lại từ bước Resume |
+| `Alt+M` | Đổi model của Claude Code lần lượt theo các hàng của menu |
+| `Enter` | Khởi chạy, từ ô Task, một danh sách hay ô một dòng (`Shift+Enter` xuống dòng trong ô Task) |
 | `Ctrl+Enter` | Khởi chạy từ bất cứ đâu trong hộp thoại |
-| `Esc` | Đóng menu / danh sách nhánh / bộ lọc đang mở trước, rồi mới đóng hộp thoại |
+| `Esc` | Đóng danh sách cờ / nhánh, menu model, ô tìm hoặc bộ lọc đang mở trước, rồi mới đóng hộp thoại |
 
 Đóng hộp thoại (kể cả bấm ra ngoài) **giữ lại** những gì bạn đã gõ; lần mở sau hiện `· draft restored` kèm nút **Clear**. Nội dung chỉ giữ trong bộ nhớ, mất khi tắt app.
 
@@ -306,11 +313,11 @@ Tool chưa cài, đang cài hay lỗi trả lời bằng một dòng ngay trong 
 
 ### Hàng Tool trong hộp thoại New
 
-Khi không có agent nào đang focus (Open a tool luôn đi theo agent đang focus), hộp thoại `Ctrl+N` cũng mở được tool trong một project. Cột **Start** có thêm một hàng **Tool** cuối cùng, dưới nhãn **Tool** sau nhóm Run, nên các hàng khác giữ nguyên phím số của chúng.
+Khi không có agent nào đang focus (Open a tool luôn đi theo agent đang focus), hộp thoại `Ctrl+N` cũng mở được tool trong một project. Hàng dưới thẻ có thêm tuyến **Tool** (sau **Quick run** và **Orchestrate**, trước **Council**), nên các chip agent giữ nguyên phím `Alt+số` của chúng.
 
-- Chọn **Tool** thì phần dưới (nơi agent có Resume và Task) là danh sách **Tool**, điểm dừng thứ ba của `Tab` sau Start và Project. Các chữ `a`–`z` chọn trong đó (gợi ý ở đầu hộp thoại ghi `a–z tool`): tool đã cài trước (ghim lên đầu), rồi tool của bạn, rồi một hai tool chưa cài, và **All tools in Setup**. Bên cạnh là phần About: tool làm gì và nó chạy ở gốc project (worktree của một agent thì dùng **Open a tool…** trong menu `…` của agent đó).
-- Ô **Command** hiện lệnh của tool; không có Task, Flag hay công tắc worktree. **Project** và **Home** dùng như với Terminal.
-- Tiêu đề hộp thoại đổi theo hàng đã chọn (**Open a tool**) và nút chính ghi tên tool (**Open lazygit**); tool chưa có trên `PATH` thì nút chính mờ và chân hộp thoại nói lý do.
+- Chọn **Tool** thì thẻ chứa danh sách **Tool** ở bên trái: các chữ `a`–`z` chọn trong đó, `→` từ danh sách Project (hoặc `Tab`) sang đó và `←` quay lại. Tool đã cài trước (ghim lên đầu), rồi tool của bạn, rồi một hai tool chưa cài, và **All tools in Setup** ở cuối. Bên phải là tên tool, nó làm gì, nó chạy ở đâu (gốc project; worktree của một agent thì dùng **Open a tool…** trong menu `…` của agent đó) và lệnh nó gõ. Danh sách đang đọc hay đọc lỗi thì chính danh sách ghi *Reading the tool list…* hay lỗi, và nút chính mờ.
+- Thẻ không có Task, Flag hay công tắc worktree. Một tool chạy trong thư mục riêng của nó (một app đã ghim) làm mờ danh sách **Project** với dòng *Not used: <tool> runs in its own folder.* **Project** và **No folder** dùng như với Terminal.
+- Tiêu đề hộp thoại đổi theo tuyến đã chọn (**Open a tool**) và nút chính ghi tên tool (**Open lazygit**); tool chưa có trên `PATH` thì nút chính mờ và dòng mờ cạnh nút nói lý do.
 - Tool mở ra chiếm trung tâm và nằm trong thư mục của project ở cây, như khi mở từ chỗ khác. Nút **+ New** ở app bar giữ nguyên; tooltip của nó là *New agent, terminal, run or tool*.
 
 ## Overview của project

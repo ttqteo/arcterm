@@ -133,6 +133,33 @@ describe("newBubbleAgent", () => {
         expect(c.globalStore.get(c.N.naFlagsAtom)).toEqual({ claude: { "skip-permissions": true } });
     });
 
+    it("adds no flag for a pick of the model settings.json names, or the effort that model already has", async () => {
+        const c = await fresh();
+        const L = await import("./launcherstore");
+        c.globalStore.set(L.claudeSettingsAtom, {
+            model: "claude-opus-5-5",
+            effortLevel: "",
+            modelEfforts: { "claude-opus-5-5": "high" },
+        });
+        const m = modelOf(c, [tab("new1")], []);
+        await c.S.newBubbleAgent(m as never, B1, { task: "go", model: "claude-opus-5-5", effort: "high" });
+        const base = c.Launch.runtimeStartupCommand("claude");
+        expect(launchAgent.mock.calls[0][1].startupCommand).toBe(
+            c.Launch.composeStartupCommand(base, "claude", {}).trim()
+        );
+        expect(launchAgent.mock.calls[0][1].startupCommand).not.toContain("--model");
+        expect(launchAgent.mock.calls[0][1].startupCommand).not.toContain("--effort");
+        // another model is a flag, and so is a level the model does not already have
+        launchAgent.mockClear();
+        await c.S.newBubbleAgent(m as never, B1, { task: "go", model: "claude-sonnet-5-5", effort: "default" });
+        expect(launchAgent.mock.calls[0][1].startupCommand).toContain("--model claude-sonnet-5-5");
+        expect(launchAgent.mock.calls[0][1].startupCommand).not.toContain("--effort");
+        launchAgent.mockClear();
+        await c.S.newBubbleAgent(m as never, B1, { task: "go", model: "default", effort: "low" });
+        expect(launchAgent.mock.calls[0][1].startupCommand).not.toContain("--model");
+        expect(launchAgent.mock.calls[0][1].startupCommand).toContain("--effort low");
+    });
+
     it("holds the board in front for the new tab and attaches it at once, while it still boots", async () => {
         const c = await fresh();
         // the pending row is on the app's roster; the reporter has not registered it yet
