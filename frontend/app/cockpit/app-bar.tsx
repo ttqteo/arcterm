@@ -239,11 +239,11 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 className="relative flex h-full shrink-0 items-center gap-2.5"
             >
                 <VersionMismatchPill />
-                {/* wide: nothing of the status at rest; the footer draws the free RAM, the CPU, every plan meter and the
-                    Jobs chip (footerstatus.tsx). Narrow: each provider's 5h quota, the one thing the bar keeps in sight
-                    at rest, and one chip for everything else, only while it needs the person: low RAM, remote down, the
+                {/* the quota, beside New at every width: each provider's 5h and weekly windows on a wide window, whose
+                    footer draws the rest of the status (the free RAM, the CPU and the Jobs chip, footerstatus.tsx);
+                    the 5h one alone on a narrow window, and there one chip for everything else, only while it needs the person: low RAM, remote down, the
                     job queue, a weekly window, Arc busy, servers with no owner (compactalert.ts) */}
-                {wide ? null : <HeaderUsage model={model} />}
+                <HeaderUsage model={model} wide={wide} />
                 {wide ? null : <CompactAlertChip model={model} />}
                 {/* one button, one dialog: it opens on whatever the last open left picked, and the digits switch
                     between an agent and a run. Cmd+N and Cmd+Shift+R open it on an agent or a run row. The title names
@@ -294,7 +294,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
 }
 
 /** What a panel opened from the palette hangs from: its own chip while that is on screen (the usage button, a warning
- * chip, the footer's Servers chip), else the footer's figures (a wide window: Jobs and the usage button are the footer's,
+ * chip, the footer's Servers chip), else the footer's figures (a wide window: the Jobs chip and the RAM are the footer's,
  * and the panel opens upward from them), else the bar's right end, where the narrow window's chips sit. Null without an app bar
  * (Float): the panel then opens at Float's corner, as one opened from code does (panelPlacement). */
 export function appBarOpener(chip: string): Element | null {

@@ -28,6 +28,16 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 - [ ] (arcterm) **The background tasks count has a pulse icon** (`agentrailpanel.tsx` `STAT_ICON`, `railicons.tsx`). With
   an agent that has a background task, look at the counts after the details panel's tabs: the task count shows a pulse, not
   the terminal icon of the Terminal button above it. A click on it opens Background tasks on Overview.
+- [ ] (arcterm) **The light bulb, the changed files and the paperclip show once** (`switchListsBrainstorm`, `planRailStats`,
+  `agentrailpanel.tsx`; scenarios `brainstorm-mode`, `brainstorm-rail-chat`, `rail-brainstorm-tab`, `rail-tabs-split`,
+  `agent-rail-sections` and `agent-uploads` were updated and not run). With an agent whose brainstorm is done, in Chat: the
+  header's switch has Chat and Terminal only, the bulb with its dot is in the panel's tabs, Changes carries its number, and
+  there is no paperclip. Review the design opens it in the middle and the bulb joins the switch, pressed; Chat leads back
+  and it goes. In fullscreen (`f`) with Chat up the bulb is in the switch. On Terminal the paperclip is back.
+- [ ] (arcterm) **The quota is beside New on a wide window** (`usagemeters.tsx` `PlanUsage`; `app-bar-narrow` was updated and
+  not run). From 1536 CSS px: each provider's logo with `5h n% · <time left>` and `wk n%` in a box before New, a click opens
+  Consumers by tokens under it, and the footer has the free RAM and CPU alone. With two providers and the sidebar open the
+  agent's header still fits.
 - [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
   The guides' text describes the project list and the task card, but `docs/guide/images/agent-launcher.png`,
   `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old

@@ -37,6 +37,12 @@ and a picture given to a line that is not big.
 
 - The count of background tasks beside an agent's tabs has an icon of its own, a pulse, instead of the same terminal icon
   as the Terminal button above it.
+- Your plan quota is beside New again on a wide window, with the 5-hour and the weekly figure of each provider. The footer
+  keeps the free RAM and the CPU.
+- An agent's brainstorm is named once: the light bulb is in the details panel's tabs, and the header shows it only while
+  the brainstorm is open in the middle, or in fullscreen. `b` opens it as before.
+- The number of changed files is on the Changes tab itself, in place of a second count with the same icon, and the
+  paperclip leaves the panel's tabs while you are in Chat, whose box has + for files.
 
 ## 1.19.8 — 2026-12-17
 

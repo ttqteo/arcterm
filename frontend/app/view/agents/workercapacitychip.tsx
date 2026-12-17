@@ -13,7 +13,7 @@ import {
     type WorkerCapacity,
 } from "./workercapacity";
 
-// The RAM half of the usage button, in a wide window's footer (usagemeters.tsx FooterUsage) and on Float's ledge
+// The free RAM, in a wide window's footer (usagemeters.tsx FooterCapacity) and as the RAM half of Float's usage button
 // (FloatUsage): a narrow app bar draws no RAM at rest and raises its warning chip when it runs low (compactalert.ts). The free RAM and the machine's CPU, with how many
 // more workers that holds in the tooltip, and where the Resource Manager runs (Windows), what Arc and its agents use. A
 // click on it opens the Consumers panel sorted by RAM. When the free RAM is low (lowRam) or the Resource Manager reads

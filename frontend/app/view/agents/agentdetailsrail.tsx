@@ -112,7 +112,7 @@ import { waitsOnUser } from "./brainstormmodel";
 import { brainstormAtom, brainstormBandAtom, shownBrainstormFile } from "./brainstormstore";
 import { agentCacheStatusAtom, formatCacheCountdown, loadCacheStatusForAgent } from "./cachestatusstore";
 import { canvasStateAtom, selectCanvasTab } from "./canvasstore";
-import { useChatMode } from "./chatmodestore";
+import { useChatMode, useChatShown } from "./chatmodestore";
 import { ASK_OWNER_USER } from "./childaskmodel";
 import { RailTree } from "./christmasrailtreeview";
 import { CommentSendBar } from "./commentsendbar";
@@ -1001,6 +1001,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     // agent has none: its conversation already shows in the terminal's place (chatpane.tsx for a Claude agent,
     // sleepingtranscript.tsx for another harness), and the tab comes back on wake. Nor does an agent showing Chat: the conversation is the cell's, and the tab comes back with Terminal
     const chatShown = useChatMode(agent) === "chat";
+    // asleep too: the cell shows Chat then, and its box takes files
+    const chatBox = useChatShown(agent);
     const hasTranscript = !!agent.transcriptPath && !agent.sleeping && !chatShown;
     // the council this agent started, whose chat the Council tab shows; a subagent's interior shows its parent's
     const council = useAgentCouncil(agent);
@@ -1441,6 +1443,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         filesSwitchable: !ended && railState?.branchDiff != null,
         artifacts: artifacts.rows.length,
         uploads: uploads.length,
+        chatShown: chatBox,
         servers: servers.length,
         bgTasks: bgTasks.length,
         hasRun: role != null && roleRun != null,
@@ -2107,6 +2110,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         owner={agent.id}
                         panel={panel}
                         has={has}
+                        changes={fileCount}
                         council={council}
                         askDot={askDotClass}
                         brainstormDot={brainstormDotClass}
