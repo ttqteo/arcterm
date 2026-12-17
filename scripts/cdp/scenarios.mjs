@@ -44938,6 +44938,43 @@ const agentRailChangesCommits = {
                 { backTab, skeleton, failed, failure, changesBar, retried, recovered }
             );
 
+            // --- 6b. Branch lists its files while their lines are counted ---------------------------------------------------
+            const counts6 = () => h.ev(`(() => {
+                const aside = ${RWF_ASIDE};
+                return {
+                    line: aside?.querySelector("[data-rail-changes-line]")?.textContent ?? null,
+                    files: aside?.querySelectorAll("[data-changes-file]").length ?? 0,
+                    rowCounts: [...(aside?.querySelectorAll("[data-changes-toggle]") ?? [])].filter((b) => /\\+\\d/.test(b.textContent)).length,
+                    ticks: aside?.querySelectorAll("[data-rail-review-tick]").length ?? 0,
+                };
+            })()`);
+            // another branch's counts in between, so W's are not the ones already on screen
+            const otherBranch = async () => (await rwfShow(h, RCC_AGENT_M)) && (await rccOpenChanges(h, "[data-changes-file]"));
+            const away6 = await otherBranch();
+            await polishWaitFor(h, `!${rccSel("[data-rail-changes-counting]")}`, 8000);
+            await h.ev(`window.__branchCountsFault = "hang"`);
+            await rwfShow(h, RCC_AGENT_W);
+            const counting6 = await polishWaitFor(h, `!!${rccSel("[data-rail-changes-counting]")} && ${rccCount("[data-changes-file]")} === 2`, 15000);
+            const during6 = await counts6();
+            await shot("6b-branch-counting");
+            await h.ev(`window.__branchCountsFault = undefined`);
+            await otherBranch();
+            await polishWaitFor(h, `!${rccSel("[data-rail-changes-counting]")}`, 8000);
+            await h.ev(`window.__branchCountsFault = "error"`);
+            await rwfShow(h, RCC_AGENT_W);
+            const failed6 = await polishWaitFor(h, `!!${rccSel("[data-rail-changes-count-failed]")} && ${rccCount("[data-changes-file]")} === 2`, 15000);
+            await shot("6b-branch-count-failed");
+            await h.ev(`window.__branchCountsFault = undefined`);
+            await rccClick(h, "[data-rail-changes-count-retry]");
+            const counted6 = await polishWaitFor(h, `!${rccSel("[data-rail-changes-count-failed]")} && !${rccSel("[data-rail-changes-counting]")}`, 8000);
+            const after6 = await counts6();
+            rec(
+                "6b. Branch lists its files with no +N −N while their lines are counted; a failed count says so, and Retry brings the counts",
+                away6 && counting6 && during6.files === 2 && during6.rowCounts === 0 && during6.ticks === 0 &&
+                    failed6 && counted6 && /\+3\s*−0/.test(after6.line ?? "") && after6.rowCounts === 2 && after6.ticks === 2,
+                { away6, counting6, during6, failed6, counted6, after6 }
+            );
+
             // --- 7. a click on a commit row selects it: the tab shows that commit alone ----------------------------------
             // Branch's rows, newest first, are the merge, f2 and f1. The merge's first parent is f2, so what the merge
             // changed is m1.txt (what main brought in); the Branch list itself is f1.txt and f2.txt.
@@ -45078,7 +45115,7 @@ const agentRailChangesCommits = {
         } catch (e) {
             rec("a call threw before the scenario finished", false, String(e?.message ?? e));
         } finally {
-            await h.ev("window.__commitChangesFault = undefined").catch(() => {});
+            await h.ev("window.__commitChangesFault = undefined; window.__branchCountsFault = undefined").catch(() => {});
         }
         return steps;
     },

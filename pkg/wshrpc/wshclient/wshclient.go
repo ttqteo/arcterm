@@ -1484,6 +1484,12 @@ func GitBlameCommand(w *wshutil.WshRpc, data wshrpc.CommandGitBlameData, opts *w
 	return resp, err
 }
 
+// command "gitbranchcounts", wshserver.GitBranchCountsCommand
+func GitBranchCountsCommand(w *wshutil.WshRpc, data wshrpc.CommandGitBranchCountsData, opts *wshrpc.RpcOpts) (*wshrpc.CommandGitBranchCountsRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGitBranchCountsRtnData](w, "gitbranchcounts", data, opts)
+	return resp, err
+}
+
 // command "gitchanges", wshserver.GitChangesCommand
 func GitChangesCommand(w *wshutil.WshRpc, data wshrpc.CommandGitChangesData, opts *wshrpc.RpcOpts) (*wshrpc.CommandGitChangesRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGitChangesRtnData](w, "gitchanges", data, opts)

@@ -2571,6 +2571,17 @@ declare global {
         untracked?: boolean;
     };
 
+    // wshrpc.CommandGitBranchCountsData
+    type CommandGitBranchCountsData = {
+        cwd: string;
+        ref: string;
+    };
+
+    // wshrpc.CommandGitBranchCountsRtnData
+    type CommandGitBranchCountsRtnData = {
+        numstat: string;
+    };
+
     // wshrpc.CommandGitChangesData
     type CommandGitChangesData = {
         cwd: string;
@@ -2578,6 +2589,7 @@ declare global {
         sessionstartts?: number;
         branchbase?: boolean;
         baseonly?: boolean;
+        listonly?: boolean;
         end?: string;
         countsonly?: boolean;
     };

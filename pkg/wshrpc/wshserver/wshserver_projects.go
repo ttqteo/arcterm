@@ -198,6 +198,9 @@ func (ws *WshServer) GitChangesCommand(ctx context.Context, data wshrpc.CommandG
 		ref, _ = gitinfo.CommitBefore(ctx, data.Cwd, "HEAD", data.SessionStartTs)
 	}
 	changes := gitinfo.GetChanges
+	if data.BranchBase && data.ListOnly {
+		changes = gitinfo.GetChangesList
+	}
 	if data.End != "" && ref != "" && data.CountsOnly {
 		end := data.End
 		changes = func(ctx context.Context, cwd, ref string) (*gitinfo.Changes, error) {

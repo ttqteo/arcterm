@@ -133,8 +133,12 @@ export function fileTotals(files: { adds: number; dels: number }[]): { count: st
     };
 }
 
-export function filesSummary(files: { adds: number; dels: number }[]): string {
+// counted false: the line counts are not read (yet), where +0 −0 would claim an empty change
+export function filesSummary(files: { adds: number; dels: number }[], counted = true): string {
     const { count, adds, dels } = fileTotals(files);
+    if (!counted) {
+        return count;
+    }
     return `${count} · +${adds} −${dels}`;
 }
 
