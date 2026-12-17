@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.3 — 2026-12-17
+
 ### Fixed
 
 - Pausing, archiving, unarchiving, pinning or unpinning an initiative changes its row at the press. It used to wait a second or more for the whole Brief to load again.
