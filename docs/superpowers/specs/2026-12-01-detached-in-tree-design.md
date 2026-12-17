@@ -45,8 +45,8 @@ It shows no log line and no activity dot.
 ### When it ends
 
 When the process exits, the row stays and reads "stopped" ("đã dừng"), with the time arcterm noticed it stop and the
-last lines of its log. It stays until the person dismisses it, and a dismissed row does not come back. The agent is
-sent nothing.
+last lines of its log. It goes by itself 5 minutes after arcterm noticed the stop (the person's call, 2026-12-17; it
+stayed until dismissed before), or when the person dismisses it, and it does not come back. The agent is sent nothing.
 
 wavesrv is not the parent of a detached process, so it cannot read an exit code. "Stopped" means the pid is absent from
 the process list, or it is present with a creation time that was read and lies outside the 5 s slack (another process

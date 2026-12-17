@@ -9,6 +9,8 @@
 // ``` fence, an unclosed tag, a tag that does not start a line and a close of another name stay text. <task-notification>
 // is never split: the projection turns it into a marker before it reaches a bubble. Pure.
 
+import { pasteBlock } from "./chatpastes";
+
 export type TextPart = { kind: "text"; text: string };
 export type TagPart = {
     kind: "tag";
@@ -139,6 +141,21 @@ export function splitTagged(text: string): TaggedPart[] {
     }
     flush();
     return parts;
+}
+
+/** Pure: the paste a message is when it is one paste and nothing else, else null. */
+export function lonePaste(text: string): string | null {
+    const parts = splitTagged(text.trim());
+    const only = parts.length === 1 ? parts[0] : null;
+    return only?.kind === "tag" && only.tag === "pasted_content" && only.body.trim() !== "" ? only.body : null;
+}
+
+/** Pure: what your bubble draws of a message. A message that is only a paste is the message, so it reads as its text
+ *  (fenced when it is code or a log), which the bubble clamps with Show more as it does a long typed one; a paste beside
+ *  words you typed stays a card, so the words stay in view. */
+export function bubbleParts(text: string): TaggedPart[] {
+    const paste = lonePaste(text);
+    return foldCommandParts(splitTagged(paste != null ? pasteBlock(paste) : text));
 }
 
 const LABELS: Record<string, string> = {
