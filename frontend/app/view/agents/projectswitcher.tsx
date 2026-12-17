@@ -250,8 +250,11 @@ export function ProjectSwitcher({
             </div>
         );
     };
+    // min-w-0 down the chain (this box, the button, its label): in the app bar's left part, which is the sidebar's width
+    // while the sidebar shows, a long project name ends in an ellipsis and the buttons after it stay whole. Only the label
+    // clips; the list below hangs from this box and is never inside an overflow
     return (
-        <div className="relative">
+        <div className="relative min-w-0">
             <button
                 type="button"
                 data-project-switcher={variant}
@@ -260,7 +263,7 @@ export function ProjectSwitcher({
                 aria-label={`${copy.title}: ${projectLabel}`}
                 onClick={() => setOpen((v) => !v)}
                 className={cn(
-                    "flex cursor-pointer items-center gap-1.5",
+                    "flex min-w-0 max-w-full cursor-pointer items-center gap-1.5",
                     variant === "bar"
                         ? joined
                             ? "h-[26px] rounded-l-sm rounded-r-none border border-r-0 border-edge-mid bg-surface-raised px-[7px] text-[13px] font-medium text-secondary hover:bg-surface-hover hover:text-primary"
@@ -268,8 +271,8 @@ export function ProjectSwitcher({
                         : "rounded border border-edge-mid bg-surface-raised px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground hover:border-edge-strong"
                 )}
             >
-                {copy.label}
-                <ChevronDown size={12} aria-hidden className="text-muted" />
+                <span className="min-w-0 truncate">{copy.label}</span>
+                <ChevronDown size={12} aria-hidden className="shrink-0 text-muted" />
             </button>
             {open ? <div className="fixed inset-0 z-50" onClick={close} /> : null}
             <PopoverReveal
