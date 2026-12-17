@@ -27,6 +27,7 @@ import type { AgentVM } from "./agentsviewmodel";
 import { selectAgentRow } from "./agenttree";
 import { projectGridsAtom } from "./gridstore";
 import { collapsedBlocksAtom, collapsedProjectsAtom, toggleFold } from "./projectfoldstore";
+import { projectLabelsAtom } from "./projectsstore";
 import { toolTerminalName } from "./toolsmodel";
 import { toolsStatusAtom } from "./toolsstore";
 import {
@@ -82,12 +83,14 @@ function usePeekGroups(model: AgentsViewModel): PeekGroup[] {
     useBoardList("");
     const tools = useAtomValue(toolsStatusAtom) ?? [];
     const unread = useAtomValue(unreadAgentsAtom);
+    const labels = useAtomValue(projectLabelsAtom);
     const byId = new Map<string, AgentVM>([...agents, ...terminals].map((v) => [v.id, v]));
     return peekGroups(
         activeNavRows(model),
         byId,
         (v) => (v.kind === "terminal" ? toolTerminalName(v, tools) : v.name),
-        unread
+        unread,
+        labels
     );
 }
 

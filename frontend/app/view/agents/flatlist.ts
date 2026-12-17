@@ -54,6 +54,8 @@ export interface FlatView {
     pinnedAgents: ReadonlySet<string>;
     filtered: boolean;
     blocks?: BlocksView;
+    // project name -> display name (projectsstore projectLabelMap): what a row names its project by
+    labels?: ReadonlyMap<string, string>;
 }
 
 function isPinnedAgentItem(item: Item, pinnedAgents: ReadonlySet<string>): boolean {
@@ -143,16 +145,17 @@ function cutItems(rows: readonly ProjectTreeRow[]): Item[] {
 // the head row of an item with `where` set: where it lives, and the board it is a bubble of (markBubbles). With a
 // project filter the project is left out ("" stays: the folder is the filter), and the row has no
 // `where` at all unless it names a board.
-function withWhere(row: ProjectTreeRow, filtered: boolean): ProjectTreeRow {
+function withWhere(row: ProjectTreeRow, view: FlatView): ProjectTreeRow {
     if (row.kind !== "parent" && row.kind !== "lead") {
         return row;
     }
+    const { filtered } = view;
     const board = row.kind === "parent" ? row.bubbleOf : undefined;
     if (filtered && board == null) {
         return row;
     }
     const where: RowWhere = {
-        project: filtered ? "" : rowProjectLabel(row.project),
+        project: filtered ? "" : rowProjectLabel(row.project, view.labels),
         ...(!filtered && row.project === HOME_PROJECT ? { home: true as const } : {}),
         ...(board != null ? { board } : {}),
     };
@@ -160,8 +163,8 @@ function withWhere(row: ProjectTreeRow, filtered: boolean): ProjectTreeRow {
 }
 
 // an item's rows, its head carrying `where`
-function itemRows(item: Item, filtered: boolean): ProjectTreeRow[] {
-    return [withWhere(item.rows[0], filtered), ...item.rows.slice(1)];
+function itemRows(item: Item, view: FlatView): ProjectTreeRow[] {
+    return [withWhere(item.rows[0], view), ...item.rows.slice(1)];
 }
 
 // The By work items as rows. Membership is read over every item, the pinned ones too, before they are lifted, so a pin
@@ -172,7 +175,7 @@ function itemRows(item: Item, filtered: boolean): ProjectTreeRow[] {
 // divider, then its child blocks (each whole), then its own items; the rows of a block at depth 1 or more carry
 // `blockDepth`, the divider's too, and a top-level row carries none.
 function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): ProjectTreeRow[] {
-    const { pinnedAgents, filtered } = view;
+    const { pinnedAgents } = view;
     const out: ProjectTreeRow[] = [];
     const candidates: BlockItem[] = [];
     const itemOf = new Map<BlockItem, Item>();
@@ -191,12 +194,12 @@ function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): 
         }
     }
     for (const item of all.filter((i) => isPinnedAgentItem(i, pinnedAgents))) {
-        out.push(...itemRows(item, filtered));
+        out.push(...itemRows(item, view));
     }
     // a council, a queued plan, a starting run, a parked launch, a split: each a row of its own, in the order it has,
     // above the blocks and under no divider
     for (const item of loose) {
-        out.push(...itemRows(item, filtered));
+        out.push(...itemRows(item, view));
     }
     const drawBlock = ({ key, label, count, source, depth, children, items: drawn }: AgentBlock): void => {
         out.push({
@@ -209,7 +212,7 @@ function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): 
             drawBlock(child);
         }
         for (const blockItem of drawn) {
-            for (const row of itemRows(itemOf.get(blockItem) as Item, filtered)) {
+            for (const row of itemRows(itemOf.get(blockItem) as Item, view)) {
                 out.push(depth > 0 ? { ...row, blockDepth: depth } : row);
             }
         }
@@ -244,7 +247,9 @@ export function flatTree(rows: ProjectTreeRow[], view: FlatView): ProjectTreeRow
                 trail.push(r);
                 break;
             case "terminal": {
-                const place = filtered ? r.place : [rowProjectLabel(r.project), r.place].filter(Boolean).join(" › ");
+                const place = filtered
+                    ? r.place
+                    : [rowProjectLabel(r.project, view.labels), r.place].filter(Boolean).join(" › ");
                 trail.push({ ...r, place: place || undefined });
                 break;
             }
@@ -260,7 +265,7 @@ export function flatTree(rows: ProjectTreeRow[], view: FlatView): ProjectTreeRow
         const pinned = items.filter((i) => isPinnedAgentItem(i, view.pinnedAgents));
         const rest = items.filter((i) => !isPinnedAgentItem(i, view.pinnedAgents) && !isBoardItem(i));
         for (const item of [...ordered(pinned, view.order), ...ordered(rest, view.order)]) {
-            out.push(...itemRows(item, filtered));
+            out.push(...itemRows(item, view));
         }
         out.push(...boardsBlock(BOARDS_BLOCK, "", ordered(items.filter(isBoardItem), view.order)));
     }
@@ -395,6 +400,7 @@ export function sidebarRows(
             order: view.order,
             pinnedAgents,
             filtered: input.filter !== ALL_PROJECTS,
+            ...(input.labels != null ? { labels: input.labels } : {}),
             ...(view.mode === "work" && view.blocks != null ? { blocks: view.blocks } : {}),
         });
     }

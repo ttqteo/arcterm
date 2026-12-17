@@ -290,7 +290,7 @@ import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permis
 import { canPin, PIN_CAP, pinCount, pinnedAgentIds, pinRefusedMessage, type PinMarks } from "./pinmodel";
 import { pinMarksAtom, setPinned } from "./pinstore";
 import { collapsedBlocksAtom, collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
-import { projectsAtom } from "./projectsstore";
+import { projectLabelsAtom, projectsAtom } from "./projectsstore";
 import {
     agentsKept,
     blockRenameId,
@@ -1938,6 +1938,7 @@ function bubbleWhere(board: RowWhere["board"]): RowWhere | undefined {
 // The project a row that heads a cluster (a board, a run with no lead, a split) or a service sits in, at its right in
 // the No grouping list: muted, since the row's own words come first, and No folder a step fainter.
 function RowProject({ project }: { project: string }) {
+    const labels = useAtomValue(projectLabelsAtom);
     return (
         <span
             data-tree-row-project={project}
@@ -1946,7 +1947,7 @@ function RowProject({ project }: { project: string }) {
                 project === HOME_PROJECT ? "text-ink-faint" : "text-muted"
             )}
         >
-            {rowProjectLabel(project)}
+            {rowProjectLabel(project, labels)}
         </span>
     );
 }
@@ -5973,6 +5974,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         }
         return out;
     }, [registered]);
+    // the names the switcher shows a project by: a folder reads its label, not its key
+    const labels = useAtomValue(projectLabelsAtom);
     // a project's folder shows the servers up in its repo that none of its rows shows (all of them while folded), so
     // which project has a server running reads from the tree (treeservers.ts)
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
@@ -6097,6 +6100,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         filter,
         collapsed: collapsedList,
         roots,
+        labels,
         queue,
         starting,
         parked,
@@ -6546,7 +6550,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                             project={r.project}
                             selected={center === "project" && overviewProject === r.project}
                             jarvis={jarvisCounts.get(r.project) ?? 0}
-                            label={projectLabel(r.project)}
+                            label={projectLabel(r.project, labels)}
                             open={r.open}
                             pinned={r.pinned}
                             empty={r.empty}

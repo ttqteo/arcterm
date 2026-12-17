@@ -415,6 +415,12 @@ describe("sidebarRows", () => {
         const rows = sidebarRows(i, { mode: "flat", order: [] });
         expect(rows[0]).not.toHaveProperty("where");
     });
+
+    it("in No grouping names a row's project by its display name", () => {
+        const i = { ...input([agent("x", "thesis")]), labels: new Map([["thesis", "LAB report"]]) };
+        const rows = sidebarRows(i, { mode: "flat", order: [] });
+        expect(rows[0]).toMatchObject({ where: { project: "LAB report" } });
+    });
 });
 
 // By work: the rows cut into blocks under labelled dividers
