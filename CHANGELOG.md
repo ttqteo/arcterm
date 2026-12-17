@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.7 — 2026-12-17
+
 ### Added
 
 - The Sidebar panel (the Agent list's mode button in the app bar) has an Other machines part: a switch for each of your
