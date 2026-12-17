@@ -1,6 +1,6 @@
 [package]
 name = "wave-tauri"
-version = "1.19.8"
+version = "1.19.10"
 edition = "2021"
 
 [build-dependencies]

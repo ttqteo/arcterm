@@ -592,9 +592,9 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
         // the list already, so a Shift+Enter there does nothing rather than resume
         return k.shift && ctx.resumePicked ? NONE : { kind: "launch" };
     }
-    // the Tool list is lettered, not numbered: a letter picks the nth tool and ↑↓ walk it; ← steps back to the projects
+    // the Tool list is lettered, not numbered: a letter picks the nth tool and ↑↓ walk it; → steps back to the projects
     if (zone === "tools") {
-        if (k.key === "ArrowLeft") {
+        if (k.key === "ArrowRight") {
             return { kind: "column", to: "project" };
         }
         if (/^[a-z]$/i.test(k.key)) {
@@ -618,12 +618,12 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
         const index = Number(k.key) - 1;
         return index < ctx.projectCount ? { kind: "pick-project", index } : NONE;
     }
-    // the projects are a list down the dialog's left: ↑ ↓ walk them. With Tool picked → steps over to the tool list at the
-    // card's left, and ← there comes back; with anything else picked → (and ←) does nothing here.
+    // the projects are a list down the dialog's right: ↑ ↓ walk them. With Tool picked ← steps over to the tool list at the
+    // card's left, and → there comes back; with anything else picked ← (and →) does nothing here.
     if (k.key === "ArrowUp" || k.key === "ArrowDown") {
         return { kind: "move", column: "project", delta: k.key === "ArrowDown" ? 1 : -1 };
     }
-    if (k.key === "ArrowRight") {
+    if (k.key === "ArrowLeft") {
         return ctx.third === "tools" ? { kind: "column", to: "third" } : NONE;
     }
     // / opens the projects' search box, whether or not there is a Task box: it is no letter of a task

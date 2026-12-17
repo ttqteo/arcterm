@@ -35,7 +35,12 @@ and a picture given to a line that is not big.
 
 ### Added
 
-- A finished design or plan can be kept for later instead of built now. Save for later, between Keep talking and Approve on a design's card (in Chat and in the Brainstorm tab) and under the four choices of a plan's handoff card, keeps it as a later chunk of an initiative (the agent's own, or one you pick, or a new one), puts the agent to sleep and stops it; the card folds into "Saved for later · <initiative>" with Open, and Undo or Move to… sit on the toast. New run on that chunk opens the launcher filled in from the design. <!-- big --> <!-- shot: 1.20.0-save-for-later.webp -->
+- A finished design or plan can be kept for later instead of built now. Save for later, between Keep talking and
+  Approve on a design's card (in Chat and in the Brainstorm tab) and under the four choices of a plan's handoff card,
+  keeps it as a later chunk of an initiative (the agent's own, or one you pick, or a new one), puts the agent to sleep
+  and stops it; the card folds into "Saved for later · <initiative>" with Open, and Undo or Move to… sit on the toast.
+  New run on that chunk opens the launcher filled in from the design. <!-- big --> <!-- shot: 1.20.0-save-for-later.webp -->
+
 ### Changed
 
 - An orchestrator run needs fewer fix rounds: its final check runs the app's scenarios even when Verify failed, so one
@@ -45,6 +50,36 @@ and a picture given to a line that is not big.
 
 - A test that already fails on the branch a run started from no longer fails the run, its merges or its land: the run
   lists it as unverified.
+- In the list that opens beside the folded sidebar, a group's name (Boards, a project, a block) folds the group again, not
+  only opens it.
+
+## 1.19.10 — 2026-12-17
+
+### Changed
+
+- The quota beside New has its bars again on a wide window: one for the 5-hour window and one for the week, each with a
+  tick at how much of the window has passed.
+- A board's row in the sidebar has a × when you point at it, which does what Close in its menu does: the row goes, the
+  board stays in Library.
+
+### Fixed
+
+- Chat shows the Canvas card, with its pictures, whenever an agent opens a canvas for you: the card was missing when the
+  boards were written by a script, or when the agent only opened the canvas again.
+- The window drags by the agent's name and the empty room in its header, and by the logo.
+
+## 1.19.9 — 2026-12-17
+
+### Changed
+
+- The count of background tasks beside an agent's tabs has an icon of its own, a pulse, instead of the same terminal icon
+  as the Terminal button above it.
+- Your plan quota is beside New again on a wide window, with the 5-hour and the weekly figure of each provider. The footer
+  keeps the free RAM and the CPU.
+- An agent's brainstorm is named once: the light bulb is in the details panel's tabs, and the header shows it only while
+  the brainstorm is open in the middle, or in fullscreen. `b` opens it as before.
+- The number of changed files is on the Changes tab itself, in place of a second count with the same icon, and the
+  paperclip leaves the panel's tabs while you are in Chat, whose box has + for files.
 
 ## 1.19.8 — 2026-12-17
 

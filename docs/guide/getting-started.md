@@ -129,7 +129,7 @@ Project mới được chọn làm bộ lọc hiện tại. Nếu chưa có proj
 
 1. Bấm **+ New** trên app bar, hoặc `Ctrl+N`. Hộp thoại **New agent** mở ra.
 2. Hàng agent dưới thẻ: bấm agent bạn muốn, hoặc `Alt` + số (ví dụ `Alt+1` cho Claude Code). Chỉ những CLI đã cài mới hiện, cùng **Terminal** nếu bạn chỉ cần một shell.
-3. Danh sách **Project** ở bên trái: bấm project vừa đăng ký, hoặc `Tab` sang rồi bấm số hay `↑`/`↓` (`/` để tìm).
+3. Danh sách **Project** ở bên phải: bấm project vừa đăng ký, hoặc `Tab` sang rồi bấm số hay `↑`/`↓` (`/` để tìm).
 4. Ô **Task** trong thẻ (*What should the agent do?*) là tùy chọn: nội dung được gửi làm prompt đầu tiên. Để trống thì chỉ mở session. Về sau, khi bạn đang xem một agent khác, agent mới có Task chạy nền và bạn ở lại agent đó (toast **Started “…”** có nút **Open**).
 5. Muốn agent làm trên nhánh riêng, bật nút **Worktree** ở hàng nút của thẻ và chọn nhánh.
 6. Bấm **Launch agent** ở góc dưới thẻ, hoặc `Ctrl+Enter`.
