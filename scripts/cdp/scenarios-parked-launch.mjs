@@ -5,7 +5,8 @@
 // Steps: the busy New dialog (Launch agent as ever, the held words in the card's status line over its button row, no extra
 // button); Launch agent holds
 // it (the entry, the dashed row selected, the held view in the centre); a held agent with a screenshot in PROJECT (the
-// row under the mock agent, the hover's buttons, the divider line, the task and its thumbnail, how the machine is now,
+// row at the head of the project's folder, over the mock agent, the hover's buttons, the divider line, the task and its
+// thumbnail, how the machine is now,
 // Add to the suggested initiative); the one-click Add (the chunk and its note in the initiative, the held agent gone)
 // and its Undo; Remove and its Undo; Start now is only checked to be there, since a click would start a real claude.
 // Teardown puts the workspace's own held list, the roster and the machine reading back, and deletes the initiative.
@@ -120,8 +121,10 @@ const readRows = (h) =>
             title: flat(r.querySelector('.truncate')),
             meta: flat(r.querySelector('[data-parked-meta]')),
             dashed: getComputedStyle(r).borderStyle === 'dashed',
-            // the row right above it, to see it sits under the project's agents
+            // the rows right above and below it: the tree puts a new item at the head of its folder (reconcileOrder in
+            // treeorder.ts), so above is the project's folder row and below the agent that was there first
             above: r.parentElement?.previousElementSibling?.textContent?.replace(/\\s+/g, ' ').trim().slice(0, 40) ?? null,
+            below: r.parentElement?.nextElementSibling?.textContent?.replace(/\\s+/g, ' ').trim().slice(0, 60) ?? null,
         }));
     })()`);
 
@@ -260,9 +263,9 @@ export default function () {
                 return steps;
             }
 
-            // 3. a held agent with a screenshot in PROJECT: its row right under the project's agent, the hover's buttons
-            //    over its end, and in the centre the divider, the task with its thumbnail, the machine now and the
-            //    suggested initiative
+            // 3. a held agent with a screenshot in PROJECT: its row at the head of the project's folder, over the agent that
+            //    was there first (the tree puts a new item at the front of its folder), the hover's buttons over its end,
+            //    and in the centre the divider, the task with its thumbnail, the machine now and the suggested initiative
             // held 3h10m ago: the page's clock ticks behind Date.now(), and a seed at exactly 3h reads 2h before its next tick
             const seeded = { ...held, id: SEEDED, project: PROJECT, images: [IMAGE], ts: Date.now() - 190 * 60_000 };
             await writeParked(h, ctx.oid, [held, seeded]);
@@ -285,11 +288,13 @@ export default function () {
                 `getComputedStyle(document.querySelector('[data-parked-row="${SEEDED}"] [data-parked-act="start"]').parentElement).opacity === '1'`
             );
             rec(
-                "3a. its row sits under the project's agent, dashed, reads held for RAM · 1 image in full, and hovering shows Start now and Remove",
+                "3a. its row is at the head of its project's folder, over the agent that was there first, dashed, reads held for RAM · 1 image in full, and hovering shows Start now and Remove",
                 seededRow != null &&
                     seededRow.dashed &&
                     seededRow.meta === "held for RAM · 1 image" &&
-                    (seededRow.above ?? "").includes("parked fixture agent") &&
+                    // the folder's row (its text starts with the project's name) is right above, the agent's right below
+                    (seededRow.above ?? "").startsWith(PROJECT) &&
+                    (seededRow.below ?? "").includes("parked fixture agent") &&
                     metaFits === true &&
                     hoverShown === true,
                 JSON.stringify({ seededRow, metaFits, hoverShown })
