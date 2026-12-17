@@ -102,6 +102,27 @@ function putFiles(agentId: string, state: RailCommitFilesState): void {
     globalStore.set(railCommitFilesAtom, (prev) => ({ ...prev, [agentId]: state }));
 }
 
+const commitFilesRequest = (cwd: string, selection: Pick<RailCommitSelection, "sha" | "parent">) => ({
+    cwd,
+    ref: selection.parent,
+    end: selection.sha,
+    countsonly: true,
+});
+
+const warmed = new Set<string>();
+
+// The pointer rests on a commit row: its files are read now, so the click finds them in the server's range cache (or joins
+// the read under way). Asked once per commit; a failure is the click's own read to report.
+export function warmRailCommitFiles(cwd: string, commit: { hash: string; parents?: string[] }): void {
+    const key = commitFilesKey(cwd, commit.hash);
+    if (warmed.has(key)) {
+        return;
+    }
+    warmed.add(key);
+    const request = commitFilesRequest(cwd, { sha: commit.hash, parent: commitParent(commit) });
+    RpcApi.GitChangesCommand(TabRpcClient, request).catch(() => warmed.delete(key));
+}
+
 // The files of one commit, parent..sha, counts only (the server answers it from its range cache: a commit never
 // changes). A ready read of the same commit is not made again; a failed one is, which is the Retry.
 export async function loadRailCommitFiles(
@@ -119,12 +140,7 @@ export async function loadRailCommitFiles(
     putFiles(agentId, { key, status: "loading" });
     try {
         await devCommitFault();
-        const ch = await RpcApi.GitChangesCommand(TabRpcClient, {
-            cwd,
-            ref: selection.parent,
-            end: selection.sha,
-            countsonly: true,
-        });
+        const ch = await RpcApi.GitChangesCommand(TabRpcClient, commitFilesRequest(cwd, selection));
         if (seq.get(agentId) !== n) {
             return;
         }

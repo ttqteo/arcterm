@@ -138,6 +138,7 @@ import { endedChangesBody, finishedNote, otherLanded, splitFinished } from "./ra
 import { RailChangesHunks } from "./railchangespane";
 import { sessionRangeFor, viewSource, type RailChangesView } from "./railchangesview";
 import { RailCommitBox, RailCommitFiles } from "./railcommitbox";
+import { RailCommitMessage } from "./railcommitmessage";
 import {
     commitRange,
     commitsOpenByDefault,
@@ -156,6 +157,7 @@ import {
     railCommitFilesAtom,
     railCommitSelectionAtom,
     toggleRailCommit,
+    warmRailCommitFiles,
 } from "./railcommitselect";
 import { RailCommitsSection } from "./railcommitssection";
 import {
@@ -1324,6 +1326,14 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             toggleRailCommit(agent.id, commit, changesRange);
         }
     };
+    const restOnCommit = (hash: string) => {
+        const commit = commitsState?.commits.find((c) => c.hash === hash);
+        if (railState?.cwd && commit && !committing) {
+            warmRailCommitFiles(railState.cwd, commit);
+        }
+    };
+    const selectedMessage =
+        selectedCommit != null ? commitsState?.commits.find((c) => c.hash === selectedCommit.sha) : undefined;
     const retryCommitFiles = () => {
         const cwd = railState?.cwd;
         if (cwd && selectedCommit) {
@@ -1608,6 +1618,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         selectedHash={selectedCommit?.sha}
                         onToggle={() => setRailCommitsOpen(agent.id, !commitsOpen)}
                         onSelectCommit={selectCommit}
+                        onRestCommit={restOnCommit}
                         onOpenCommit={(h) => openRailCommit(h)}
                         onUncommitted={() => setRailCommitMode(agent.id, true)}
                         onMore={() => openRailCommit()}
@@ -1640,6 +1651,13 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                             total={listed.length}
                             onShowAll={() => clearRailCommit(agent.id)}
                         />
+                        {selectedMessage != null ? (
+                            <RailCommitMessage
+                                key={selectedCommit.sha}
+                                subject={selectedMessage.subject}
+                                body={selectedMessage.body}
+                            />
+                        ) : null}
                         {commitFilesNow?.status === "failed" ? (
                             <CommitFilesFailed message={commitFilesNow.message} onRetry={retryCommitFiles} />
                         ) : commitFilesNow?.status !== "ready" ? (

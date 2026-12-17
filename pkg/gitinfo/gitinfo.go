@@ -244,18 +244,34 @@ func GetRangeChanges(ctx context.Context, cwd, base, end string) (*Changes, erro
 func readRangeChanges(ctx context.Context, cwd, base, end string) (*Changes, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	inside, err := run(ctx, cwd, "rev-parse", "--is-inside-work-tree")
-	if err != nil || strings.TrimSpace(inside) != "true" {
+	rangeSpec := base + ".." + end
+	// the three reads need nothing of each other, and a click on a commit waits for all of them: one after another they
+	// cost their sum (1.1 s for a commit of a large repo on a hard disk), together the slowest one
+	var inside, nameStatus, numstat string
+	var insideErr, nameStatusErr, numstatErr error
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		inside, insideErr = run(ctx, cwd, "rev-parse", "--is-inside-work-tree")
+	}()
+	go func() {
+		defer wg.Done()
+		nameStatus, nameStatusErr = run(ctx, cwd, "diff", "--name-status", "-z", "--relative", rangeSpec)
+	}()
+	go func() {
+		defer wg.Done()
+		numstat, numstatErr = run(ctx, cwd, "diff", "--numstat", "--relative", rangeSpec)
+	}()
+	wg.Wait()
+	if insideErr != nil || strings.TrimSpace(inside) != "true" {
 		return noRepo(ctx)
 	}
-	rangeSpec := base + ".." + end
-	nameStatus, err := run(ctx, cwd, "diff", "--name-status", "-z", "--relative", rangeSpec)
-	if err != nil {
-		return nil, err
+	if nameStatusErr != nil {
+		return nil, nameStatusErr
 	}
-	numstat, err := run(ctx, cwd, "diff", "--numstat", "--relative", rangeSpec)
-	if err != nil {
-		return nil, err
+	if numstatErr != nil {
+		return nil, numstatErr
 	}
 	return &Changes{StatusZ: nameStatusToStatusZ(nameStatus), Numstat: numstat, IsRepo: true}, nil
 }
@@ -1137,6 +1153,7 @@ type HistoryCommit struct {
 	// commit replayed onto a branch would read "20m" by Ts. Git GUIs show this one.
 	AuthorTs int64    `json:"authorts,omitempty"`
 	Subject  string   `json:"subject"`
+	Body     string   `json:"body,omitempty"` // the message under the subject; read only when HistoryOpts.Body asks
 	Refs     []string `json:"refs,omitempty"`
 }
 
@@ -1148,6 +1165,7 @@ type HistoryOpts struct {
 	Author string
 	Grep   string
 	Path   string
+	Body   bool // read each commit's message body too; off for long walks, which show subjects only
 }
 
 // History is a page of commits plus the current HEAD, which the surface needs to anchor a synthetic
@@ -1185,9 +1203,13 @@ func HistoryLog(ctx context.Context, cwd string, opts HistoryOpts) (*History, er
 	// "origin/main" identically, so nothing downstream can tell a slashed local branch from a remote.
 	// Full form carries the refs/heads/ | refs/remotes/ | refs/tags/ namespace, which classifyRef
 	// (frontend historyrows.ts) keys off. Labels are stripped back to the short name there.
+	body := ""
+	if opts.Body {
+		body = "%x1f%b"
+	}
 	args := []string{"log", "--date-order", "--no-color", "--decorate=full",
 		// git's %x escapes rather than the raw bytes, so a failure's command reads cleanly in the panel
-		"--pretty=format:%H%x1f%P%x1f%an%x1f%ae%x1f%ct%x1f%D%x1f%s%x1f%at%x1e",
+		"--pretty=format:%H%x1f%P%x1f%an%x1f%ae%x1f%ct%x1f%D%x1f%s" + body + "%x1f%at%x1e",
 		"--max-count=" + strconv.Itoa(limit)}
 	if opts.Skip > 0 {
 		args = append(args, "--skip="+strconv.Itoa(opts.Skip))
@@ -1221,10 +1243,11 @@ func HistoryLog(ctx context.Context, cwd string, opts HistoryOpts) (*History, er
 		return &History{IsRepo: true, Failure: failureOf(args, err)}, nil
 	}
 	head, _ := run(ctx, cwd, "rev-parse", "HEAD")
-	return &History{Commits: parseHistory(out), Head: strings.TrimSpace(head), IsRepo: true}, nil
+	return &History{Commits: parseHistory(out, opts.Body), Head: strings.TrimSpace(head), IsRepo: true}, nil
 }
 
-func parseHistory(out string) []HistoryCommit {
+// withBody: the records carry %b between the subject and the author time
+func parseHistory(out string, withBody bool) []HistoryCommit {
 	var commits []HistoryCommit
 	for _, rec := range strings.Split(out, recordSep) {
 		rec = strings.TrimLeft(rec, "\r\n")
@@ -1243,6 +1266,10 @@ func parseHistory(out string) []HistoryCommit {
 				authorSecs = a
 			}
 		}
+		body := ""
+		if withBody && len(f) >= 9 {
+			body = strings.TrimSpace(strings.Join(f[7:len(f)-1], fieldSep))
+		}
 		commits = append(commits, HistoryCommit{
 			Hash:     f[0],
 			Parents:  strings.Fields(f[1]),
@@ -1252,6 +1279,7 @@ func parseHistory(out string) []HistoryCommit {
 			AuthorTs: authorSecs * 1000,
 			Refs:     parseDecoration(f[5]),
 			Subject:  f[6],
+			Body:     body,
 		})
 	}
 	return commits
