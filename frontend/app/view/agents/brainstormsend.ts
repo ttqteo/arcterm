@@ -5,6 +5,7 @@
 
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import type { RunHandback } from "@/app/view/jarvis/newrun";
 import type { AgentsViewModel } from "./agents";
 import { wakeAgent } from "./agentsleep";
 import { projectOf, type AgentEntry, type AgentVM } from "./agentsviewmodel";
@@ -154,6 +155,27 @@ async function notifyQueued(agent: AgentVM, entryId: string, io: PromptIO): Prom
     }
 }
 
+// What the launcher hands back to the brainstorm whose run it starts: Approve stays off from the launcher's Start until
+// the agent records the run (the agent hears the run's id only once CreateRun returns, up to a minute later, and an
+// Approve lit in between starts the same run again). Built for the brainstorm at `path` that the agent `agent` runs:
+// Approve's launcher uses it (openRunLauncher), and so does a New run on a design saved from that brainstorm.
+export function brainstormHandback(agent: AgentVM, path: string, io: PromptIO = tauriPromptIO): RunHandback {
+    return {
+        queued: (entryId: string) => {
+            setStartingRun(agent.id, path, { runId: null, entryId });
+            void notifyQueued(agent, entryId, io);
+        },
+        handedOff: () => setStartingRun(agent.id, path, { runId: null }),
+        // wavesrv tells the agent the run's id (CreateRun carries the brainstorm) and checks it was recorded; Arc
+        // keeps the record of that line, so Chat draws it as the run's row rather than as a message you typed
+        started: (runId: string) => {
+            setStartingRun(agent.id, path, { runId });
+            recordStartedBrainstorm({ tab: agent.id, path, runId });
+        },
+        stopped: () => setStartingRun(agent.id, path, null),
+    };
+}
+
 // Change on the approve bar: the launcher prefilled, with nothing typed into the agent
 export function openRunLauncher(
     model: AgentsViewModel,
@@ -164,27 +186,12 @@ export function openRunLauncher(
     if (s.file == null) {
         return;
     }
-    // Approve stays off from the launcher's Start until the agent records the run: the agent hears the run's id only
-    // once CreateRun returns, up to a minute later, and an Approve lit in between starts the same run again
     const path = s.path;
     openLauncher(model, "run", {
         ...runPrefill(s.file, { projectName: projectOf(agent), cwd: s.cwd }),
         // who waits for the run: wavesrv tells the agent the run's id once the run exists, started now or queued
         brainstorm: { tab: agent.id, path },
-        handback: {
-            queued: (entryId: string) => {
-                setStartingRun(agent.id, path, { runId: null, entryId });
-                void notifyQueued(agent, entryId, io);
-            },
-            handedOff: () => setStartingRun(agent.id, path, { runId: null }),
-            // wavesrv tells the agent the run's id (CreateRun carries the brainstorm) and checks it was recorded; Arc
-            // keeps the record of that line, so Chat draws it as the run's row rather than as a message you typed
-            started: (runId: string) => {
-                setStartingRun(agent.id, path, { runId });
-                recordStartedBrainstorm({ tab: agent.id, path, runId });
-            },
-            stopped: () => setStartingRun(agent.id, path, null),
-        },
+        handback: brainstormHandback(agent, path, io),
     });
 }
 

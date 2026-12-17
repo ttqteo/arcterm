@@ -43,6 +43,7 @@ import {
     clockText,
     compactedSummary,
     confirmableGuesses,
+    designGoal,
     designLabel,
     designUnder,
     dismissedMarkerPath,
@@ -2604,6 +2605,18 @@ describe("suggestedShape", () => {
     });
 });
 
+describe("designGoal", () => {
+    it("names the spec when there is one", () => {
+        expect(designGoal("Lag alerts", "/p/docs/lag.md")).toBe("Build Lag alerts as specified in /p/docs/lag.md.");
+    });
+
+    it("names none when the design kept none: an absent spec and an empty one read alike", () => {
+        expect(designGoal("Lag alerts")).toBe("Build Lag alerts.");
+        expect(designGoal("Lag alerts", undefined)).toBe("Build Lag alerts.");
+        expect(designGoal("Lag alerts", "")).toBe("Build Lag alerts.");
+    });
+});
+
 describe("runPrefill", () => {
     const base = { projectName: "proj", cwd: "C:\\proj" };
 
@@ -2622,6 +2635,12 @@ describe("runPrefill", () => {
 
     it("names no spec in the goal when the brainstorm wrote none", () => {
         expect(runPrefill(file({ title: "T" }), base).goal).toBe("Build T.");
+    });
+
+    it("writes the goal designGoal gives, so a New run on a saved design opens with the same words", () => {
+        const withSpec = file({ title: "Lag alerts", spec: "docs/specs/lag.md" });
+        expect(runPrefill(withSpec, base).goal).toBe(designGoal("Lag alerts", "C:\\proj\\docs\\specs\\lag.md"));
+        expect(runPrefill(file({ title: "T" }), base).goal).toBe(designGoal("T"));
     });
 
     it("carries the absolute spec as data, for the launcher to compare its files with the live runs'", () => {

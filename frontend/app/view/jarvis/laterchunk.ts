@@ -11,6 +11,12 @@ export function isLater(c: { later?: boolean }): boolean {
     return c.later === true;
 }
 
+/** True for a chunk that is still open: pending, active or blocked, the statuses the Brief's Later section lists (done,
+ *  skipped, deferred and proposed chunks have left it). New run is offered on an open chunk that keeps a design. */
+export function isOpenChunk(status: string): boolean {
+    return status === "pending" || status === "active" || status === "blocked";
+}
+
 /** The initiative's own chunks: the list without its later ones, in the same order. */
 export function planChunks<T extends { later?: boolean }>(chunks: T[]): T[] {
     return chunks.filter((c) => !isLater(c));

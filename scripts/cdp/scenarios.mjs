@@ -131,6 +131,9 @@ import chatQuoteCommandScenarios from "./scenarios-chat-quote-command.mjs";
 import chatQuoteSourceScenarios from "./scenarios-chat-quote-source.mjs";
 import chatMemlintScenarios from "./scenarios-chat-memlint.mjs";
 import saveLaterScenarios from "./scenarios-save-later.mjs";
+import saveDesignApproveScenarios from "./scenarios-save-design-approve.mjs";
+import saveDesignHandoffScenarios from "./scenarios-save-design-handoff.mjs";
+import saveDesignRunScenarios from "./scenarios-save-design-run.mjs";
 import laterCardScenarios from "./scenarios-later-card.mjs";
 import laterSectionScenarios from "./scenarios-later-section.mjs";
 import laterSheetScenarios from "./scenarios-later-sheet.mjs";
@@ -85555,6 +85558,12 @@ export const SCENARIOS = [
     ...chatBrainstormReviewScenarios(CBR_KIT),
     ...brainstormNarrowScenarios(CBR_KIT),
     ...chatVerdictHandoffScenarios(CBR_KIT),
+    // save-design-approve and save-design-handoff: Save for later on the Approve card and on the plan Handoff card (the
+    // Chat card kit, with the Jarvis kit for the initiatives it saves into); save-design-run: New run on the saved chunk
+    // (the Jarvis kit and the run-start kit, whose launcher helpers it uses)
+    ...saveDesignApproveScenarios({ ...CBR_KIT, ...JARVIS_KIT }),
+    ...saveDesignHandoffScenarios({ ...CBR_KIT, ...JARVIS_KIT }),
+    ...saveDesignRunScenarios({ ...JARVIS_KIT, ...RUN_START_KIT }),
     ...chatCouncilScenarios(CR_KIT),
     ...chatNarrowScenarios(CR_KIT),
     ...chatSuggestCardScenarios(CR_KIT),

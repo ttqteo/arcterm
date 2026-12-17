@@ -2,6 +2,7 @@ package jarvis
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1399,5 +1400,211 @@ func TestRemoveLastLaterChunk(t *testing.T) {
 	}
 	if len(e.Chunks) != 1 || e.Chunks[0].Label != "plan" {
 		t.Fatalf("chunks: %+v", e.Chunks)
+	}
+}
+
+// ---- Save for later: the design a chunk keeps ----
+
+func mkDesign() *waveobj.SavedDesign {
+	return &waveobj.SavedDesign{
+		Title: "Dark mode", Project: "arcterm", Spec: "/p/docs/spec.md", Plan: "/p/docs/plan.md", Board: "/p/canvas/Main.dc.html",
+		Shape: "orchestrator", Brainstorm: &waveobj.DesignBrainstorm{Tab: "tab-1", Path: "/p/.superpowers/brainstorm/dark/brainstorm.json"},
+		SavedTs: effortNow - 5,
+	}
+}
+
+func TestAddChunkDesignLandsWithTheChunk(t *testing.T) {
+	e := mkEffort()
+	d := mkDesign()
+	op := wshrpc.EffortOp{Op: "addChunk", Label: "Dark mode", Later: true, Design: d}
+	if err := ApplyEffortOps(e, []wshrpc.EffortOp{op}, "", effortNow); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Chunks[3]
+	if c.Design == nil || !reflect.DeepEqual(*c.Design, *d) {
+		t.Fatalf("design = %+v, want %+v", c.Design, d)
+	}
+	// the chunk shares nothing with the op: a caller changing its design afterwards changes nothing on the chunk
+	d.Brainstorm.Tab = "other"
+	d.Spec = "/changed"
+	if c.Design.Brainstorm.Tab != "tab-1" || c.Design.Spec != "/p/docs/spec.md" {
+		t.Fatalf("the chunk's design follows the op's: %+v", c.Design)
+	}
+	// a plain add holds none
+	if err := ApplyEffortOps(e, []wshrpc.EffortOp{{Op: "addChunk", Label: "Phase 4"}}, "", effortNow); err != nil {
+		t.Fatal(err)
+	}
+	if e.Chunks[4].Design != nil {
+		t.Fatalf("a plain add came out with a design: %+v", e.Chunks[4].Design)
+	}
+}
+
+func TestAddChunkDesignSavedTsIsTheServersClockUnlessTheOpBringsOne(t *testing.T) {
+	e := mkEffort()
+	zero := &waveobj.SavedDesign{Title: "x"}
+	keep := mkDesign()
+	ops := []wshrpc.EffortOp{
+		{Op: "addChunk", Label: "A", Later: true, Design: zero},
+		{Op: "addChunk", Label: "B", Later: true, Design: keep},
+	}
+	if err := ApplyEffortOps(e, ops, "", effortNow); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Chunks[3].Design.SavedTs; got != effortNow {
+		t.Fatalf("savedts 0 became %d, want now (%d)", got, effortNow)
+	}
+	if got := e.Chunks[4].Design.SavedTs; got != effortNow-5 {
+		t.Fatalf("savedts %d became %d, want it kept", effortNow-5, got)
+	}
+	if zero.SavedTs != 0 {
+		t.Fatalf("the op's own design was written to: %+v", zero)
+	}
+}
+
+func TestAddChunkDesignRefusesAShapeThatIsNoRunShape(t *testing.T) {
+	e := mkEffort()
+	bad := &waveobj.SavedDesign{Shape: "pipeline"}
+	expectErrCode(t, ApplyEffortOps(e, []wshrpc.EffortOp{{Op: "addChunk", Label: "A", Design: bad}}, "", effortNow), "EC-INVALID-DESIGN")
+	if len(e.Chunks) != 3 {
+		t.Fatalf("a refused add changed the chunks: %+v", e.Chunks)
+	}
+}
+
+func TestSetChunkDesignReplacesTheDesignStampsTheBaseAndLeavesOneNote(t *testing.T) {
+	const base = "cccccccccccccccccccccccccccccccccccccccc"
+	e := mkEffort()
+	if err := ApplyEffortOps(e, []wshrpc.EffortOp{{Op: "addChunk", Label: "Dark mode", Later: true, Design: mkDesign(), Base: "aaaa"}}, "", effortNow); err != nil {
+		t.Fatal(err)
+	}
+	before := len(e.Chunks[3].Notes)
+	next := &waveobj.SavedDesign{Title: "Dark mode v2", Spec: "/p/docs/spec2.md", Shape: "quick", SavedTs: 0}
+	op := wshrpc.EffortOp{Op: "setChunkDesign", Chunk: "Dark mode", Design: next, Base: base}
+	if err := ApplyEffortOps(e, []wshrpc.EffortOp{op}, "", effortNow+10); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Chunks[3]
+	want := waveobj.SavedDesign{Title: "Dark mode v2", Spec: "/p/docs/spec2.md", Shape: "quick", SavedTs: effortNow + 10}
+	if c.Design == nil || !reflect.DeepEqual(*c.Design, want) {
+		t.Fatalf("design = %+v, want it replaced whole by %+v (no part of the old one kept)", c.Design, want)
+	}
+	if c.BaseCommit != base {
+		t.Fatalf("base = %q, want the op's %q", c.BaseCommit, base)
+	}
+	if len(c.Notes) != before+1 || c.Notes[len(c.Notes)-1].Text != "design updated" {
+		t.Fatalf("notes = %+v, want exactly one more, \"design updated\"", c.Notes)
+	}
+	if c.UpdatedTs != effortNow+10 {
+		t.Fatalf("updatedts = %d", c.UpdatedTs)
+	}
+	// the op sets neither the mark nor the status: those are the batch's other ops
+	if !c.Later || c.Status != "pending" {
+		t.Fatalf("chunk = %+v, want later and pending as it was", c)
+	}
+	// a delta event is for what matters to the plan; a design is not
+	for _, ev := range e.Events {
+		if ev.Kind != "chunk-added" {
+			t.Fatalf("event %+v on a design update", ev)
+		}
+	}
+	// a later save brings its own time: Move to… and Undo carry the old one
+	op2 := wshrpc.EffortOp{Op: "setChunkDesign", Chunk: "Dark mode", Design: mkDesign()}
+	if err := ApplyEffortOps(e, []wshrpc.EffortOp{op2}, "", effortNow+20); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Chunks[3].Design.SavedTs; got != effortNow-5 {
+		t.Fatalf("savedts = %d, want the op's own %d kept", got, effortNow-5)
+	}
+}
+
+func TestSetChunkDesignWithoutABaseKeepsTheOldOne(t *testing.T) {
+	e := mkEffort()
+	e.Chunks[2].BaseCommit = "aaaa"
+	if err := ApplyEffortOps(e, []wshrpc.EffortOp{{Op: "setChunkDesign", Chunk: "Phase 3", Design: &waveobj.SavedDesign{Title: "t"}}}, "", effortNow); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Chunks[2].BaseCommit; got != "aaaa" {
+		t.Fatalf("base = %q, want the old one kept when there is no checkout to read", got)
+	}
+}
+
+func TestSetChunkDesignIsRefusedAndChangesNothing(t *testing.T) {
+	e := mkEffort()
+	if err := ApplyEffortOps(e, []wshrpc.EffortOp{{Op: "setChunkDesign", Chunk: "Phase 3", Design: mkDesign()}}, "", effortNow); err != nil {
+		t.Fatal(err)
+	}
+	snap := mkEffort()
+	if err := ApplyEffortOps(snap, []wshrpc.EffortOp{{Op: "setChunkDesign", Chunk: "Phase 3", Design: mkDesign()}}, "", effortNow); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string][]wshrpc.EffortOp{
+		"nil design":    {{Op: "setChunkLater", Chunk: "Phase 2", Later: true}, {Op: "setChunkDesign", Chunk: "Phase 3"}},
+		"unknown shape": {{Op: "setChunkLater", Chunk: "Phase 2", Later: true}, {Op: "setChunkDesign", Chunk: "Phase 3", Design: &waveobj.SavedDesign{Shape: "pipeline"}}},
+	}
+	for name, ops := range cases {
+		err := ApplyEffortOps(e, ops, "", effortNow+1)
+		expectErrCode(t, err, "EC-INVALID-DESIGN")
+		if !reflect.DeepEqual(e, snap) {
+			t.Fatalf("%s: the refused batch changed the effort:\n got %+v\nwant %+v", name, e.Chunks, snap.Chunks)
+		}
+	}
+	expectErrCode(t, ApplyEffortOps(e, []wshrpc.EffortOp{{Op: "setChunkDesign", Chunk: "nope", Design: mkDesign()}}, "", effortNow), "EC-UNKNOWN-CHUNK")
+}
+
+func TestSetChunkDesignAcceptsEveryRunShape(t *testing.T) {
+	for _, shape := range []string{"", "quick", "orchestrator"} {
+		e := mkEffort()
+		if err := ApplyEffortOps(e, []wshrpc.EffortOp{{Op: "setChunkDesign", Chunk: "Phase 3", Design: &waveobj.SavedDesign{Shape: shape}}}, "", effortNow); err != nil {
+			t.Fatalf("shape %q: %v", shape, err)
+		}
+	}
+}
+
+func TestStampsBaseCoversSetChunkDesign(t *testing.T) {
+	if !StampsBase("setChunkDesign") || !StampsBase("addChunk") {
+		t.Fatal("addChunk and setChunkDesign write the chunk against today's code: the server reads HEAD for them")
+	}
+	if StampsBase("setChunkLater") {
+		t.Fatal("setChunkLater stamps no base")
+	}
+}
+
+func TestChunkDesignSurvivesEveryOtherOp(t *testing.T) {
+	e := mkEffort()
+	if err := ApplyEffortOps(e, []wshrpc.EffortOp{{Op: "addChunk", Label: "Dark mode", Later: true, Design: mkDesign(), Note: "first"}}, "", effortNow); err != nil {
+		t.Fatal(err)
+	}
+	want := *e.Chunks[3].Design
+	ref := "Dark mode"
+	steps := []wshrpc.EffortOp{
+		{Op: "setChunkStage", Chunk: ref, Stage: "Later"},
+		{Op: "setChunkDue", Chunk: ref, Due: "2026-12-30"},
+		{Op: "setChunkPriority", Chunk: ref, Priority: "high"},
+		{Op: "setOwner", Chunk: ref, Owner: "me"},
+		{Op: "appendNote", Chunk: ref, Note: "more"},
+		{Op: "setChunkLater", Chunk: ref, Later: false},
+		{Op: "setChunkLater", Chunk: ref, Later: true},
+		{Op: "setChunkStatus", Chunk: ref, Status: "active"},
+		{Op: "recheckChunk", Chunk: ref, Base: "bbbb"},
+		{Op: "moveChunk", Chunk: ref, At: intPtr(1)},
+		{Op: "renameChunk", Chunk: ref, Label: "Dark mode, renamed"},
+		{Op: "attachWork", Chunk: "Dark mode, renamed", Kind: "run", ORef: "run:r1"},
+		{Op: "detachWork", Chunk: "Dark mode, renamed", ORef: "run:r1"},
+	}
+	for _, step := range steps {
+		if err := ApplyEffortOps(e, []wshrpc.EffortOp{step}, "", effortNow+1); err != nil {
+			t.Fatalf("%s: %v", step.Op, err)
+		}
+		idx := slices.IndexFunc(e.Chunks, func(c waveobj.EffortChunk) bool { return c.Design != nil })
+		if idx < 0 || !reflect.DeepEqual(*e.Chunks[idx].Design, want) {
+			t.Fatalf("after %s the design is %+v, want it as it was: %+v", step.Op, e.Chunks[idx].Design, want)
+		}
+	}
+	// editing the first note's text or removing a note is an edit of the trail, not of the design
+	n := e.Chunks[0].Notes[0]
+	if err := ApplyEffortOps(e, []wshrpc.EffortOp{{Op: "editNote", Chunk: "1", At: intPtr(1), NoteTs: n.Ts, Note: "edited"}}, "", effortNow+2); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Chunks[0].Design; got == nil || !reflect.DeepEqual(*got, want) {
+		t.Fatalf("after editNote the design is %+v", got)
 	}
 }

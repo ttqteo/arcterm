@@ -158,6 +158,9 @@ func mergeChunk(baseBy, oursBy, theirsBy map[string]waveobj.EffortChunk, label s
 		win.Later = pickField(inBase, theirsNewer, b.Later, o.Later, t.Later)
 		win.Priority = pickField(inBase, theirsNewer, b.Priority, o.Priority, t.Priority)
 		win.BaseCommit = pickField(inBase, theirsNewer, b.BaseCommit, o.BaseCommit, t.BaseCommit)
+		// the design compares by value (pickField's DeepEqual follows the pointers), and the winner is copied so the
+		// merge shares nothing with its inputs
+		win.Design = pickField(inBase, theirsNewer, b.Design, o.Design, t.Design).Clone()
 		win.Notes = mergeByTs(b.Notes, o.Notes, t.Notes, func(n waveobj.EffortNote) int64 { return n.Ts })
 		win.WorkRefs = mergeByTs(b.WorkRefs, o.WorkRefs, t.WorkRefs, func(w waveobj.ChunkWorkRef) int64 { return w.Ts })
 		return win, true
@@ -172,6 +175,7 @@ func mergeChunk(baseBy, oursBy, theirsBy map[string]waveobj.EffortChunk, label s
 	}
 	side.Notes = slices.Clone(side.Notes)
 	side.WorkRefs = slices.Clone(side.WorkRefs)
+	side.Design = side.Design.Clone()
 	return side, true
 }
 

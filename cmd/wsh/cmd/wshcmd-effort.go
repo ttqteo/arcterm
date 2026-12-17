@@ -764,6 +764,11 @@ func formatEffort(e *waveobj.Effort, drift chunkDrift, brief bool) string {
 			mark = " ← next"
 		}
 		fmt.Fprintf(&b, "  %d. [%s] %s%s%s%s%s%s%s\n", i+1, c.Status, c.Label, laterSuffix(c), ownerSuffix(c.Owner), dueSuffix(c.Due), prioritySuffix(c.Priority), baseSuffix(c, drift), mark)
+		// the design a chunk keeps is what New run starts from, so a re-read keeps it for an open chunk; a settled one in a
+		// brief is its line alone
+		if c.Design != nil && (!brief || jarvis.ChunkIsOpen(c)) {
+			fmt.Fprintf(&b, "      %s\n", designLine(c.Design))
+		}
 		notes := c.Notes
 		if brief {
 			notes = nil
@@ -776,6 +781,26 @@ func formatEffort(e *waveobj.Effort, drift chunkDrift, brief bool) string {
 		}
 	}
 	return b.String()
+}
+
+// designLine is the one line under a chunk that keeps a design (EffortChunk.Design): when it was saved, then the spec,
+// plan, board, run shape and brainstorm it has, each left out when it has none. Only paths are kept, so these are the
+// files an agent opens to read the design. The brainstorm names its brainstorm.json and the agent that ran it.
+func designLine(d *waveobj.SavedDesign) string {
+	parts := []string{"design: saved " + timeStr(d.SavedTs)}
+	for _, p := range []struct{ name, value string }{{"spec", d.Spec}, {"plan", d.Plan}, {"board", d.Board}, {"shape", d.Shape}} {
+		if p.value != "" {
+			parts = append(parts, p.name+" "+p.value)
+		}
+	}
+	if b := d.Brainstorm; b != nil && b.Path != "" {
+		line := "brainstorm " + b.Path
+		if b.Tab != "" {
+			line += " (agent " + b.Tab + ")"
+		}
+		parts = append(parts, line)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // countDone is the progress done. A later chunk is not the initiative's work, so ticking one never moves it.
