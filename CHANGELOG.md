@@ -54,6 +54,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The Boards header in the Brainstorm tab stays in view while a long "Decided so far" list is open. It used to scroll out
+  of sight under the list.
 - A file opened in its own window shows at arcterm's zoom, and follows it when you zoom the main window.
 - A project you gave a display name now shows by that name everywhere, not only in the sidebar and the project switcher:
   the New agent dialog (its filter finds the name too), the agent header and rail, Jarvis, Setup, Code, Library and the

@@ -25,6 +25,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **The Boards header stays in view under a long Decided list** (`railbrainstormpane.tsx` `Fold`; the
+  `brainstorm-mode` scenario opens the folds but has no list long enough to scroll). In an agent's Brainstorm tab with three
+  or more answered questions, open "Decided so far" and scroll it: its header holds the top of the list and "Boards" holds
+  the bottom. Open Boards too and scroll down: the Boards header holds the top. Nothing shows through either header.
+  Drop this line if the decided-in-rail redesign lands first.
 - [ ] (arcterm) **A long message between two Claude sessions scrolls in its own box** (`narrationtimeline.tsx`
   `PeerMessageRow`; the `chat-peer-messages` scenario has only short texts). In an agent's Chat, ask it to send a chat in
   Claude Desktop a message of 15 lines or more, and have Desktop answer: the "To" and "From" rows each show the text in
