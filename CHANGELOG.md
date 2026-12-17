@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- The Changes tab beside an agent shows the lines a diff leaves out: click "41 unmodified lines" between two changes, or
+  "Rest of the file" under the last one. A wide panel numbers the old and the new side, and each file takes the colours of
+  its own type, markdown included.
+
 ### Changed
 
 - Chat lists the files a finished turn changed in a card under its answer, a row each with its folder and its +/− lines.

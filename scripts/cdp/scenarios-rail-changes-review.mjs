@@ -1,6 +1,6 @@
 // rail-changes-review: the Agent panel's Changes tab, reviewed and commented on in place (docs/superpowers/specs/
 // 2026-12-15-rail-changes-enhance-design.md). This file holds the fixture and its first two steps, the Reviewed steps
-// 1-5, and the comment and one-commit steps 6-13; scenarios.mjs registers it with RCR_KIT. No step ever presses Send:
+// 1-5, and the comment and one-commit steps 6-14; scenarios.mjs registers it with RCR_KIT. No step ever presses Send:
 // with no live agent it would start a new one.
 //
 // The fixture is a temp repo (`main`, one seed commit) with a linked worktree on `feat/review`, the agent's checkout. One
@@ -52,6 +52,7 @@
 //   11b. Show all brings the Session view back: its own note only, its own count, the same two comments in the bar
 //   12. opening commit mode hides the Send bar; closing it brings it back
 //   13. selecting the empty commit draws "No changes in this commit" under its chip
+//   14. the bar between src/app.ts's two changes opens the lines it hides, and one of them takes a comment in place
 // verify.mjs pins the viewport before a scenario, so none is set here.
 
 import { execFileSync } from "node:child_process";
@@ -292,7 +293,8 @@ export default function (kit) {
             selected: aside?.querySelector("[data-rail-commit-selected]")?.getAttribute("data-rail-commit") ?? null,
             files: [...new Set([...(aside?.querySelectorAll("[data-rail-changes-hunks] [data-changes-file]") ?? [])].map((e) => e.getAttribute("data-changes-file")))].sort(),
             empty: empty == null ? null : flat(empty),
-            emptyUnderChip: empty != null && chip != null && chip.nextElementSibling === empty,
+            // right under the chip, or under the commit's message card that sits between them (railcommitmessage.tsx)
+            emptyUnderChip: empty != null && chip != null && [chip.nextElementSibling, chip.nextElementSibling?.nextElementSibling].includes(empty),
             box: !!aside?.querySelector("[data-rail-commit-box]"),
             bar: !!aside?.querySelector("[data-comment-send-bar]"),
         };
@@ -954,6 +956,33 @@ export default function (kit) {
                             v13.emptyUnderChip
                     ),
                     { clickedEmpty, emptyShown, v13 }
+                );
+
+                // --- 14. a comment on a line a fold opened ---------------------------------------------------------------------
+                const back14 = (await waitView("session", ctx.session)) && (await openApp());
+                const hidden14 = await h.ev(`!${sel(rowSel("modified", FAR_LINE))}`);
+                await click(`${APP_FILE} [data-changes-fold]`);
+                const opened14 = await has(rowSel("modified", FAR_LINE));
+                const plus14 = await plusOn("modified", FAR_LINE);
+                const drafted14 = plus14 && (await has("[data-diff-comment-draft]"));
+                const draft14 = await comments();
+                const added14 = drafted14 && (await addNote(NOTE_FAR));
+                const c14 = await comments();
+                await polishNap(300);
+                await shot("14-opened-line");
+                rec(
+                    `14. the bar between ${APP}'s two changes opens line ${FAR_LINE}, whose + opens a draft under it; the added note is drawn under that line, not among the notes outside the shown lines`,
+                    Boolean(
+                        back14 &&
+                            hidden14 &&
+                            opened14 &&
+                            draft14.draft?.title === `Comment on line ${FAR_LINE}` &&
+                            draft14.draft.under === `modified:${FAR_LINE}` &&
+                            added14 &&
+                            c14.outside == null &&
+                            c14.cards.some((c) => c.note === NOTE_FAR && c.under === `modified:${FAR_LINE}`)
+                    ),
+                    { back14, hidden14, opened14, plus14, drafted14, draft14: draft14.draft, added14, cards: c14.cards, outside: c14.outside }
                 );
             } catch (e) {
                 rec("a call threw before the scenario finished", false, String(e?.message ?? e));

@@ -24,7 +24,7 @@ import {
     type PendingComment,
 } from "./diffcomments";
 import type { DiffPairRefs } from "./diffcontent";
-import { DiffHunks, type HunksCommenting } from "./diffhunks";
+import { DiffHunks, type HunksCommenting, type HunksFolds } from "./diffhunks";
 import type { ChangesFile } from "./railchangesmodel";
 import {
     coveredRows,
@@ -281,12 +281,14 @@ export function RailCommentBody({
     refs,
     source,
     reading,
+    folds,
     hunkClassName,
 }: {
     file: ChangesFile;
     refs: DiffPairRefs;
     source: BatchSource;
     reading: boolean;
+    folds?: HunksFolds;
     hunkClassName?: string;
 }) {
     const store = useAtomValue(commentStoreAtom);
@@ -367,7 +369,13 @@ export function RailCommentBody({
                 />
             ) : null}
             {file.body === "hunks" ? (
-                <DiffHunks hunks={hunks} hunkClassName={hunkClassName} commenting={commenting} />
+                <DiffHunks
+                    path={path}
+                    hunks={hunks}
+                    folds={folds}
+                    hunkClassName={hunkClassName}
+                    commenting={commenting}
+                />
             ) : null}
         </>
     );

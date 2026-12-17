@@ -44583,16 +44583,16 @@ function rchFixture(base) {
         });
     const lines = (n, tag) => Array.from({ length: n }, (_, i) => `const ${tag}${i} = ${i};`).join("\n") + "\n";
     writeFileSync(join(repo, "README.md"), "# demo\n\nA small repo.\n");
-    writeFileSync(join(repo, "src", "app.ts"), lines(60, "a"));
+    writeFileSync(join(repo, "src", "app.ts"), lines(240, "a"));
     writeFileSync(join(repo, "src", "util.ts"), "export function add(a: number, b: number) {\n    return a + b;\n}\n");
     git("init", "-q", "--initial-branch=main");
     git("add", ".");
     git("commit", "-q", "-m", "seed");
     // the agent's work, uncommitted: two hunks far apart in app.ts, one in util.ts, the README, a new lib file
-    const app = lines(60, "a").split("\n");
+    const app = lines(240, "a").split("\n");
     app[2] = "const a2 = 200; // changed";
-    app[50] = "const a50 = 5000; // changed";
-    app.splice(51, 0, "const extra = true;");
+    app[150] = "const a150 = 5000; // changed";
+    app.splice(151, 0, "const extra = true;");
     writeFileSync(join(repo, "src", "app.ts"), app.join("\n"));
     writeFileSync(
         join(repo, "src", "util.ts"),
@@ -44720,6 +44720,119 @@ const agentRailChangesHunks = {
             await press("W", "KeyW", 87);
             rec("5. Shift+W turns Hide whitespace on", ws === "true", { ariaPressed: ws });
             rec("6. no patch read failed", (await h.ev(rchSnap)).failed == null, null);
+
+            // 7. the unmodified lines (railfolds.ts): app.ts's two changes have a bar between them and one for the rest of the
+            // file, none over the first (its hunk starts at line 1); a click opens the lines in place, numbered on both sides
+            const APP7 = `[data-changes-file="src/app.ts"]`;
+            const READ7 = `(() => {
+                const file = ${rccSel(APP7)};
+                const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+                const rows = [...(file?.querySelectorAll("[data-diff-line]") ?? [])];
+                const old = file?.querySelector("[data-diff-old-no]");
+                return {
+                    bars: [...(file?.querySelectorAll("[data-changes-fold]") ?? [])].map(flat),
+                    failed: flat(file?.querySelector("[data-changes-fold-failed]")) || null,
+                    news: rows.filter((r) => r.getAttribute("data-diff-line") !== "-").map((r) => Number(flat(r.querySelector("[data-diff-no]")))),
+                    last: rows.length === 0 ? null : { old: flat(rows.at(-1).querySelector("[data-diff-old-no]")), now: flat(rows.at(-1).querySelector("[data-diff-no]")) },
+                    oldShown: old == null ? null : old.getClientRects().length > 0,
+                    width: Math.round(file?.getBoundingClientRect().width ?? 0),
+                    overflow: file == null ? null : file.scrollWidth > file.clientWidth + 1,
+                };
+            })()`;
+            if (!(await h.ev(`!!${rccSel(`${APP7}[data-changes-open]`)}`))) await click(`${APP7} button`);
+            await polishWaitFor(h, `(${READ7}).bars.length === 2`, 8000);
+            await h.ev(`${rccSel(`${APP7} [data-changes-fold]`)}?.scrollIntoView({ block: "center" })`);
+            await polishNap(300);
+            const s7 = await h.ev(READ7);
+            await shot("7-folds");
+            rec(
+                "7. src/app.ts draws its two changes with a bar between them reading its unmodified lines and one reading Rest of the file, none over the first change",
+                s7.bars.length === 2 && s7.bars[0].startsWith("141 unmodified lines") && s7.bars[1].startsWith("Rest of the file"),
+                s7
+            );
+            // one click opens 20 lines at each end of the first, 40 under the last change
+            await click(`${APP7} [data-changes-fold]`);
+            await polishWaitFor(h, `(${READ7}).bars[0]?.startsWith("101 ")`, 8000);
+            await h.ev(`${rccAll(`${APP7} [data-changes-fold]`)}.at(-1)?.click()`);
+            await polishWaitFor(h, `/^\\d/.test((${READ7}).bars[1] ?? "")`, 8000);
+            const s7a = await h.ev(READ7);
+            await shot("7-part");
+            rec(
+                "7a. a click on the bar between opens 20 lines at each end and leaves 101, one on the last opens 40 and leaves 46",
+                s7a.failed == null && s7a.bars.length === 2 && s7a.bars[0].startsWith("101 unmodified lines") && s7a.bars[1] === "46 unmodified lines" &&
+                    s7a.news.includes(26) && !s7a.news.includes(27) && !s7a.news.includes(127) && s7a.news.includes(128),
+                s7a
+            );
+            // 8. Shift+N lands on the second change, not on the 20 lines opened above it
+            for (let i = 0; i < 5; i++) {
+                if ((await h.ev(rchSnap)).counter === "4/5") break;
+                await press("N", "KeyN", 78);
+            }
+            const landed8 = await h.ev(`(() => {
+                const body = ${rccSel("[data-rail-changes]")};
+                const row = [...(body?.querySelectorAll('${APP7} [data-diff-line="+"]') ?? [])].find((r) => r.textContent.includes("a150"));
+                return row == null ? null : Math.round(row.getBoundingClientRect().top - body.getBoundingClientRect().top);
+            })()`);
+            await shot("8-step");
+            rec(
+                "8. stepping with Shift+N to 4/5 lands on the second change: its row is near the top of the tab, under the sticky rows",
+                landed8 != null && landed8 > 90 && landed8 < 260,
+                { landed8, ...(await h.ev(rchSnap)) }
+            );
+            // the rest, bar by bar
+            for (let i = 0; i < 6 && (await h.ev(`(${READ7}).bars.length`)) > 0; i++) {
+                await click(`${APP7} [data-changes-fold]`);
+                await polishNap(300);
+            }
+            const s7b = await h.ev(READ7);
+            await shot("7-opened");
+            rec(
+                "7b. clicked on, the bars open every line of the file once, 1 to 241, in order, the last one 240 on the old side (a line was added above it), and no bar is left",
+                s7b.bars.length === 0 && s7b.failed == null && JSON.stringify(s7b.news) === JSON.stringify(Array.from({ length: 241 }, (_, i) => i + 1)) &&
+                    s7b.last?.now === "241" && s7b.last?.old === "240",
+                { ...s7b, news: s7b.news.length, wrong: s7b.news.findIndex((n, i) => n !== i + 1) }
+            );
+            // 9. two number columns where the card is wide enough, one in a narrow card; no sideways overflow in either
+            const setWidth = (px) =>
+                AC.agentPage(h, `const S = await mod("app/view/agents/agentrailstore.ts"); globalStore.set(S.railWidthAtoms.wide, ${px}); return true;`);
+            const width9 = await AC.agentPage(h, `const S = await mod("app/view/agents/agentrailstore.ts"); return globalStore.get(S.railWidthAtoms.wide);`);
+            let wide9 = null;
+            let narrow9 = null;
+            try {
+                await setWidth(640);
+                await polishNap(600);
+                wide9 = await h.ev(READ7);
+                await shot("9-wide");
+                await setWidth(420);
+                await polishNap(600);
+                narrow9 = await h.ev(READ7);
+                await shot("9-narrow");
+            } finally {
+                await setWidth(width9);
+            }
+            rec(
+                "9. a wide card draws the old and the new line number, a narrow one hides the old, and neither overflows sideways",
+                wide9?.oldShown === true && narrow9?.oldShown === false && !wide9.overflow && !narrow9.overflow,
+                { width9, wide9: { ...wide9, news: undefined }, narrow9: { ...narrow9, news: undefined } }
+            );
+            // 10. markdown takes its own colours: the README's title is one coloured token, its sentence is plain text
+            const md10 = await h.ev(`(() => {
+                const file = ${rccSel('[data-changes-file="README.md"]')};
+                return file == null ? null : !!file.querySelector("[data-changes-open], [data-diff-line]");
+            })()`);
+            if (!md10) await click(`[data-changes-file="README.md"] button`);
+            const seen10 = `[...(${rccSel('[data-changes-file="README.md"]')}?.querySelectorAll("[data-diff-line]") ?? [])].map((r) => [...r.lastElementChild.querySelectorAll("span")].map((e) => [e.textContent, e.className]))`;
+            await polishWaitFor(h, `(${seen10}).length > 2`, 8000);
+            const s10 = await h.ev(seen10);
+            await h.ev(`${rccSel('[data-changes-file="README.md"]')}?.scrollIntoView({ block: "center" })`);
+            await polishNap(300);
+            await shot("10-markdown");
+            rec(
+                "10. README.md is coloured as markdown: its title one coloured token, its sentence plain",
+                JSON.stringify(s10[0]) === JSON.stringify([["# demo", "text-syntax-function"]]) &&
+                    s10.some((r) => r.length === 1 && r[0][0] === "A small repo, now with a lib." && r[0][1] === "text-syntax-ident"),
+                s10
+            );
         } catch (e) {
             rec("a call threw before the scenario finished", false, String(e?.message ?? e));
         }
