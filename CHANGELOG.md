@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Chat's cache miss notice ("Cache miss: 51k re-billed, 133m idle") is now a strip above the message box, under the
+  usage-limit warning, instead of a line under the reply. It still goes when the next turn starts.
+
 ## 1.19.3 — 2026-12-17
 
 ### Fixed

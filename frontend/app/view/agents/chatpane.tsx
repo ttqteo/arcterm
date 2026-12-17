@@ -74,6 +74,7 @@ import { answersTopic, brainstormCard, holdCard, type ChatCard } from "./chatbra
 import { brainstormAnswersAtom, recordBrainstormAnswer } from "./chatbrainstormstore";
 import { boxAnswerRecord, boxPlaceholderOverride } from "./chatbrainstormwire";
 import { bubbleOpenAtom, showBoardBesideChat } from "./chatbubblestore";
+import { ChatCacheMissStrip } from "./chatcachemiss";
 import { canvasPick } from "./chatcanvaspick";
 import { ChatCanvasPickCard } from "./chatcanvaspickcard";
 import { ChatComposer } from "./chatcomposer";
@@ -407,16 +408,8 @@ function useHeldWorking(line: string | null, queuedUp: boolean): string | null {
     return line ?? next?.line ?? null;
 }
 
-// `of`: what the line says, "working" (a resume too) or the last turn's cache miss, which takes the working line's place.
-function WorkingLine({
-    arrive,
-    of = "working",
-    children,
-}: {
-    arrive: boolean;
-    of?: "working" | "cache-miss";
-    children: ReactNode;
-}) {
+// the line under the last message while a turn runs (a resume too)
+function WorkingLine({ arrive, children }: { arrive: boolean; children: ReactNode }) {
     const ref = useRef<HTMLDivElement>(null);
     const reduce = useReducedMotion() ?? false;
     const [isPresent, safeToRemove] = usePresence();
@@ -500,11 +493,7 @@ function WorkingLine({
         };
     }, [isPresent]);
     return (
-        <div
-            ref={ref}
-            {...{ [`data-chat-${of}`]: "" }}
-            className="flex flex-none items-center gap-2 text-[12px] text-muted"
-        >
+        <div ref={ref} data-chat-working="" className="flex flex-none items-center gap-2 text-[12px] text-muted">
             {children}
         </div>
     );
@@ -1445,7 +1434,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     // message is what the pane shows, under it what the harness is doing
     const opening = (loading || empty) && showsPending;
     // what the turn that just ended re-billed for a missed prompt cache (cache-core.ts, shared with the arc mod's band in
-    // the TUI), until the next turn starts; not on a fork that still shows its source's turns
+    // the TUI), a strip over the box until the next turn starts; not on a fork that still shows its source's turns
     const showsMiss = agent.state === "idle" && !showsPending && !readsFork;
     const cacheMiss = useMemo(
         () => (showsMiss && lines != null ? cacheMissFromLines(lines) : null),
@@ -1830,16 +1819,6 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                                             Resuming…
                                         </span>
                                     </WorkingLine>
-                                ) : cacheMiss != null && shownWorking == null ? (
-                                    <WorkingLine key="cache-miss" of="cache-miss" arrive={paneDrawn.current}>
-                                        <span
-                                            role="status"
-                                            title="Claude's prompt cache no longer held this part of the conversation, so the turn was billed for it again"
-                                            className="min-w-0 truncate tabular-nums text-warning"
-                                        >
-                                            {cacheMiss}
-                                        </span>
-                                    </WorkingLine>
                                 ) : null}
                             </AnimatePresence>
                             <PermissionCard
@@ -1955,6 +1934,9 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         {/* the account's usage-limit warning, above the chips (it is about the account,
                             not the turn); only a Claude agent shown in Chat has one */}
                         <ChatLimitStrip key={`limit:${agent.id}`} model={model} agent={agent} />
+                        {/* the last turn's cache miss, under the account's warning and over the box (the held working
+                            line still stands for the turn that comes next) */}
+                        <ChatCacheMissStrip key={`miss:${agent.id}`} notice={shownWorking == null ? cacheMiss : null} />
                         <ChatComposer
                             key={agent.id}
                             model={model}
