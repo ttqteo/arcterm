@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.6 — 2026-12-17
+
 ### Changed
 
 - Chat's line under the message box no longer shows the permission mode, in any mode. To change it, press Shift+Tab in
