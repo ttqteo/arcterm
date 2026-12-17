@@ -277,7 +277,7 @@ function endSession(): void {
     }
 }
 
-/** Cancel, Esc and the Review button pressed again: the review ends with no marks written, and the page goes. */
+/** Cancel, Esc and the Sidebar panel's Close review: the review ends with no marks written, and the page goes. */
 export function cancelReview(): void {
     endSession();
 }

@@ -455,8 +455,8 @@ export default function (kit) {
                 const read = () => h.ev(RAIL);
                 const blocksNow = async () => blocksOf(await read());
                 const until = (expr, ms = WAIT_MS) => polishWaitFor(h, expr, ms);
-                // turns Auto sort on from the By work menu with the pointer: the item ticks and the menu stays open, and
-                // Escape shuts it. Returns what it saw.
+                // turns Auto sort on from the Sidebar panel in By work with the pointer: the switch turns on and the panel stays
+                // open, and Escape shuts it. Returns what it saw.
                 const turnAutoSortOn = async () => {
                     const opened = (await click(h, "[data-rail-mode-button]")) && (await until(`document.querySelector('[data-rail-auto-sort="off"]') != null`, 5000));
                     const pressed = opened && (await click(h, '[data-rail-auto-sort="off"]'));
@@ -867,11 +867,15 @@ export default function (kit) {
                         made: JSON.stringify((await readWorkspace(h)).made),
                         keys: JSON.stringify(keysOf(await read())),
                     });
-                    // the Agent list's mode, picked from the app bar's right half with the pointer (steps 17 and 19)
+                    // the Agent list's mode, picked from the app bar's right half with the pointer (steps 17 and 19): the Sidebar
+                    // panel stays open after a pick, so Escape shuts it before the step goes on
                     const setMode = async (mode) => {
                         const opened = (await click(h, "[data-rail-mode-button]")) && (await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000));
                         const picked = opened && (await click(h, `[data-rail-mode-menu] [data-rail-mode-option="${mode}"]`));
-                        return picked && (await until(`document.querySelector("[data-agent-active-rows]")?.getAttribute("data-tree-mode") === ${q(mode)}`, 8000));
+                        const drawn = picked && (await until(`document.querySelector("[data-agent-active-rows]")?.getAttribute("data-tree-mode") === ${q(mode)}`, 8000));
+                        await key(h, "Escape", "Escape", 27);
+                        const shut = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
+                        return drawn && shut;
                     };
 
                     // 11. Move to block on an agent's menu: every drawn block as a radio row in the rail's order, Other last, the

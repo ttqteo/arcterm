@@ -17,7 +17,6 @@ import { spotCorner, SPROUT_CORNER_LABEL, SPROUT_CORNERS } from "@/app/view/agen
 import { reopenLauncher } from "@/app/view/agents/launcherstore";
 import { ProjectSwitcher } from "@/app/view/agents/projectswitcher";
 import { RailModeButton } from "@/app/view/agents/railmodebutton";
-import { ReviewButton } from "@/app/view/agents/reviewbutton";
 import { writeConfig } from "@/app/view/agents/settingsui";
 import { SpiderMark, useSpiderDecor } from "@/app/view/agents/themedecorview";
 import { HeaderUsage } from "@/app/view/agents/usagemeters";
@@ -155,19 +154,17 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 </span>
                 {/* the project filter, and on the Agent surface the Agent list's mode beside it as one split button: the
                     list is that surface's, so the right half goes with the surface, and the filter (read by Code and
-                    Library too) stays and stands alone */}
+                    Library too) stays and stands alone. The right half opens the Sidebar panel, which also holds Review
+                    the sidebar (railmodebutton.tsx) */}
                 <div data-bar-split className="flex items-center">
                     <ProjectSwitcher model={model} variant="bar" joined={onAgent} />
                     {onAgent ? <RailModeButton model={model} /> : null}
                 </div>
-                {/* Review the sidebar, Agent surface only: a page that reads every agent and lets one press close the ones
-                    you pick. Beside the split button, not in it: it is an action, and not part of how the list is laid out */}
-                {onAgent ? <ReviewButton model={model} /> : null}
             </div>
 
             {/* the middle holds nothing: it is the bar's drag room, and the first thing to give way. Ctrl+P opens the palette.
-                It gives way in two steps: below 1536px the status at rest (widewindow.ts), below 1200px the words (Review,
-                the list's mode) */}
+                It gives way in two steps: below 1536px the status at rest (widewindow.ts), below 1200px the words (the list's
+                mode) */}
             <div data-tauri-drag-region className="relative flex-1" />
 
             {/* data-app-bar-end: what a panel opened from code or from the palette hangs from when no chip of its own is

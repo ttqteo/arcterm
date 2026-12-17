@@ -7,11 +7,12 @@
 
 import type { TreeMode } from "./treeorder";
 
-/** The modes in the order Settings and the button's menu list them, each with the label that names it in words. */
-export const TREE_MODES: { id: TreeMode; label: string }[] = [
-    { id: "work", label: "By work" },
-    { id: "flat", label: "No grouping" },
-    { id: "project", label: "By project" },
+/** The modes in the order Settings and the button's panel list them, each with the label that names it in words, and
+ *  `short`, the word the Sidebar panel's segments draw under their "Group by" head (railmodebutton.tsx). */
+export const TREE_MODES: { id: TreeMode; label: string; short: string }[] = [
+    { id: "work", label: "By work", short: "Work" },
+    { id: "flat", label: "No grouping", short: "None" },
+    { id: "project", label: "By project", short: "Project" },
 ];
 
 /** Pure: the label that names a mode in a menu row, a Settings row and a sentence. */

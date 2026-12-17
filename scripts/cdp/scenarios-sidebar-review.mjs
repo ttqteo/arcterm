@@ -1,19 +1,20 @@
-// Scenario `sidebar-review`: Review the sidebar (docs/superpowers/specs/2026-12-14-sidebar-review-design.md). The app
-// bar's Review button opens a page on the Agent surface that lists every agent in the sidebar, each with a summary and a
+// Scenario `sidebar-review`: Review the sidebar (docs/superpowers/specs/2026-12-14-sidebar-review-design.md). The Sidebar
+// panel's Review button (the app bar's list-mode half opens the panel, railmodebutton.tsx) opens a page on the Agent surface that lists every agent in the sidebar, each with a summary and a
 // Close / Keep switch, and Close N closes the ones set to Close.
-// Written against the plan's DOM contract ([data-review-button], [data-review-page], [data-review-row], the switches, the
+// Written against the plan's DOM contract ([data-review-button] in the panel, the trigger's [data-rail-review], [data-review-page], [data-review-row], the switches, the
 // footer), so it runs without the page's code beside it. The page is one list: a group's head carries
 // [data-review-group] and its [data-review-group-count], each row names its group in [data-review-row-group]. Every step
 // that shows the page also checks, once the motion settles, that each row is drawn once under a head that counts it: a
 // list per group once left a moved row drawn in its old group, reading `Reading…` (steps 7, 9 and 10). Ten steps:
 //
 //    1  Review opens the page: the rows in their groups with the counts, no plain terminal or run session, the header line,
-//       Kept earlier folded, the held row on `Reading…`, the codex and no-transcript lines, the footer, the button pressed
+//       Kept earlier folded, the held row on `Reading…`, the codex and no-transcript lines, the footer, the trigger on `shown`
 //    2  the working agent flipped to Close shows its warning, `Close 4 agents` and a dimmed title (the Prototype's step;
 //       takes the What's new picture)
 //    3  the held answer released: the row moves into its group with its summary, the header reads 7 of 7
 //    4  Kept earlier opened on its head: the cached summary, and `Kept earlier.` for the row with none
-//    5  a row's title opens that agent and the button reads Back to review; pressing it brings the page back with the flip
+//    5  a row's title opens that agent, the trigger carries its dot and the panel reads Back to review; pressing it brings
+//       the page back with the flip
 //    6  Close N: the keep command carries the D17 paths, the closed tabs are gone from wavesrv's workspace, the page leaves
 //    7  reopened, Esc leaves and sends no keep command
 //    8  a project filter on a project with no agents: `No agents to review.`
@@ -128,11 +129,13 @@ const FLAT = `((el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim())`;
 // everything the scenario reads of the review, as one object; { page: false } when the page is not on screen
 const SNAPSHOT = `(() => {
     const flat = ${FLAT};
-    const btn = document.querySelector("[data-review-button]");
+    // the Review button lives in the Sidebar panel, closed at rest: what it would say the panel's trigger carries
+    const trigger = document.querySelector("[data-rail-mode-button]");
     const page = document.querySelector("[data-review-page]");
     const out = {
         page: page != null,
-        button: btn ? { text: flat(btn), pressed: btn.getAttribute("aria-pressed") } : null,
+        review: trigger?.getAttribute("data-rail-review") ?? null,
+        dot: trigger?.querySelector("[data-rail-review-dot]") != null,
     };
     if (!page) return out;
     const num = (el) => {
@@ -549,7 +552,17 @@ export default function (kit) {
             const ID = (key) => idOf(ctx, key);
             const NAMES = keyById(ctx);
             const ONCE = "each row is drawn once, under its group's head, once the motion settles";
-            const BUTTON = `document.querySelector("[data-review-button]")`;
+            // Review is the Sidebar panel's foot: open the panel from the app bar's list-mode half, read what the button says,
+            // press it. False when either press misses; the label is the panel button's words before the press.
+            const pressReview = async () => {
+                const opened = await click(h, `document.querySelector("[data-rail-mode-button]")`);
+                const shown = opened && (await until(() => h.ev(`document.querySelector("[data-rail-mode-menu] [data-review-button]") != null`), SHORT_MS));
+                await polishNap(300);
+                const label = shown ? await h.ev(`document.querySelector("[data-review-button]")?.textContent?.trim() ?? null`) : null;
+                const pressed = shown && (await click(h, `document.querySelector("[data-review-button]")`));
+                const shut = pressed && (await until(() => h.ev(`document.querySelector("[data-rail-mode-menu]") == null`), SHORT_MS));
+                return { ok: pressed && shut, label };
+            };
             // a snapshot for a step's detail: the rows by fixture key, without the colour and height only a check reads
             const trim = (s) =>
                 s.rows
@@ -571,7 +584,8 @@ export default function (kit) {
 
             // 1. Review opens the page
             await run("1. Review opens the page: the rows in their groups, the header, Kept earlier folded, the footer", async (name) => {
-                const clicked = await click(h, BUTTON);
+                const pressed1 = await pressReview();
+                const clicked = pressed1.ok;
                 const ready = await untilSnap(
                     h,
                     (s) => s.page && s.rows.filter((r) => r.summary === READING).length === 1,
@@ -587,9 +601,9 @@ export default function (kit) {
                 await shot(h, "1-opened");
 
                 const c = checks();
-                c.is("pressed the Review button", clicked, clicked);
+                c.is("pressed the Sidebar panel's Review button, which read Review sidebar, and the panel closed", clicked && pressed1.label === "Review sidebar", pressed1);
                 c.is("the page is on screen", s.page, s.page);
-                c.eq("the button is pressed and reads Review", { text: s.button?.text, pressed: s.button?.pressed }, { text: "Review", pressed: "true" });
+                c.eq("the panel's trigger says the review page shows, with no dot", { review: s.review, dot: s.dot }, { review: "shown", dot: false });
                 c.eq("Suggested to close: the rule's row, and haiku's two", inGroup(ctx, s, "close"), ["haikuA", "haikuB", "rule"]);
                 c.eq("Suggested to keep: the keeper, the asking, the working, codex and the no-transcript row", inGroup(ctx, s, "keep"), [
                     "asking",
@@ -710,15 +724,16 @@ export default function (kit) {
             });
 
             // 5. opening an agent, and Back to review
-            await run("5. a row's title opens the agent and the button reads Back to review; pressing it brings the page back with the flip", async (name) => {
+            await run("5. a row's title opens the agent, the trigger carries its dot and the panel reads Back to review; pressing it brings the page back with the flip", async (name) => {
                 const streamsBefore = (await streamInfo(h))?.streams;
                 const clicked = await click(h, `document.querySelector('${rowSel(ID("keeper"))} [data-review-open]')`);
-                const away = await untilSnap(h, (s) => !s.page && s.button?.text === "Back to review", WAIT_MS);
+                const away = await untilSnap(h, (s) => !s.page && s.review === "waiting", WAIT_MS);
                 const focus = await AC.agentPage(h, `return globalStore.get(agentsModel().focusIdAtom);`);
                 await shot(h, "5-agent-opened");
                 const behind = away.s;
 
-                const back = await click(h, BUTTON);
+                const pressed5 = await pressReview();
+                const back = pressed5.ok;
                 const returned = await untilSnap(h, (s) => s.page && rowOf(ctx, s, "working") != null, SHORT_MS);
                 await polishNap(300);
                 const s = await snap(h);
@@ -730,10 +745,10 @@ export default function (kit) {
                 c.is("pressed the row's title", clicked, clicked);
                 c.eq("that agent is open", focus, ID("keeper"));
                 c.is("the page is off screen while it shows", away.held && !behind.page, behind);
-                c.eq("the button reads Back to review and is not pressed", { text: behind.button?.text, pressed: behind.button?.pressed }, { text: "Back to review", pressed: "false" });
-                c.is("pressed Back to review", back, back);
+                c.eq("the trigger says a review waits, and carries its dot", { review: behind.review, dot: behind.dot }, { review: "waiting", dot: true });
+                c.is("the panel's button read Back to review, and was pressed", back && pressed5.label === "Back to review", pressed5);
                 c.is("the page is back", returned.held, s.page);
-                c.eq("the button is pressed again", s.button?.pressed, "true");
+                c.eq("the trigger says the page shows again, the dot gone", { review: s.review, dot: s.dot }, { review: "shown", dot: false });
                 c.eq("the step 2 flip is kept", { pick: rowOf(ctx, s, "working")?.pick, close: s.footer?.close }, { pick: "close", close: "Close 4 agents" });
                 c.eq("the session was kept: no new stream", info?.streams, streamsBefore);
                 c.eq(ONCE, once.wrong, []);
@@ -765,7 +780,7 @@ export default function (kit) {
                 c.eq("the four Close rows' tabs are gone from wavesrv's workspace", closedKeys.filter((k) => tabs.includes(ID(k))), []);
                 c.eq("the other tabs remain", keptKeys.filter((k) => !tabs.includes(ID(k))), []);
                 c.is("the page has left", left.held, left.s);
-                c.eq("the button reads Review and is not pressed", { text: left.s.button?.text, pressed: left.s.button?.pressed }, { text: "Review", pressed: "false" });
+                c.eq("the trigger says no review, with no dot", { review: left.s.review, dot: left.s.dot }, { review: null, dot: false });
                 rec(name, c, { clicked, calls, paths, want, tabs });
                 forget(ctx, closedKeys);
                 // wavesrv's roster would no longer list the four: the mock's does not follow a closed tab
@@ -775,7 +790,7 @@ export default function (kit) {
             // 7. Esc
             await run("7. reopened, Esc closes the page and sends no keep command", async (name) => {
                 await clearCalls(h);
-                const opened = await click(h, BUTTON);
+                const opened = (await pressReview()).ok;
                 // Kept earlier is folded in a new session, so at least the five rows outside it are drawn
                 const up = await untilSnap(h, (s) => s.page && s.rows.length >= 5, WAIT_MS);
                 await until(async () => {
@@ -795,7 +810,7 @@ export default function (kit) {
                 c.eq(ONCE, once.wrong, []);
                 c.is("Esc closed the page", left.held, left.s);
                 c.eq("no keep command was sent", calls.length, 0);
-                c.eq("the button reads Review and is not pressed: the session ended", { text: left.s.button?.text, pressed: left.s.button?.pressed }, { text: "Review", pressed: "false" });
+                c.eq("the trigger says no review, with no dot: the session ended", { review: left.s.review, dot: left.s.dot }, { review: null, dot: false });
                 rec(name, c, { opened, calls, s: trim(once.s) });
             });
 
@@ -803,7 +818,7 @@ export default function (kit) {
             await run("8. with the project filter on a project with no agents the page says No agents to review.", async (name) => {
                 await AC.agentPage(h, `globalStore.set(agentsModel().projectFilterAtom, ${q(EMPTY_PROJECT)}); return true;`);
                 await polishNap(300);
-                const opened = await click(h, BUTTON);
+                const opened = (await pressReview()).ok;
                 const up = await untilSnap(h, (s) => s.page && s.empty != null, WAIT_MS);
                 await shot(h, "8-empty");
                 const s = up.s;
@@ -823,7 +838,7 @@ export default function (kit) {
             await run("9. a failed read shows Could not read this agent. on Keep; Read again streams again and the row reads", async (name) => {
                 const startN = (await streamInfo(h))?.streams ?? 0;
                 await failOnce(h, ID("keeper"));
-                const opened = await click(h, BUTTON);
+                const opened = (await pressReview()).ok;
                 const failed = await untilSnap(h, (s) => s.page && rowOf(ctx, s, "keeper")?.summary === FAILED_LINE, WAIT_MS);
                 await shot(h, "9-failed-read");
                 const row = rowOf(ctx, failed.s, "keeper");
