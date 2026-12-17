@@ -4652,7 +4652,7 @@ dependencies = [
 
 [[package]]
 name = "wave-tauri"
-version = "1.19.9"
+version = "1.19.10"
 dependencies = [
  "block2",
  "chrono",
