@@ -48,6 +48,16 @@ describe("chatTurns", () => {
         ]);
     });
 
+    it("starts a turn at a message another session sent, never at one this agent sent", () => {
+        const peer = (key: string, dir: "in" | "out"): ChatItem =>
+            ({ kind: "marker", key, item: { kind: "notification", summary: "m", peer: { dir } } }) as ChatItem;
+        const items = [you("y1"), agent("a1"), peer("o1", "out"), agent("a2"), peer("i1", "in"), agent("a3")];
+        expect(chatTurns(items)).toEqual([
+            { start: "y1", end: "a2" },
+            { start: "i1", end: "a3" },
+        ]);
+    });
+
     it("puts the reply to Arc's notice of a brainstorm's run in the turn before it, as the count leaves it out", () => {
         const notice = (key: string, text: string): ChatItem => ({ kind: "you", key, text });
         const items = [

@@ -97,6 +97,7 @@ import chatCacheMissScenarios from "./scenarios-chat-cache-miss.mjs";
 import chatCalmWorkScenarios from "./scenarios-chat-calm-work.mjs";
 import chatPairBlocksScenarios from "./scenarios-chat-pair-blocks.mjs";
 import chatSectionsScenarios from "./scenarios-chat-sections.mjs";
+import chatPeerMessagesScenarios from "./scenarios-chat-peer-messages.mjs";
 import chatPairRelayScenarios from "./scenarios-chat-pair-relay.mjs";
 import chatPairWorkerScenarios from "./scenarios-chat-pair-worker.mjs";
 import chatJudgeReplyScenarios from "./scenarios-chat-judge-reply.mjs";
@@ -83754,6 +83755,7 @@ export const SCENARIOS = [
     agentTreePinnedFolder,
     chatMath,
     ...chatSectionsScenarios(RT_KIT),
+    ...chatPeerMessagesScenarios(RT_KIT),
     chatDiagram,
     chatRefBadges,
     chatReplyRefs,
