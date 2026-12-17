@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Chat lists the files a finished turn changed in a card under its answer, a row each with its folder and its +/− lines.
+  A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
+
 ## 1.19.7 — 2026-12-17
 
 ### Added

@@ -83,6 +83,9 @@ Each step line still opens to its calls as today. Clicking again folds it.
 
 ### 6. The file card becomes a light line
 
+**Reversed on 2026-12-17:** the person asked for the bordered card back, as Claude Desktop shows a turn's output. The card
+lists every changed file, and past five files the first four and "N more files" (`turnfilecard.ts`).
+
 `ChatTurnFiles` loses its border and becomes one muted line under the final answer:
 `Changed filetabdiff.tsx, chatsteps.ts  +24 −9 ›`. Each file name opens its Diff as the rows do today. With more files
 than fit, the line names the first ones and "N more"; `›` opens the full list (the rows as today, unboxed). Where there

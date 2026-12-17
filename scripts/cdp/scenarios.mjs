@@ -48432,8 +48432,8 @@ const agentChat = {
                 return w == null ? null : {
                     words: w.querySelector(".shimmer-jarvis")?.textContent.trim() ?? null,
                     text: w.textContent.replace(/\\s+/g, " ").trim(),
-                    // the turn under way (the last one) has no line of its files yet and is not folded (no "Worked for" line of its own):
-                    // only the first turn's one-file line shows, and its fold line
+                    // the turn under way (the last one) has no card of its files yet and is not folded (no "Worked for" line of its own):
+                    // only the first turn's one-file card shows, and its fold line
                     cards: [...(${acLayer(A)}?.querySelectorAll("[data-chat-turn-files]") ?? [])].map((c) => c.getAttribute("data-chat-turn-files")),
                     folds: ${acLayer(A)}?.querySelectorAll("[data-chat-turn-fold]").length ?? null,
                 };
@@ -48465,7 +48465,7 @@ const agentChat = {
             const stopped = await polishWaitFor(h, `window.${AC_MOCK_KEY}.calls.some((c) => c.command === "controllerinput" && c.data.input === "\\x1b")`, 3000);
             const afterStop = (await acInputs(h, blockA)).slice(stopsBefore);
             rec(
-                "4. with the agent working, the working line reads Working and names neither its activity (Reading chatpane.tsx) nor a running call; the turn under way is not folded and shows no line of its files (only the first turn's one-file line is drawn, and only its fold line: the one turn that finished); Stop sends Esc",
+                "4. with the agent working, the working line reads Working and names neither its activity (Reading chatpane.tsx) nor a running call; the turn under way is not folded and shows no card of its files (only the first turn's one-file card is drawn, and only its fold line: the one turn that finished); Stop sends Esc",
                 working && workingLine4?.words === "Working" && !workingLine4.text.includes(AC_ACTIVITY) &&
                     /^Working ?(?:\(.*\))?$/.test(workingLine4.text) && JSON.stringify(workingLine4.cards) === JSON.stringify(["1"]) &&
                     workingLine4.folds === 1 &&
@@ -48561,9 +48561,8 @@ const agentChat = {
 
             // 5c. a finished stretch of one described command is its box alone, the row reading its description (a line
             // over it said the same words), inside its turn's closed "Worked for" line; each finished turn that edited files ends in
-            // the light line of the files its edits changed (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md section 6): the
-            // first turn's one file as its name and counts (no ›), the last turn's two as Changed client.ts, retry-notes.md with the
-            // summed counts, whose › opens a row each in the order first touched with its folder and its +N, then See all
+            // the card of the files its edits changed (chatturnfiles.tsx): a row each in the order first touched, with its folder
+            // and its +N, the first turn's one file and the last turn's two; neither has files enough to fold any
             // with the agent idle, so its last turn is finished; working again after, as the steps below expect
             const W5c = `[...(${acLayer(A)}?.querySelectorAll("[data-chat-work]") ?? [])][2]`;
             await AC.setRoster(h, acRoster(ctx));
@@ -48576,23 +48575,26 @@ const agentChat = {
                 const f = ${W5c}?.querySelector("[data-fold]");
                 const flat = (el) => el?.textContent.replace(/\\s+/g, " ").trim() ?? null;
                 const t = (el, sel) => flat(el?.querySelector(sel));
-                // the turn's answer comes before its line of files
+                // the turn's answer comes before its card of files
                 const afterAnswer = (c, text) => {
                     const p = [...(layer?.querySelectorAll("[data-chat-prose]") ?? [])].find((e) => e.textContent.includes(text));
                     return p != null && (p.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
                 };
-                // the light line of n files: no border or box, the names it gives and the totals, and whether its list is open
-                const line = (n, answer) => {
+                // the card of n files: its border, its rows, and whether it folds any
+                const card = (n, answer) => {
                     const c = layer?.querySelector('[data-chat-turn-files="' + n + '"]');
                     if (c == null) return null;
                     const cs = getComputedStyle(c);
                     return {
-                        names: [...c.querySelectorAll("[data-chat-turn-files-name]")].map((e) => ({ path: e.getAttribute("data-chat-turn-files-name"), text: flat(e), button: e.tagName === "BUTTON" })),
-                        more: c.querySelector("[data-chat-turn-files-more]") != null,
-                        total: t(c, "[data-chat-turn-files-total]"),
-                        toggle: c.querySelector("[data-chat-turn-files-toggle]")?.getAttribute("aria-expanded") ?? null,
-                        list: c.querySelector("[data-chat-turn-files-list]") != null,
-                        borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
+                        rows: [...c.querySelectorAll("[data-chat-turn-file]")].map((r) => ({
+                            path: r.getAttribute("data-chat-turn-file"),
+                            name: t(r, "[data-chat-turn-file-name]"),
+                            folder: t(r, "[data-chat-turn-file-folder]"),
+                            counts: t(r, "[data-chat-turn-files-counts]"),
+                            button: r.tagName === "BUTTON",
+                        })),
+                        toggle: c.querySelector("[data-chat-turn-files-toggle]") != null,
+                        borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].map(parseFloat),
                         afterAnswer: afterAnswer(c, answer),
                     };
                 };
@@ -48616,73 +48618,36 @@ const agentChat = {
                         failed: t(last, "[data-worked-failed]"),
                         inWork: last.closest("[data-chat-work]") != null,
                     },
-                    one: line(1, ${JSON.stringify(AC_PROSE_2)}),
-                    two: line(2, "The client retries, and the note says how."),
+                    one: card(1, ${JSON.stringify(AC_PROSE_2)}),
+                    two: card(2, "The client retries, and the note says how."),
                     cards: layer?.querySelectorAll("[data-chat-turn-files]").length ?? 0,
                 };
             })()`);
             await h.ev(`${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')?.scrollIntoView({ block: "center" })`);
             await polishNap(250);
             await h.shot("cdp-shots/agent-chat-5c-turn-files.png");
-            // the › opens the two files as rows under the line; pressed again, it folds them
-            const toggle5c = `${acLayer(A)}?.querySelector('[data-chat-turn-files="2"] [data-chat-turn-files-toggle]')`;
-            const list5c = `${acLayer(A)}?.querySelector('[data-chat-turn-files="2"] [data-chat-turn-files-list]')`;
-            await h.ev(`${toggle5c}?.click()`);
-            const listUp5c = await polishWaitFor(h, `!!${list5c}`, AC_WAIT_MS);
-            await polishNap(450);
-            const rows5c = await h.ev(`(() => {
-                const c = ${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]');
-                const flat = (el) => el?.textContent.replace(/\\s+/g, " ").trim() ?? null;
-                const t = (el, sel) => flat(el?.querySelector(sel));
-                return {
-                    expanded: c?.querySelector("[data-chat-turn-files-toggle]")?.getAttribute("aria-expanded") ?? null,
-                    rows: [...(c?.querySelectorAll("[data-chat-turn-file]") ?? [])].map((r) => ({
-                        path: r.getAttribute("data-chat-turn-file"),
-                        name: t(r, "[data-chat-turn-file-name]"),
-                        folder: t(r, "[data-chat-turn-file-folder]"),
-                        counts: t(r, "[data-chat-turn-files-counts]"),
-                        button: r.tagName === "BUTTON",
-                    })),
-                    all: t(c, "[data-chat-turn-files-all]"),
-                    allButton: c?.querySelector("[data-chat-turn-files-all]")?.tagName === "BUTTON",
-                };
-            })()`);
-            await h.ev(`${acLayer(A)}?.querySelector('[data-chat-turn-files="2"]')?.scrollIntoView({ block: "center" })`);
-            await polishNap(250);
-            await h.shot("cdp-shots/agent-chat-5c-turn-files-open.png");
-            await h.ev(`${toggle5c}?.click()`);
-            const listGone5c = await polishWaitFor(h, `!${list5c}`, AC_WAIT_MS);
             await AC.setRoster(h, acRoster(ctx, { state: "working", activity: AC_ACTIVITY, activeMs: 30_000, idleSince: undefined }));
             // a path as the page holds it (a Windows one with backslashes) is compared as a slash path in lower case
             const norm5c = (p) => (p ?? "").replace(/\\/g, "/").toLowerCase();
             const wantPaths5c = [ctx.files.edited, ctx.files.notes].map(norm5c);
             const COUNTS5c = /^\+\d+(\s*[−-]\d+)?$/;
-            const adds5c = (s) => Number(/^\+(\d+)/.exec(s ?? "")?.[1] ?? NaN);
-            const sum5c = (rows5c.rows ?? []).reduce((n, r) => n + adds5c(r.counts), 0);
-            const noBox5c = (l) => l.borders.every((b) => b === "0px");
-            // a name as the line writes it, without the comma that follows it
-            const nameOf5c = (n) => n.text.replace(/,\s*$/, "");
+            // a card holding exactly these files, each [path, name, folder], as rows that open, boxed, under its turn's answer
+            const card5c = (c, want) =>
+                c != null && c.afterAnswer && !c.toggle && c.borders.every((b) => b > 0) && c.rows.length === want.length &&
+                want.every(([path, name, folder], i) => {
+                    const r = c.rows[i];
+                    return norm5c(r.path) === path && r.name === name && r.folder === folder && COUNTS5c.test(r.counts ?? "") && r.button;
+                });
+            const client5c = [wantPaths5c[0], "client.ts", "src/sync"];
+            const notes5c = [wantPaths5c[1], "retry-notes.md", "docs"];
             rec(
-                "5c. the finished one-command stretch is its box alone, with no folded line over it, its one row reading Checked the working tree after the edit, inside its turn's closed fold; that turn is one closed \"Worked for\" line with its +N, no red and \"1 failed\", and the first turn ends in a light one-file line (client.ts and its +N, no ›, no border); the last turn ends in a light line reading Changed client.ts, retry-notes.md with the summed +N, no border, after its answer; its › opens client.ts in src/sync then retry-notes.md in docs, each with its +N, then See all, and folds them again",
+                "5c. the finished one-command stretch is its box alone, with no folded line over it, its one row reading Checked the working tree after the edit, inside its turn's closed fold; that turn is one closed \"Worked for\" line with its +N, no red and \"1 failed\", and the first turn ends in a bordered card of one row (client.ts in src/sync and its +N); the last turn ends, after its answer, in a bordered card of client.ts in src/sync then retry-notes.md in docs, each with its +N, and neither card folds a file",
                 idle5c && folded5c && turn5c.fold === null && turn5c.single && turn5c.rows === 1 && turn5c.row === AC_STATUS_DESCRIPTION &&
                     turn5c.inFold && turn5c.rects === 0 &&
                     turn5c.turn?.count === 2 && turn5c.turn.expanded === "false" && !turn5c.turn.inWork && turn5c.turn.text.startsWith("Worked") &&
                     COUNTS5c.test(turn5c.turn.counts ?? "") && (turn5c.turn.failed ?? "").includes("1 failed") &&
-                    turn5c.cards === 2 &&
-                    turn5c.one != null && turn5c.one.names.length === 1 && norm5c(turn5c.one.names[0].path) === wantPaths5c[0] &&
-                    nameOf5c(turn5c.one.names[0]) === "client.ts" && turn5c.one.names[0].button && !turn5c.one.more &&
-                    COUNTS5c.test(turn5c.one.total ?? "") && turn5c.one.toggle === null && !turn5c.one.list && noBox5c(turn5c.one) && turn5c.one.afterAnswer &&
-                    turn5c.two != null && JSON.stringify(turn5c.two.names.map((n) => norm5c(n.path))) === JSON.stringify(wantPaths5c) &&
-                    JSON.stringify(turn5c.two.names.map(nameOf5c)) === JSON.stringify(["client.ts", "retry-notes.md"]) && turn5c.two.names.every((n) => n.button) &&
-                    !turn5c.two.more && COUNTS5c.test(turn5c.two.total ?? "") && turn5c.two.toggle === "false" && !turn5c.two.list && noBox5c(turn5c.two) && turn5c.two.afterAnswer &&
-                    listUp5c && rows5c.expanded === "true" &&
-                    JSON.stringify(rows5c.rows.map((r) => norm5c(r.path))) === JSON.stringify(wantPaths5c) &&
-                    JSON.stringify(rows5c.rows.map((r) => r.name)) === JSON.stringify(["client.ts", "retry-notes.md"]) &&
-                    JSON.stringify(rows5c.rows.map((r) => r.folder)) === JSON.stringify(["src/sync", "docs"]) &&
-                    rows5c.rows.every((r) => COUNTS5c.test(r.counts ?? "") && r.button) &&
-                    (rows5c.all ?? "").startsWith("See all") && rows5c.allButton &&
-                    sum5c > 0 && adds5c(turn5c.two.total) === sum5c && listGone5c,
-                { idle5c, folded5c, turn5c, listUp5c, rows5c, listGone5c, sum5c }
+                    turn5c.cards === 2 && card5c(turn5c.one, [client5c]) && card5c(turn5c.two, [client5c, notes5c]),
+                { idle5c, folded5c, turn5c }
             );
 
             // 6. picking Terminal: the layer is gone, the xterm is the same element with focus, the rail has its Transcript
@@ -51782,12 +51747,10 @@ const agentChat = {
                 { refs87, idRefs87, want87, written87 }
             );
 
-            // 88. The light file line opens the file and the Diff (spec section 6, chatturnfiles.tsx): its › opens the rows, a click
-            // on the client.ts row opens that file in the agent's File tab in the rail and stays on the Agent surface
-            // (84a727091: "a turn's file card opens the file in the rail", chatconversation.tsx openTurnDiff); with the
-            // fixture folder a git repo whose client.ts has changed since its commit, See all switches to the Diff on agent A's
-            // working tree. The rows and See all are drawn only while the list is open (its open state is the line's own, so a
-            // remount folds it), which is why each press below opens it first
+            // 88. A row of the file card opens the file (chatturnfiles.tsx): a click on the client.ts row opens that file in the
+            // agent's File tab in the rail and stays on the Agent surface (84a727091: "a turn's file card opens the file in the
+            // rail", chatconversation.tsx openTurnDiff); the fixture folder is a git repo whose client.ts has changed since its
+            // commit. Open Diff shows only on a card that folds files, which this one does not
             // a git that fails says how (a Final once saw `git init -q` fail with no output), and is tried once more
             let git88 = null;
             for (let i = 0; i < 2 && git88 !== "ok"; i++) {
@@ -51811,14 +51774,6 @@ const agentChat = {
                     const scope = globalStore.get(model.diffScopeAtom);
                     return { surface: globalStore.get(model.surfaceAtom), origin: scope?.repo?.origin ?? null, file: globalStore.get(G.selectedFileAtom) };`
                 );
-            const diffUntil88 = async (ok) => {
-                let got = await diffState88();
-                for (let i = 0; i < 40 && !ok(got); i++) {
-                    await polishNap(250);
-                    got = await diffState88();
-                }
-                return got;
-            };
             const wantFile88 = JSON.stringify(ctx.files.edited.split("\\").join("/").toLowerCase());
             // step 5b left client.ts open in a File tab: close every file tab first, so only this click can bring the file up
             let clean88 = false;
@@ -51827,16 +51782,8 @@ const agentChat = {
                 await polishNap(150);
                 clean88 = await h.ev(`!${RAIL_ASIDE}?.querySelector("[data-rail-file]") && !${RAIL_ASIDE}?.querySelector("[data-rail-file-close]")`);
             }
-            // the › opens the list of the card's files (two files or more); true once the list is drawn
-            const list88 = `${card88}?.querySelector("[data-chat-turn-files-list]")`;
-            const openList88 = async () => {
-                if (await h.ev(`!!${list88}`)) return true;
-                await h.ev(`${card88}?.querySelector("[data-chat-turn-files-toggle]")?.click()`);
-                return polishWaitFor(h, `!!${list88}`, AC_WAIT_MS);
-            };
-            // the list's row for client.ts, found by its path as the page holds it (backslashes on Windows) in lower case
-            const rowOf88 = `[...(${list88}?.querySelectorAll("[data-chat-turn-file]") ?? [])].find((r) => (r.getAttribute("data-chat-turn-file") ?? "").split("\\\\").join("/").toLowerCase() === ${wantFile88})`;
-            const listUp88 = await openList88();
+            // the card's row for client.ts, found by its path as the page holds it (backslashes on Windows) in lower case
+            const rowOf88 = `[...(${card88}?.querySelectorAll("[data-chat-turn-file]") ?? [])].find((r) => (r.getAttribute("data-chat-turn-file") ?? "").split("\\\\").join("/").toLowerCase() === ${wantFile88})`;
             const rowUp88 = await polishWaitFor(h, `!!(${rowOf88})`, AC_WAIT_MS);
             const rowClicked88 = await h.ev(`(() => { const r = ${rowOf88}; r?.scrollIntoView({ block: "center" }); r?.click(); return !!r; })()`);
             const file88 = await polishWaitFor(
@@ -51846,19 +51793,10 @@ const agentChat = {
             );
             const row88 = await diffState88();
             await h.shot("cdp-shots/agent-chat-88-card-row-file.png");
-            await showAgent(A);
-            await polishWaitFor(h, `!!${card88}`, AC_WAIT_MS);
-            const listAgain88 = await openList88();
-            const allUp88 = await polishWaitFor(h, `!!${card88}?.querySelector("[data-chat-turn-files-all]")`, AC_WAIT_MS);
-            const allClicked88 = await h.ev(`(() => { const r = ${card88}?.querySelector("[data-chat-turn-files-all]"); r?.scrollIntoView({ block: "center" }); r?.click(); return !!r; })()`);
-            const all88 = await diffUntil88((s) => s?.surface === "files");
-            await h.goto("agent");
             rec(
-                "88. the light file line's › opens its rows; a click on the client.ts row opens that file in the agent's File tab in the rail and leaves the Agent surface as it was; See all opens the Diff on agent A's working tree",
-                git88 === "ok" && cardUp88 && clean88 && listUp88 && rowUp88 && rowClicked88 && file88 && row88?.surface === "agent" &&
-                    listAgain88 && allUp88 && allClicked88 &&
-                    all88?.surface === "files" && all88.origin?.kind === "agent" && all88.origin.id === A,
-                { git88, cardUp88, clean88, listUp88, rowUp88, rowClicked88, file88, row88, listAgain88, allUp88, allClicked88, all88 }
+                "88. a click on the file card's client.ts row opens that file in the agent's File tab in the rail and leaves the Agent surface as it was",
+                git88 === "ok" && cardUp88 && clean88 && rowUp88 && rowClicked88 && file88 && row88?.surface === "agent",
+                { git88, cardUp88, clean88, rowUp88, rowClicked88, file88, row88 }
             );
         } catch (e) {
             rec("the scenario ran to its end", false, String(e?.message ?? e));
@@ -57375,11 +57313,11 @@ const chatCanvasPeek = {
             const seen = await h.ev(`(() => {
                 const c = ${card};
                 if (!c) return null;
-                // the turn's light line of the files it edited (the Chat's only one: the fixture has one turn); it may sit outside the
+                // the turn's card of the files it edited (the Chat's only one: the fixture has one turn); it may sit outside the
                 // agent's row, so it is looked for in the whole Chat
                 const files = c.closest("[data-agent-chat]")?.querySelector("[data-chat-turn-files]");
                 return {
-                    filesLine: files?.getAttribute("data-chat-turn-files") ?? null,
+                    filesCard: files?.getAttribute("data-chat-turn-files") ?? null,
                     topic: c.getAttribute("data-chat-canvaspeek"),
                     tiles: [...c.querySelectorAll("[data-chat-canvaspeek-tile]")].map((t) => t.getAttribute("data-chat-canvaspeek-tile")),
                     titles: [...c.querySelectorAll("[data-chat-canvaspeek-tile]")].map((t) => t.textContent.trim()),
@@ -57389,10 +57327,10 @@ const chatCanvasPeek = {
             })()`);
             await h.shot("cdp-shots/chat-canvas-peek-card.png");
             rec(
-                "1. the turn ends in a Canvas card over the light line of the 3 files it edited (Changed …, no box): the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, both drawn (Main on its boot message, Panel after the grace), and Look at all 2",
+                "1. the turn ends in a Canvas card over the card of the 3 files it edited: the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, both drawn (Main on its boot message, Panel after the grace), and Look at all 2",
                 shown &&
                     drawn &&
-                    seen?.filesLine === "3" &&
+                    seen?.filesCard === "3" &&
                     seen?.topic === CPK_TOPIC &&
                     JSON.stringify(seen?.tiles) === JSON.stringify(["Main.dc.html", "Panel.dc.html"]) &&
                     seen?.titles?.[0]?.startsWith("Wide window") &&
