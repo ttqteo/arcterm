@@ -634,6 +634,8 @@ export function projectTree(input: {
     filter: string;
     collapsed: readonly string[];
     roots: ReadonlyMap<string, string>; // project name -> root path
+    // project name -> display name (projectsstore projectLabelMap): what the No grouping rows name a project by
+    labels?: ReadonlyMap<string, string>;
     queue?: readonly QueuedRow[];
     starting?: readonly StartingRun[];
     parked?: readonly ParkedLaunch[];
@@ -932,15 +934,16 @@ export function terminalPlace(cwd: string | undefined, root: string | undefined)
 
 /** Pure: a folder's name as the tree reads it. The terminals with no project sit in No folder (HOME_PROJECT is the key the
  *  model and the fold list use); the agents with no project keep their own "ungrouped" folder, so the two never read as
- *  one. Every other folder is the project's name. */
-export function projectLabel(project: string): string {
-    return project === HOME_PROJECT ? "No folder" : project;
+ *  one. Every other folder is the project's display name (`labels`, projectsstore's projectLabelMap), else its key. */
+export function projectLabel(project: string, labels?: ReadonlyMap<string, string>): string {
+    return project === HOME_PROJECT ? "No folder" : (labels?.get(project) ?? project);
 }
 
 /** Pure: a project as a No grouping row names it beside the row's own words. No folder is no project's name, so it reads
- *  in lower case (and the row draws it a step fainter than a project); every other project is its name. */
-export function rowProjectLabel(project: string): string {
-    return project === HOME_PROJECT ? "no folder" : project;
+ *  in lower case (and the row draws it a step fainter than a project); every other project is its display name, else
+ *  its key. */
+export function rowProjectLabel(project: string, labels?: ReadonlyMap<string, string>): string {
+    return project === HOME_PROJECT ? "no folder" : (labels?.get(project) ?? project);
 }
 
 /** Pure: what a folded folder says it holds: "2 agents · 1 terminal · 1 app", each part only when it is not zero, so a

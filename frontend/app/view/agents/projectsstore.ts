@@ -14,6 +14,23 @@ import { channelsAtom, primeChannels } from "./channelsstore";
 // The registered projects (name -> {path}), surfaced live from the full config.
 export const projectsAtom = atom((get) => get(atoms.fullConfigAtom)?.projects ?? {});
 
+// The switcher's display names (projects.json `label`), key -> label, for the projects that have one. The key stays the
+// project's identity; only what a row shows changes.
+export function projectLabelMap(
+    registry: Record<string, ProjectKeywords> | null | undefined
+): ReadonlyMap<string, string> {
+    const out = new Map<string, string>();
+    for (const [name, p] of Object.entries(registry ?? {})) {
+        if (p?.label) {
+            out.set(name, p.label);
+        }
+    }
+    return out;
+}
+
+// What the Agent sidebar shows a folder by (agentsidebarmodel projectLabel).
+export const projectLabelsAtom = atom((get) => projectLabelMap(get(projectsAtom)));
+
 // One row per registered project that has a path: the single project list every picker shows. The registry
 // is the source; a folder an agent happens to run in, or a leftover channel, is not a project until it is
 // registered. wavesrv gives every registered project a channel (SyncProjectChannels), so `channel` is

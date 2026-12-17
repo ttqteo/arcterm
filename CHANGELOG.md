@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A project you rename in the project switcher now shows its new name in the Agent sidebar too: on its folder, beside
+  each row in No grouping and By work, in the folded sidebar's peek card and in the palette.
+
 ## 1.19.4 — 2026-12-17
 
 ### Changed

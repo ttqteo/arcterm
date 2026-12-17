@@ -24,7 +24,7 @@ import { pairListAtom, restingJudgesAtom } from "./pairstore";
 import { pinnedAgentIds } from "./pinmodel";
 import { pinMarksAtom } from "./pinstore";
 import { collapsedBlocksAtom, collapsedProjectsAtom } from "./projectfoldstore";
-import { projectsAtom } from "./projectsstore";
+import { projectLabelsAtom, projectsAtom } from "./projectsstore";
 import { agentsKept, boardsKept, effortTitleMap, foldBlocks } from "./railblocks";
 import { dockedTerminalAtom } from "./railstore";
 import { treeFoldsAtom } from "./runlineagestore";
@@ -73,6 +73,7 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
             filter: globalStore.get(model.projectFilterAtom),
             collapsed: globalStore.get(collapsedProjectsAtom),
             roots,
+            labels: globalStore.get(projectLabelsAtom),
             // a pinned agent stands at its folder's top, so it takes its digit there
             pinnedAgents: pinnedAgentIds(globalStore.get(pinMarksAtom), agents),
             splits: treeSplits(globalStore.get(projectGridsAtom), {

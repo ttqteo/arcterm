@@ -39,7 +39,13 @@ import { naFlagsAtom } from "@/app/view/agents/naflagsstore";
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
 import { openInFocusedPanel } from "@/app/view/agents/pathlinkroute";
 import { channelProjectLabel } from "@/app/view/agents/projectlabel";
-import { projectListAtom, projectsAtom, recentProjectsAtom, rowsWithChannel } from "@/app/view/agents/projectsstore";
+import {
+    projectLabelsAtom,
+    projectListAtom,
+    projectsAtom,
+    recentProjectsAtom,
+    rowsWithChannel,
+} from "@/app/view/agents/projectsstore";
 import { runStatusView, type RunStatusTone } from "@/app/view/agents/runmodel";
 import { loadSessionsArchive, sessionsArchiveAtom } from "@/app/view/agents/sessionsarchivestore";
 import { TOOL_GLYPHS } from "@/app/view/agents/terminalsrail";
@@ -329,6 +335,8 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
     const recentProjects = useAtomValue(recentProjectsAtom);
     const projectRows = useAtomValue(projectListAtom);
     const projects = useAtomValue(projectsAtom);
+    // the names the switcher shows a project by, so a row reads the project as the sidebar does
+    const projectLabels = useAtomValue(projectLabelsAtom);
     const records = useAtomValue(taskListAtom);
     const efforts = useAtomValue(paletteEffortsAtom);
     const notes = useAtomValue(paletteNotesAtom);
@@ -695,7 +703,7 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                 return {
                     key: `agent:${a.id}`,
                     kind: "agent" as const,
-                    search: `${a.name} ${a.task ?? ""} ${a.project ?? ""}`,
+                    search: `${a.name} ${a.task ?? ""} ${a.project ?? ""} ${projectLabels.get(a.project ?? "") ?? ""}`,
                     title: a.task ? `${a.name} — ${a.task}` : a.name,
                     // the one thing the dropped preview pane earned: what an asking agent wants to know
                     sub: asking ? a.ask?.questions?.[0]?.question : undefined,
@@ -713,11 +721,13 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
             }),
             ...terminals.map((t): PaletteItem => {
                 const name = toolTerminalName(t, toolList);
-                const project = projectLabel(projectOf(t) || HOME_PROJECT);
+                const projectKey = projectOf(t) || HOME_PROJECT;
+                const project = projectLabel(projectKey, projectLabels);
                 return {
                     key: `terminal:${t.id}`,
                     kind: "agent" as const,
-                    search: `${name} ${project} terminal ${t.toolId ?? ""}`,
+                    // the key too, so the name the project had before its label still finds it
+                    search: `${name} ${project} ${projectKey === project ? "" : projectKey} terminal ${t.toolId ?? ""}`,
                     title: name,
                     icon: TOOL_GLYPHS[toolIcon(toolList.find((x) => x.id === t.toolId))],
                     meta: project,
@@ -731,7 +741,7 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                 };
             }),
         ],
-        [agents, terminals, toolList, model]
+        [agents, terminals, toolList, model, projectLabels]
     );
 
     // every project's runs, so each row names its project

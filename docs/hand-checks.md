@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **A renamed project's folder shows its new name** (`projectsstore.ts` `projectLabelsAtom`,
+  `agentsidebarmodel.ts` `projectLabel`, `agenttree.tsx` FolderRow; unit tests only, the `project-groups` scenario's
+  projects have no agent, so no folder). Give a project with a sleeping agent a display name in the project switcher
+  (My_Software_Engineer_Resume → resume): its folder in the By project sidebar reads "resume" at once, without a reload;
+  in No grouping its rows read "resume" beside them; the folded sidebar's peek card names the group "resume". Clear
+  the name and the key comes back.
 - [ ] (arcterm) **The Sidebar panel's parts fold in and out** (`railmodebutton.tsx`, `springFoldHeight` over Auto sort,
   Hidden apps and each hidden app's row; the CDP scenario `rail-mode` checks the end states only). Open the app bar's
   By work ▾: pick None, then Work, quickly twice. The Auto sort row should fold away and back on the spring with the
