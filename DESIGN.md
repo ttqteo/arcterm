@@ -378,15 +378,29 @@ on-demand case, and reuse an existing header control before adding a region.
 "chiếm nhiều thứ quá"; the compact one was taken.)
 
 - **App bar** — fixed 38px row, `data-tauri-drag-region` for window drag;
-  left logo + switchers, an empty middle that is drag room (no search box:
-  Ctrl+P opens the palette), on the right the status, the primary CTA and
-  window controls. From 1536 CSS px (`widewindow.ts`) the status is the Jobs
-  chip, the free RAM and every plan meter; below it only each provider's 5h
-  figure and one warning chip (shown only when something warns). Below 1200px
-  the bar drops its words.
-- **Hints footer** — 28px, from 1536 CSS px only: live key hints on the left,
-  remote, servers, bug report, shortcuts and version on the right. A narrower
-  window ends at the surface.
+  left logo + switchers, a middle that is drag room (no search box: Ctrl+P
+  opens the palette) and, with an agent on the Agent surface, the agent's
+  header, then the primary CTA and window controls. The header is one row in the
+  bar's slot (`barheader.ts`, `headerInBar`): the surface draws it there through a
+  portal, so Chat has the height back. On the Agent surface with the sidebar open
+  the bar is two columns: the left part is the nav rail plus the Agent list wide,
+  on `bg-surface` with the sidebar's right border; the rest is `bg-background`,
+  with no line under it while a header is in it, and the header starts 20px after
+  the border. Folded, or with the sidebar not drawn, it is one piece on
+  `bg-background`: the project box, a thin rule, the header. With no agent header
+  in it (a split, an Overview, a terminal alone) a 1px line runs under the bar
+  from the sidebar's edge. Another surface keeps the bar as it was, on
+  `bg-surface` with its own border. The status on the right is below 1536 CSS
+  px (`widewindow.ts`) only each provider's 5h figure and one warning chip
+  (shown only when something warns); from 1536 the bar draws none of it and the
+  footer does. Below 1200px the bar drops its words.
+- **Hints footer** — 28px, from 1536 CSS px only: live key hints on the left;
+  on the right, as plain text with no box and no bars, the Jobs chip, the free
+  RAM and CPU, and each provider's logo with its 5h and weekly figures (the
+  warning colours kept), then remote, servers, bug report, shortcuts and
+  version. Short of room, the key hints give way first. A click on a figure
+  opens the same panel as the bar's did, upward. A narrower window ends at the
+  surface.
 - **Nav rail** — fixed 78px wide (56px on narrow windows via
   `navRailCollapsed(windowWidth)` in `navrailwidth.ts`).
 - **Agent surface tree** — a "Conversation History" row and a "Canvas gallery" row
@@ -410,7 +424,9 @@ on-demand case, and reuse an existing header control before adding a region.
   The context and tokens rows are the breakdown's toggle, a chevron at the
   tokens row's end; the breakdown is the one part that folds. Then Needs
   you, the counted sections that hold something, and Run/Task. The rail has
-  no footer. Each figure shows once: while Overview is open the agent header
+  no footer. It starts under the app bar; while an agent's header is in the bar
+  (which draws no line of its own then) the panel, its folded strip and a
+  board's or the brainstorm's rail get a 1px line on their top. Each figure shows once: while Overview is open the agent header
   drops its model and context. In a window that would leave Chat under 700px
   beside it (`railNarrow` in `railnarrow.ts`) the rail starts folded and keeps
   an open or folded choice of its own.

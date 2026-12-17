@@ -43,6 +43,9 @@ and a picture given to a line that is not big.
 
 - Chat lists the files a finished turn changed in a card under its answer, a row each with its folder and its +/− lines.
   A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
+- An agent's header is one row in the window's top bar, and Chat gains the height it took. The project, the initiative,
+  the run and Close moved into its ⋯ menu, which has nine rows at most, and Float is off in the header until Settings →
+  Appearance → Agent header turns it on. From 1536px wide the free RAM, CPU and quota figures sit in the footer.
 
 ## 1.19.7 — 2026-12-17
 
