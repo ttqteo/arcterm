@@ -16,6 +16,7 @@
 import { MOTION, springFoldWidth } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
+import { useProjectLabel } from "@/app/view/agents/projectsstore";
 import { showLibrarySession } from "@/app/view/library/librarystore";
 import { cn } from "@/util/util";
 import { atom, useAtom, useAtomValue } from "jotai";
@@ -357,6 +358,7 @@ function IdeaGroup({
 }) {
     const part = usePartMotion(rowReveal);
     const head = ideaGroupHead(group);
+    const name = groupName(useProjectLabel(group.project));
     return (
         <div data-jarvis-sessionideas-group={group.project} className="flex flex-col">
             <button
@@ -373,10 +375,10 @@ function IdeaGroup({
                 />
                 <span
                     data-jarvis-sessionideas-group-name
-                    title={groupName(group.project)}
+                    title={name}
                     className="min-w-0 truncate text-[12.5px] font-semibold text-primary"
                 >
-                    {groupName(group.project)}
+                    {name}
                 </span>
                 <span data-jarvis-sessionideas-group-count className="flex-none text-[11px] tabular-nums text-ink-mid">
                     {head.count}

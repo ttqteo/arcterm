@@ -141,6 +141,7 @@ import { pairOnScreen } from "./pairopen";
 import { usePairOf } from "./pairstore";
 import { planEditChunks } from "./planreviewmodel";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
+import { useProjectLabel } from "./projectsstore";
 import { railVisibleAtom, terminalFullscreenAtom } from "./railstore";
 import { VerifyChip } from "./railverify";
 import { remoteStatusAtom, toggleHandToPhone } from "./remotestore";
@@ -392,6 +393,7 @@ export function AgentHeader({
     const brainstormAsking = brainstormFile != null && waitsOnUser(brainstormFile) && agent.state === "asking";
     const lineage = useRunLineage(model, agent);
     const project = agentProject(useAtomValue(model.lineageAtom), useAtomValue(model.agentsAtom), agent);
+    const projectShown = useProjectLabel(project);
     const name =
         lineage?.kind === "worker" && lineage.task
             ? `${lineage.task.id} · ${lineage.task.label || lineage.task.id}`
@@ -896,7 +898,8 @@ export function AgentHeader({
         const link = stage ? null : runFacts.link;
         const openRunId = link?.click.kind === "open" ? link.click.runId : null;
         const facts: HeaderMenuFacts = {
-            project,
+            // the menu's heading names the project as the person named it (its display name), not by its registry key
+            project: projectShown,
             held,
             initiative: agent.effortId != null ? { title: effort?.title ?? "", count: chipCount(effort) } : null,
             canLink: linkable,

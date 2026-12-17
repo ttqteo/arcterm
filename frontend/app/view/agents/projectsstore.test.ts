@@ -6,6 +6,7 @@ import {
     buildProjectList,
     groupSwitcherProjects,
     knownGroups,
+    labelOf,
     projectDisplayName,
     projectLabelMap,
     pushRecentProject,
@@ -92,6 +93,18 @@ describe("projectLabelMap", () => {
         });
         expect([...map]).toEqual([["My_Software_Engineer_Resume", "resume"]]);
         expect(projectLabelMap(null).size).toBe(0);
+    });
+});
+
+describe("labelOf", () => {
+    const labels = new Map([["My_Software_Engineer_Resume", "resume"]]);
+    it("shows a labelled project by its label, any other by its key", () => {
+        expect(labelOf(labels, "My_Software_Engineer_Resume")).toBe("resume");
+        expect(labelOf(labels, "arcterm")).toBe("arcterm");
+    });
+    it("keeps an empty name empty, and works before the labels load", () => {
+        expect(labelOf(labels, "")).toBe("");
+        expect(labelOf(undefined, "arcterm")).toBe("arcterm");
     });
 });
 

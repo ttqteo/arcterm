@@ -11,6 +11,7 @@ import { ContextMenuHost } from "@/app/element/contextmenuhost";
 import { SkeletonLine } from "@/app/element/skeleton";
 import { fileLabel, fileRel, type FileRef } from "@/app/view/agents/agentrailtabs";
 import { DocFindBar } from "@/app/view/agents/docfindbar";
+import { OUTLINE_SELECTOR, OutlineRail } from "@/app/view/agents/docoutlineview";
 import { openKey } from "@/app/view/agents/filescroll";
 import { FileStateMessage } from "@/app/view/agents/filestatemessage";
 import { inGitTree } from "@/app/view/agents/filetabdiffload";
@@ -219,6 +220,7 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
     const views = windowViews(abs, diff != null);
     const [wrap, toggleWrap] = useWrap(abs);
     const bodyRef = useRef<HTMLDivElement>(null);
+    const docFrameRef = useRef<HTMLDivElement>(null);
     const { dir, name } = fileLabel(ref);
     const { name: fileName } = splitAbs(abs);
     const hasHistory = history.back.length > 0 || history.forward.length > 0;
@@ -326,8 +328,18 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
         );
     } else if (state.kind === "text" && view === "preview") {
         // no onToggleTask: the window is read-only, so task boxes show and do not tick. One core per open, which centres
-        // the opened line once and keeps the reader's place under this ref
-        body = <MdDocCore key={openKey(ref)} fileRef={ref} text={state.text} onLink={onLink} />;
+        // the opened line once and keeps the reader's place under this ref. The outline rail is the File tab's, on the
+        // right edge, centred
+        body = (
+            <MdDocCore key={openKey(ref)} fileRef={ref} text={state.text} onLink={onLink} frameRef={docFrameRef} page>
+                <OutlineRail
+                    rootRef={docFrameRef}
+                    selector={OUTLINE_SELECTOR.markdown}
+                    textKey={state.text}
+                    className="absolute right-2.5 top-1/2 z-10 max-h-[calc(100%-80px)] -translate-y-1/2"
+                />
+            </MdDocCore>
+        );
     } else if (state.kind === "text") {
         body = <SourceView key={openKey(ref)} abs={abs} text={state.text} line={ref.line} wrap={wrap} />;
     } else {

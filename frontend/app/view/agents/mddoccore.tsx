@@ -17,6 +17,7 @@ import { Markdown } from "@/app/element/markdown";
 import { splitFrontmatter } from "@/app/view/code/codefrontmatter";
 import { FrontmatterCard } from "@/app/view/code/frontmattercard";
 import { isMacOS } from "@/util/platformutil";
+import { cn } from "@/util/util";
 import {
     useLayoutEffect,
     useMemo,
@@ -106,8 +107,11 @@ export interface MdDocCoreProps {
     floating?: ReactNode;
     // the stamped `[data-src-start]` blocks in document order, again whenever the rendered DOM changes
     onBlocks?: (els: Element[]) => void;
-    // siblings of the scroller inside the frame (the File tab's outline rail and Focus read pill)
+    // siblings of the scroller inside the frame (the outline rail, the File tab's Focus read pill)
     children?: ReactNode;
+    // a page of its own (the file window): the text keeps a centred reading column and the page's type scale, where
+    // the File tab's side panel runs the text to its edges with headings stepped down
+    page?: boolean;
 }
 
 export function MdDocCore({
@@ -126,6 +130,7 @@ export function MdDocCore({
     floating,
     onBlocks,
     children,
+    page,
 }: MdDocCoreProps) {
     const ownScroll = useRef<HTMLDivElement>(null);
     const ownContent = useRef<HTMLDivElement>(null);
@@ -277,10 +282,11 @@ export function MdDocCore({
                     ref={content}
                     onMouseMove={onContentMouseMove}
                     onMouseLeave={onContentMouseLeave}
-                    // pr-9 always: the File tab's right lane holds the Focus read pill and the outline rail, and the
-                    // file window keeps the same measure
-                    className="relative pb-10 pr-9 pt-4"
-                    style={{ paddingLeft: MD_GUTTER }}
+                    // pr-9 always: the right lane holds the outline rail (and the File tab's Focus read pill). A page
+                    // holds its lines to about 85 characters, however wide the window: a full-width line is hard to
+                    // follow back to the next one
+                    className={cn("relative pr-9", page ? "mx-auto max-w-[760px] pb-12 pl-9 pt-6" : "pb-10 pt-4")}
+                    style={page ? undefined : { paddingLeft: MD_GUTTER }}
                 >
                     {overlay}
                     {/* positioned, and after the overlay, so the text paints over the marks' fill; focus read walks
@@ -290,7 +296,7 @@ export function MdDocCore({
                             text={doc.body}
                             header={header}
                             scrollable={false}
-                            className="markdown-doc markdown-rail"
+                            className={page ? "markdown-doc" : "markdown-doc markdown-rail"}
                             contentClassName="p-0"
                             fontSizeOverride={14}
                             resolveOpts={resolveOpts}

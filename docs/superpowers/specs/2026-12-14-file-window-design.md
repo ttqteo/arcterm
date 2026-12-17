@@ -66,7 +66,8 @@ remembered.
     reads it.
   - Preview, slim (builder question 2): the shared Markdown renderer with the frontmatter card; links (file
     mentions included) open in the same window; task boxes show but do not tick (`toggleTaskInFile` writes the file,
-    and the window is read-only); no outline rail, no Focus read, no comment tray, no quote. A slim core renderer is
+    and the window is read-only); the File tab's outline rail (added 2026-12-17, on request) and a centred reading
+    column; no Focus read, no comment tray, no quote. A slim core renderer is
     split out of `mddoc.tsx`, and the File tab keeps its full MdDoc on top of it.
   - PDF and images from `/wave/stream-file` (`pdfframe.tsx`, `imageframe.tsx`); HTML through
     `HtmlPreviewServeCommand` (`htmlframe.tsx`).

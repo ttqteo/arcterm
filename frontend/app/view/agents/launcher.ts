@@ -220,9 +220,12 @@ export function liveCounts(projects: readonly string[]): Map<string, number> {
     return counts;
 }
 
-export function filterProjects<T extends { name: string }>(rows: T[], query: string): T[] {
+// A project matches by its key or by the label its chip shows.
+export function filterProjects<T extends { name: string; label?: string }>(rows: T[], query: string): T[] {
     const q = query.trim().toLowerCase();
-    return q === "" ? rows : rows.filter((r) => r.name.toLowerCase().includes(q));
+    return q === ""
+        ? rows
+        : rows.filter((r) => r.name.toLowerCase().includes(q) || (r.label ?? "").toLowerCase().includes(q));
 }
 
 // The project a filter leaves selected: the current one while it still matches, else the first match. With no match

@@ -238,6 +238,11 @@ describe("the project filter", () => {
     it("is no filter when blank", () => {
         expect(filterProjects(rows, "  ")).toBe(rows);
     });
+    it("matches a project by the label its chip shows, as well as its key", () => {
+        const labelled = [...rows, { name: "My_Software_Engineer_Resume", label: "resume" }];
+        expect(filterProjects(labelled, "RESU").map((r) => r.name)).toEqual(["My_Software_Engineer_Resume"]);
+        expect(filterProjects(labelled, "software").map((r) => r.name)).toEqual(["My_Software_Engineer_Resume"]);
+    });
     it("keeps the selection while it still matches, else moves to the first match", () => {
         const matches = filterProjects(rows, "oki");
         expect(projectAfterFilter(matches, "oki_backend_vip")).toBe("oki_backend_vip");
