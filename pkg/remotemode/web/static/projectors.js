@@ -1079,6 +1079,12 @@ function isDocReviewAsk(questions) {
   return parseDocReview(questions != null ? { questions } : void 0)?.kind === "doc";
 }
 
+// frontend/app/view/agents/handoffsave.ts
+var SAVED_TAIL = "The plan is kept there and is not to be built now: write nothing, start nothing, and stop.";
+var SAVED_ANSWER = new RegExp(
+  `^Saved for later in \u201C([\\s\\S]*)\u201D\\. ${SAVED_TAIL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+);
+
 // frontend/app/view/agents/chathandoff.ts
 var HANDOFF_HEADER = "Handoff";
 function isHandoffAsk(questions) {

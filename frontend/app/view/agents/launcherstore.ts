@@ -25,7 +25,7 @@ import {
     type WhenChoice,
     type WhenState,
 } from "./launcherwhen";
-import { pickRunShape, planPathAtom, startAtom } from "./runconfigstore";
+import { pickGoalStart, pickPlanStart, pickRunShape, planPathAtom, startPickedAtom } from "./runconfigstore";
 
 export const launcherKindAtom = atom<LauncherKind>("agent") as PrimitiveAtom<LauncherKind>;
 // the agent row; null until the first open defaults it from the harness preference
@@ -50,6 +50,10 @@ export const launcherBrainstormAtom = atom<RunQueueBrainstorm | null>(null) as P
 // them; a close keeps them with that goal.
 const NO_CHUNKS: RunEffortRef[] = [];
 export const launcherChunksAtom = atom<RunEffortRef[]>(NO_CHUNKS) as PrimitiveAtom<RunEffortRef[]>;
+// The one line the run launcher shows about what its prefill left out (New run on a saved design whose board is gone), under
+// the run's fields. A prefill sets it (empty when it has none), and it goes with the draft: a close keeps it with the goal
+// it belongs to, Clear and a launch drop it.
+export const launcherPrefillNoteAtom = atom("") as PrimitiveAtom<string>;
 // The run launcher's When row: Run now, After run… or Queue, with Jarvis's suggestion (launcherwhen.ts). It lasts as the
 // draft does, so a pick survives a close; a launch ends it.
 export const launcherWhenAtom = atom<WhenState>(WHEN_START) as PrimitiveAtom<WhenState>;
@@ -260,10 +264,13 @@ export function clearLauncherDraft(): void {
     globalStore.set(launcherTaskAtom, "");
     globalStore.set(launcherGoalAtom, "");
     globalStore.set(planPathAtom, "");
+    // the path a prefill picked is gone with the rest of the draft: nothing keeps the start against a reset any more
+    globalStore.set(startPickedAtom, false);
     globalStore.set(launcherPrototypeAtom, "");
     globalStore.set(launcherSpecPathAtom, "");
     globalStore.set(launcherBrainstormAtom, null);
     globalStore.set(launcherChunksAtom, NO_CHUNKS);
+    globalStore.set(launcherPrefillNoteAtom, "");
     globalStore.set(launcherWorktreeAtom, false);
     globalStore.set(launcherBranchAtom, null);
     globalStore.set(launcherResumeAtom, null);
@@ -434,14 +441,21 @@ export function applyLauncherPrefill(projectNames: string[]): boolean {
     }
     // A prefill (a brainstorm's Approve, a canvas's Build this…) is a door, like the dialog's Orchestrate row: it must
     // not mark the run config touched by hand, or the project's saved profile (Approvals, workers, width) never fills
-    // the dialog. pickRunShape keeps its shape over the profile's; the start is set directly for the same reason.
+    // the dialog. pickRunShape keeps its shape over the profile's, and pickPlanStart a plan start, for the same reason.
     pickRunShape(p.shape);
-    globalStore.set(startAtom, p.start);
+    // a plan start fills the plan field and, like the shape, outlives the dialog's own project reset and the profile arriving
+    // (runconfigstore.ts startPickedAtom); a prefill that starts from a goal drops an earlier prefill's plan start
+    if (p.start === "plan") {
+        pickPlanStart(p.planPath ?? "");
+    } else {
+        pickGoalStart();
+    }
     globalStore.set(launcherGoalAtom, p.goal);
     globalStore.set(launcherPrototypeAtom, p.prototype);
     globalStore.set(launcherSpecPathAtom, p.specPath ?? "");
     globalStore.set(launcherBrainstormAtom, p.brainstorm ?? null);
     globalStore.set(launcherChunksAtom, p.chunks ?? NO_CHUNKS);
+    globalStore.set(launcherPrefillNoteAtom, p.note ?? "");
     // a new run is no earlier draft's pick: the row asks again for its own (its inputs have just changed)
     globalStore.set(launcherWhenAtom, WHEN_START);
     return true;

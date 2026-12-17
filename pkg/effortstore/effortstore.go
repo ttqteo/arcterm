@@ -388,6 +388,7 @@ func clone(e *waveobj.Effort) *waveobj.Effort {
 	for i := range c.Chunks {
 		c.Chunks[i].WorkRefs = slices.Clone(c.Chunks[i].WorkRefs)
 		c.Chunks[i].Notes = slices.Clone(c.Chunks[i].Notes)
+		c.Chunks[i].Design = c.Chunks[i].Design.Clone()
 	}
 	c.Notes = slices.Clone(e.Notes)
 	c.Events = slices.Clone(e.Events)

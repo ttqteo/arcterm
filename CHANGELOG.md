@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A finished design or plan can be kept for later instead of built now. Save for later, between Keep talking and Approve on a design's card (in Chat and in the Brainstorm tab) and under the four choices of a plan's handoff card, keeps it as a later chunk of an initiative (the agent's own, or one you pick, or a new one), puts the agent to sleep and stops it; the card folds into "Saved for later · <initiative>" with Open, and Undo or Move to… sit on the toast. New run on that chunk opens the launcher filled in from the design. <!-- big --> <!-- shot: 1.20.0-save-for-later.webp -->
+
 ## 1.19.8 — 2026-12-17
 
 ### Added

@@ -210,7 +210,7 @@ type CommandEffortDeleteData struct {
 // EffortOp is one typed mutation. Op selects the behavior; the remaining fields are the op's
 // arguments (validation picks which are required per op).
 type EffortOp struct {
-	Op        string `json:"op"`                  // rename | setProject | setTicket | setStatus | unarchive | link | addChunk | removeChunk | renameChunk | recheckChunk | moveChunk | setChunkStatus | setChunkStage | setChunkDue | setChunkLater | setChunkPriority | appendNote | editNote | removeNote | setOwner | advance | reopen
+	Op        string `json:"op"`                  // rename | setProject | setTicket | setStatus | unarchive | link | addChunk | removeChunk | renameChunk | recheckChunk | moveChunk | setChunkStatus | setChunkStage | setChunkDue | setChunkLater | setChunkPriority | setChunkDesign | appendNote | editNote | removeNote | setOwner | advance | reopen
 	Title     string `json:"title,omitempty"`     // rename
 	Project   string `json:"project,omitempty"`   // setProject ("" clears)
 	Ticket    string `json:"ticket,omitempty"`    // setTicket ("" clears)
@@ -230,6 +230,11 @@ type EffortOp struct {
 	// Later is the chunk's later mark (EffortChunk.Later): addChunk makes the chunk later, setChunkLater sets the mark
 	// to this value (false drops it, as "" clears a due). Later chunks are not the initiative's work: see EffortChunk.Later.
 	Later bool `json:"later,omitempty"`
+	// Design is the approved design the chunk keeps (EffortChunk.Design): addChunk writes it with the chunk, in the one
+	// op, and setChunkDesign replaces the design of an existing chunk (a second Save for later of the same brainstorm). A
+	// SavedTs of 0 becomes the server's clock; any other value is kept, as Move to… and Undo carry the time of the first
+	// save. setChunkDesign with no design, or a shape other than "", quick and orchestrator, is refused (EC-INVALID-DESIGN).
+	Design *waveobj.SavedDesign `json:"design,omitempty"`
 	// Session and Conversation are the agent session ("agent:<tabid>") and the conversation id that addChunk's first
 	// note (Note) records. Honored only when the batch's author is "you", the cockpit saving a passage from a Chat; from
 	// a terminal the server derives both from the calling block (NoteAuthor), so a caller's values are ignored.
@@ -369,6 +374,10 @@ type EffortLaterItem struct {
 	// for the live agent by the conversation, then by the tab, and resumes by the conversation only when neither is live.
 	Session      string `json:"session,omitempty"`
 	Conversation string `json:"conversation,omitempty"`
+	// WorkRefs are the runs and agents working the item (a `run:` ref means a run holds it), so New run knows a chunk is taken.
+	WorkRefs []waveobj.ChunkWorkRef `json:"workrefs,omitempty"`
+	// Design is the approved design the item keeps (EffortChunk.Design); nil for an item saved with none.
+	Design *waveobj.SavedDesign `json:"design,omitempty"`
 }
 
 // EffortLastNote is where an initiative was left: its newest note, cut to its first line so the ledger does
@@ -389,6 +398,9 @@ type EffortChunkSummary struct {
 	Priority string                 `json:"priority,omitempty"` // critical | high | medium | low | information; "" when unset (ranks as medium)
 	WorkRefs []waveobj.ChunkWorkRef `json:"workrefs,omitempty"`
 	Blocked  *EffortChunkBlocked    `json:"blocked,omitempty"` // set only on a blocked chunk
+	// Design is the approved design the chunk keeps (EffortChunk.Design): the chunk of a started run, still holding the
+	// design it was saved with, shows New run again once the run is cancelled.
+	Design *waveobj.SavedDesign `json:"design,omitempty"`
 }
 
 // EffortChunkBlocked is what the waiting queue shows for a blocked chunk without loading its trail.

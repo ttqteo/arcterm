@@ -3,8 +3,10 @@
 
 // Every brainstorm action reaches the agent as one line, sent as a prompt; Arc never writes brainstorm.json.
 
+import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import type { RunHandback } from "@/app/view/jarvis/newrun";
 import type { AgentsViewModel } from "./agents";
 import { wakeAgent } from "./agentsleep";
 import { projectOf, type AgentEntry, type AgentVM } from "./agentsviewmodel";
@@ -30,8 +32,11 @@ import {
 import { sendRecord, type SentAnswer } from "./chatbrainstorm";
 import { brainstormAnswers, recordBrainstormAnswer } from "./chatbrainstormstore";
 import { userTextCount } from "./chatpending";
+import { savedDesignsAtom } from "./conductorsummarystore";
 import { openLauncher } from "./launcherstore";
 import { recordStartedBrainstorm } from "./runqueuestore";
+import { approvedDesign, designFor } from "./saveddesign";
+import { saveDesign, type SaveDesignInput } from "./saveddesignstore";
 import { cachedTranscriptEntries } from "./transcriptviewcache";
 
 export type PromptIO = {
@@ -154,6 +159,35 @@ async function notifyQueued(agent: AgentVM, entryId: string, io: PromptIO): Prom
     }
 }
 
+// What the launcher hands back to the brainstorm whose run it starts: Approve stays off from the launcher's Start until
+// the agent records the run (the agent hears the run's id only once CreateRun returns, up to a minute later, and an
+// Approve lit in between starts the same run again). Built for the brainstorm at `path` that the agent `agent` runs:
+// Approve's launcher uses it (openRunLauncher), and so does a New run on a design saved from that brainstorm.
+export function brainstormHandback(agent: AgentVM, path: string, io: PromptIO = tauriPromptIO): RunHandback {
+    return {
+        queued: (entryId: string) => {
+            setStartingRun(agent.id, path, { runId: null, entryId });
+            void notifyQueued(agent, entryId, io);
+        },
+        handedOff: () => setStartingRun(agent.id, path, { runId: null }),
+        // wavesrv tells the agent the run's id (CreateRun carries the brainstorm) and checks it was recorded; Arc
+        // keeps the record of that line, so Chat draws it as the run's row rather than as a message you typed
+        started: (runId: string) => {
+            setStartingRun(agent.id, path, { runId });
+            recordStartedBrainstorm({ tab: agent.id, path, runId });
+        },
+        stopped: () => setStartingRun(agent.id, path, null),
+    };
+}
+
+// The chunk this brainstorm's design is kept in (Save for later), as the run's `chunks` hand it over: a design that is
+// built must not stay in Later. The chunk is the one a second save updates (designFor: open, no run attached, the same
+// brainstorm.json), so the run Approve opens takes the chunk the last save made, whichever initiative it is in
+function savedChunks(path: string): RunEffortRef[] | undefined {
+    const kept = designFor(globalStore.get(savedDesignsAtom), { brainstorm: { tab: "", path } });
+    return kept != null ? [{ effortoid: kept.oref.replace(/^effort:/, ""), chunklabel: kept.label }] : undefined;
+}
+
 // Change on the approve bar: the launcher prefilled, with nothing typed into the agent
 export function openRunLauncher(
     model: AgentsViewModel,
@@ -164,27 +198,69 @@ export function openRunLauncher(
     if (s.file == null) {
         return;
     }
-    // Approve stays off from the launcher's Start until the agent records the run: the agent hears the run's id only
-    // once CreateRun returns, up to a minute later, and an Approve lit in between starts the same run again
     const path = s.path;
+    const chunks = savedChunks(path);
     openLauncher(model, "run", {
         ...runPrefill(s.file, { projectName: projectOf(agent), cwd: s.cwd }),
         // who waits for the run: wavesrv tells the agent the run's id once the run exists, started now or queued
         brainstorm: { tab: agent.id, path },
-        handback: {
-            queued: (entryId: string) => {
-                setStartingRun(agent.id, path, { runId: null, entryId });
-                void notifyQueued(agent, entryId, io);
-            },
-            handedOff: () => setStartingRun(agent.id, path, { runId: null }),
-            // wavesrv tells the agent the run's id (CreateRun carries the brainstorm) and checks it was recorded; Arc
-            // keeps the record of that line, so Chat draws it as the run's row rather than as a message you typed
-            started: (runId: string) => {
-                setStartingRun(agent.id, path, { runId });
-                recordStartedBrainstorm({ tab: agent.id, path, runId });
-            },
-            stopped: () => setStartingRun(agent.id, path, null),
-        },
+        handback: brainstormHandback(agent, path, io),
+        // the chunk a Save for later kept this design in, which the run takes out of Later
+        ...(chunks != null ? { chunks } : {}),
+    });
+}
+
+// why a Save for later made on `s` is not saved now, read again at the press and after the picker: the brainstorm another
+// one replaced, a design a run took, or the design no longer settled (Approve's own reasons). The run is asked first and
+// here: approveBlocker answers null once the file has a `run` (Approve relies on that, since a started run has nothing to
+// block), which would let a design that is being built be saved for later, and the agent told to stop
+function notSavable(agentId: string, path: string): string | null {
+    const cur = getBrainstorm(agentId);
+    if (cur == null || cur.path !== path) {
+        return "The brainstorm changed, so nothing was saved.";
+    }
+    const f = shownBrainstormFile(cur);
+    if (f == null) {
+        return "The brainstorm is not read yet, so nothing was saved.";
+    }
+    if (f.run != null) {
+        return "A run was started for this design, so nothing was saved.";
+    }
+    return f.queued === true ? "A run is queued for this design" : approveBlocker(f, cur.starting);
+}
+
+/** Save for later on an Approve card (Chat's and the pane's bar): the design is kept as a later chunk of an initiative
+ *  (the agent's own, the picker's, or the one its earlier save is in), the agent's sleep is armed, and only then does the
+ *  agent hear `brainstorm: saved <initiative>`, which tells it to write nothing, start nothing and stop. Off where Approve
+ *  is, for a kickoff (it is handed off) and for a design still being written; a press that fails, or that finds the
+ *  design changed once the picker closed, saves nothing and tells the agent nothing. False: the picker was closed. */
+export async function saveForLater(
+    model: AgentsViewModel,
+    agent: AgentVM,
+    s: BrainstormState,
+    at: { x: number; y: number },
+    io: PromptIO = tauriPromptIO,
+    save: (input: SaveDesignInput) => Promise<boolean> = saveDesign
+): Promise<boolean> {
+    const f = shownBrainstormFile(s);
+    if (f == null) {
+        throw new Error("The brainstorm is not read yet");
+    }
+    if (f.kickoff != null) {
+        throw new Error("A kickoff is handed off, not saved");
+    }
+    const blocked = notSavable(agent.id, s.path);
+    if (blocked != null) {
+        throw new Error(blocked);
+    }
+    const path = s.path;
+    return save({
+        agent,
+        model,
+        design: approvedDesign(f, { projectName: projectOf(agent), cwd: s.cwd, tab: agent.id, path }),
+        at,
+        refuse: () => notSavable(agent.id, path),
+        tell: (initiative) => sendBrainstorm(agent, { kind: "saved", initiative }, io),
     });
 }
 

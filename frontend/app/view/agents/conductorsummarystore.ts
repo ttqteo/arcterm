@@ -16,6 +16,7 @@ import { atom, type PrimitiveAtom } from "jotai";
 import { useEffect } from "react";
 import type { AgentVM } from "./agentsviewmodel";
 import { conductorReloadKey } from "./conductorrowmodel";
+import { savedDesignRefs, type SavedDesignRef } from "./saveddesign";
 
 /** The summaries of the initiatives that have a conductor, by bare effort oid (the oref without `effort:`). An initiative
  *  with none is not here. */
@@ -23,11 +24,18 @@ export const conductorSummariesAtom = atom<Record<string, EffortSummary>>({}) as
     Record<string, EffortSummary>
 >;
 
+/** Every chunk that keeps a saved design (Save for later on an Approve or a Handoff card), from the same read of the
+ *  initiatives: the cards name where a save goes from it, and New run is offered on it. It lives here, not in
+ *  saveddesignstore.ts (which re-exports it), because effortstore reloads these summaries after each write and
+ *  saveddesignstore imports effortstore. */
+export const savedDesignsAtom = atom<SavedDesignRef[]>([]) as PrimitiveAtom<SavedDesignRef[]>;
+
 // the newest load wins: a load that finishes after a newer one started is dropped, so a slow older read never puts
 // back what a newer one already replaced
 let loadSeq = 0;
 
-/** Reads the initiatives and keeps the ones with a conductor. A failure is logged and leaves the last summaries in place. */
+/** Reads the initiatives and keeps the ones with a conductor, and the chunks that keep a saved design. A failure is logged
+ *  and leaves the last summaries in place. */
 export async function loadConductorSummaries(): Promise<void> {
     const seq = ++loadSeq;
     try {
@@ -42,6 +50,7 @@ export async function loadConductorSummaries(): Promise<void> {
             }
         }
         globalStore.set(conductorSummariesAtom, byOid);
+        globalStore.set(savedDesignsAtom, savedDesignRefs(rtn.efforts ?? []));
     } catch (e) {
         console.error("conductor summaries: could not load the initiatives", e);
     }
