@@ -1349,6 +1349,8 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     // the session the resume step shows, with the messages above the card (Claude Code's) or without (the others')
     const stepOn = stepShown && resume != null;
     const messagesShown = stepOn && peeks;
+    // the agent chips under the card: an agent is the pick and the step is not open (it hides them, for every agent)
+    const agentsShown = isAgent && !stepOn;
     // The dialog's height springs when its shape changes: another kind or run shape, the resume step opening or closing
     const shapeKey = `${kind}:${isRun ? shape : ""}:${stepOn ? "step" : "new"}`;
     useDialogHeight(rootRef, shapeKey, open);
@@ -1671,12 +1673,15 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                 <RunRows projectPath={projectPath} channelId={pickedOid} />
                             </div>
                         ) : null}
-                        {isAgent ? (
+                        {/* the resume step draws no agent chips, as the boards draw it: its title row names the agent, and
+                        Alt+1–9 still pick one. They come back with Back. */}
+                        {agentsShown ? (
                             <AgentRow rows={agentRows} runtime={runtime} isAgent={isAgent} onPick={pickRow} />
                         ) : null}
                         <RouteRow
                             rows={startList}
                             isAgent={isAgent}
+                            agentsAbove={agentsShown}
                             selected={selectedRow}
                             agent={agentRow}
                             resume={{

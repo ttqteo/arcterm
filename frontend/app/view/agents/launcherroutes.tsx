@@ -4,8 +4,9 @@
 // The two rows under the New launcher's card (docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md, section 6): the
 // agent chips (Claude Code, Codex…, Terminal), and under them Resume…, a rule and the other ways to start (Quick run,
 // Orchestrate, Tool, Council). With a run, a tool or a council picked the agent row goes and the route row starts with
-// ‹ Agent instead of Resume…. Their Alt keys are in the tooltips only: the keys work from anywhere in the dialog (the
-// dialog's key handler), so none of these is a Tab stop.
+// ‹ Agent instead of Resume…; the resume step also draws no agent row (its title row names the agent), and the route row
+// then stands under the card with the larger gap. Their Alt keys are in the tooltips only: the keys work from anywhere in
+// the dialog (the dialog's key handler), so none of these is a Tab stop.
 //
 // The Christmas decor keeps its places: a hat on each agent chip's mark and on each route's corner (RailSantaHat).
 
@@ -105,6 +106,8 @@ interface RouteRowProps {
     rows: StartRow[];
     // a New agent is the pick: the row starts with Resume…; otherwise with ‹ Agent
     isAgent: boolean;
+    // the agent chips are drawn right above this row: it keeps the small gap under them, else the larger one under the card
+    agentsAbove: boolean;
     // the Start row on show, which is grey
     selected: StartRowId;
     // the agent ‹ Agent goes back to
@@ -120,14 +123,14 @@ interface RouteRowProps {
     onPick: (row: StartRow) => void;
 }
 
-export function RouteRow({ rows, isAgent, selected, agent, resume, onPick }: RouteRowProps) {
+export function RouteRow({ rows, isAgent, agentsAbove, selected, agent, resume, onPick }: RouteRowProps) {
     return (
         // overflow-x only: a route's hat (Christmas decor) rises over the button's top edge
         <div
             data-launcher-routes
             className={cn(
                 "flex min-w-0 shrink-0 items-center gap-0.5 overflow-x-clip px-3 pb-3",
-                isAgent ? "pt-0.5" : "pt-2.5"
+                agentsAbove ? "pt-0.5" : "pt-2.5"
             )}
         >
             {isAgent ? (

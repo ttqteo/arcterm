@@ -30435,13 +30435,14 @@ const launcherResume = {
         })()`);
         await h.shot("cdp-shots/launcher-resume-2-picked.png");
         // the step is the sessions in the project list's place at the left (226px), and at the right the session's messages
-        // above the card, which holds Back and Resume agent; the project list is not drawn, and the title row's two crumbs
-        // name the agent and the project
+        // above the card, which holds Back and Resume agent; the project list and the agent chips are not drawn (the boards
+        // Resume, ResumeReading and ResumeError draw none), and the title row's two crumbs name the agent and the project
         rec(
-            "1c. the resume step: the sessions at 226px at the left in the project list's place, the session's Quick look above the card at the right, the project list gone, the title row's crumbs naming the agent and project",
+            "1c. the resume step: the sessions at 226px at the left in the project list's place, the session's Quick look above the card at the right, the project list and the agent chips gone, the title row's crumbs naming the agent and project",
             s.picked === ctx.sessionId &&
                 s.step &&
                 band.list == null &&
+                band.agents == null &&
                 stepBand.third?.w === 226 &&
                 stepBand.peek != null &&
                 stepBand.card != null &&
@@ -30654,12 +30655,13 @@ const launcherResume = {
         await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]') && !!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
         await polishNap(300);
         s = await state();
+        const backBand = await h.ev(launcherBoxExpr);
         await h.shot("cdp-shots/launcher-resume-3-back.png");
         rec(
-            "3a. Back shows the chips again: Claude and the first project checked, the session dropped, Launch agent, no Back, focus on the chips",
-            !s.step && s.start === "claude" && s.project === LAUNCHER_RESUME_PROJECT && s.picked === null &&
+            "3a. Back shows the chips again: the agent chips are drawn (step 1c had none), Claude and the first project checked, the session dropped, Launch agent, no Back, focus on the chips",
+            !s.step && backBand?.agents != null && s.start === "claude" && s.project === LAUNCHER_RESUME_PROJECT && s.picked === null &&
                 !s.back && s.focus === "project" && s.primary?.text.startsWith("Launch agent"),
-            JSON.stringify(s)
+            JSON.stringify({ ...s, agents: backBand?.agents ?? null })
         );
 
         await launcherPress(h, "ArrowDown");
@@ -30803,6 +30805,9 @@ const launcherResume = {
                     rows: inStep?.rows?.map((r) => r.id),
                     step: inStep?.step,
                     peek: !!(await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-peek]')`)),
+                    // the step draws no agent chips, for an agent with no messages as for Claude Code (before: the chips were there)
+                    chipsBefore: before?.agents != null,
+                    chips: after?.agents != null,
                     list: after?.third != null && after.third.w === 226 && after.card != null && after.card.left >= after.third.right - 1,
                     cardBefore: before?.card?.h ?? null,
                     cardAfter: after?.card?.h ?? null,
@@ -30823,10 +30828,12 @@ const launcherResume = {
             await polishWaitFor(h, `!${LAUNCHER}`, 3000);
         }
         rec(
-            "R-codex. a Codex session list opens the step with the sessions at the left, no message pane, and the card as tall as for a new agent",
+            "R-codex. a Codex session list opens the step with the sessions at the left, no message pane and no agent chips, and the card as tall as for a new agent",
             rCodex?.step === true &&
                 (rCodex.rows ?? []).length === 2 &&
                 rCodex.peek === false &&
+                rCodex.chipsBefore === true &&
+                rCodex.chips === false &&
                 rCodex.list === true &&
                 rCodex.cardBefore != null &&
                 rCodex.cardAfter != null &&
@@ -31040,11 +31047,15 @@ const launcherResume = {
 // --- launcher-session-peek: Quick look on a Claude session in New agent
 // (docs/superpowers/specs/2026-11-06-launcher-session-peek-design.md). Six transcripts in one project, A newest to F
 // oldest by mtime, read through the real getsessionpeek: A (7 turns with tool, meta, sidechain and narration records),
-// B (long messages, so its panel scrolls), C (emptied once listed), D (capped with none), E (capped with 2 found) and F
-// (deleted once listed). Like launcher-resume it never presses Launch or Resume.
+// B (long messages, so its panel scrolls), C (emptied once listed), D (a prompt, then over 8 MB of tool results: its first
+// read finds no message, so the pane reads on by itself to the session's start), E (the same cap with 2 messages after it:
+// the pane reads on to the start for the rest) and F (deleted once listed). The machine is pinned as not busy, so the
+// card's height does not depend on its load. Like launcher-resume it never presses Launch or Resume.
 const PEEK_PROJECT = "verify-launcher-peek";
 const PEEK_EMPTY_TEXT = "This session has no messages yet.";
-const PEEK_CAPPED_TEXT = "No messages in the last 8 MB. Open asleep to read the whole session.";
+// the line at the top of the messages (launcherpeek.ts PEEK_READING_OLDER, PEEK_START)
+const PEEK_READING_OLDER_TEXT = "Reading older messages…";
+const PEEK_START_TEXT = "Start of the session";
 // a tool-result line past the reader's 256 KB skip, and how much of them D and E hold: past its 8 MB scan cap
 const PEEK_LONG_LINE = 300 * 1024;
 const PEEK_LONG_TOTAL = 9.6 * 1024 * 1024;
@@ -31133,6 +31144,23 @@ const peekStateExpr = `(() => {
 
 const peekAtBottom = (s) => s?.scroll != null && s.scroll.top + s.scroll.client >= s.scroll.height - 2;
 const peekSame = (a, b) => a != null && b != null && Math.abs(a - b) <= 1;
+// Resolves to whether the room of the pane's scroller and the card's height have stood still for 3 reads 120 ms apart: a
+// row opening in the card runs on a spring, and the pane gives up the room as the card takes it
+async function peekSettled(h) {
+    let last = null;
+    let still = 0;
+    for (let i = 0; i < 40 && still < 3; i++) {
+        const now = await h.ev(`(() => {
+            const sc = ${LAUNCHER}?.querySelector('[data-launcher-peek] [data-peek-scroll]');
+            const card = ${LAUNCHER}?.querySelector('[data-launcher-task-row]');
+            return sc && card ? sc.clientHeight + ':' + Math.round(card.getBoundingClientRect().height) : null;
+        })()`);
+        still = now != null && now === last ? still + 1 : 0;
+        last = now;
+        await polishNap(120);
+    }
+    return still >= 3;
+}
 const peekClick = (h, id) => h.ev(`${LAUNCHER}?.querySelector('[data-resume-id="${id}"]')?.click()`);
 const peekFocus = (h, id) => h.ev(`${LAUNCHER}?.querySelector('[data-resume-id="${id}"]')?.focus()`);
 // resolves when the panel shows `id` in one of `states`
@@ -31292,6 +31320,9 @@ const launcherSessionPeek = {
         const state = () => h.ev(peekStateExpr);
         await h.cdp("Emulation.setDeviceMetricsOverride", MODELS_VIEWPORT);
         await h.goto("cockpit");
+        // the machine reads calm for the whole scenario (teardown lets it go): a busy one opens the status line's "will be held"
+        // words in the card, and the card's height would depend on this machine's load
+        const pinned = await h.ev(`(() => { window.__arcMachineBusy?.set(null); return !!window.__arcMachineBusy; })()`);
 
         await h.ev(OPEN_NEW_AGENT);
         await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
@@ -31353,6 +31384,49 @@ const launcherSessionPeek = {
                 peekAtBottom(s),
             JSON.stringify(s)
         );
+
+        // 2b. the pane stands at A's newest message when its own height changes. The dialog is as tall as its window allows
+        // (A's messages are more than fit), so a row opening in the card takes its room from the pane: the Command strip
+        // (34px and its 8px margin) opens under the text on a spring, and the pane must be shorter and still at its end,
+        // open and folded again. The pane is its scroller: the box whose end is checked
+        // the room is read again once it stands still, right before the click: an older page landing after step 2's read would
+        // otherwise hide the shrink (step 2's value stays in the detail)
+        const clientStep2 = s?.scroll?.client ?? null;
+        const stripToggle = `${LAUNCHER}?.querySelector('[data-launcher-command-toggle]')`;
+        const restSettled = await peekSettled(h);
+        const beforeStrip = await state();
+        const clientA = beforeStrip?.scroll?.client ?? null;
+        await h.ev(`${stripToggle}?.click()`);
+        const stripOpen = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-command] #launcher-cmd')`, 3000);
+        const openSettled = await peekSettled(h);
+        const withStrip = await state();
+        await h.shot("cdp-shots/launcher-session-peek-2b-command-strip.png");
+        await h.ev(`${stripToggle}?.click()`);
+        const stripFolded = await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-command]')`, 3000);
+        const foldSettled = await peekSettled(h);
+        const refolded = await state();
+        const paneOf = (st) => st && { session: st.session, client: st.scroll?.client, top: st.scroll?.top, height: st.scroll?.height, card: st.card?.h, panelH: st.panelH };
+        rec(
+            "2b. the Command strip opens in the card under A's messages: the pane is at least 20px shorter and still at the newest message, and it still is when the strip folds again",
+            pinned === true &&
+                restSettled &&
+                stripOpen &&
+                stripFolded &&
+                openSettled &&
+                foldSettled &&
+                clientA != null &&
+                beforeStrip?.session === A &&
+                peekAtBottom(beforeStrip) &&
+                withStrip?.session === A &&
+                withStrip.scroll != null &&
+                clientA - withStrip.scroll.client >= 20 &&
+                peekAtBottom(withStrip) &&
+                refolded?.session === A &&
+                peekAtBottom(refolded),
+            JSON.stringify({ pinned, restSettled, stripOpen, stripFolded, openSettled, foldSettled, clientStep2, beforeStrip: paneOf(beforeStrip), withStrip: paneOf(withStrip), refolded: paneOf(refolded) })
+        );
+        // step 3 measures from the pane as it is with the strip folded
+        s = await state();
 
         // 3. ↓ to B: the messages follow, and start at B's newest message though A was scrolled up
         const heightA = s?.panelH;
@@ -31441,32 +31515,73 @@ const launcherSessionPeek = {
             JSON.stringify(s)
         );
 
-        // 6. D: none found in the last 8 MB
+        // 6. D: its first read finds no message in the last 8 MB, so the pane has nothing to show and reads on by itself (a pane its
+        // messages do not fill reads older pages until they do, or to the session's start). Both reads are held back 1.5 s, so the
+        // moment between them is long enough to read: no message, the state capped, "Reading older messages…" at the top. The
+        // delay then goes, and the pane reaches the session's start, with D's prompt its only message under "Start of the session"
+        const delayD = ctx.modules?.urls
+            ? await installPeekDelay(h, ctx.modules.urls.api, 1500)
+            : `no-module-url (${ctx.modules?.error})`;
         await peekClick(h, D);
         await peekWait(h, D, ["capped", "ready", "empty", "error"], 8000);
+        const readingOlderD = await state();
+        await h.shot("cdp-shots/launcher-session-peek-6-reading-older.png");
+        await removePeekDelay(h);
+        // the older read already on its way keeps its hold, so it lands within 1.5 s; the pane then has D's start
+        await polishWaitFor(
+            h,
+            `(() => {
+                const p = ${LAUNCHER}?.querySelector('[data-launcher-peek]');
+                return p?.getAttribute('data-peek-session') === ${JSON.stringify(D)} &&
+                    p.querySelector('[data-peek-top]')?.textContent?.trim() === ${JSON.stringify(PEEK_START_TEXT)};
+            })()`,
+            12000
+        );
         s = await state();
-        await h.shot("cdp-shots/launcher-session-peek-6-capped-none.png");
+        await h.shot("cdp-shots/launcher-session-peek-6-start.png");
         rec(
-            "6. D: capped with none found, the capped line",
-            s?.session === D && s.state === "capped" && s.msgs.length === 0 && s.empty === PEEK_CAPPED_TEXT,
-            JSON.stringify(s)
+            "6. D (a prompt, then over 8 MB of tool results): its first read finds no message, so the pane says Reading older messages… with none; the pane then reads on by itself to the session's start: D's prompt is its only message, under Start of the session",
+            delayD === "ok" &&
+                readingOlderD?.session === D &&
+                readingOlderD.state === "capped" &&
+                readingOlderD.msgs.length === 0 &&
+                readingOlderD.note === PEEK_READING_OLDER_TEXT &&
+                s?.session === D &&
+                s.state === "ready" &&
+                s.msgs.length === 1 &&
+                s.msgs[0].role === "user" &&
+                s.msgs[0].text.includes("verify peek D") &&
+                s.note === PEEK_START_TEXT &&
+                s.noteAboveOldest,
+            JSON.stringify({ delayD, readingOlderD: readingOlderD && { session: readingOlderD.session, state: readingOlderD.state, msgs: readingOlderD.msgs.length, note: readingOlderD.note }, ...s })
         );
 
-        // 7. E: 2 found before the cap, the note above the oldest
+        // 7. E: its first read finds its last 2 messages before the cap; the pane reads on by itself to the session's start
+        // for the rest, with the note above the oldest
         await peekClick(h, E);
-        await peekWait(h, E, ["capped", "ready", "empty", "error"], 8000);
+        await polishWaitFor(
+            h,
+            `(() => {
+                const p = ${LAUNCHER}?.querySelector('[data-launcher-peek]');
+                return p?.getAttribute('data-peek-session') === ${JSON.stringify(E)} &&
+                    p.querySelector('[data-peek-top]')?.textContent?.trim() === ${JSON.stringify(PEEK_START_TEXT)};
+            })()`,
+            12000
+        );
         s = await state();
-        await h.shot("cdp-shots/launcher-session-peek-7-capped-note.png");
+        await h.shot("cdp-shots/launcher-session-peek-7-start-note.png");
         rec(
-            "7. E: its last prompt and answer, with the capped note above the oldest",
+            "7. E (2 messages after the 8 MB cap): the pane reads on by itself to the session's start: its first message is E's prompt, its last two are the last prompt and answer, with Start of the session above the oldest",
             s?.session === E &&
-                s.state === "capped" &&
-                s.msgs.length === 2 &&
-                s.msgs[0]?.role === "user" &&
-                s.msgs[0].text.includes("E-ask-last") &&
-                s.msgs[1]?.role === "assistant" &&
-                s.msgs[1].text.includes("E-ans-last") &&
-                !!s.note &&
+                s.state === "ready" &&
+                s.msgs.length >= 3 &&
+                s.msgs[0].role === "user" &&
+                s.msgs[0].text.includes("verify peek E") &&
+                s.msgs[s.msgs.length - 2].role === "user" &&
+                s.msgs[s.msgs.length - 2].text.includes("E-ask-last") &&
+                s.msgs[s.msgs.length - 1].role === "assistant" &&
+                s.msgs[s.msgs.length - 1].text.includes("E-ans-last") &&
+                s.note === PEEK_START_TEXT &&
                 s.noteAboveOldest,
             JSON.stringify(s)
         );
@@ -31593,6 +31708,7 @@ const launcherSessionPeek = {
             }
         };
         await step("remove the read delay", () => removePeekDelay(h));
+        await step("let the machine's busy reading go", () => h.ev(`window.__arcMachineBusy?.set(undefined)`));
         await h.ev(PEEKS_ESC).catch(() => {});
         await step("restore the viewport", () => h.cdp("Emulation.setDeviceMetricsOverride", MODELS_VIEWPORT));
         if (ctx.transcriptDir) {
