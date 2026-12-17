@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- In the list that opens beside the folded sidebar, a group's name (Boards, a project, a block) folds the group again, not
+  only opens it.
+
 ## 1.19.10 — 2026-12-17
 
 ### Changed

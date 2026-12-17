@@ -34,6 +34,9 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   header's switch has Chat and Terminal only, the bulb with its dot is in the panel's tabs, Changes carries its number, and
   there is no paperclip. Review the design opens it in the middle and the bulb joins the switch, pressed; Chat leads back
   and it goes. In fullscreen (`f`) with Chat up the bulb is in the switch. On Terminal the paperclip is back.
+- [ ] (arcterm) **Groups fold in the folded sidebar's list** (`treepeek.tsx` `FoldHeader`; unit test only, no live pass).
+  Fold the sidebar, rest the pointer on the strip, press Boards: its rows go and the list stays open with the count beside
+  the name; press again and they are back. Unfold the sidebar: its Boards is folded or open as the list left it.
 - [ ] (arcterm) **The Canvas card for boards a script wrote, and the × on a board's row** (`chatcanvaspeek.ts` `turnReveal`,
   `agenttree.tsx` `BoardRow`; unit tests only, no live pass). Have an agent write boards from a shell script and run
   `wsh ui reveal canvas:<topic>`: its turn ends in the Canvas card with every board's picture. In the sidebar's Boards,
