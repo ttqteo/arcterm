@@ -37,9 +37,12 @@ and a picture given to a line that is not big.
 
 - The Sidebar panel (the Agent list's mode button in the app bar) has an Other machines part: a switch for each of your
   other machines shows or hides its agents at the end of the list. It shows only when arcterm knows another machine.
+- Click a commit in the Changes tab and its whole message now shows above its files: four lines, then Show more.
 
 ### Fixed
 
+- A click on a commit in the Changes tab lists its files sooner, above all in a large repository: the read starts when
+  the pointer rests on the row, and its parts run together.
 - The file tree no longer loses an ignored folder at the top of a project that has thousands of ignored files deeper
   down.
 

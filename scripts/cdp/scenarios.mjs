@@ -44429,7 +44429,8 @@ function rccFixture(base) {
     git(repo, 0, "worktree", "add", "-q", "-b", "feat/x", wt);
     commit(wt, 10, "f1.txt", "f1\n", "add f1");
     commit(repo, 20, "m1.txt", "m1\n", "add m1 on main");
-    commit(wt, 30, "f2.txt", "f2\n", "add f2");
+    // a message longer than the card's four lines
+    commit(wt, 30, "f2.txt", "f2\n", `add f2\n\n${[1, 2, 3, 4, 5, 6].map((i) => `- reason ${i}`).join("\n")}`);
     git(wt, 40, "merge", "-q", "--no-edit", "main");
     // the one uncommitted file
     put(wt, "f1.txt", "f1\nf1 again\n");
@@ -45024,6 +45025,33 @@ const agentRailChangesCommits = {
                 "7f. a commit whose files are not read yet draws the skeleton under a chip that names it without a count",
                 skeleton7f && rowF2 != null && s7f.loading && s7f.files.length === 0 && s7f.chip === `Only ${rowF2.slice(0, 7)}Show all ${rangeBefore.files.length}`,
                 { rowF2, skeleton7f, s7f }
+            );
+
+            // --- 7f'. the commit's whole message, four lines until Show more; it does not wait for the files --------------
+            const cardText = `${rccSel("[data-rail-commit-text]")}`;
+            const card7 = () => h.ev(`(() => {
+                const card = ${cardText};
+                const text = card?.firstElementChild;
+                const button = card?.querySelector("[data-rail-commit-text-toggle]");
+                return card == null ? null : {
+                    text: text.textContent,
+                    lines: Math.round(text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)),
+                    button: button?.textContent ?? null,
+                };
+            })()`);
+            const folded7 = await card7();
+            await rccClick(h, "[data-rail-commit-text-toggle]");
+            const opened7 = await polishWaitFor(h, `${rccSel("[data-rail-commit-text-toggle]")}?.textContent === "Show less"`, 5000);
+            const open7 = await card7();
+            await shot("7f2-commit-message-open");
+            await rccClick(h, "[data-rail-commit-text-toggle]");
+            const refolded7 = await polishWaitFor(h, `${rccSel("[data-rail-commit-text-toggle]")}?.textContent === "Show more"`, 5000);
+            rec(
+                "7f'. the selected commit's whole message shows in a card: four lines with Show more, all of it after, Show less folds it",
+                folded7 != null && folded7.lines === 4 && folded7.button === "Show more" &&
+                    folded7.text.startsWith("add f2") && folded7.text.endsWith("- reason 6") &&
+                    opened7 && open7.lines === 7 && refolded7,
+                { folded7, open7, refolded7 }
             );
 
             // --- 7g. a failed read names git's message, and Retry lists the files ---------------------------------------------

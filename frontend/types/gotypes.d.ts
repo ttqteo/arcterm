@@ -2731,6 +2731,7 @@ declare global {
         author?: string;
         grep?: string;
         path?: string;
+        body?: boolean;
     };
 
     // wshrpc.CommandGitHistoryRtnData
@@ -5382,6 +5383,7 @@ declare global {
         ts: number;
         authorts?: number;
         subject: string;
+        body?: string;
         refs?: string[];
     };
 

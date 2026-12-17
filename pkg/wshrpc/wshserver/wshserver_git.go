@@ -24,6 +24,7 @@ func (ws *WshServer) GitHistoryCommand(ctx context.Context, data wshrpc.CommandG
 		Author: data.Author,
 		Grep:   data.Grep,
 		Path:   data.Path,
+		Body:   data.Body,
 	})
 	if err != nil {
 		return nil, err

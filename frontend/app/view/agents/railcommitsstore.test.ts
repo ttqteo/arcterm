@@ -25,7 +25,10 @@ describe("loadRailCommits", () => {
     it("reads <from>..HEAD, one past the cap, and the worktree's uncommitted list", async () => {
         rpc.GitHistoryCommand.mockResolvedValue({ commits: [c("c1")], head: "c1", isrepo: true });
         await loadRailCommits("a1", "/repo", "m1");
-        expect(rpc.GitHistoryCommand).toHaveBeenCalledWith({}, { cwd: "/repo", ref: "m1..HEAD", limit: 21 });
+        expect(rpc.GitHistoryCommand).toHaveBeenCalledWith(
+            {},
+            { cwd: "/repo", ref: "m1..HEAD", limit: 21, body: true }
+        );
         expect(loadCommitList).toHaveBeenCalledWith("/repo");
         expect(globalStore.get(railCommitsAtom).a1).toMatchObject({ key: "/repo|m1", status: "ready", head: "c1" });
     });

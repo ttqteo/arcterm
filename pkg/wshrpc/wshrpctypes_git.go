@@ -42,6 +42,8 @@ type CommandGitHistoryData struct {
 	Author string `json:"author,omitempty"`
 	Grep   string `json:"grep,omitempty"`
 	Path   string `json:"path,omitempty"`
+	// Body asks for each commit's message body beside its subject.
+	Body bool `json:"body,omitempty"`
 }
 
 type CommandGitHistoryRtnData struct {

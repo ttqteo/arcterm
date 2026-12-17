@@ -1295,6 +1295,29 @@ func TestHistoryLogParentsAndOrder(t *testing.T) {
 	}
 }
 
+// The body comes only when asked for, whole, and leaves the subject and the author time beside it right.
+func TestHistoryLogReadsBodiesWhenAsked(t *testing.T) {
+	dir := repoBranchMerge(t)
+	gitAuthored(t, dir, "commit", "--allow-empty", "-m", "subject line", "-m", "- first\n- second\n\nlast")
+	for _, withBody := range []bool{false, true} {
+		h, err := HistoryLog(context.Background(), dir, HistoryOpts{Body: withBody})
+		if err != nil {
+			t.Fatalf("HistoryLog: %v", err)
+		}
+		tip, bare := h.Commits[0], h.Commits[1]
+		want := ""
+		if withBody {
+			want = "- first\n- second\n\nlast"
+		}
+		if tip.Subject != "subject line" || tip.Body != want || tip.AuthorTs == 0 {
+			t.Errorf("Body:%v: subject %q, body %q, author ts %d; want body %q", withBody, tip.Subject, tip.Body, tip.AuthorTs, want)
+		}
+		if bare.Body != "" {
+			t.Errorf("Body:%v: a commit with a subject alone has body %q", withBody, bare.Body)
+		}
+	}
+}
+
 // A rebase or amend gives a commit a new commit time and keeps its author time: the row shows the author's.
 func TestHistoryLogCarriesAuthorTime(t *testing.T) {
 	dir := t.TempDir()
