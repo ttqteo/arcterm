@@ -11,6 +11,8 @@ import {
     forgetConfiguredChannel,
     hydrateRunConfigFromProfile,
     parallelismAtom,
+    pickGoalStart,
+    pickPlanStart,
     pickRunShape,
     planPathAtom,
     planPreviewAtom,
@@ -30,6 +32,7 @@ import {
     setWorkerRoute,
     shapePickedAtom,
     startAtom,
+    startPickedAtom,
     stepParallelism,
     workerRouteAtom,
 } from "./runconfigstore";
@@ -421,5 +424,96 @@ describe("plan start", () => {
         expect(globalStore.get(startAtom)).toBe("goal");
         expect(globalStore.get(planPathAtom)).toBe("");
         expect(globalStore.get(planPreviewAtom)).toBeNull();
+    });
+});
+
+// New run on a design saved from a plan opens the launcher on a plan start (launcherstore.ts applyLauncherPrefill). Like the
+// shape a New dialog row picks, that start is a door, not a hand edit: the dialog's own project reset and the project's
+// profile arriving must not put it back to a goal start, and it must not outlive the draft it was picked for.
+describe("a plan start a prefill picked", () => {
+    const preview = { path: "/repo/plan.md", error: "plan has no tasks" };
+    const profile = { playbook: [], autonomous: true, parallelism: 5 } as JarvisProfile;
+    const pick = () => {
+        pickPlanStart("/repo/plan.md");
+        globalStore.set(planPreviewAtom, preview);
+    };
+
+    it("sets the start and the path without marking the draft touched, so the profile still fills the rest", () => {
+        pickPlanStart("/repo/plan.md");
+        expect(globalStore.get(startAtom)).toBe("plan");
+        expect(globalStore.get(planPathAtom)).toBe("/repo/plan.md");
+        expect(globalStore.get(startPickedAtom)).toBe(true);
+        expect(globalStore.get(configTouchedAtom)).toBe(false);
+    });
+
+    it("survives the dialog's own reset and a profile that fills Approvals and width, preview kept with the path", () => {
+        pick();
+        resetRunConfigForChannel("chan-a", true);
+        hydrateRunConfigFromProfile(profile);
+        expect(globalStore.get(startAtom)).toBe("plan");
+        expect(globalStore.get(planPathAtom)).toBe("/repo/plan.md");
+        // the reading of the path stays: usePlanPreview re-reads only when the path or the project path changes, so a reset
+        // that nulled it after it was read would hold the start for good
+        expect(globalStore.get(planPreviewAtom)).toEqual(preview);
+        expect(globalStore.get(autonomousAtom)).toBe(true);
+        expect(globalStore.get(parallelismAtom)).toBe(5);
+        expect(globalStore.get(configTouchedAtom)).toBe(false);
+    });
+
+    it("survives a project switch inside the dialog, which resets the channel's configuration again", () => {
+        pick();
+        resetRunConfigForChannel("chan-a", true);
+        resetRunConfigForChannel("chan-b", true);
+        hydrateRunConfigFromProfile(null);
+        expect(globalStore.get(startAtom)).toBe("plan");
+        expect(globalStore.get(planPathAtom)).toBe("/repo/plan.md");
+        expect(globalStore.get(planPreviewAtom)).toEqual(preview);
+    });
+
+    it("is dropped by a reset that does not keep the draft, which goes back to a goal start and clears the flag", () => {
+        pick();
+        resetRunConfigForChannel("chan-a");
+        expect(globalStore.get(startAtom)).toBe("goal");
+        expect(globalStore.get(planPathAtom)).toBe("");
+        expect(globalStore.get(planPreviewAtom)).toBeNull();
+        expect(globalStore.get(startPickedAtom)).toBe(false);
+    });
+
+    it("is dropped by a reset with no channel flag at all, as the rest of the configuration is", () => {
+        pick();
+        resetRunConfig();
+        expect(globalStore.get(startAtom)).toBe("goal");
+        expect(globalStore.get(planPathAtom)).toBe("");
+        expect(globalStore.get(startPickedAtom)).toBe(false);
+    });
+
+    it("ends with the draft: the next one starts from a goal again, and the flag is down", () => {
+        pick();
+        endRunConfigDraft(null);
+        expect(globalStore.get(startPickedAtom)).toBe(false);
+        expect(globalStore.get(startAtom)).toBe("goal");
+        expect(globalStore.get(planPathAtom)).toBe("");
+    });
+
+    it("is dropped by a goal prefill, so a later prefill never inherits a plan start or its path", () => {
+        pick();
+        pickGoalStart();
+        expect(globalStore.get(startPickedAtom)).toBe(false);
+        expect(globalStore.get(startAtom)).toBe("goal");
+        expect(globalStore.get(planPathAtom)).toBe("");
+        // the next profile and the next reset are as before
+        hydrateRunConfigFromProfile(profile);
+        expect(globalStore.get(startAtom)).toBe("goal");
+    });
+
+    it("loses to the person's own edit, which goes through setStart and setPlanPath as today", () => {
+        pick();
+        setStart("goal");
+        resetRunConfigForChannel("chan-a", true);
+        hydrateRunConfigFromProfile(profile);
+        expect(globalStore.get(configTouchedAtom)).toBe(true);
+        expect(globalStore.get(startAtom)).toBe("goal");
+        setPlanPath("/repo/other.md");
+        expect(globalStore.get(planPathAtom)).toBe("/repo/other.md");
     });
 });

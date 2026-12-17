@@ -72,6 +72,26 @@ export function pickRunShape(next: RunShape): void {
     globalStore.set(runShapeAtom, next);
 }
 
+// Whether a prefill picked a plan start (New run on a design saved from a plan: launcherstore.ts applyLauncherPrefill). Like the
+// shape above it is a door, not a hand edit, so it leaves the draft untouched and the project's profile still fills the rest;
+// but the profile arriving and the dialog's own reset on a project's channel would both put the start back to a goal start and
+// empty the path, so they keep a picked start. It goes with the draft it was picked for: a reset that is not the dialog's
+// own, endRunConfigDraft, a goal prefill and the launcher's Clear all drop it.
+export const startPickedAtom = atom(false) as PrimitiveAtom<boolean>;
+
+export function pickPlanStart(planPath: string): void {
+    globalStore.set(startPickedAtom, true);
+    globalStore.set(startAtom, "plan");
+    globalStore.set(planPathAtom, planPath);
+}
+
+// A prefill that starts from a goal: a plan start an earlier prefill picked is no part of it.
+export function pickGoalStart(): void {
+    globalStore.set(startPickedAtom, false);
+    globalStore.set(startAtom, DEFAULT_START);
+    globalStore.set(planPathAtom, "");
+}
+
 export function setStart(next: StartFrom): void {
     globalStore.set(configTouchedAtom, true);
     globalStore.set(startAtom, next);
@@ -129,8 +149,11 @@ export function hydrateRunConfigFromProfile(profile: JarvisProfile | null | unde
         globalStore.set(runShapeAtom, defaults.shape ?? LAUNCH_SHAPE);
     }
     globalStore.set(parallelismAtom, defaults.parallelism);
-    globalStore.set(startAtom, DEFAULT_START);
-    globalStore.set(planPathAtom, "");
+    // a plan start a prefill picked is not the profile's to put back (it states no start: a plan file belongs to one launch)
+    if (!globalStore.get(startPickedAtom)) {
+        globalStore.set(startAtom, DEFAULT_START);
+        globalStore.set(planPathAtom, "");
+    }
     globalStore.set(workerRouteAtom, defaults.workerRoute ?? null);
     globalStore.set(reviewerPicksAtom, defaults.reviewerPicks);
     globalStore.set(reviewerRouteAtom, defaults.reviewerRoute);
@@ -148,6 +171,7 @@ export function hydrateRunConfigFromProfile(profile: JarvisProfile | null | unde
 export function endRunConfigDraft(profile: JarvisProfile | null | undefined): void {
     globalStore.set(configTouchedAtom, false);
     globalStore.set(shapePickedAtom, false);
+    globalStore.set(startPickedAtom, false);
     hydrateRunConfigFromProfile(profile);
 }
 
@@ -185,7 +209,12 @@ export function requestRouteOpen(): void {
 
 // Every control is per-channel: carrying an orchestrator-with-6-workers setup onto the next channel
 // would silently arm a dispatch the user configured somewhere else.
-export function resetRunConfig(): void {
+//
+// `keepPickedStart` is the New dialog's own reset on a project switch (resetRunConfigForChannel with keepTouched): it keeps a
+// plan start a prefill picked, with its path and the reading of that path (usePlanPreview re-reads only when the path or the
+// project path changes, so a reset that nulled the reading after it was read would hold the start for good). Any other reset
+// goes back to a goal start and puts the flag down.
+export function resetRunConfig(keepPickedStart = false): void {
     // the row picked in the New dialog stays across its project switch, which resets the rest
     if (!globalStore.get(shapePickedAtom)) {
         globalStore.set(runShapeAtom, LAUNCH_SHAPE);
@@ -197,9 +226,12 @@ export function resetRunConfig(): void {
     globalStore.set(lightReviewerRouteAtom, null);
     globalStore.set(autonomousAtom, false);
     globalStore.set(parallelismAtom, null);
-    globalStore.set(startAtom, DEFAULT_START);
-    globalStore.set(planPathAtom, "");
-    globalStore.set(planPreviewAtom, null);
+    if (!(keepPickedStart && globalStore.get(startPickedAtom))) {
+        globalStore.set(startAtom, DEFAULT_START);
+        globalStore.set(planPathAtom, "");
+        globalStore.set(planPreviewAtom, null);
+        globalStore.set(startPickedAtom, false);
+    }
     globalStore.set(routeTouchedAtom, false);
     // a fresh channel has no user choices yet, which is what lets its profile hydrate in
     globalStore.set(configTouchedAtom, false);
@@ -225,7 +257,8 @@ export function resetRunConfigForChannel(channelId: string | null, keepTouched =
     if (keepTouched && globalStore.get(configTouchedAtom)) {
         return;
     }
-    resetRunConfig();
+    // keepTouched is the New dialog's own reset (a field of the launch it composes), which keeps a plan start its prefill picked
+    resetRunConfig(keepTouched);
 }
 
 // test seam: resetRunConfig alone cannot clear the remembered channel, and a test that set one would
