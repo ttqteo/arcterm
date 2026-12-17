@@ -223,9 +223,14 @@ function DraftComposer({
                                         send();
                                         return;
                                     }
-                                    if (e.key === "Escape" && !menuOpen) {
+                                    // Escape shuts the model menu first (a pick keeps it open), then folds the window
+                                    if (e.key === "Escape") {
                                         e.preventDefault();
-                                        onFold();
+                                        if (menuOpen) {
+                                            setMenuOpen(false);
+                                        } else {
+                                            onFold();
+                                        }
                                     }
                                 }}
                             />
@@ -244,7 +249,8 @@ function DraftComposer({
                     </div>
                 </div>
             </div>
-            {/* this launch only: the pick is the draft's and never a default (launchermodel.ts) */}
+            {/* this launch only: the pick is the draft's and never a default (launchermodel.ts). The menu opens upward, from the
+                window's foot, and has no Account row: a draft passes no accounts. */}
             <div data-bubble-draft-model className="flex items-center">
                 <LaunchModelPicker
                     current={draft.model}

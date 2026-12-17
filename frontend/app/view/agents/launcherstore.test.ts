@@ -11,6 +11,7 @@ import {
     applyLauncherPrefill,
     beginLauncherLaunch,
     checkRunStart,
+    claudeSettingsAtom,
     clearLauncherDraft,
     closeLauncher,
     endLauncherDraft,
@@ -42,6 +43,7 @@ import {
     launcherTaskAtom,
     launcherWhenAtom,
     launcherWorktreeAtom,
+    loadClaudeSettings,
     loadLauncherSessions,
     loadMoreLauncherSessions,
     markRunStartChecking,
@@ -50,6 +52,7 @@ import {
     pickLauncherProject,
     pickLauncherRuntime,
     pickWhen,
+    pinClaudeSettings,
     reopenLauncher,
     RESUME_PICK_KEEP_MS,
     takeLauncherHandback,
@@ -72,10 +75,11 @@ import {
 } from "./runconfigstore";
 
 vi.mock("@/app/store/wshclientapi", () => ({
-    RpcApi: { GetRecentSessionsCommand: vi.fn(), RunStartSuggestCommand: vi.fn() },
+    RpcApi: { GetRecentSessionsCommand: vi.fn(), RunStartSuggestCommand: vi.fn(), GetClaudeSettingsCommand: vi.fn() },
 }));
 const recent = vi.mocked(RpcApi.GetRecentSessionsCommand);
 const suggest = vi.mocked(RpcApi.RunStartSuggestCommand);
+const readSettings = vi.mocked(RpcApi.GetClaudeSettingsCommand);
 
 // the cast: without strictNullChecks, null picks atom's read-only overload
 const model = () => ({ launcherAtom: atom<LauncherKind | null>(null) as PrimitiveAtom<LauncherKind | null> });
@@ -658,6 +662,94 @@ describe("the Resume list's pages", () => {
         await loadLauncherSessions("terminal", "/p/a");
         await loadLauncherSessions("claude", "");
         expect(recent).not.toHaveBeenCalled();
+    });
+});
+
+describe("what settings.json says about the model and the effort", () => {
+    const NONE = { model: "", effortLevel: "", modelEfforts: {} };
+    const opus = { model: "claude-opus-5-5", effortLevel: "xhigh", modelEfforts: { "claude-opus-5-5": "high" } };
+
+    beforeEach(() => {
+        readSettings.mockReset();
+        pinClaudeSettings(null);
+        globalStore.set(claudeSettingsAtom, NONE);
+    });
+    afterEach(() => {
+        pinClaudeSettings(null);
+    });
+
+    it("reads the answer into the atom, by the names the card uses", async () => {
+        readSettings.mockResolvedValueOnce({
+            model: "claude-opus-5-5",
+            effortlevel: "xhigh",
+            modelefforts: { "claude-opus-5-5": "high" },
+        });
+        await loadClaudeSettings();
+        expect(globalStore.get(claudeSettingsAtom)).toEqual(opus);
+    });
+
+    it("reads an answer with its empty fields left out (omitempty) as empty strings and an empty map", async () => {
+        globalStore.set(claudeSettingsAtom, opus);
+        readSettings.mockResolvedValueOnce({});
+        await loadClaudeSettings();
+        expect(globalStore.get(claudeSettingsAtom)).toEqual(NONE);
+    });
+
+    it("a load that fails leaves an empty settings object, and says so", async () => {
+        globalStore.set(claudeSettingsAtom, opus);
+        readSettings.mockRejectedValueOnce(new Error("rpc down"));
+        const err = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            await loadClaudeSettings();
+            expect(globalStore.get(claudeSettingsAtom)).toEqual(NONE);
+            expect(err).toHaveBeenCalled();
+        } finally {
+            err.mockRestore();
+        }
+    });
+
+    it("the DEV seam's value fills the atom and survives a load, which then asks nothing", async () => {
+        readSettings.mockResolvedValue({ model: "sonnet" });
+        pinClaudeSettings(opus);
+        expect(globalStore.get(claudeSettingsAtom)).toEqual(opus);
+        await loadClaudeSettings();
+        expect(globalStore.get(claudeSettingsAtom)).toEqual(opus);
+        expect(readSettings).not.toHaveBeenCalled();
+    });
+
+    it("a read already out when the seam pins does not overwrite the pin", async () => {
+        let answer!: (v: CommandGetClaudeSettingsRtnData) => void;
+        readSettings.mockReturnValueOnce(new Promise((r) => (answer = r)));
+        const load = loadClaudeSettings();
+        pinClaudeSettings(opus);
+        answer({ model: "sonnet" });
+        await load;
+        expect(globalStore.get(claudeSettingsAtom)).toEqual(opus);
+    });
+
+    it("pinning null lets the next load read again", async () => {
+        pinClaudeSettings(opus);
+        pinClaudeSettings(null);
+        readSettings.mockResolvedValueOnce({ model: "sonnet" });
+        await loadClaudeSettings();
+        expect(globalStore.get(claudeSettingsAtom)).toEqual({ ...NONE, model: "sonnet" });
+    });
+
+    it("window.__setClaudeSettings is the seam to it in DEV, and pins null to let go", async () => {
+        vi.resetModules();
+        vi.stubGlobal("window", {});
+        try {
+            const store = await import("./launcherstore");
+            const { globalStore: fresh } = await import("@/app/store/jotaiStore");
+            const win = window as unknown as { __setClaudeSettings?: (s: unknown) => void };
+            expect(typeof win.__setClaudeSettings).toBe("function");
+            win.__setClaudeSettings?.(opus);
+            expect(fresh.get(store.claudeSettingsAtom)).toEqual(opus);
+            win.__setClaudeSettings?.(null);
+        } finally {
+            vi.unstubAllGlobals();
+            vi.resetModules();
+        }
     });
 });
 
