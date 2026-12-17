@@ -25,6 +25,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **A long message between two Claude sessions scrolls in its own box** (`narrationtimeline.tsx`
+  `PeerMessageRow`; the `chat-peer-messages` scenario has only short texts). In an agent's Chat, ask it to send a chat in
+  Claude Desktop a message of 15 lines or more, and have Desktop answer: the "To" and "From" rows each show the text in
+  a box about four lines high that scrolls to the last line, and Chat itself keeps its place. (ad46fd9e0)
 - [ ] (arcterm) **The window drags by the agent header and by the empty bar** (`app-bar.tsx` `data-tauri-drag-region="deep"`
   over `data-bar-header-slot`; no scenario can press and drag a native window). On Windows with an agent open on the
   Agent surface: press on its name, then on the empty stretch of the bar between the header's right side and New, and
