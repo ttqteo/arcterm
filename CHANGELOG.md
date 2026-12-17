@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.5 — 2026-12-17
+
 ### Changed
 
 - The file tree beside an open file now shows and hides at once, with no slide.
