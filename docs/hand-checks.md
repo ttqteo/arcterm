@@ -35,11 +35,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   (My_Software_Engineer_Resume → resume): its folder in the By project sidebar reads "resume" at once, without a reload;
   in No grouping its rows read "resume" beside them; the folded sidebar's peek card names the group "resume". Clear
   the name and the key comes back.
-- [ ] (arcterm) **The Sidebar panel's parts fold in and out** (`railmodebutton.tsx`, `springFoldHeight` over Auto sort,
-  Hidden apps and each hidden app's row; the CDP scenario `rail-mode` checks the end states only). Open the app bar's
-  By work ▾: pick None, then Work, quickly twice. The Auto sort row should fold away and back on the spring with the
-  panel's height following, never jumping and never left half-open. Hide two apps from the Agent list, open the panel,
-  press Show on one and then Show all: each row folds away, then the whole Hidden apps part does.
+- [ ] (arcterm) **The Sidebar panel's Auto sort row folds in and out** (`railmodebutton.tsx`, `springFoldHeight`; the CDP
+  scenario `rail-mode` checks the end states only). Open the app bar's sliders icon: pick None, then Work, quickly twice.
+  The Auto sort row should fold away and back on the spring with the panel's height following, never jumping and never
+  left half-open.
 - [ ] (arcterm) **Ctrl+Shift+T opens the closed agent's tab at once** (`cockpit-actions.ts` `reopenSession`; unit tests only).
   Close an idle Claude agent, then press Ctrl+Shift+T right away: its tab should open asleep with its Chat whole, with no
   half-second wait, and read as asleep since the close. Try it once more within a second of the close, while the old tab
@@ -261,7 +260,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   not run in the app). Point at an agent row's name: the status mark stays and no checkbox shows. Point at the row's
   left end: the checkbox shows on a tinted square, and a click there picks the row. In select mode every row shows it.
 - [ ] (arcterm) **The Agent list button's panel icon sits centered** (`railmodebutton.tsx`; not run in the app). On
-  Agent, Tab to the panel icon right of the project filter: the focus ring and hover sit evenly around the icon.
+  Agent, Tab to the panel icon and then the sliders right of the project filter: the focus ring and hover sit evenly
+  around each icon.
 - [ ] (arcterm) **Chat keeps the Confirm the design card with the rail on Brainstorm** (`railPointerLine` in
   `chatbrainstorm.ts`; unit tests only, scenarios `chat-brainstorm-review` 1c and `brainstorm-rail-chat` 4 were updated
   but not run). Finish a brainstorm's design with the rail on its Brainstorm tab: Chat should show the Confirm card, not

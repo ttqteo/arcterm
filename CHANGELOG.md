@@ -35,15 +35,20 @@ and a picture given to a line that is not big.
 
 ### Added
 
-- The Sidebar panel (the Agent list's mode button in the app bar) has an Other machines part: a switch for each of your
-  other machines shows or hides its agents at the end of the list. It shows only when arcterm knows another machine.
+- The Sidebar panel has a switch for each of your other machines, which shows or hides its agents at the end of the list.
+- Ctrl+\ (⌘\ on a Mac) folds the agent list and shows it again, from inside the terminal and Chat too.
 
 ### Changed
 
+- The app bar's Agent list button is now two icons with no words: one folds the list, the other opens the Sidebar panel.
+  The mode (By work, By project) is in its tooltip and in the panel.
+- The agent list now folds and opens at once, with no slide.
+- In the Sidebar panel, the apps you hid and your other machines share one part, Also in the list, with a switch each.
 - A `wsh detach` command that stopped now leaves the Agent tree by itself after 5 minutes. Its × still closes it sooner.
 
 ### Fixed
 
+- The shortcut list shows Ctrl+` and Ctrl+\ as those keys, not as `c{Backquote}` and `c{Backslash}`.
 - The file tree no longer loses an ignored folder at the top of a project that has thousands of ignored files deeper
   down.
 

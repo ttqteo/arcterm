@@ -94,6 +94,7 @@ import { closeSwitcher, tabSwitcherAtom } from "@/app/view/agents/tabswitchersto
 import { openToolPicker } from "@/app/view/agents/toolsstore";
 import { LIST_COLLAPSED_ROWS } from "@/app/view/agents/usageattribution";
 import { usageLensAtom, usageListShownAtom, usageWorkItemAtom, usageWorkScopeAtom } from "@/app/view/agents/usagestore";
+import { treeFoldedAtom } from "@/app/view/boards/boardsplitstore";
 import { codeReviewsAtom, codeReviewSendOpenAtom, startComment } from "@/app/view/code/codereviewstore";
 import { codeSearchModeAtom } from "@/app/view/code/codesearchstore";
 import {
@@ -2268,6 +2269,33 @@ describe("leader reachability and the fullscreen chord", () => {
             expect(globalStore.get(terminalDockFoldedAtom)).toBe(false);
         } finally {
             globalStore.set(dockedTerminalAtom, null);
+        }
+    });
+});
+
+describe("agent:fold-list", () => {
+    const inTerm: KeyContext = { surface: "agent", editable: true, modalOpen: false, leader: null };
+
+    it("Mod+\\ folds and shows the agent list, live in the terminal, on the Agent surface only", () => {
+        const b = buildAgentBindings(stubModel("a1") as any).find((x) => x.id === "agent:fold-list")!;
+        expect(b.keys).toBe("Mod:c{Backslash}");
+        expect(b.when!(inTerm)).toBe(true);
+        expect(b.when!({ ...inTerm, surface: "code" })).toBe(false);
+        expect(b.when!({ ...inTerm, modalOpen: true })).toBe(false);
+        globalStore.set(treeFoldedAtom, false);
+        b.run(inTerm);
+        expect(globalStore.get(treeFoldedAtom)).toBe(true);
+        b.run(inTerm);
+        expect(globalStore.get(treeFoldedAtom)).toBe(false);
+    });
+
+    it("stands down in terminal fullscreen, where the list is off screen", () => {
+        const b = buildAgentBindings(stubModel("a1") as any).find((x) => x.id === "agent:fold-list")!;
+        globalStore.set(terminalFullscreenAtom, true);
+        try {
+            expect(b.when!(inTerm)).toBe(false);
+        } finally {
+            globalStore.set(terminalFullscreenAtom, false);
         }
     });
 });

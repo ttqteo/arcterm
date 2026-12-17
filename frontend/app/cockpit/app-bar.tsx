@@ -163,8 +163,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
             </div>
 
             {/* the middle holds nothing: it is the bar's drag room, and the first thing to give way. Ctrl+P opens the palette.
-                It gives way in two steps: below 1536px the status at rest (widewindow.ts), below 1200px the words (the list's
-                mode) */}
+                Below 1536px the status at rest gives way first (widewindow.ts) */}
             <div data-tauri-drag-region className="relative flex-1" />
 
             {/* data-app-bar-end: what a panel opened from code or from the palette hangs from when no chip of its own is
