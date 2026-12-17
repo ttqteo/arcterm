@@ -26,6 +26,10 @@ in rows of uneven chips; the footer holds five routes with their keys, a status 
 
 ## Design
 
+Changed after it shipped (2026-12-17, the person's call): the project list, and the sessions that take its place, are at the
+**right** and the card at the left. The title row runs over both columns, so × keeps the corner, and the Tool list's keys
+are mirrored (`←` from the projects into it, `→` back). Where the sections below say left and right, read it so.
+
 ### 1. Frame (`Main`)
 
 - `ModalShell`, `w-[min(780px,93vw)]`, `max-h-[86vh]`, one surface (`bg-modalbg`): no header rule, no footer bar.

@@ -436,22 +436,22 @@ describe("launcherKey", () => {
         expect(launcherKey(at("textarea"), key("ArrowDown"))).toEqual({ kind: "none" });
         expect(launcherKey(at("input"), key("ArrowUp"))).toEqual({ kind: "none" });
     });
-    it("→ steps from the projects into the Tool list when Tool is picked, and does nothing otherwise", () => {
-        expect(launcherKey({ ...at("project"), third: "tools" }, key("ArrowRight"))).toEqual({
+    it("← steps from the projects into the Tool list when Tool is picked, and does nothing otherwise", () => {
+        expect(launcherKey({ ...at("project"), third: "tools" }, key("ArrowLeft"))).toEqual({
             kind: "column",
             to: "third",
         });
-        expect(launcherKey(at("project"), key("ArrowRight"))).toEqual({ kind: "none" });
-        expect(launcherKey({ ...at("project"), third: null }, key("ArrowRight"))).toEqual({ kind: "none" });
-        expect(launcherKey(at("textarea"), key("ArrowRight"))).toEqual({ kind: "none" });
-        expect(launcherKey({ ...at("input"), third: "tools" }, key("ArrowRight"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project"), key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...at("project"), third: null }, key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("textarea"), key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...at("input"), third: "tools" }, key("ArrowLeft"))).toEqual({ kind: "none" });
     });
     it("← and → no longer move the project pick", () => {
-        expect(launcherKey(at("project"), key("ArrowLeft"))).toEqual({ kind: "none" });
-        expect(launcherKey(at("project", "ok"), key("ArrowLeft"))).toEqual({ kind: "none" });
-        expect(launcherKey({ ...at("project"), third: "tools" }, key("ArrowLeft"))).toEqual({ kind: "none" });
         expect(launcherKey(at("project"), key("ArrowRight"))).toEqual({ kind: "none" });
-        expect(launcherKey(at("input"), key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project", "ok"), key("ArrowRight"))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...at("project"), third: "tools" }, key("ArrowRight"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project"), key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("input"), key("ArrowRight"))).toEqual({ kind: "none" });
     });
     it("0 picks Home in the Project column while Home is offered, so the digits never move when a project is added", () => {
         expect(launcherKey(at("project"), key("0"))).toEqual({ kind: "pick-home" });
@@ -612,11 +612,11 @@ describe("launcherKey", () => {
         expect(launcherKey(at("tools"), key("Process"))).toEqual({ kind: "none" });
         expect(launcherKey({ ...at("tools"), toolCount: 0 }, key("a"))).toEqual({ kind: "none" });
     });
-    it("↑ ↓ move in the Tool list, ← steps back to the projects and → does nothing", () => {
+    it("↑ ↓ move in the Tool list, → steps back to the projects and ← does nothing", () => {
         expect(launcherKey(at("tools"), key("ArrowDown"))).toEqual({ kind: "move", column: "tools", delta: 1 });
         expect(launcherKey(at("tools"), key("ArrowUp"))).toEqual({ kind: "move", column: "tools", delta: -1 });
-        expect(launcherKey(at("tools"), key("ArrowRight"))).toEqual({ kind: "none" });
-        expect(launcherKey(at("tools"), key("ArrowLeft"))).toEqual({ kind: "column", to: "project" });
+        expect(launcherKey(at("tools"), key("ArrowLeft"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("tools"), key("ArrowRight"))).toEqual({ kind: "column", to: "project" });
     });
     it("Enter in the Tool list opens the picked tool; Escape and a modified key behave as everywhere", () => {
         expect(launcherKey(at("tools"), key("Enter"))).toEqual({ kind: "launch" });

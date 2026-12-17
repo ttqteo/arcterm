@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The New launcher's project list (docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md, section 2): the dialog's
-// left column, 226px wide. One project per row, its digit, its name (the path in the tooltip), a green dot and the count of
+// right column, 226px wide. One project per row, its digit, its name (the path in the tooltip), a green dot and the count of
 // awake agents; the picked row is grey. "N more" is the last of the rows and opens the search, as the magnifier and / do. No
 // folder (0) stands alone at the column's foot under a thin rule. With no project the column says so and offers Register a
 // project. The list scrolls inside the column; the picked row stays in view (the dialog scrolls it).
@@ -106,7 +106,7 @@ export function LauncherProjects({
                 }
                 onLeave();
             }}
-            className="flex min-h-0 flex-1 flex-col gap-1.5 px-2 py-3 outline-none"
+            className="flex min-h-0 flex-1 flex-col gap-1.5 px-2 pb-3 outline-none"
         >
             {searchOpen ? (
                 <ColumnLabel
