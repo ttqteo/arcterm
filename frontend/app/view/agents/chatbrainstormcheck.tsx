@@ -24,7 +24,7 @@ import type { BrainstormState } from "./brainstormstore";
 import { ERROR_LINE, SMALL_DOT, useAction, useAnswer } from "./brainstormui";
 import { builderQuestionHead, type BuilderQuestionCard, type CheckCard, type Gist } from "./chatbrainstorm";
 import { CardShell, DecisionRow, FOCUS_RING, Fold, OptionRows, PRIMARY_BTN, SMALL_BTN } from "./chatbrainstormparts";
-import { useSaveTarget } from "./saveddesignstore";
+import { useSaveFromCard, useSaveTarget } from "./saveddesignstore";
 
 const NO_RUN: Atom<Run | undefined> = atom(undefined as Run | undefined);
 // the words field of a builder question: the card's field, on one line
@@ -242,6 +242,9 @@ function ReviewActions({
     state: BrainstormState;
 }) {
     const act = useAction();
+    // Save for later's failure shows under the buttons while this foot is up, else in a toast: the picker outlives the card,
+    // which folds into its row or goes with the agent's turn while the picker or the write is open
+    const fromCard = useSaveFromCard();
     const keepAllFold = usePartMotion(springFoldWidth);
     const waiting = card.state === "waiting";
     const off = !waiting || act.busy;
@@ -316,7 +319,7 @@ function ReviewActions({
                             const r = e.currentTarget.getBoundingClientRect();
                             const at = e.detail > 0 ? { x: e.clientX, y: e.clientY } : { x: r.left, y: r.bottom };
                             void act.run(async () => {
-                                await saveForLater(model, agent, state, at);
+                                await fromCard(() => saveForLater(model, agent, state, at));
                             });
                         }}
                         className={cn(SMALL_BTN, FOCUS_RING)}

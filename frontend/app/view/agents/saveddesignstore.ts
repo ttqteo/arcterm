@@ -17,7 +17,7 @@ import { briefingStateAtom, stateRpcTimeoutMs } from "@/app/view/jarvis/briefing
 import { effortDetailAtom, loadEffortDetail, mutateEffortOps } from "@/app/view/jarvis/effortstore";
 import { fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { brainstormsAtom } from "./brainstormstore";
@@ -148,6 +148,35 @@ export function useSaveTarget(
     const linkedTitle = useInitiativeTitle(linked);
     const found = d != null ? designFor(refs, d) : null;
     return saveTargetTitle(found, linked != null, linkedTitle);
+}
+
+/** Runs a card's save and says where a failure shows. The picker lives in the cockpit root, so the card that pressed Save for
+ *  later can be gone by the time a save is refused or fails (the ask was answered in the terminal and its card left, the
+ *  Approve card folded, the person went to another agent). While the card is up (`shown()`), the error is rethrown for the
+ *  card to draw on its own error line, as before; once it is gone nobody would read that line, so a toast tells it and the
+ *  call resolves. One or the other, never both, and nothing is swallowed. */
+export async function saveFromCard(save: () => Promise<unknown>, shown: () => boolean): Promise<void> {
+    try {
+        await save();
+    } catch (e) {
+        if (shown()) {
+            throw e;
+        }
+        pushFailed("save it for later", e);
+    }
+}
+
+/** `saveFromCard` for the card that calls this: `shown` answers whether that component is mounted. The ref is set in a
+ *  layout effect and cleared in its cleanup, so it holds under StrictMode's double mount (mounted, cleaned, mounted). */
+export function useSaveFromCard(): (save: () => Promise<unknown>) => Promise<void> {
+    const mounted = useRef(false);
+    useLayoutEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
+    return useCallback((save) => saveFromCard(save, () => mounted.current), []);
 }
 
 // the chunks that keep a design as the server holds them now; the store is brought up to date with them

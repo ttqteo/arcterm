@@ -11,7 +11,8 @@
 // keeps the plan in an initiative instead of building it (docs/superpowers/specs/2026-12-17-save-to-initiative-design.md).
 // It hands the design to `onSave`, whose owner writes the chunk and answers the ask. While a save runs (the picker open
 // included) the row and the four choices are off; a save that does not happen shows its reason on the row's error line, and
-// the card stays as it was.
+// the card stays as it was. The picker lives in the cockpit root, so the card can be gone before the save is refused (the
+// ask was answered in the terminal): then no line would be read, and the reason is a toast instead (useSaveFromCard).
 
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
@@ -26,7 +27,7 @@ import { useAgentCwd, usePlanFacts, useRunSlots } from "./chathandoffstore";
 import { HANDOFF_SAVE_HEAD, HANDOFF_SAVE_LABEL, handoffBrainstorm, handoffDesign, handoffSaveRow } from "./handoffsave";
 import { openAgentPath } from "./pathlinkroute";
 import { resolvePath } from "./pathlinks";
-import { useSaveTarget } from "./saveddesignstore";
+import { useSaveFromCard, useSaveTarget } from "./saveddesignstore";
 
 // the header's own link, as the board draws it: the accent colour, no box
 const LINK_BTN =
@@ -97,6 +98,7 @@ export function ChatHandoffCard({
     const target = useSaveTarget(agent, abs != null ? { plan: abs, brainstorm } : null);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);
+    const fromCard = useSaveFromCard();
     const saveRow = handoffSaveRow({ state, sent: answered === true, saving, path, abs, target });
     const saveOff = saveRow.off || onSave == null || agent == null;
     const save = (e: MouseEvent<HTMLButtonElement>) => {
@@ -114,7 +116,8 @@ export function ChatHandoffCard({
         });
         setSaving(true);
         setSaveError(null);
-        onSave(at, design)
+        // a failure with the card up is this line; with the card gone, a toast (saveFromCard)
+        fromCard(() => onSave(at, design))
             .catch((err) => setSaveError(err instanceof Error ? err.message : String(err)))
             .finally(() => setSaving(false));
     };

@@ -979,6 +979,27 @@ describe("saveForLater", () => {
         expect(refuse()).toBe("The brainstorm changed, so nothing was saved.");
     });
 
+    it("refuses once the picker closes on a design a run took, with the sentence that says so", async () => {
+        const rec = recorder();
+        await saveForLater(fakeModel(), AGENT, ready(), AT, fakeIO(), rec.save);
+        const refuse = rec.inputs[0].refuse!;
+        expect(refuse()).toBeNull();
+        // the run starts while the picker is open: the file gains its run, which approveBlocker answers null to
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: { ...FILE, run: "run-42" } }));
+        expect(refuse()).toBe("A run was started for this design, so nothing was saved.");
+    });
+
+    it("saves nothing at the press either, for a file that already has a run", async () => {
+        const rec = recorder();
+        const io = fakeIO();
+        const taken = ready({ ...FILE, run: "run-42" });
+        await expect(saveForLater(fakeModel(), AGENT, taken, AT, io, rec.save)).rejects.toThrow(
+            "A run was started for this design, so nothing was saved."
+        );
+        expect(rec.inputs).toEqual([]);
+        expect(io.sent).toEqual([]);
+    });
+
     it("answers false when the picker was closed, and lets a failed write through", async () => {
         expect(await saveForLater(fakeModel(), AGENT, ready(), AT, fakeIO(), recorder(false).save)).toBe(false);
         const failing = async () => {

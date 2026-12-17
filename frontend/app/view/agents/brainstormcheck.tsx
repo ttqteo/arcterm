@@ -57,7 +57,7 @@ import {
 } from "./brainstormui";
 import { useBrainstormQueue } from "./runqueuestore";
 import { SavedDesignRow } from "./saveddesignrow";
-import { useSaveTarget } from "./saveddesignstore";
+import { useSaveFromCard, useSaveTarget } from "./saveddesignstore";
 import { SWAP_BTN, SWAP_PRIMARY_BTN } from "./swapbar";
 
 type QueueState = AskModel["queue"][number]["state"];
@@ -477,6 +477,9 @@ function ApproveBar({
     f: BrainstormFile;
 }) {
     const act = useAction();
+    // Save for later's failure shows under the title while this bar is up, else in a toast: the picker outlives the bar,
+    // and the person may have gone to Terminal or another agent while the picker or the write was open
+    const fromCard = useSaveFromCard();
     const working = f.working != null;
     // a queued run (After run… or Queue in the launcher) stands where Approve was: Queued, Queued after <titles>, or why
     // the entry is blocked; an entry that is removed turns Approve back on
@@ -551,7 +554,7 @@ function ApproveBar({
                             const r = e.currentTarget.getBoundingClientRect();
                             const at = e.detail > 0 ? { x: e.clientX, y: e.clientY } : { x: r.left, y: r.bottom };
                             void act.run(async () => {
-                                await saveForLater(model, agent, s, at);
+                                await fromCard(() => saveForLater(model, agent, s, at));
                             });
                         }}
                         className={cn(SWAP_BTN, "disabled:cursor-default disabled:opacity-50")}
