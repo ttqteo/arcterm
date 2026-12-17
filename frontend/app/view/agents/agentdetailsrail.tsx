@@ -105,6 +105,7 @@ import { displayAgeMs, formatAgeShort, type AgentVM } from "./agentsviewmodel";
 import { setAgentView } from "./agentview";
 import { AppView } from "./appsurface";
 import { BackgroundTaskTail } from "./backgroundtaskpeek";
+import { headerInBarAtom } from "./barheaderstore";
 import { backgroundActivity, shownState } from "./bgactivity";
 import { brainstormTabDot } from "./brainstormband";
 import { waitsOnUser } from "./brainstormmodel";
@@ -937,6 +938,9 @@ function CommitFilesFailed({ message, onRetry }: { message: string; onRetry: () 
 }
 
 export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
+    // the panel starts right under the app bar; with the agent's header in the bar the bar draws no line of its own, so the
+    // panel gets one on its top (its folded strip too)
+    const barHeader = useAtomValue(headerInBarAtom);
     const subs = useAtomValue(subagentsAtomFor(agent.id)) ?? [];
     const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id)) ?? [];
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
@@ -2090,6 +2094,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         <CollapsibleRail
             openAtom={railVisibleAtom}
             ariaLabel="Agent details"
+            topLine={barHeader}
             // the stage's own id is no session, so its rail is the stage alone
             sections={isFinalStageId(agent.id) ? finalSection : sections}
             width={fixedWidth ? RAIL_OVERVIEW_PX : wide.width}

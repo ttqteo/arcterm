@@ -2333,8 +2333,8 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             label: "The agent's initiative",
             // The focused agent's initiative, in Chat and Terminal alike: a linked agent's Initiative tab on the rail,
             // which `i` selects (showing the rail), or, when it is already the shown tab, steps back from to the tab
-            // before it (toggleRailInitiative); an agent with none gets the Link to initiative picker, when the header
-            // carries its chip (Chat's lean header and Terminal's both do). The focused agent is in the model's atoms,
+            // before it (toggleRailInitiative); an agent with none gets the Link to initiative picker, when its header
+            // carries the ⋯ button the picker hangs from. The focused agent is in the model's atoms,
             // which this when() does not read, so run() looks it up and lets the key pass when there is
             // nothing to open. With focus inside the tab the pane owns its keys (it is data-owns-keys, so the
             // dispatcher reads focus there as typing and this binding stands down), and its own handler answers `i`
@@ -2346,7 +2346,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
                     return false;
                 }
                 if (agent.effortId == null) {
-                    // this agent's own chip, not any on the page: in a split another agent's chip says nothing about
+                    // this agent's own ⋯ button, not any on the page: in a split another agent's says nothing about
                     // this one (an ended session or a run's worker has none)
                     return openInitiativeLinkPicker(agent.id) ? undefined : false;
                 }
