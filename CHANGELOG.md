@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.4 — 2026-12-17
+
 ### Changed
 
 - Chat's cache miss notice ("Cache miss: 51k re-billed, 133m idle") is now a strip above the message box, under the
