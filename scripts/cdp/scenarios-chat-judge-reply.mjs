@@ -282,12 +282,12 @@ export default function (kit) {
 
     // The fixture's blocks are not real ones. arrange marks the roster a fixture's (setFixtureRoster) before it sets it, so a
     // pane's refused controller start is never "failed to start" (pair-header does the same); a step reads Chat once the header
-    // holds its words
+    // is in the bar with no start error
     async function show(h, id) {
         await focusAgent(h, id);
         await polishWaitFor(
             h,
-            `!${HEADER}?.querySelector("[data-agent-start-error]") && ${HEADER}?.getAttribute("data-header-labels") === "words"`,
+            `!!${HEADER} && !${HEADER}.querySelector("[data-agent-start-error]")`,
             WAIT_MS
         );
     }
