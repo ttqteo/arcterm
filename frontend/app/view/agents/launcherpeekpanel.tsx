@@ -8,13 +8,15 @@
 // them, and so on back to the session's start. The read, its states, the older pages and the meta line are
 // launcherpeek.ts; the dialog (launchermodal.tsx) owns when the step shows and which session it reads. The pane has no
 // box of its own: its title and meta line stand over the dialog's surface and the messages scroll under them, with the
-// app's shared scrollbar. It fills the room its parent gives it (flex-1), so the card keeps its height under it.
-// Reading, an error and an empty session show where the messages go.
+// app's shared scrollbar. It fills the room its parent gives it (flex-1), so the card keeps its height under it, and a
+// pane that stands at the newest message keeps it when that room changes. Reading, an error and an empty session show
+// where the messages go.
 
 import { MOTION } from "@/app/element/motiontokens";
 import { TriangleAlert } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isNearBottom } from "./agentsviewmodel";
 import {
     PEEK_READING_DELAY_MS,
     peekMeta,
@@ -85,6 +87,9 @@ export function LauncherPeekPane({ session, peek, fetchOlder }: LauncherPeekPane
     const since = peek.status === "loading" ? peek.since : null;
     // the distance from the bottom before an older page lands, kept after it so the messages read stay in place
     const keepFromBottom = useRef<number | null>(null);
+    // whether the scroller stands at its newest message: true when the effect below scrolls there, read again on every
+    // scroll. A pane that does lets its own height change (the card under it grows or shrinks) without losing the end.
+    const atEnd = useRef(true);
 
     // "Reading…" shows only once the read has taken the delay, so a fast one never flashes (D8): one re-render then. A
     // `now` older than `since` reads as not yet, so no re-render is needed at the start.
@@ -103,8 +108,26 @@ export function LauncherPeekPane({ session, peek, fetchOlder }: LauncherPeekPane
         const el = scrollRef.current;
         if (el != null) {
             el.scrollTop = el.scrollHeight;
+            atEnd.current = true;
         }
     }, [session.id, result]);
+
+    // the pane's own height changes when the card under it does (the status line, the Command strip, the text growing):
+    // a pane at the newest message keeps it, where the browser would keep the scrollTop and slide the end under the card. A
+    // person who scrolled up keeps their place.
+    useEffect(() => {
+        const el = scrollRef.current;
+        if (el == null) {
+            return;
+        }
+        const observer = new ResizeObserver(() => {
+            if (atEnd.current) {
+                el.scrollTop = el.scrollHeight;
+            }
+        });
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, []);
 
     // an older page landed above: the scroll keeps its distance from the bottom, so what was read does not jump
     useLayoutEffect(() => {
@@ -169,7 +192,10 @@ export function LauncherPeekPane({ session, peek, fetchOlder }: LauncherPeekPane
             <div
                 ref={scrollRef}
                 data-peek-scroll
-                onScroll={loadOlder}
+                onScroll={(e) => {
+                    atEnd.current = isNearBottom(e.currentTarget);
+                    loadOlder();
+                }}
                 className="min-h-0 flex-1 overflow-y-auto px-5 pb-3"
             >
                 {/* a new answer fades in, so moving between sessions reads as the pane following the pick */}
