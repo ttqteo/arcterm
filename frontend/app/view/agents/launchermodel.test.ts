@@ -329,9 +329,9 @@ describe("nextLaunchModel", () => {
         expect(nextLaunchModel("claude-opus-4-8", NEW)).toBe("claude-fable-5-2");
         expect(nextLaunchModel("claude-opus-4-8", NONE_BASIS())).toBe("default");
     });
-    it("without settings walks as an empty settings.json does", () => {
-        expect(nextLaunchModel("default")).toBe("claude-fable-5-2");
-        expect(nextLaunchModel("claude-haiku-5-5")).toBe("default");
+    it("with an empty settings.json walks from Claude Code decides, and back to it", () => {
+        expect(nextLaunchModel("default", NONE_BASIS())).toBe("claude-fable-5-2");
+        expect(nextLaunchModel("claude-haiku-5-5", NONE_BASIS())).toBe("default");
     });
 });
 

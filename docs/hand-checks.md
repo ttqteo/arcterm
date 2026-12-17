@@ -25,6 +25,16 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **New agent: the projects at the left, the task in a card with Launch inside it** (`launchermodal.tsx`,
+  `launcherprojects.tsx`, `launchercard.tsx`, `launcheragentfields.tsx`, `launcherroutes.tsx`; unit tests and the
+  typecheck only, the `launcher*` steps for it come with the last task of the New agent plan). Open New agent: a project
+  list stands at the left (↑ ↓ walk it, digits and 0 pick, the picked row grey), the card at the right holds the text, the
+  buttons, the model label and Launch, and the agent chips and routes are under it. Tick a flag: its list hangs under the
+  button and stays open; turn Worktree on: the branch row opens under the text and its list opens under the field, or over
+  it when the window leaves no room below. Open Resume… on an agent with sessions: the sessions replace the projects, the
+  title row names the agent and the project, and the card keeps its text through Back. At 1100×700 the button row and the
+  routes stay inside the dialog for Quick run, Orchestrate and Tool too. On the Christmas preset the hats sit on the
+  agent chips and routes and the lights on the dialog's top edge.
 - [ ] (arcterm) **The model label names the model and its effort, and its menu stays open** (`launchermodel.ts`,
   `launchermodelpicker.tsx`, `chatbubbledraftview.tsx`; unit tests and the typecheck only, the `launcher` and
   `draft-model-menu` steps for it come with the last task of the New agent plan). Open New agent on Claude Code: the

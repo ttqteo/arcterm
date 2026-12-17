@@ -64,12 +64,12 @@ export const launcherBranchAtom = atom<string | null>(null) as PrimitiveAtom<str
 // the open one on Escape wherever focus is (the flag menu opens while focus sits in the Task box).
 export const launcherFlagMenuAtom = atom(false) as PrimitiveAtom<boolean>;
 export const launcherBranchListAtom = atom(false) as PrimitiveAtom<boolean>;
-// The footer's Claude account menu, and its pick for this launch (DEFAULT_ACCOUNT_PICK or an account id); null follows
-// the project's account, else the active one (claudeaccount.ts pickedLaunchAccount).
-export const launcherAccountMenuAtom = atom(false) as PrimitiveAtom<boolean>;
+// The Claude account picked for this launch, in the model menu's Account submenu (DEFAULT_ACCOUNT_PICK or an account id);
+// null follows the project's account, else the active one (claudeaccount.ts pickedLaunchAccount).
 export const launcherAccountAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
-// The title row's Claude model menu, and its model and effort picks for this launch (launchermodel.ts). Unlike the
-// draft, the picks never outlive the open: each open starts on Default.
+// The card's Claude model menu (the account is a submenu of it), and the model and effort picked for this launch
+// (launchermodel.ts): a real model id and level, "default" for no pick. Unlike the draft, the picks never outlive the open:
+// each open starts on no pick, which shows what settings.json (a resume's session) says.
 export const launcherModelMenuAtom = atom(false) as PrimitiveAtom<boolean>;
 export const launcherModelAtom = atom<LaunchModel>("default") as PrimitiveAtom<LaunchModel>;
 export const launcherEffortAtom = atom<LaunchEffort>("default") as PrimitiveAtom<LaunchEffort>;
@@ -249,7 +249,6 @@ export function closeLauncher(model: LauncherModel): void {
     closeSessionSearch();
     globalStore.set(launcherFlagMenuAtom, false);
     globalStore.set(launcherBranchListAtom, false);
-    globalStore.set(launcherAccountMenuAtom, false);
     globalStore.set(launcherModelMenuAtom, false);
     globalStore.set(launcherHandbackAtom, null);
     globalStore.set(model.launcherAtom, null);

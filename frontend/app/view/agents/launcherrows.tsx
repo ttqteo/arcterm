@@ -37,11 +37,12 @@ export function Keycap({ k, lit }: { k: string; lit: boolean }) {
     );
 }
 
-// A project chip's digit, bare: on a borderless chip a keycap box would outweigh the name. Brighter while the chips
-// have the keyboard, as a keycap lights. An older pick past the nine has none.
+// A project row's digit, bare: on a borderless row a keycap box would outweigh the name. Brighter while the list has the
+// keyboard, as a keycap lights. An older pick past the nine has none, and keeps the digit's room blank so the names stay
+// aligned.
 export function ChipDigit({ k, lit }: { k: string; lit: boolean }) {
     if (k === "") {
-        return null;
+        return <span aria-hidden className="w-2 shrink-0" />;
     }
     return (
         <span
