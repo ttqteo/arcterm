@@ -45,6 +45,9 @@ and a picture given to a line that is not big.
   A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
 - A markdown file opened in its own window has the outline on its right edge, as the File tab has, and keeps its text
   to a centred reading column with roomier lines, so a wide window no longer runs each line across the whole screen.
+- When an agent talks with another Claude session (another agent, or a chat in Claude Desktop), Chat shows each
+  message with its text and who it came from or went to, in place of a folded "Task" card or a hidden step. A message
+  that arrived while the agent was idle shows too, and one that could not be sent says "Not sent".
 
 ### Fixed
 

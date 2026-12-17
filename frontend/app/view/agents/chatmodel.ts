@@ -97,6 +97,12 @@ export type SentFrom = "run" | "cockpit";
 /** What stands between two agent groups without being said by either: a compaction, an interruption, a finished task. */
 export type ChatMarker = Extract<CompactItem, { kind: "compaction" | "interrupted" | "notification" }>;
 
+/** Pure: whether an item is a notice that set the agent working: a finished background task, or a message another
+ *  session sent. A message this agent sent (SendMessage) sits inside its own turn. */
+export function wakesAgent(item: ChatItem): boolean {
+    return item.kind === "marker" && item.item.kind === "notification" && item.item.peer?.dir !== "out";
+}
+
 export type ChatItem =
     // a message you typed; `images` is what you pasted with it (data URLs), left off when there were none; `uuid` the
     // transcript record it came from, which Fork from here cuts at; `chunk` the initiative chunk the message moved the agent

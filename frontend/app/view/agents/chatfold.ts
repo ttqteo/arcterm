@@ -18,7 +18,7 @@
 // agent only sent to another agent (`agentsend`, `agentanswer`) folds with the rest, and so do the two parts that draw
 // nothing where they sit (`councilstart`, `boarddraw`), which neither split nor show.
 
-import type { AgentPart, ChatItem } from "./chatmodel";
+import { wakesAgent, type AgentPart, type ChatItem } from "./chatmodel";
 import { startsTurn, stepsKey, stepsPartKey, type PlacedSteps } from "./chatsteplist";
 import { editCounts, succeeded } from "./chatsteps";
 import { workedFor, type WorkItem } from "./compacttimeline";
@@ -62,9 +62,9 @@ function defaultStaysOut(part: AgentPart): boolean {
     return OUTSIDE.has(part.kind);
 }
 
-// a turn starts at a message of yours or a card arcterm sent (startsTurn), and at a finished background task's marker
+// a turn starts at a message of yours or a card arcterm sent (startsTurn), and at a notice that woke the agent (wakesAgent)
 function opensTurn(item: ChatItem): boolean {
-    return startsTurn(item) || (item.kind === "marker" && item.item.kind === "notification");
+    return startsTurn(item) || wakesAgent(item);
 }
 
 // the time a message of yours was sent, when its record carried one

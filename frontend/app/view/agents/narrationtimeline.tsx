@@ -15,6 +15,8 @@ import {
     Copy,
     Layers,
     Loader2,
+    MessageSquare,
+    Send,
     X,
 } from "lucide-react";
 import { AnimatePresence, animate, motion, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
@@ -31,6 +33,7 @@ import {
     type AgentActionEntry,
     type AgentEntry,
     type EditFile,
+    type PeerMessage,
 } from "./agentsviewmodel";
 import { splitFenceInfo } from "./chatfences";
 import { AttachedImage, PromptThumb } from "./chatlocalimage";
@@ -820,10 +823,64 @@ export function OpenSubagentButton({ subagentId, onOpen }: { subagentId: string;
     );
 }
 
+// A message between this agent and another session (SendMessage; a Claude Code or Claude Desktop session): who it came
+// from or went to, and its text shown, not folded, since the talk is what the person follows. A long one scrolls in its
+// box. A send that was refused says so.
+export function PeerMessageRow({ peer, text }: { peer: PeerMessage; text?: string }) {
+    const out = peer.dir === "out";
+    const Icon = out ? Send : MessageSquare;
+    return (
+        <div data-peer-message={peer.dir} className="mt-2 flex gap-2.5">
+            <span className="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] border border-edge-mid bg-surface text-secondary">
+                <Icon size={11} strokeWidth={2.2} aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-center gap-1.5 text-[12px] leading-5">
+                    <span className="shrink-0 text-muted">{out ? "To" : "From"}</span>
+                    <span className="min-w-0 truncate font-medium text-secondary">{peer.name ?? "another agent"}</span>
+                    {peer.failed ? (
+                        <span className="shrink-0 rounded-[4px] bg-warning/15 px-1.5 py-px text-[10.5px] font-semibold uppercase tracking-[0.06em] text-warning">
+                            Not sent
+                        </span>
+                    ) : null}
+                </div>
+                {text ? (
+                    <div className="mt-1 max-h-80 overflow-y-auto rounded-[8px] border border-edge-mid bg-surface px-3 py-2">
+                        <MarkdownMessage
+                            text={text}
+                            className="min-w-0 break-words text-[13px] leading-[1.55] text-primary"
+                        />
+                    </div>
+                ) : null}
+            </div>
+        </div>
+    );
+}
+
 // A finished background Task/subagent (<task-notification>). Collapsed: a "Task" chip + summary +
 // status pill; expands to the child's full result via MarkdownMessage (result can be large). `subagent`: the child the
-// notice is of, when Chat links one, and the press that opens its interior (Open, beside the bar).
+// notice is of, when Chat links one, and the press that opens its interior (Open, beside the bar). With `peer`, the
+// notice is a message between sessions, drawn by PeerMessageRow.
 export function TaskNotificationRow({
+    summary,
+    status,
+    result,
+    subagent,
+    peer,
+}: {
+    summary: string;
+    status?: string;
+    result?: string;
+    subagent?: { id: string; onOpen: () => void };
+    peer?: PeerMessage;
+}) {
+    if (peer != null) {
+        return <PeerMessageRow peer={peer} text={result} />;
+    }
+    return <TaskNoticeRow summary={summary} status={status} result={result} subagent={subagent} />;
+}
+
+function TaskNoticeRow({
     summary,
     status,
     result,
@@ -1047,7 +1104,12 @@ export function NarrationTimeline({
                             animate={{ opacity: 1 }}
                             transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
                         >
-                            <TaskNotificationRow summary={item.summary} status={item.status} result={item.result} />
+                            <TaskNotificationRow
+                                summary={item.summary}
+                                status={item.status}
+                                result={item.result}
+                                peer={item.peer}
+                            />
                         </motion.div>
                     );
                 }
