@@ -121,6 +121,7 @@ button row beside the button, which is off.
 
 - The sessions take the project list's place at the left: New session first, the search as today, older pages on scroll.
 - The agent and the project are in the title row. A click on either, Back, `Alt+←`, `←` or New session returns.
+- The agent chips are not drawn in the step, for any agent: the title row names the agent. The route row stays, Resume… pressed.
 - For Claude Code the picked session's last messages show above the card, like a chat, and scroll on their own.
 - The card asks "Write the next message, or leave it empty" and holds Back and Resume agent. No Worktree button.
 - Reading, an error and an empty session show where the messages go, with today's words and today's delay before "Reading…".
