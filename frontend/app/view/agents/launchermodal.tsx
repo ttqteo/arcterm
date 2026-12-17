@@ -3,13 +3,13 @@
 //
 // The New launcher: one dialog that starts an agent, a terminal, a run or a tool
 // (docs/superpowers/specs/2026-10-08-new-launcher-design.md). It replaced the New agent dialog and the New run window.
-// The projects are a list at the left (launcherprojects.tsx), the task a card at the right with Launch, the model and the
+// The projects are a list at the right (launcherprojects.tsx), the task a card at the left with Launch, the model and the
 // effort inside it (launchercard.tsx, launcheragentfields.tsx; docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md).
 // Under the card are the agent chips and, under them, Resume… (Alt+R, the resume step on the latest session) and the other
 // ways to start: Quick run, Orchestrate, Tool and Council, each on its Alt digit (launcherroutes.tsx). The card's text (an
 // agent's Task, or a run's Goal) has focus when the dialog opens, so an agent in the project you are in is type and Enter
 // (docs/superpowers/specs/2026-10-30-new-agent-next-design.md); Shift+Enter is its newline. Digits pick a project while the
-// list has focus (0 is No folder), ↑ ↓ walk it, → steps into the Tool list and ← back, and Tab walks the dialog without
+// list has focus (0 is No folder), ↑ ↓ walk it, ← steps into the Tool list and → back, and Tab walks the dialog without
 // leaving it. A letter typed in the list goes to the Task or Goal box; a pick with neither (a terminal, a tool, a council, a
 // run from a plan file) types it into the projects' filter instead. Every close keeps the draft (launcherstore), which is
 // what lets a click outside close it.
@@ -491,7 +491,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     // not here: what stops a start stands in the button row beside the button.
     const status = statusLine({ error, held: heldWarning, ram: ramWarning });
     const primaryDisabled = where == null || blocker != null || busy;
-    // the list the resume step shows at the left, or the Tool list at the card's left, which → from the projects steps into
+    // the list the resume step shows at the right, or the Tool list at the card's left, which ← from the projects steps into
     const thirdList: "resume" | "tools" | null =
         isAgent && runtime !== "terminal" && choices.length > 0 ? "resume" : isTool ? "tools" : null;
     // what an Escape closes first: a popover only while it is drawn (a branch list with no branches draws nothing)
@@ -1482,216 +1482,221 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                     data-launcher
                     tabIndex={-1}
                     onKeyDown={onKeyDown}
-                    className="flex min-h-0 flex-1 outline-none"
+                    className="flex min-h-0 flex-1 flex-col outline-none"
                 >
-                    {/* the left column: the projects, or in the resume step the agent's sessions in their place */}
-                    <div className="flex min-h-0 w-[226px] flex-none flex-col">
+                    {/* the title row runs over both columns, so × keeps the dialog's corner */}
+                    <div className="flex shrink-0 items-center gap-0.5 pb-2.5 pl-3 pr-2.5 pt-3">
                         {stepOn ? (
-                            <motion.div
-                                key="step"
-                                variants={viewFade}
-                                initial="initial"
-                                animate="animate"
-                                data-launcher-step="resume"
-                                data-launcher-column="third"
-                                className="flex min-h-0 flex-1 flex-col px-2 py-3"
-                            >
-                                <ResumeList
-                                    choices={choices}
-                                    scopeKey={scopeKey}
-                                    pickedId={resume?.id ?? null}
-                                    onBack={() => leaveStep("project")}
-                                    searchable={sessionSearchOn}
-                                    answer={sessionAnswer}
-                                />
-                            </motion.div>
-                        ) : (
-                            <motion.div
-                                key="projects"
-                                variants={viewFade}
-                                initial="initial"
-                                animate="animate"
-                                className="flex min-h-0 flex-1 flex-col"
-                            >
-                                <LauncherProjects
-                                    shown={shownProjects}
-                                    more={moreProjects}
-                                    pickKey={pickKey}
-                                    atHome={atHome}
-                                    homeShown={picks.includes(HOME_PICK)}
-                                    noFolder={noFolder}
-                                    live={live}
-                                    focused={projectFocused}
-                                    total={candidates.length}
-                                    matching={visible.length}
-                                    filter={filter}
-                                    searching={projectSearch}
-                                    ownFolderTool={ownFolder ? (tool?.name ?? "") : null}
-                                    listRef={projectRef}
-                                    onPick={pickProject}
-                                    onFocus={() => setZone("project")}
-                                    onLeave={() => {
-                                        // a list narrowed by a query you can no longer see reads as projects gone missing
-                                        setZone(null);
-                                        setFilter("");
-                                        setProjectSearch(false);
-                                    }}
-                                    onFilter={applyFilter}
-                                    onOpenSearch={openProjectSearch}
-                                    onCloseSearch={closeProjectSearch}
-                                    onRegister={register}
-                                />
-                            </motion.div>
-                        )}
-                    </div>
-                    {/* the right column: the title row, the card, and under it the agents and the routes. Focus in the card's
-                    text or a goal marks the zone "task", where Enter launches */}
-                    <div
-                        onFocus={(e) => {
-                            const target: EventTarget = e.target;
-                            if (inTaskBox(target) || target === goalRef.current) {
-                                setZone("task");
-                            }
-                        }}
-                        onBlur={(e) => {
-                            const target: EventTarget = e.target;
-                            if (inTaskBox(target) || target === goalRef.current) {
-                                setZone(null);
-                            }
-                        }}
-                        className="flex min-h-0 min-w-0 flex-1 flex-col"
-                    >
-                        <div className="flex shrink-0 items-center gap-0.5 px-3 pb-2.5 pt-3">
-                            {stepOn ? (
-                                // the step hides the agent chips and the projects: what they hold stays in view, and a click
-                                // goes back to a new session to change it
-                                <>
-                                    <h2 className="sr-only">{launcherTitle(kind)}</h2>
-                                    <div data-launcher-crumbs className="flex min-w-0 items-center gap-0.5">
-                                        <button
-                                            type="button"
-                                            tabIndex={-1}
-                                            data-launcher-crumb="start"
-                                            title="Change the agent: back to a new session"
-                                            onClick={() => leaveStep("task")}
-                                            className={CRUMB}
-                                        >
-                                            <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-                                                <StartMark id={selectedRow} />
-                                            </span>
-                                            {agentRow?.name ?? runtime}
-                                        </button>
-                                        <ChevronRight size={12} strokeWidth={2} className="shrink-0 text-ink-faint" />
-                                        <button
-                                            type="button"
-                                            tabIndex={-1}
-                                            data-launcher-crumb="project"
-                                            title={`${project?.name ?? ""}\n${where?.path ?? ""}\nChange the project (←)`.trim()}
-                                            onClick={() => leaveStep("project")}
-                                            className={cn(CRUMB, "min-w-0 shrink")}
-                                        >
-                                            <span className="truncate">{project?.label || project?.name || ""}</span>
-                                        </button>
-                                    </div>
-                                </>
-                            ) : (
-                                <h2 className="m-0 ml-1 shrink-0 whitespace-nowrap text-[15px] font-semibold text-primary">
-                                    {launcherTitle(kind)}
-                                </h2>
-                            )}
-                            {/* the step needs the room for its crumbs; Back brings the line again */}
-                            {restored && !stepOn ? (
-                                <span
-                                    data-launcher-restored
-                                    className="flex shrink-0 items-center whitespace-nowrap pl-1.5 text-[12px] text-muted"
-                                >
-                                    draft restored
+                            // the step hides the agent chips and the projects: what they hold stays in view, and a click
+                            // goes back to a new session to change it
+                            <>
+                                <h2 className="sr-only">{launcherTitle(kind)}</h2>
+                                <div data-launcher-crumbs className="flex min-w-0 items-center gap-0.5">
                                     <button
                                         type="button"
                                         tabIndex={-1}
-                                        onClick={clearLauncherDraft}
-                                        className="ml-0.5 h-6 cursor-pointer rounded-[7px] px-1.5 text-[12px] font-semibold text-secondary hover:bg-surface-hover hover:text-primary"
+                                        data-launcher-crumb="start"
+                                        title="Change the agent: back to a new session"
+                                        onClick={() => leaveStep("task")}
+                                        className={CRUMB}
                                     >
-                                        Clear
+                                        <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                                            <StartMark id={selectedRow} />
+                                        </span>
+                                        {agentRow?.name ?? runtime}
                                     </button>
-                                </span>
-                            ) : null}
-                            <div className="flex-1" />
-                            {/* the account's name, when this launch is not on the one it would use anyway */}
-                            {claudeLaunch && launchAccount !== usualAccount && accountName !== "" ? (
-                                <span
-                                    data-launcher-footer="account"
-                                    title={`Claude account: ${accountName}`}
-                                    className="min-w-0 max-w-[200px] shrink-[3] truncate pr-1 text-[12px] text-muted"
-                                >
-                                    {accountName}
-                                </span>
-                            ) : null}
-                            <button
-                                type="button"
-                                tabIndex={-1}
-                                aria-label="Close"
-                                title="Close (Esc)"
-                                onClick={close}
-                                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-ink-mid hover:bg-surface-hover hover:text-primary"
+                                    <ChevronRight size={12} strokeWidth={2} className="shrink-0 text-ink-faint" />
+                                    <button
+                                        type="button"
+                                        tabIndex={-1}
+                                        data-launcher-crumb="project"
+                                        title={`${project?.name ?? ""}\n${where?.path ?? ""}\nChange the project (←)`.trim()}
+                                        onClick={() => leaveStep("project")}
+                                        className={cn(CRUMB, "min-w-0 shrink")}
+                                    >
+                                        <span className="truncate">{project?.label || project?.name || ""}</span>
+                                    </button>
+                                </div>
+                            </>
+                        ) : (
+                            <h2 className="m-0 ml-1 shrink-0 whitespace-nowrap text-[15px] font-semibold text-primary">
+                                {launcherTitle(kind)}
+                            </h2>
+                        )}
+                        {/* the step needs the room for its crumbs; Back brings the line again */}
+                        {restored && !stepOn ? (
+                            <span
+                                data-launcher-restored
+                                className="flex shrink-0 items-center whitespace-nowrap pl-1.5 text-[12px] text-muted"
                             >
-                                <X size={15} strokeWidth={2} />
-                            </button>
-                        </div>
-                        {/* Claude Code's picked session read above the card, like a chat; it takes the room the card leaves */}
-                        {messagesShown && resume != null ? (
+                                draft restored
+                                <button
+                                    type="button"
+                                    tabIndex={-1}
+                                    onClick={clearLauncherDraft}
+                                    className="ml-0.5 h-6 cursor-pointer rounded-[7px] px-1.5 text-[12px] font-semibold text-secondary hover:bg-surface-hover hover:text-primary"
+                                >
+                                    Clear
+                                </button>
+                            </span>
+                        ) : null}
+                        <div className="flex-1" />
+                        {/* the account's name, when this launch is not on the one it would use anyway */}
+                        {claudeLaunch && launchAccount !== usualAccount && accountName !== "" ? (
+                            <span
+                                data-launcher-footer="account"
+                                title={`Claude account: ${accountName}`}
+                                className="min-w-0 max-w-[200px] shrink-[3] truncate pr-1 text-[12px] text-muted"
+                            >
+                                {accountName}
+                            </span>
+                        ) : null}
+                        <button
+                            type="button"
+                            tabIndex={-1}
+                            aria-label="Close"
+                            title="Close (Esc)"
+                            onClick={close}
+                            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-ink-mid hover:bg-surface-hover hover:text-primary"
+                        >
+                            <X size={15} strokeWidth={2} />
+                        </button>
+                    </div>
+                    <div className="flex min-h-0 flex-1">
+                        {/* the left column: the card, and under it the agents and the routes. Focus in the card's
+                        text or a goal marks the zone "task", where Enter launches */}
+                        <div
+                            onFocus={(e) => {
+                                const target: EventTarget = e.target;
+                                if (inTaskBox(target) || target === goalRef.current) {
+                                    setZone("task");
+                                }
+                            }}
+                            onBlur={(e) => {
+                                const target: EventTarget = e.target;
+                                if (inTaskBox(target) || target === goalRef.current) {
+                                    setZone(null);
+                                }
+                            }}
+                            className="flex min-h-0 min-w-0 flex-1 flex-col"
+                        >
+                            {/* Claude Code's picked session read above the card, like a chat; it takes the room the card leaves */}
+                            {messagesShown && resume != null ? (
+                                <motion.div
+                                    key="peek"
+                                    variants={viewFade}
+                                    initial="initial"
+                                    animate="animate"
+                                    className="flex min-h-0 min-w-0 flex-1 flex-col"
+                                >
+                                    <LauncherPeekPane
+                                        session={resume}
+                                        peek={
+                                            peek?.id === resume.id
+                                                ? peek.state
+                                                : { status: "loading", since: Date.now() }
+                                        }
+                                        fetchOlder={(s, cursor) => readPeekPage(s, PEEK_OLDER_COUNT, cursor)}
+                                    />
+                                </motion.div>
+                            ) : null}
+                            {/* the card: another kind fades in; the agent's stays put while the resume step opens and closes,
+                            so its text keeps its caret and draft */}
                             <motion.div
-                                key="peek"
+                                key={cardKey}
                                 variants={viewFade}
                                 initial="initial"
                                 animate="animate"
-                                className="flex min-h-0 min-w-0 flex-1 flex-col"
+                                className={cn("flex min-w-0 flex-col", messagesShown ? "flex-none" : "min-h-0 flex-1")}
                             >
-                                <LauncherPeekPane
-                                    session={resume}
-                                    peek={
-                                        peek?.id === resume.id ? peek.state : { status: "loading", since: Date.now() }
-                                    }
-                                    fetchOlder={(s, cursor) => readPeekPage(s, PEEK_OLDER_COUNT, cursor)}
-                                />
+                                {card}
                             </motion.div>
-                        ) : null}
-                        {/* the card: another kind fades in; the agent's stays put while the resume step opens and closes,
-                        so its text keeps its caret and draft */}
-                        <motion.div
-                            key={cardKey}
-                            variants={viewFade}
-                            initial="initial"
-                            animate="animate"
-                            className={cn("flex min-w-0 flex-col", messagesShown ? "flex-none" : "min-h-0 flex-1")}
-                        >
-                            {card}
-                        </motion.div>
-                        {/* a run's rows under the card scroll in the room the card leaves */}
-                        {isRun ? (
-                            <div className="min-h-0 shrink overflow-y-auto">
-                                <RunRows projectPath={projectPath} channelId={pickedOid} />
-                            </div>
-                        ) : null}
-                        {/* the resume step draws no agent chips, as the boards draw it: its title row names the agent, and
-                        Alt+1–9 still pick one. They come back with Back. */}
-                        {agentsShown ? (
-                            <AgentRow rows={agentRows} runtime={runtime} isAgent={isAgent} onPick={pickRow} />
-                        ) : null}
-                        <RouteRow
-                            rows={startList}
-                            isAgent={isAgent}
-                            agentsAbove={agentsShown}
-                            selected={selectedRow}
-                            agent={agentRow}
-                            resume={{
-                                offered: resumeOffered,
-                                shown: stepShown,
-                                project: project?.label || project?.name || "",
-                                onOpen: openResumeStep,
-                            }}
-                            onPick={pickRow}
-                        />
+                            {/* a run's rows under the card scroll in the room the card leaves */}
+                            {isRun ? (
+                                <div className="min-h-0 shrink overflow-y-auto">
+                                    <RunRows projectPath={projectPath} channelId={pickedOid} />
+                                </div>
+                            ) : null}
+                            {/* the resume step draws no agent chips, as the boards draw it: its title row names the agent, and
+                            Alt+1–9 still pick one. They come back with Back. */}
+                            {agentsShown ? (
+                                <AgentRow rows={agentRows} runtime={runtime} isAgent={isAgent} onPick={pickRow} />
+                            ) : null}
+                            <RouteRow
+                                rows={startList}
+                                isAgent={isAgent}
+                                agentsAbove={agentsShown}
+                                selected={selectedRow}
+                                agent={agentRow}
+                                resume={{
+                                    offered: resumeOffered,
+                                    shown: stepShown,
+                                    project: project?.label || project?.name || "",
+                                    onOpen: openResumeStep,
+                                }}
+                                onPick={pickRow}
+                            />
+                        </div>
+                        {/* the right column: the projects, or in the resume step the agent's sessions in their place */}
+                        <div className="flex min-h-0 w-[226px] flex-none flex-col">
+                            {stepOn ? (
+                                <motion.div
+                                    key="step"
+                                    variants={viewFade}
+                                    initial="initial"
+                                    animate="animate"
+                                    data-launcher-step="resume"
+                                    data-launcher-column="third"
+                                    className="flex min-h-0 flex-1 flex-col px-2 pb-3"
+                                >
+                                    <ResumeList
+                                        choices={choices}
+                                        scopeKey={scopeKey}
+                                        pickedId={resume?.id ?? null}
+                                        onBack={() => leaveStep("project")}
+                                        searchable={sessionSearchOn}
+                                        answer={sessionAnswer}
+                                    />
+                                </motion.div>
+                            ) : (
+                                <motion.div
+                                    key="projects"
+                                    variants={viewFade}
+                                    initial="initial"
+                                    animate="animate"
+                                    className="flex min-h-0 flex-1 flex-col"
+                                >
+                                    <LauncherProjects
+                                        shown={shownProjects}
+                                        more={moreProjects}
+                                        pickKey={pickKey}
+                                        atHome={atHome}
+                                        homeShown={picks.includes(HOME_PICK)}
+                                        noFolder={noFolder}
+                                        live={live}
+                                        focused={projectFocused}
+                                        total={candidates.length}
+                                        matching={visible.length}
+                                        filter={filter}
+                                        searching={projectSearch}
+                                        ownFolderTool={ownFolder ? (tool?.name ?? "") : null}
+                                        listRef={projectRef}
+                                        onPick={pickProject}
+                                        onFocus={() => setZone("project")}
+                                        onLeave={() => {
+                                            // a list narrowed by a query you can no longer see reads as projects gone missing
+                                            setZone(null);
+                                            setFilter("");
+                                            setProjectSearch(false);
+                                        }}
+                                        onFilter={applyFilter}
+                                        onOpenSearch={openProjectSearch}
+                                        onCloseSearch={closeProjectSearch}
+                                        onRegister={register}
+                                    />
+                                </motion.div>
+                            )}
+                        </div>
                     </div>
                 </div>
             ) : null}

@@ -476,12 +476,18 @@ export function AgentHeader({
                 : "terminal";
     // the Brainstorm option's dot: amber while the agent asks, else the accent while a board is new since it was last opened
     const brainstormDot = brainstormTabDot(brainstormBand?.newCount ?? 0, brainstormAsking, view === "brainstorm");
-    // no Brainstorm in the switch while the agent asks its design questions: the rail's Brainstorm tab holds them, with its
-    // own dot (switchListsBrainstorm)
+    // Brainstorm is in the switch only while the center shows it, or in fullscreen, which draws no rail: the rail's Brainstorm
+    // tab, with its own dot, names it the rest of the time (switchListsBrainstorm)
     const procExit = useAtomValue(getProcExitAtom(blockId ?? ""));
     const brainstormOption =
         brainstorm != null &&
-        switchListsBrainstorm(brainstormFile, brainstorm, procExited(procExit, agent.sleeping), view === "brainstorm");
+        switchListsBrainstorm(
+            brainstormFile,
+            brainstorm,
+            procExited(procExit, agent.sleeping),
+            view === "brainstorm",
+            fullscreen
+        );
     // the bare key that goes back to the terminal from the first view the agent has to swap to
     const swapKey = docReview != null ? "r" : brainstorm != null ? "b" : "c";
     // A Claude agent's control always shows, Chat first, awake or asleep: Chat and Terminal are the one "terminal" slot,

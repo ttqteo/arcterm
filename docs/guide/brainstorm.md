@@ -12,8 +12,8 @@ Cách này dùng được cho brainstorm ở bất kỳ project nào.
 
 Bảo một agent Claude hay pi "brainstorm tính năng X" (hoặc dùng `superpowers:brainstorming`). Agent dùng skill
 `arc:brainstorm`, lưu trạng thái vào `.superpowers/brainstorm/<chủ đề>/brainstorm.json`. Lúc agent đang hỏi, brainstorm
-nằm ở tab **Brainstorm** trên rail, cạnh Chat. Khi bản thiết kế xong, công tắc trên header của agent có thêm **Brainstorm**
-(sau Chat và Terminal) để mở review ở giữa.
+nằm ở tab **Brainstorm** trên rail, cạnh Chat. Khi bản thiết kế xong, nút **Review the design**
+trong tab đó mở review ở giữa; công tắc trên header có thêm **Brainstorm** lúc review đang mở ở giữa, hoặc khi fullscreen.
 
 - `b` (khi focus không ở trong terminal) hoặc `Ctrl+Shift+B` (cả trong terminal): chuyển giữa terminal và brainstorm.
 - `Alt+C`: lần lượt Terminal → Brainstorm → Review (bỏ qua Brainstorm lúc agent còn đang hỏi).

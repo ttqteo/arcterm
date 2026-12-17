@@ -17825,7 +17825,7 @@ const agentTreeRail = {
         // no Terminals: plain terminals are the Agent tree's own section
         const shape = await h.ev(railShape(RAIL));
         rec(
-            "10. the lead's strip counts Subagents, Files changed, Artifacts, Uploads, Servers, Background tasks in order; its body lists none at 0, and no Terminals, Tools, Token usage or Details section",
+            "10. the lead's strip counts Subagents, Artifacts, Uploads, Servers, Background tasks in order, and not the changed files; its body lists none at 0, and no Terminals, Tools, Token usage or Details section",
             railShapeOk(shape),
             JSON.stringify(shape)
         );
@@ -28131,7 +28131,7 @@ const newRunWindow = {
 };
 
 // --- launcher: the one New dialog for agents and runs (docs/superpowers/specs/2026-10-08-new-launcher-design.md; its look
-// since 2026-12-17-new-agent-task-card-design.md: the projects in a list at the left, the task in a card at the right with
+// since 2026-12-17-new-agent-task-card-design.md: the projects in a list at the right, the task in a card at the left with
 // Launch, the model and the effort inside it, the agent chips and the routes under the card).
 // One step per board of the design canvas (L-main… L-small, ids as the plan names them), plus the keys, the error line, the
 // Prototype chip and the kept draft. The steps with an id are written against the code, as every step here is, and the
@@ -28349,7 +28349,7 @@ async function launcherRestoreCatalog(h, ctx) {
     ctx.harnessSnapshot = null;
 }
 
-// The dialog's parts as boxes in whole pixels (2026-12-17-new-agent-task-card-design.md, section 1): the left column (the
+// The dialog's parts as boxes in whole pixels (2026-12-17-new-agent-task-card-design.md, section 1): the right column (the
 // project list, or in the resume step the sessions), the card with its button row and Launch, the agent chips and the routes
 // under it, and a run's rows
 const launcherBoxExpr = `(() => {
@@ -28372,9 +28372,9 @@ const launcherBoxExpr = `(() => {
         rows: box(d.querySelector('[data-launcher-run-rows]')),
     };
 })()`;
-// the list is the left column, 226px wide, and the card starts where it ends
-const listLeftOfCard = (g) =>
-    g?.list != null && g.card != null && Math.abs(g.list.w - 226) <= 2 && g.card.left >= g.list.right - 1;
+// the list is the right column, 226px wide, and starts where the card ends
+const listRightOfCard = (g) =>
+    g?.list != null && g.card != null && Math.abs(g.list.w - 226) <= 2 && g.list.left >= g.card.right - 1;
 // a box lies inside another (a pixel of slack for rounding)
 const boxInside = (inner, outer) =>
     inner != null &&
@@ -28539,8 +28539,8 @@ const launcherScenario = {
         let band = await h.ev(launcherBoxExpr);
         await h.shot("cdp-shots/launcher-1c-columns.png");
         rec(
-            "3. the project list is a 226px column at the left of the card, Launch is inside the card, and an agent has no third column",
-            listLeftOfCard(band) && boxInside(band.primary, band.card) && band.third == null,
+            "3. the project list is a 226px column at the right of the card, Launch is inside the card, and an agent has no third column",
+            listRightOfCard(band) && boxInside(band.primary, band.card) && band.third == null,
             JSON.stringify({ start: s.start, focus: s.focus, ...band })
         );
         const keycaps = await h.ev(launcherKeysExpr);
@@ -29231,7 +29231,7 @@ const launcherScenario = {
                 return {
                     ok:
                         picked &&
-                        listLeftOfCard(g) &&
+                        listRightOfCard(g) &&
                         boxInside(g.primary, g.card) &&
                         st.focus === "launcher-task" &&
                         st.modelName === "Opus 5.5" &&
@@ -29694,7 +29694,7 @@ const launcherScenario = {
 
         // L-many (board ManyProjects): ten more projects in use make nine digits, the pick when older a row of its own with no
         // digit, and the rest "N more". They are registered here and removed in teardown, so it comes after every board that
-        // reads the dialog's height or the project list (L-motion, L-small): ten rows make the left column the tallest part.
+        // reads the dialog's height or the project list (L-motion, L-small): ten rows make the right column the tallest part.
         await lstep(
             "L-many. with more projects in use than a digit picks the list shows nine digits, an older pick as a row with no digit, and an N more row that opens the search",
             async () => {
@@ -30211,7 +30211,7 @@ const launcherResumeState = `(() => {
         modelName: d.querySelector('[data-launcher-model-name]') ? flat(d.querySelector('[data-launcher-model-name]')) : null,
         effortName: d.querySelector('[data-launcher-effort-name]') ? flat(d.querySelector('[data-launcher-effort-name]')) : null,
         worktreeSwitch: !!d.querySelector('[data-launcher-task-row] button[role="switch"]'),
-        // a picked Claude session is the resume step: the sessions take the project list's place at the left (226px),
+        // a picked Claude session is the resume step: the sessions take the project list's place at the right (226px),
         // the session's messages read above the card at the right, and Back is in the card
         step: !!d.querySelector('[data-launcher-step="resume"]'),
         peek: d.querySelector('[data-launcher-peek]')?.getAttribute('data-peek-session') ?? null,
@@ -30462,11 +30462,11 @@ const launcherResume = {
             };
         })()`);
         await h.shot("cdp-shots/launcher-resume-2-picked.png");
-        // the step is the sessions in the project list's place at the left (226px), and at the right the session's messages
+        // the step is the sessions in the project list's place at the right (226px), and at the left the session's messages
         // above the card, which holds Back and Resume agent; the project list and the agent chips are not drawn (the boards
         // Resume, ResumeReading and ResumeError draw none), and the title row's two crumbs name the agent and the project
         rec(
-            "1c. the resume step: the sessions at 226px at the left in the project list's place, the session's Quick look above the card at the right, the project list and the agent chips gone, the title row's crumbs naming the agent and project",
+            "1c. the resume step: the sessions at 226px at the right in the project list's place, the session's Quick look above the card at the left, the project list and the agent chips gone, the title row's crumbs naming the agent and project",
             s.picked === ctx.sessionId &&
                 s.step &&
                 band.list == null &&
@@ -30474,8 +30474,8 @@ const launcherResume = {
                 stepBand.third?.w === 226 &&
                 stepBand.peek != null &&
                 stepBand.card != null &&
-                stepBand.peek.left >= stepBand.third.right - 1 &&
-                stepBand.card.left >= stepBand.third.right - 1 &&
+                stepBand.third.left >= stepBand.peek.right - 1 &&
+                stepBand.third.left >= stepBand.card.right - 1 &&
                 stepBand.peek.bottom <= stepBand.card.top + 2 &&
                 s.peek === ctx.sessionId &&
                 s.peekText.includes(LAUNCHER_RESUME_TASK) &&
@@ -30836,7 +30836,7 @@ const launcherResume = {
                     // the step draws no agent chips, for an agent with no messages as for Claude Code (before: the chips were there)
                     chipsBefore: before?.agents != null,
                     chips: after?.agents != null,
-                    list: after?.third != null && after.third.w === 226 && after.card != null && after.card.left >= after.third.right - 1,
+                    list: after?.third != null && after.third.w === 226 && after.card != null && after.third.left >= after.card.right - 1,
                     cardBefore: before?.card?.h ?? null,
                     cardAfter: after?.card?.h ?? null,
                 };
@@ -36820,10 +36820,14 @@ const bsBox = (elExpr, withinExpr = BS_PANE) => `(() => {
 })()`;
 
 // the pane through the tree's brainstorm chip (BS_CHIP), the door that is there in every phase (the header lists Brainstorm
-// only outside the talk phase); a folded tree draws no chip, and then the header's option
+// only while the center shows it, or in fullscreen); a folded tree draws no chip, and then the rail tab's own button
+const BS_RAIL_DOOR = `${BS_DETAILS}?.querySelector("[data-rail-brainstorm-review], [data-rail-brainstorm-open]")`;
 async function bsShowPane(h) {
     if (await h.ev(`!!${BS_PANE}`)) return true;
-    if ((await bsMouseClick(h, BS_CHIP())) === false) await bsClick(h, BS_SWITCH, "Brainstorm");
+    if ((await bsMouseClick(h, BS_CHIP())) === false) {
+        await bsShowTalk(h);
+        await bsMouseClick(h, BS_RAIL_DOOR);
+    }
     return polishWaitFor(h, `!!${BS_PANE}`, 3000);
 }
 
@@ -38340,14 +38344,14 @@ async function bsAttached(h, id, ms) {
 // The brainstorm on screen wherever its phase draws it: the center's pane (the design, the check, the run, and the exited,
 // error and removed views), or, while the agent asks (the talk phase), the rail's Brainstorm tab, without changing the
 // center (P3). True once either is drawn. The door is the tree's brainstorm chip; a folded tree draws none, and then the
-// header's Brainstorm (listed outside the talk phase) or, in the talk phase, the rail's tab itself. A file that is not in
+// rail's tab itself, and out of the talk phase the tab's button to the center. A file that is not in
 // the talk phase gives the pane, as bsShowPane always did
 async function bsShowBrainstorm(h, ctx) {
     const drawn = `!!${BS_PANE} || !!${BS_TALK}`;
     if (await h.ev(drawn)) return true;
     if ((await bsMouseClick(h, BS_CHIP(ctx.tabId))) === false) {
-        if (await h.ev(`!!${BS_SWITCH}`)) await bsClick(h, BS_SWITCH, "Brainstorm");
-        else await bsShowTalk(h, ctx);
+        await bsShowTalk(h, ctx);
+        if (!(await h.ev(`!!${BS_TALK}`))) await bsMouseClick(h, BS_RAIL_DOOR);
     }
     return polishWaitFor(h, drawn, 3000);
 }
@@ -40663,10 +40667,11 @@ const canvasVersions = {
 // counted 0 that opens to an enabled Attach (the fixture agent has a block to paste into); agent-uploads covers what the
 // section does once something is in it. Plain terminals left the agent's rail for a section of the Agent tree, and a
 // focused terminal's own rail still lists them.
-// The Agent details rail's shape (agentrailsections.ts): the strip counts every list in one fixed order, the body lists
+// The Agent details rail's shape (agentrailsections.ts): the strip counts every list but the changed files (the Changes tab
+// wears that number) in one fixed order, the body lists
 // only the counted sections holding something, under the session block (a section of no header) that took Token usage
 // and Details in
-const RAIL_STATS_ORDER = ["subagents", "files", "artifacts", "uploads", "servers", "bgtasks"];
+const RAIL_STATS_ORDER = ["subagents", "artifacts", "uploads", "servers", "bgtasks"];
 function railShape(railExpr) {
     return `(() => {
         const rail = ${railExpr};
@@ -40678,7 +40683,7 @@ function railShape(railExpr) {
     })()`;
 }
 // The strip draws only what a click acts on (planRailStats): a list holding something or not counted yet, and an empty
-// Uploads, which attaches. So a list at 0 is absent from it, in the fixed order of the rest, and none at 0 is in the body.
+// Uploads away from Chat, which attaches. So a list at 0 is absent from it, in the fixed order of the rest, and none at 0 is in the body.
 function railShapeOk(shape) {
     if (!shape) return false;
     const at = shape.stats.map((s) => RAIL_STATS_ORDER.indexOf(s.id));
@@ -40844,7 +40849,8 @@ const agentRailSections = {
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const arranged = ctx.arrangeError == null && ctx.inRoster === true && ctx.terminalsListed === true;
-        // the strip draws no Subagents count for an agent with none, so the wait is for its Uploads, which is always there
+        // the strip draws no Subagents count for an agent with none, so the wait is for its Uploads, which is always there on
+        // an agent showing its terminal
         const railUp = arranged && (await polishWaitFor(h, `!!${railStat("uploads")}`, 8000));
         rec(
             "0. the fixture agent is focused, both terminals are in the roster and its rail is showing",
@@ -40857,7 +40863,7 @@ const agentRailSections = {
 
         const shape = await h.ev(railShape(RAIL_ASIDE));
         rec(
-            "1. the strip counts, in the order Subagents, Files changed, Artifacts, Uploads, Servers, Background tasks, only the lists a click acts on (none at 0 but Uploads); the body lists none at 0, and no Terminals, Tools, Token usage or Details section",
+            "1. the strip counts, in the order Subagents, Artifacts, Uploads, Servers, Background tasks (the changed files' number is the Changes tab's), only the lists a click acts on (none at 0 but Uploads); the body lists none at 0, and no Terminals, Tools, Token usage or Details section",
             railShapeOk(shape) &&
                 shape.stats.some((s) => s.id === "artifacts" && s.count === "2") &&
                 shape.stats.some((s) => s.id === "uploads" && s.count === "0"),
@@ -40900,13 +40906,19 @@ const agentRailSections = {
                 ? { count: b.dataset.count, disabled: b.getAttribute("aria-disabled"), title: b.title, section: !!${railSection("uploads")} }
                 : null;
         })()`);
+        // Chat in the terminal's place for a moment: its box has the +, so the paperclip goes
+        await h.ev(`window.__arcChatMode.set(${JSON.stringify(RAIL_SECTIONS_AGENT_ID)}, "chat")`);
+        const chatGone = await polishWaitFor(h, `!!${RAIL_ASIDE} && !${railStat("uploads")}`, 4000);
+        await h.ev(`window.__arcChatMode.set(${JSON.stringify(RAIL_SECTIONS_AGENT_ID)}, "terminal")`);
+        await polishWaitFor(h, `!!${railStat("uploads")}`, 4000);
         rec(
-            "4. an empty Uploads is the strip's live paperclip, an Attach, and has no section in the body",
-            uploads?.count === "0" &&
+            "4. with the terminal shown an empty Uploads is the strip's live paperclip, an Attach, and has no section in the body; with Chat shown, whose box has its own +, there is no paperclip",
+            chatGone &&
+                uploads?.count === "0" &&
                 uploads.disabled === "false" &&
                 uploads.title.startsWith("Attach") &&
                 uploads.section === false,
-            JSON.stringify(uploads)
+            JSON.stringify({ ...uploads, chatGone })
         );
 
         const treeRows = await h.ev(treeTerminalRows);
@@ -44169,7 +44181,7 @@ const UPLOADS_CAP_LABEL = `${UPLOADS_CAP_BYTES / (1024 * 1024)} MB`;
 // AGENT_DRAG_MIME (frontend/app/view/agents/griddrop.ts), mirrored: what a grid drag carries, which a file drop must ignore
 const UPLOADS_AGENT_MIME = "application/x-arc-agent";
 const UPLOADS_DAY_MS = 24 * 3600 * 1000;
-// the body lists the Uploads section only once it holds a record; the strip's count is drawn for any agent
+// the body lists the Uploads section only once it holds a record; the strip's count is drawn for any agent showing its terminal
 const UPLOADS_SECTION = `document.querySelector('aside[aria-label="Agent details"] [data-rail-section="uploads"]')`;
 const UPLOADS_TOGGLE = `${UPLOADS_SECTION}?.querySelector("h3 button")`;
 const UPLOADS_STAT = `document.querySelector('aside[aria-label="Agent details"] [data-rail-stat="uploads"]')`;
@@ -44360,6 +44372,8 @@ const agentUploads = {
             // all of them are read once per page load
             if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
             await openUploadsAgent(h, ctx);
+            // it pastes and drops into the terminal, and an empty Uploads is on the strip only there (planRailStats)
+            await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tabId)}, "terminal")`);
             ctx.focus = await focusUploadsAgent(h, ctx);
         } catch (e) {
             ctx.arrangeError = String(e?.message ?? e);
@@ -60769,8 +60783,8 @@ const removeAppBarMock = (h) =>
     })()`);
 // what the bar draws, in the page: which status chip shows (getClientRects is empty for one CSS hides), the 5h meter's
 // text, logos and percents, the warning chip's kind, text and logo, and whether every button ends inside the window. From
-// 1536 CSS px the bar draws none of the figures and the footer does (spec 2026-12-17-agent-header-compact, section 5), so
-// the `foot*` fields read the same chips in the footer, in their order, and `figures` counts each of them on the whole page
+// 1536 CSS px the footer draws the Jobs chip, the RAM and the CPU, and the bar's quota every plan window, so
+// the `foot*` fields read the chips in the footer, in their order, and `figures` counts each of them on the whole page
 const APP_BAR_STATUS = `(() => {
     const bar = document.querySelector("[data-app-bar]");
     if (!bar) return null;
@@ -60784,12 +60798,11 @@ const APP_BAR_STATUS = `(() => {
     const fShown = (sel) => { const el = foot?.querySelector(sel); return el != null && el.getClientRects().length > 0; };
     const fJobs = foot?.querySelector("[data-job-queue-chip]");
     const fRam = foot?.querySelector("[data-worker-capacity]");
-    const fUsage = foot?.querySelector("[data-app-usage]");
-    const fMeters = foot?.querySelector("[data-app-usage] [data-usage-meters]");
+    const fCap = foot?.querySelector("[data-footer-capacity]");
+    const usageBtn = bar.querySelector("[data-app-usage]");
     const fServers = foot?.querySelector("[data-machine-servers-chip]");
-    const fMeterText = (fMeters?.textContent ?? "").replace(/\\s+/g, " ").trim();
     const follows = (a, b) => a != null && b != null && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    const fStyle = fUsage ? getComputedStyle(fUsage) : null;
+    const fStyle = fCap ? getComputedStyle(fCap) : null;
     return {
         footJobs: fShown("[data-job-queue-chip]"),
         footJobsWarns: fJobs?.querySelector("[data-job-queue-warn]") != null,
@@ -60797,16 +60810,13 @@ const APP_BAR_STATUS = `(() => {
         footRamText: (fRam?.textContent ?? "").replace(/\\s+/g, " ").trim(),
         footRamWarns: fRam?.classList.contains("text-warning") ?? false,
         footUsage: fShown("[data-app-usage]"),
-        footMeterText: fMeterText,
-        footPcts: [...fMeterText.matchAll(/(\\d+)%/g)].map((m) => Number(m[1])),
-        footFiveHours: (fMeterText.match(/5h/g) ?? []).length,
-        footWeeks: (fMeterText.match(/wk/g) ?? []).length,
-        footLogos: [...(fMeters?.querySelectorAll("img") ?? [])].map((i) => i.alt),
         footBars: foot ? foot.querySelectorAll("[data-usage-bar], [role='progressbar']").length : 0,
         // plain text: no border and no fill on the button
         footPlain: fStyle != null && fStyle.borderTopWidth === "0px" && fStyle.backgroundColor === "rgba(0, 0, 0, 0)",
-        // Jobs, then the RAM and CPU, then the plan windows, then the servers chip
-        footOrder: follows(fJobs, fRam) && follows(fRam, fMeters) && follows(fMeters, fServers),
+        // Jobs, then the RAM and CPU, then the servers chip
+        footOrder: follows(fJobs, fRam) && follows(fRam, fServers),
+        // the quota stands before New on the bar
+        usageBeforeNew: follows(usageBtn, bar.querySelector("[data-launcher-open]")),
         figures: ["[data-app-usage]", "[data-worker-capacity]", "[data-job-queue-chip]"].map(
             (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length > 0).length
         ),
@@ -60822,7 +60832,9 @@ const APP_BAR_STATUS = `(() => {
         fiveHours: (meterText.match(/5h/g) ?? []).length,
         weeks: (meterText.match(/wk/g) ?? []).length,
         logos: [...(meters?.querySelectorAll("img") ?? [])].map((i) => i.alt),
-        bars: bar.querySelectorAll("[data-usage-bar], [role='progressbar']").length,
+        // each window's bar once: data-usage-bar wraps its progressbar
+        bars: bar.querySelectorAll("[data-usage-bar]").length,
+        paces: bar.querySelectorAll("[data-usage-bar] [data-usage-pace]").length,
         footer: document.querySelectorAll("[data-hints-footer]").length,
         footerHas: ["[data-machine-servers-chip]", "[data-bug-report-button]", 'button[aria-label="Keyboard shortcuts"]'].map(
             (sel) => document.querySelector("[data-hints-footer] " + sel) != null
@@ -60996,16 +61008,18 @@ const appBarNarrow = {
             walked.push(await h.ev(APP_BAR_STATUS));
             if (width === 1242) await h.shot("cdp-shots/app-bar-1242.png");
         }
-        // the figures change place at 1536 (widewindow.ts statusPlace): the bar's 5h meter below it, the footer's usage button
-        // from it, and never both
+        // the quota is the bar's at every width, and the footer comes at 1536 (widewindow.ts statusPlace)
         steps.push({
-            step: "from 1200 to 1600 CSS px every button ends inside the window, and the 5h figures show at every width: on the app bar below 1536, in the footer from 1536, never in both",
+            step: "from 1200 to 1600 CSS px every button ends inside the window, and the 5h figures show on the app bar before New at every width, never in the footer",
             ok: walked.every(
                 (w) =>
                     w != null &&
                     w.overflow <= 0 &&
                     w.lastRight <= w.width &&
-                    (w.width >= 1536 ? w.footUsage && !w.usage && w.footer === 1 : w.usage && !w.footUsage && w.footer === 0)
+                    w.usage &&
+                    w.usageBeforeNew &&
+                    !w.footUsage &&
+                    w.footer === (w.width >= 1536 ? 1 : 0)
             ),
             detail: JSON.stringify(walked.map((w) => w && [w.width, w.overflow, w.lastRight, w.usage, w.footUsage])),
         });
@@ -61033,26 +61047,28 @@ const appBarNarrow = {
             /codex/i.test(s.logos[1]) &&
             s.pcts.length === 2 &&
             /5h\s*\d+%/.test(s.meterText);
-        // from 1536 CSS px the bar draws no RAM, CPU, plan figure or Jobs chip and no warning chip, and the footer draws them
-        // as plain text before its servers chip: Jobs, the RAM and CPU, each provider's logo with its 5h and wk windows
+        // from 1536 CSS px the bar draws each provider's logo with its 5h and wk windows before New, and no RAM, CPU, Jobs chip
+        // or warning chip; the footer draws Jobs, then the RAM and CPU as plain text, before its servers chip
         const wideRest = (s) =>
             s != null &&
             !s.search &&
             !s.jobs &&
             !s.ram &&
-            !s.usage &&
+            s.usage &&
+            s.usageBeforeNew &&
+            s.fiveHours === 2 &&
+            s.weeks === 2 &&
+            s.logos.length === 2 &&
+            /claude/i.test(s.logos[0]) &&
+            /codex/i.test(s.logos[1]) &&
             s.alert == null &&
-            s.bars === 0 &&
+            s.bars === 4 &&
+            s.paces === 4 &&
             s.footer === 1 &&
             s.footerHas.every(Boolean) &&
             s.footJobs &&
             s.footRam &&
-            s.footUsage &&
-            s.footFiveHours === 2 &&
-            s.footWeeks === 2 &&
-            s.footLogos.length === 2 &&
-            /claude/i.test(s.footLogos[0]) &&
-            /codex/i.test(s.footLogos[1]) &&
+            !s.footUsage &&
             s.footBars === 0 &&
             s.footPlain &&
             s.footOrder &&
@@ -61071,12 +61087,12 @@ const appBarNarrow = {
             detail: JSON.stringify({ pinned, mocked, calmCapacity, rest: rests[APP_BAR_COMPACT] }),
         });
         steps.push({
-            step: `at ${APP_BAR_WIDE}px at rest: the app bar draws no Jobs chip, RAM, CPU, plan figure, search button or warning chip; the footer draws, as plain text before its Servers chip, the Jobs chip, the free RAM and CPU and each provider's logo with 5h and wk, no box and no bar, once on the page, with Servers, bug report and shortcuts after them`,
+            step: `at ${APP_BAR_WIDE}px at rest: the app bar draws each provider's logo with a 5h and a wk bar, a pace tick on each, before New, and no Jobs chip, RAM, CPU, search button or warning chip; the footer draws, as plain text before its Servers chip, the Jobs chip and the free RAM and CPU, each figure once on the page, with Servers, bug report and shortcuts after them`,
             ok: wideRest(rests[APP_BAR_WIDE]),
             detail: JSON.stringify(rests[APP_BAR_WIDE]),
         });
         // one bar along the bottom of every surface: the footer, or on the Cockpit its own hints bar with the same status.
-        // The figures (the usage button, the RAM and CPU, the Jobs chip) show once on each, in that bar. With Ctrl held the
+        // The figures (the RAM and CPU, the Jobs chip) show once on each, in that bar, and the quota once, on the app bar. With Ctrl held the
         // key hints footer shows on every surface: on the Cockpit under its own bar, which keeps the figures (the hints
         // footer leaves them out there), on the others in the place of the footer at rest
         const FOOTERS = `[data-hints-footer], [data-cockpit-hints], [data-office-bar]`;
@@ -61086,7 +61102,7 @@ const appBarNarrow = {
                 const bars = vis(${JSON.stringify(FOOTERS)});
                 const b = bars[0]?.getBoundingClientRect();
                 const last = bars[bars.length - 1]?.getBoundingClientRect();
-                const holders = vis("[data-app-usage]").map((e) => {
+                const holders = vis("[data-worker-capacity]").map((e) => {
                     const bar = e.closest(${JSON.stringify(FOOTERS)});
                     return ["data-hints-footer", "data-cockpit-hints", "data-office-bar"].find((n) => bar?.hasAttribute(n)) ?? null;
                 });
@@ -61096,6 +61112,7 @@ const appBarNarrow = {
                     atBottom: b != null && Math.abs(b.bottom - window.innerHeight) <= 1,
                     lastAtBottom: last != null && Math.abs(last.bottom - window.innerHeight) <= 1,
                     usage: vis("[data-app-usage]").length,
+                    usageInBar: vis("[data-app-bar] [data-app-usage]").length,
                     ram: vis("[data-worker-capacity]").length,
                     jobs: vis("[data-job-queue-chip]").length,
                     holders,
@@ -61119,9 +61136,9 @@ const appBarNarrow = {
             await holdCtrl(false);
             await settle(300);
         }
-        const onceIn = (b) => b.usage === 1 && b.ram === 1 && b.jobs === 1 && b.holders.length === 1;
+        const onceIn = (b) => b.usage === 1 && b.usageInBar === 1 && b.ram === 1 && b.jobs === 1 && b.holders.length === 1;
         steps.push({
-            step: `at ${APP_BAR_WIDE}px every surface ends in one footer at the window's bottom, with the bug button in it, and the usage button, the RAM and CPU and the Jobs chip show once there; with Ctrl held the figures still show once, and on the Cockpit only in its own bar`,
+            step: `at ${APP_BAR_WIDE}px every surface ends in one footer at the window's bottom, with the bug button in it, the RAM and CPU and the Jobs chip show once there and the quota once on the app bar; with Ctrl held the figures still show once, and on the Cockpit only in its own bar`,
             ok:
                 Object.values(wideBars).every((b) => b.n === 1 && b.bug && b.atBottom && onceIn(b)) &&
                 Object.entries(wideBarsHeld).every(
@@ -61156,7 +61173,7 @@ const appBarNarrow = {
             detail: JSON.stringify(footServers),
         });
 
-        // the figures in the footer open the panels the bar's did, upward. A reading with a CPU share and plenty of free RAM, so
+        // the figures in the footer open their panels upward. A reading with a CPU share and plenty of free RAM, so
         // the plain text reads as at rest ("11.3 GB free · 11% CPU") and no warning tone is on
         const closeFootPanel = async (sel) => {
             await h.ev(PEEKS_ESC);
@@ -61187,28 +61204,28 @@ const appBarNarrow = {
             detail: JSON.stringify({ footRamText: footRead?.footRamText, footRamWarns: footRead?.footRamWarns, footPlain: footRead?.footPlain, footRamOpen, footRamAt, footRamClosed }),
         });
 
-        // the quota: each provider's logo with its 5h window and the time it has left, then its wk window; a click anywhere
-        // but on the RAM ranks Consumers by tokens
-        await h.ev(`document.querySelector("[data-hints-footer] [data-usage-meters]")?.click()`);
+        // the quota on the bar: each provider's logo with its 5h window and the time it has left, then its wk window; a click
+        // ranks Consumers by tokens, under the bar
+        await h.ev(`document.querySelector("[data-app-bar] [data-usage-meters]")?.click()`);
         const footTokensOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000);
         await settle(400);
-        const footTokensAt = await h.ev(aboveFooter("[data-consumers-panel]"));
-        await h.shot("cdp-shots/app-bar-wide-footer-quota.png");
+        const footTokensAt = await h.ev(appBarPanelAt("[data-consumers-panel]"));
+        await h.shot("cdp-shots/app-bar-wide-quota.png");
         const footTokensClosed = await closeFootPanel("[data-consumers-panel]");
         steps.push({
-            step: `at ${APP_BAR_WIDE}px the footer's quota shows each provider's logo with "5h 5% · <time left>" and "wk <percent>" as plain text, and a click on it opens Consumers ranked by tokens above the footer`,
+            step: `at ${APP_BAR_WIDE}px the app bar's quota shows each provider's logo with a bar for 5h, its percent and the time left, and a bar for wk and its percent, and a click on it opens Consumers ranked by tokens under the bar`,
             ok:
                 footRead != null &&
-                footRead.footLogos.length === 2 &&
-                footRead.footFiveHours === 2 &&
-                footRead.footWeeks === 2 &&
-                /5h\s*\d+%\s*·\s*\S+/.test(footRead.footMeterText) &&
-                footRead.footBars === 0 &&
+                footRead.logos.length === 2 &&
+                footRead.fiveHours === 2 &&
+                footRead.weeks === 2 &&
+                /5h\s*\d+%\s*\d+[hm]/.test(footRead.meterText) &&
+                footRead.bars === 4 &&
                 footTokensOpen &&
                 footTokensAt != null &&
-                footTokensAt.bottom <= footTokensAt.footTop &&
+                footTokensAt.top >= footTokensAt.barBottom &&
                 footTokensClosed,
-            detail: JSON.stringify({ footMeterText: footRead?.footMeterText, footLogos: footRead?.footLogos, footBars: footRead?.footBars, footTokensOpen, footTokensAt, footTokensClosed }),
+            detail: JSON.stringify({ meterText: footRead?.meterText, logos: footRead?.logos, bars: footRead?.bars, footTokensOpen, footTokensAt, footTokensClosed }),
         });
 
         // the Jobs chip is the first of the figures, and a click opens the Jobs popover above the footer
@@ -61231,33 +61248,20 @@ const appBarNarrow = {
             detail: JSON.stringify({ footJobs: footRead?.footJobs, footOrder: footRead?.footOrder, footJobsOpen, footJobsAt, footJobsClosed }),
         });
 
-        // the palette's Usage & RAM hangs the Consumers panel from the footer's usage button, upward: its bottom above the
-        // button, its right edge within 8 px of the button's
+        // the palette's Usage & RAM hangs the Consumers panel from the bar's quota: its top under the bar, its right edge within
+        // 8 px of the button's
         const wideUsageRun = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
         const wideUsageOpen = wideUsageRun.listed && (await polishWaitFor(h, `!!document.querySelector("[data-consumers-panel]")`, 2000));
         await settle(500);
-        const wideUsageAt = await h.ev(`(() => {
-            const p = document.querySelector("[data-consumers-panel]");
-            const u = document.querySelector("[data-hints-footer] [data-app-usage]");
-            const f = document.querySelector("[data-hints-footer]");
-            if (!p || !u || !f) return null;
-            const r = p.getBoundingClientRect();
-            const ur = u.getBoundingClientRect();
-            return {
-                bottom: Math.round(r.bottom),
-                usageTop: Math.round(ur.top),
-                footTop: Math.round(f.getBoundingClientRect().top),
-                right: Math.round(window.innerWidth - r.right),
-                usageRight: Math.round(window.innerWidth - ur.right),
-            };
-        })()`);
+        const wideUsageAt = await h.ev(appBarPanelUnderUsage("[data-consumers-panel]"));
         await h.shot("cdp-shots/app-bar-wide-palette-usage.png");
         steps.push({
-            step: `at ${APP_BAR_WIDE}px the palette's Usage & RAM opens the Consumers panel hanging above the footer's usage button, its right edge within 8 px of the button's`,
+            step: `at ${APP_BAR_WIDE}px the palette's Usage & RAM opens the Consumers panel hanging under the app bar's quota, its right edge within 8 px of the button's`,
             ok:
                 wideUsageOpen &&
                 wideUsageAt != null &&
-                wideUsageAt.bottom <= wideUsageAt.usageTop &&
+                wideUsageAt.usageRight != null &&
+                wideUsageAt.top >= wideUsageAt.barBottom &&
                 Math.abs(wideUsageAt.right - wideUsageAt.usageRight) <= 8,
             detail: JSON.stringify({ wideUsageRun, wideUsageAt }),
         });
@@ -72959,8 +72963,8 @@ const toolsPicker = {
 
 // --- tools-launcher: the New dialog's Tool route (boards Tool, ToolReading, ToolError; docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md,
 // section 8). Picking it (the route row's Tool, or its Alt digit) retitles the dialog Open a tool and puts the Tool list at
-// the card's left, the picked tool's words and its command at the card's right, All tools in Setup last in the list; → from
-// the project list steps over to the Tool list and ← comes back, Tab reaches it too, a letter picks a row and the primary
+// the card's left, the picked tool's words and its command at the card's right, All tools in Setup last in the list; ← from
+// the project list steps over to the Tool list and → comes back, Tab reaches it too, a letter picks a row and the primary
 // button reads Open <tool>; the list's loading and error words stand in the list, with the button off; a tool that runs in
 // its own folder dims the project list and says why; All tools in Setup closes the dialog and shows the library.
 const TL_OWN_DIR_TOOL = "arc-own-dir";
@@ -73027,7 +73031,7 @@ const toolsLauncher = {
         );
         rec(
             "1b. the Tool list sits in the card, at its left, and the project list stays at the dialog's left",
-            tool && listIn && listLeftOfCard(band) && band.third != null && boxInside(band.third, band.card) && boxInside(band.primary, band.card),
+            tool && listIn && listRightOfCard(band) && band.third != null && boxInside(band.third, band.card) && boxInside(band.primary, band.card),
             JSON.stringify({ listIn, ...band })
         );
 
@@ -73094,13 +73098,13 @@ const toolsLauncher = {
             JSON.stringify({ inList, picked, first, letter, fixture })
         );
 
-        // → from the project list steps over to the Tool list and ← comes back (the keys of the task card's list)
-        await launcherPress(h, "ArrowLeft");
-        const backOnProject = await h.ev(`document.activeElement?.getAttribute("data-launcher-column") ?? null`);
+        // ← from the project list steps over to the Tool list and → comes back (the keys of the task card's list)
         await launcherPress(h, "ArrowRight");
+        const backOnProject = await h.ev(`document.activeElement?.getAttribute("data-launcher-column") ?? null`);
+        await launcherPress(h, "ArrowLeft");
         const onList = await h.ev(`document.activeElement?.hasAttribute("data-launcher-tool-list") === true`);
         rec(
-            "2b. ← in the Tool list comes back to the project list, and → there steps over to the Tool list again",
+            "2b. → in the Tool list comes back to the project list, and ← there steps over to the Tool list again",
             backOnProject === "project" && onList,
             JSON.stringify({ backOnProject, onList })
         );

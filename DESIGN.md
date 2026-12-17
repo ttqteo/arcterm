@@ -390,16 +390,15 @@ on-demand case, and reuse an existing header control before adding a region.
   `bg-background`: the project box, a thin rule, the header. With no agent header
   in it (a split, an Overview, a terminal alone) a 1px line runs under the bar
   from the sidebar's edge. Another surface keeps the bar as it was, on
-  `bg-surface` with its own border. The status on the right is below 1536 CSS
-  px (`widewindow.ts`) only each provider's 5h figure and one warning chip
-  (shown only when something warns); from 1536 the bar draws none of it and the
-  footer does. Below 1200px the bar drops its words.
+  `bg-surface` with its own border. The quota stands before New at every width:
+  each provider's 5h and weekly bars, each with a pace tick, from 1536 CSS px
+  (`widewindow.ts`; the person asked for the bars back, 2026-12-17), the 5h figure alone below it, where one warning chip joins it when something warns;
+  from 1536 the rest of the status is the footer's. Below 1200px the bar drops its words.
 - **Hints footer** — 28px, from 1536 CSS px only: live key hints on the left;
-  on the right, as plain text with no box and no bars, the Jobs chip, the free
-  RAM and CPU, and each provider's logo with its 5h and weekly figures (the
-  warning colours kept), then remote, servers, bug report, shortcuts and
+  on the right, as plain text with no box and no bars, the Jobs chip and the
+  free RAM and CPU (the warning colours kept), then remote, servers, bug report, shortcuts and
   version. Short of room, the key hints give way first. A click on a figure
-  opens the same panel as the bar's did, upward. A narrower window ends at the
+  opens its panel upward. A narrower window ends at the
   surface.
 - **Nav rail** — fixed 78px wide (56px on narrow windows via
   `navRailCollapsed(windowWidth)` in `navrailwidth.ts`).
@@ -411,10 +410,11 @@ on-demand case, and reuse an existing header control before adding a region.
   amber fill would make the list shout.
 - **Details rail** — the tab strip counts the agent's lists after its tabs,
   past a short `edge-strong` rule and in `muted`, so the tabs lead; an icon
-  and a number each in one fixed order (Subagents, Files changed,
-  Artifacts, Uploads, Servers, Background tasks), dimmed at 0, so the rail keeps one
-  shape as work arrives; a count opens its section, an empty Uploads
-  attaches. The body opens on the session block, shown whole on a `surface-raised`
+  and a number each in one fixed order (Subagents, Artifacts, Uploads, Servers,
+  Background tasks), drawn only when there is something to count; a count opens
+  its section, and an empty Uploads attaches, away from Chat only (its box has +).
+  The changed files' number is on the Changes tab. One thing has one icon on
+  screen: no icon stands both in the header and in the strip under it. The body opens on the session block, shown whole on a `surface-raised`
   tile that sets it apart from the lists under it: the context (a ring with
   its percent and tokens, on a row of its own that only a live turn fills,
   so it is left out asleep or after a restart rather than drawn empty), the

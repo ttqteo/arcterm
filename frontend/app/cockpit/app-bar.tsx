@@ -51,9 +51,11 @@ import { useWideWindow } from "./widewindow";
 // the bar drops its own controls and leaves room for the lights on the left: 16px margin, the ~60px
 // lights, then the bar's own 16px gap before the mark. trafficLightPosition's y puts their centre on
 // the bar's centre line.
-// Window dragging: a bare data-tauri-drag-region only fires on a press directly on its own element,
-// so every non-interactive piece carries one. Not "deep" on the bar: the switchers' click-away
-// backdrops and dropdowns render inside it and would start a drag instead of closing.
+// Window dragging: the bar is data-tauri-drag-region="deep", so a press anywhere in it that is not on a button drags.
+// A bare attribute fires only on a press directly on its own element, and a press on a child stops there: it never
+// reaches the bar's "deep". So the left part and the right one, where the switchers' click-away backdrops and dropdowns
+// render, are bare (a press on those must close, not drag) and each plain piece in them carries its own; the header's
+// slot and the mark, filled by children and holding no dropdown, are "deep".
 // The fold buttons' tooltip, here and on the float bar: on a Mac, ⌘M folds too while window:minimize says Sprout
 export function useFoldTitle(): string {
     const into = useFoldName();
@@ -174,7 +176,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 <div data-tauri-drag-region data-xmas-start className="relative flex min-w-0 items-center gap-[9px]">
                     {/* the mark alone names the app: no "arcterm" wordmark beside it, only for a screen reader */}
                     <span
-                        data-tauri-drag-region
+                        data-tauri-drag-region="deep"
                         className={clsx("flex shrink-0", spider ? "text-spidey-red" : "text-primary")}
                     >
                         {spider ? <SpiderMark /> : christmas ? <ChristmasMark /> : <ArctermMark />}
@@ -208,11 +210,12 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
             {/* the header's slot, and otherwise the bar's drag room: the first thing to give way. Ctrl+P opens the
                 palette. On the Agent surface the Agent surface portals the agent's header into it (data-header-title and
                 data-header-side are its two parts); its first 20px follow the sidebar's border. In the bar, empty space
-                and the name drag the window, buttons do not (the header marks its own). Below 1536px the status at rest
+                and the name drag the window, buttons do not ("deep": the header fills the slot, so a bare attribute
+                would never be pressed itself). Below 1536px the status at rest
                 gives way first (widewindow.ts) */}
             <div
                 ref={setHeaderSlot}
-                data-tauri-drag-region
+                data-tauri-drag-region="deep"
                 data-bar-header-slot
                 className={clsx("relative flex h-full min-w-0 flex-1 items-center", sidebarPx != null && "ml-5")}
             />
@@ -239,11 +242,11 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 className="relative flex h-full shrink-0 items-center gap-2.5"
             >
                 <VersionMismatchPill />
-                {/* wide: nothing of the status at rest; the footer draws the free RAM, the CPU, every plan meter and the
-                    Jobs chip (footerstatus.tsx). Narrow: each provider's 5h quota, the one thing the bar keeps in sight
-                    at rest, and one chip for everything else, only while it needs the person: low RAM, remote down, the
+                {/* the quota, beside New at every width: each provider's 5h and weekly windows on a wide window, whose
+                    footer draws the rest of the status (the free RAM, the CPU and the Jobs chip, footerstatus.tsx);
+                    the 5h one alone on a narrow window, and there one chip for everything else, only while it needs the person: low RAM, remote down, the
                     job queue, a weekly window, Arc busy, servers with no owner (compactalert.ts) */}
-                {wide ? null : <HeaderUsage model={model} />}
+                <HeaderUsage model={model} wide={wide} />
                 {wide ? null : <CompactAlertChip model={model} />}
                 {/* one button, one dialog: it opens on whatever the last open left picked, and the digits switch
                     between an agent and a run. Cmd+N and Cmd+Shift+R open it on an agent or a run row. The title names
@@ -294,7 +297,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
 }
 
 /** What a panel opened from the palette hangs from: its own chip while that is on screen (the usage button, a warning
- * chip, the footer's Servers chip), else the footer's figures (a wide window: Jobs and the usage button are the footer's,
+ * chip, the footer's Servers chip), else the footer's figures (a wide window: the Jobs chip and the RAM are the footer's,
  * and the panel opens upward from them), else the bar's right end, where the narrow window's chips sit. Null without an app bar
  * (Float): the panel then opens at Float's corner, as one opened from code does (panelPlacement). */
 export function appBarOpener(chip: string): Element | null {

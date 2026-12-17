@@ -5,7 +5,7 @@
 Trang này gồm hai phần:
 
 1. **Màn Cockpit** — dải tab trạng thái, dải **Needs you**, lưới thẻ, rail **Events** và các phím triage.
-2. **Khung ứng dụng** — những thứ luôn có mặt ở mọi surface: app bar (chọn project, **+ New**, quota 5 giờ của từng provider, chip cảnh báo khi có gì đó không ổn), nav rail bên trái, thông báo, con vật Jarvis và command palette (nơi có **Servers**, báo lỗi, phím tắt và số phiên bản). Cửa sổ rộng từ 1536 px có thêm footer, nơi có RAM trống, CPU và quota; hẹp hơn thì gọn lại ([Cửa sổ rộng và hẹp](#cửa-sổ-rộng-và-hẹp)).
+2. **Khung ứng dụng** — những thứ luôn có mặt ở mọi surface: app bar (chọn project, **+ New**, quota của từng provider, chip cảnh báo khi có gì đó không ổn), nav rail bên trái, thông báo, con vật Jarvis và command palette (nơi có **Servers**, báo lỗi, phím tắt và số phiên bản). Cửa sổ rộng từ 1536 px có thêm footer, nơi có RAM trống và CPU; hẹp hơn thì gọn lại ([Cửa sổ rộng và hẹp](#cửa-sổ-rộng-và-hẹp)).
 
 Các trang liên quan: [Agent](agent.md) (terminal thật của từng agent), [Jarvis](jarvis.md) (brief, run, initiative), [Orchestrator](orchestrator.md) (thẻ của một run), [Usage](usage.md) (thống kê token), [Settings](settings.md), và danh sách đầy đủ ở [Phím tắt](../keyboard-shortcuts.md).
 
@@ -275,7 +275,7 @@ Thanh trên cùng cao 38 px, luôn hiện ở mọi surface. Kéo vào chỗ tr�
 | `/ <project> ▾` | **Bộ chọn project**. Xem bên dưới |
 | Khoảng trống ở giữa | Chỗ kéo để di chuyển cửa sổ. Không có ô tìm kiếm: `Ctrl+P` mở command palette, và một mục tiêu cũng gõ thẳng trong palette. Trên surface **Agent**, khi có một agent đang xem, chỗ này là [header của agent](agent.md#terminal-ở-giữa): một hàng trong app bar, bắt đầu cách mép sidebar 20 px (tên và vùng trống vẫn kéo được cửa sổ, nút thì không) |
 | Pill `x.y.z / a.b.c` màu cam | Chỉ hiện khi app và backend build từ hai phiên bản khác nhau (bản dev quên `task build:backend`). Rê chuột để xem lời nhắc |
-| Quota 5 giờ | Chỉ ở cửa sổ hẹp (dưới 1536 px): logo từng provider, chữ `5h` và phần trăm đã dùng (vàng trên 60%, đỏ trên 85%). Bấm mở **Consumers** ở dạng Tokens. Cửa sổ rộng thì quota, RAM trống và CPU nằm ở footer |
+| Quota | Cạnh **+ New**: logo từng provider, chữ `5h` và phần trăm đã dùng (vàng trên 60%, đỏ trên 85%). Cửa sổ rộng (từ 1536 px) có thêm thanh kèm vạch nhịp, đếm ngược và cửa sổ tuần `wk`. Bấm mở **Consumers** ở dạng Tokens. RAM trống và CPU nằm ở footer của cửa sổ rộng |
 | Chip **Jobs** | Không ở app bar: cửa sổ rộng thì ở footer, khi hàng đợi lệnh nặng có gì; bấm mở popover **Heavy jobs** |
 | Chip cảnh báo (kèm ⚠) | Chỉ ở cửa sổ hẹp. Không hiện khi mọi thứ ổn. Hiện đúng một chip khi RAM, remote, hàng đợi lệnh nặng, cửa sổ tuần của một provider ngoài Claude, Arc hoặc server không có chủ báo. Xem bên dưới |
 | **+ New** | Mở hộp thoại tạo agent / run. Xem [Agent](agent.md#khởi-chạy-agent-mới) |
@@ -392,7 +392,7 @@ arcterm không thấy tab Chrome hay Safari, nên ứng dụng mở ở trình d
 
 Mốc là 1536 px CSS (khoảng 1690 px thật ở mức zoom mặc định 1.1), đổi ngay khi bạn kéo cửa sổ qua mốc.
 
-- **Rộng**: đáy cửa sổ có footer, app bar không còn số liệu nào. Bên trái footer là gợi ý phím của surface đang mở, danh sách phím khi bạn giữ `Ctrl` hay `Alt`, và các phím tiếp theo sau `Ctrl+G` (thiếu chỗ thì gợi ý phím nhường trước). Bên phải là chữ thường, không khung và không thanh: chip **Jobs**, `<RAM trống> GB free · <CPU>% CPU`, rồi logo từng provider với `5h <%> · <đếm ngược>` và `wk <%>` (màu cảnh báo giữ nguyên, bấm vào mở đúng panel cũ, hướng lên), sau đó Remote, **Servers**, nút báo lỗi, nút `?` và số phiên bản. Mỗi số chỉ hiện một lần: khi bạn giữ `Ctrl` hay phím dẫn trên Cockpit thì chỉ thanh riêng của Cockpit mang chúng.
+- **Rộng**: đáy cửa sổ có footer, app bar có quota đủ của từng provider: thanh `5h` kèm đếm ngược và thanh `wk`. Bên trái footer là gợi ý phím của surface đang mở, danh sách phím khi bạn giữ `Ctrl` hay `Alt`, và các phím tiếp theo sau `Ctrl+G` (thiếu chỗ thì gợi ý phím nhường trước). Bên phải là chữ thường, không khung và không thanh: chip **Jobs**, rồi `<RAM trống> GB free · <CPU>% CPU` (có màu cảnh báo; bấm vào mở **Consumers** theo RAM, hướng lên), sau đó Remote, **Servers**, nút báo lỗi, nút `?` và số phiên bản. Mỗi số chỉ hiện một lần: khi bạn giữ `Ctrl` hay phím dẫn trên Cockpit thì chỉ thanh riêng của Cockpit mang chúng.
 - **Hẹp**: không có footer, app bar chỉ còn quota 5 giờ và chip cảnh báo. Mọi phím vẫn chạy như cũ; khi giữ `Ctrl`, chỉ có số hàng trên nav rail và cây Agent.
 
 Ở cửa sổ hẹp, những thứ của footer nằm ở đây (các lệnh palette dùng được ở mọi độ rộng):

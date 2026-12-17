@@ -31,6 +31,28 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   hears `brainstorm: run <id>`. Save one from the plan Handoff card and press New run: the launcher is on "A plan file" with
   the path and no goal, and still is a few seconds later once the project's profile has loaded. Queue it instead (After run…
   or Queue): the chunk stays in Later reading Queued until the entry starts.
+- [ ] (arcterm) **The background tasks count has a pulse icon** (`agentrailpanel.tsx` `STAT_ICON`, `railicons.tsx`). With
+  an agent that has a background task, look at the counts after the details panel's tabs: the task count shows a pulse, not
+  the terminal icon of the Terminal button above it. A click on it opens Background tasks on Overview.
+- [ ] (arcterm) **The light bulb, the changed files and the paperclip show once** (`switchListsBrainstorm`, `planRailStats`,
+  `agentrailpanel.tsx`; scenarios `brainstorm-mode`, `brainstorm-rail-chat`, `rail-brainstorm-tab`, `rail-tabs-split`,
+  `agent-rail-sections` and `agent-uploads` were updated and not run). With an agent whose brainstorm is done, in Chat: the
+  header's switch has Chat and Terminal only, the bulb with its dot is in the panel's tabs, Changes carries its number, and
+  there is no paperclip. Review the design opens it in the middle and the bulb joins the switch, pressed; Chat leads back
+  and it goes. In fullscreen (`f`) with Chat up the bulb is in the switch. On Terminal the paperclip is back.
+- [ ] (arcterm) **Groups fold in the folded sidebar's list** (`treepeek.tsx` `FoldHeader`; unit test only, no live pass).
+  Fold the sidebar, rest the pointer on the strip, press Boards: its rows go and the list stays open with the count beside
+  the name; press again and they are back. Unfold the sidebar: its Boards is folded or open as the list left it.
+- [ ] (arcterm) **The Canvas card for boards a script wrote, and the × on a board's row** (`chatcanvaspeek.ts` `turnReveal`,
+  `agenttree.tsx` `BoardRow`; unit tests only, no live pass). Have an agent write boards from a shell script and run
+  `wsh ui reveal canvas:<topic>`: its turn ends in the Canvas card with every board's picture. In the sidebar's Boards,
+  point at a board: a × shows at the end of its name, and a press on it takes the row away, opens nothing, and leaves the
+  board in Library → Boards.
+- [ ] (arcterm) **The quota is beside New on a wide window** (`usagemeters.tsx` `PlanUsage`; `app-bar-narrow` was updated and
+  not run). From 1536 CSS px: each provider's logo, then a 5h and a wk bar with a tick for the time passed, the percent
+  and the 5h countdown, in a box before New, a click opens
+  Consumers by tokens under it, and the footer has the free RAM and CPU alone. With two providers and the sidebar open the
+  agent's header still fits.
 - [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
   The guides' text describes the project list and the task card, but `docs/guide/images/agent-launcher.png`,
   `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old
@@ -46,7 +68,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   Claude Desktop a message of 15 lines or more, and have Desktop answer: the "To" and "From" rows each show the text in
   a box about four lines high that scrolls to the last line, and Chat itself keeps its place. (ad46fd9e0)
 - [ ] (arcterm) **The window drags by the agent header and by the empty bar** (`app-bar.tsx` `data-tauri-drag-region="deep"`
-  over `data-bar-header-slot`; no scenario can press and drag a native window). On Windows with an agent open on the
+  on `data-bar-header-slot` itself since 2026-12-17: a bare one there stopped every press on the header; no scenario can
+  press and drag a native window). On a Mac and on Windows, with an agent open on the
   Agent surface: press on its name, then on the empty stretch of the bar between the header's right side and New, and
   drag: the window moves each time. A press on ⋯, on an option of the view switch, on Ship or on any other button acts
   and starts no drag; a double-click on the empty bar maximizes the window. With a split open (no header in the bar) the

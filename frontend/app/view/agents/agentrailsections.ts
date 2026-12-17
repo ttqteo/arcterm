@@ -5,8 +5,8 @@
 // and spend, opening on its token usage and facts), then attention (needs you),
 // then the Verify tile when the agent ran a scenario or changed a watched UI file, then the lists the agent holds (subagents, changed files, artifacts, uploads, servers, background tasks), and its
 // run. The tab strip counts, in one fixed order (planRailStats), only the lists a click can
-// act on: an empty one would crowd the strip past the rail's 300px and clip its last icons. The body lists the ones
-// with something in them. Plain terminals are not an agent's: the Agent tree lists them in a section of its own.
+// act on: an empty one would crowd the strip past the rail's 300px and clip its last icons. Changed files are not among
+// them: the Changes tab wears their number (agentrailpanel.tsx). The body lists the ones with something in them. Plain terminals are not an agent's: the Agent tree lists them in a section of its own.
 // Rendered by agentdetailsrail.tsx. A plain terminal has no rail.
 
 import type { RailSectionHeader } from "@/app/element/railsections";
@@ -14,11 +14,15 @@ import { stepElapsed } from "./chatsteps";
 import type { BackgroundTaskStatus } from "./transcriptprojection";
 import type { VerifyTileVM } from "./verifymodel";
 
-// the counts the tab strip draws, in its order. Verify is the odd one: not a list but the agent's scenario results (the tile
-// after Needs you, railverify.tsx), so its stat carries the tile's own strip figures in place of a count
-export type AgentRailStatId = "subagents" | "files" | "artifacts" | "uploads" | "servers" | "bgtasks" | "verify";
+// the lists an agent holds, in the order the body draws their sections
+export type AgentRailListId = "subagents" | "files" | "artifacts" | "uploads" | "servers" | "bgtasks";
 
-export type AgentRailSectionId = "subagent" | "status" | "needs" | AgentRailStatId | "run";
+// the counts the tab strip draws, in its order: the lists but Files changed, whose number is on the Changes tab. Verify is
+// the odd one: not a list but the agent's scenario results (the tile after Needs you, railverify.tsx), so its stat carries
+// the tile's own strip figures in place of a count
+export type AgentRailStatId = Exclude<AgentRailListId, "files"> | "verify";
+
+export type AgentRailSectionId = "subagent" | "status" | "needs" | AgentRailListId | "verify" | "run";
 
 // what the strip draws for Verify: the tile's own strip (verifymodel.ts), never null once there is a tile
 export type RailVerifyStrip = NonNullable<VerifyTileVM["strip"]>;
@@ -33,6 +37,8 @@ export interface AgentRailInput {
     filesSwitchable?: boolean;
     artifacts: number; // the agent's canvas boards
     uploads: number; // files attached to the agent (paste, drop, Attach)
+    // the agent shows Chat, whose box has its own + for files: an empty Uploads then has no Attach on the strip
+    chatShown?: boolean;
     servers: number; // listening processes in the agent's project
     bgTasks: number;
     hasRun: boolean; // the agent leads or works a run
@@ -45,36 +51,54 @@ export interface AgentRailSectionPlan {
     header?: RailSectionHeader; // absent: the section draws its own heading and does not collapse
 }
 
+interface AgentRailList {
+    id: AgentRailListId;
+    count: number | null; // null: not known (files loading, or not a git repo)
+    switchable?: boolean; // an empty list that has another view to switch to still opens (Files changed's branch)
+}
+
 export interface AgentRailStat {
     id: AgentRailStatId;
-    count: number | null; // null: not known (files loading, or not a git repo); always null for Verify
-    switchable?: boolean; // an empty list that has another view to switch to still opens (Files changed's branch)
+    count: number | null; // always null for Verify
     verify?: RailVerifyStrip; // Verify only: the icon's tone and the label ("2", "!") in place of a count
+}
+
+function railLists(i: AgentRailInput): AgentRailList[] {
+    return [
+        { id: "subagents", count: i.subagents },
+        { id: "files", count: i.files, switchable: i.filesSwitchable },
+        { id: "artifacts", count: i.artifacts },
+        { id: "uploads", count: i.uploads },
+        { id: "servers", count: i.servers },
+        { id: "bgtasks", count: i.bgTasks },
+    ];
 }
 
 export function planRailStats(i: AgentRailInput): AgentRailStat[] {
     if (i.inSubagent) {
         return [];
     }
-    const all: AgentRailStat[] = [
-        { id: "subagents", count: i.subagents },
-        i.filesSwitchable ? { id: "files", count: i.files, switchable: true } : { id: "files", count: i.files },
-        { id: "artifacts", count: i.artifacts },
-        { id: "uploads", count: i.uploads },
-        { id: "servers", count: i.servers },
-        { id: "bgtasks", count: i.bgTasks },
-    ];
+    const stats: AgentRailStat[] = [];
+    for (const { id, count } of railLists(i)) {
+        if (id === "files") {
+            continue;
+        }
+        const action = railStatAction({ id, count });
+        if (action === "open" || (action === "attach" && !i.chatShown)) {
+            stats.push({ id, count });
+        }
+    }
     // Verify's count comes last, after Background tasks; with no tile there is nothing to count
     if (i.verify != null) {
-        all.push({ id: "verify", count: null, verify: i.verify });
+        stats.push({ id: "verify", count: null, verify: i.verify });
     }
-    return all.filter((s) => railStatAction(s) != null);
+    return stats;
 }
 
 // railStatAction is what a strip count does when clicked: open its section, which the body lists exactly when this is
 // "open"; attach files, for an empty Uploads, whose section would hold only the Attach button; or nothing
-export function railStatAction(s: AgentRailStat): "open" | "attach" | null {
-    if (s.count !== 0 || s.switchable) {
+export function railStatAction(s: AgentRailStat | AgentRailList): "open" | "attach" | null {
+    if (s.count !== 0 || ("switchable" in s && s.switchable)) {
         return "open";
     }
     return s.id === "uploads" ? "attach" : null;
@@ -101,12 +125,12 @@ export function planAgentRail(i: AgentRailInput): AgentRailSectionPlan[] {
         out.push({ id: "needs" });
     }
     // the Verify tile is drawn like the session block, not as a folded section: it cannot scroll out of sight under the
-    // lists, and it draws its own heading. Its strip count is the last of the stats, so it is left out of the loop below
+    // lists, and it draws its own heading
     if (!i.inSubagent && i.verify != null) {
         out.push({ id: "verify" });
     }
-    for (const s of planRailStats(i)) {
-        if (s.id !== "verify" && railStatAction(s) === "open") {
+    for (const s of i.inSubagent ? [] : railLists(i)) {
+        if (railStatAction(s) === "open") {
             const header: RailSectionHeader = s.count == null ? {} : { count: s.count };
             out.push({ id: s.id, header });
         }

@@ -3,7 +3,7 @@
 //
 // The New launcher's Session list: the picked agent's recent sessions in the picked project, under a pinned first row
 // that starts a new one (docs/superpowers/specs/2026-10-09-launcher-resume-and-images-design.md). In the resume step it
-// takes the project list's place at the dialog's left (docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md,
+// takes the project list's place at the dialog's right (docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md,
 // section 7), 226px wide: it fills the column it is given and scrolls inside. Which sessions are
 // offered is launcherresume.ts; the pick is launcherResumeAtom. A session row is one line, its title and how long ago it
 // was last active, after its digit (docs/superpowers/specs/2026-10-28-new-launcher-declutter-design.md D4; no transcript
