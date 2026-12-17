@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.8 — 2026-12-17
+
 ### Added
 
 - The Changes tab beside an agent shows the lines a diff leaves out: click "41 unmodified lines" between two changes, or
