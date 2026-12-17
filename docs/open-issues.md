@@ -257,6 +257,22 @@ Orchestrator:
   a run's tokens (same spec).
 - **An idle-lead watchdog after the dag is done** — revive on a run whose lead sat idle at `run
   finished` without completing (same spec).
+- **(arcterm) check:ts time in run worktrees** (2026-12-18, initiative 20af3592 chunk 28) — **verdict: the machine's
+  load and the queue, not the typecheck; doc fixed, reruns cached.** Run 98aef6f9 (12-14): t-1's first run took 14m20s
+  from launch to exit (18:54–19:08) beside run 94d91b70's Final (18:48–19:05: a cargo build, a dev app, CDP); that
+  day's queue log is rotated, so its wait is not known. t-1's next run took 80 s, t-3's 151 s, the engine's Check in
+  the final tree 81 s and 120 s. Measured 12-18 in a junctioned run worktree, only this run live (2 agents working, 11
+  asleep): 48 s warm (type check 40 s, mods 3 s, Task 1 s); ~105 s with `node_modules` cold on the D: hard disk (44.5 s
+  of reading; a `task tauri:build` was finishing its link beside it); 58–59 s each for two side by side. Queue log
+  12-16 14:05 to 12-18 04:35, 112 run-worktree runs: held p50 88 s, p90 227 s, max 652 s; 28 waited, p90 156 s, max
+  307 s. Over all 262 check:ts runs in that log (some maybe other projects'), a run held p50 61 s with nothing heavy
+  beside it, 173 s (max 652 s) beside a cargo build, 123 s (max 662 s) beside a Final; and agents starting after a
+  restart slowed two run workers' checks to 7m40s each with nothing else queued (12-17 01:03). Not the cause: the
+  junction (the same 4,500 files as the main checkout), a step run twice (verify.mjs skips its tsc after a passed
+  Check), check-mods. Fixed: AGENTS.md and dev-workflow "`task check:ts` time" give these times; `tsconfig.json` keeps
+  an incremental cache per tree (an unchanged rerun ~10 s; a changed export or a fresh tree still ~50 s);
+  `check-mods.mjs` writes its configs per checkout (two trees could overwrite each other's; read in the code, never
+  seen). Revive if a run-worktree check holds its slot past 11 min with nothing heavy beside it.
 
 Memory hygiene:
 
