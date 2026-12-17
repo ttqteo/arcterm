@@ -24,6 +24,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-18
+- [ ] (arcterm) **A final stage whose Verify failed** (`final.go`, `verifybase.go`, `finalstage.ts`; e7b78efd4, tested with
+  stub commands only). On the next orchestrator run whose Verify fails in the final stage: the Final still runs, the
+  stage pane draws Verify failed while it does, the headline names both when both fail, and the lead's one fix plan
+  covers both. When every failed test fails on the base too, the stage goes on and the run lists them as unverified.
+
 ## 2026-12-17
 - [ ] (arcterm) **New run on a saved design, started for real** (`designrun.ts`, `designrunbutton.tsx`; `save-design-run`
   uses deferred runs, so no real start). On a later chunk with a design saved from a brainstorm whose agent tab is still
