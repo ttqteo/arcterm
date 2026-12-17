@@ -361,3 +361,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   only for this case). Open "N unmodified lines" in a file, then let the agent edit that file: after its turn the lines are
   folded again and the diff is the new one. Edit a file on disk and click a bar before the tab reads again: the bar says
   the file no longer matches, the diff is read again, and a second click opens the lines.
+- [ ] (arcterm) **A real agent that hears Save for later, stops, and sleeps** (`saveForLater` in `brainstormsend.ts`,
+  `saveHandoffPlan` in `chatpane.tsx`, `agentssleepaftersave` in the server; the `save-design-approve` and
+  `save-design-handoff` scenarios record the page's `agentprompt`, `answeragent` and sleep calls and never forward them,
+  and the server's sleep is covered by unit tests with a fake clock only). With Sleep idle agents on, run a brainstorm to
+  an approved design in a real Claude agent and press Save for later on the Approve card: the agent writes nothing and
+  starts nothing, answers with one short line, goes idle, and falls asleep about 15 seconds after that turn ends (a row
+  in the tree reads asleep). Write to it: it wakes. Do the same on a plan's handoff card (the agent hears the saved
+  answer, stops, sleeps). Press Undo before the 15 seconds pass: it stays awake. With Sleep idle agents off the agent
+  stops and stays awake.

@@ -116,6 +116,22 @@ describe("laterChunkOp", () => {
         expect("conversation" in op).toBe(false);
         expect("due" in op).toBe(false);
     });
+
+    it("carries a saved design on the op, with the time it was saved", () => {
+        const design = { title: "Save a design", plan: "/p/plan.md", shape: "orchestrator", savedts: 1700 };
+        expect(laterChunkOp({ label: "x", note: "n", design })).toEqual({
+            op: "addChunk",
+            label: "x",
+            later: true,
+            note: "n",
+            design,
+        });
+    });
+
+    it("leaves the design off when there is none", () => {
+        expect("design" in laterChunkOp({ label: "x", note: "n" })).toBe(false);
+        expect("design" in laterChunkOp({ label: "x", note: "n", design: undefined })).toBe(false);
+    });
 });
 
 describe("quotedPassage", () => {

@@ -1710,3 +1710,69 @@ describe("sendRecord close", () => {
         });
     });
 });
+
+// ---- Save for later: the Approve card folds into its row, and the line the agent hears is hidden ----
+
+describe("a design saved for later", () => {
+    const MARK = { oref: "effort:e1", title: "Parser work", label: "Chat redesign" };
+    const done = (over: Partial<BrainstormFile> = {}) => settled({ check: BUILDER_DONE, ...over });
+    const saved = (over: Partial<CardInput> = {}) => inp({ file: done({ saved: true }), saved: MARK, ...over });
+
+    it("is one row naming the initiative and the chunk, where the Approve card stood", () => {
+        expect(brainstormCard(inp({ file: done() }))?.kind).toBe("check");
+        expect(brainstormCard(saved())).toEqual({
+            kind: "saved",
+            state: "waiting",
+            oref: "effort:e1",
+            title: "Parser work",
+            label: "Chat redesign",
+        });
+    });
+
+    it("stays a row for a line still pending, and for the agent's turn on it", () => {
+        expect(brainstormCard(saved({ sent: "saved" }))?.kind).toBe("saved");
+        expect(brainstormCard(saved({ sent: "line" }))?.kind).toBe("saved");
+    });
+
+    it("is static once the agent has exited", () => {
+        expect(pick(brainstormCard(saved({ exited: true })), "saved").state).toBe("static");
+    });
+
+    it("needs both the file's mark and the place it was kept", () => {
+        expect(brainstormCard(inp({ file: done({ saved: true }), saved: null }))?.kind).toBe("check");
+        expect(brainstormCard(inp({ file: done(), saved: MARK }))?.kind).toBe("check");
+    });
+
+    it("gives way to a run the brainstorm started, and to a kickoff handed off", () => {
+        expect(brainstormCard(saved({ file: done({ saved: true, run: "run-1" }) }))?.kind).toBe("run");
+        const kickoff: Kickoff = { effort: "e", done: "d", notdoing: "n", failedif: "f", landing: "main" };
+        expect(brainstormCard(saved({ file: done({ saved: true, kickoff, handedOff: true }) }))).toBeNull();
+    });
+
+    it("comes back as the Approve card once the file is written again (the mark is gone)", () => {
+        expect(brainstormCard(inp({ file: done(), saved: MARK }))?.kind).toBe("check");
+        expect(brainstormCard(inp({ file: done({ question: QUESTION, done: false }), saved: null }))?.kind).toBe(
+            "question"
+        );
+    });
+
+    it("is never a pointer line to the Brainstorm tab", () => {
+        const c = brainstormCard(saved());
+        expect(railPointerLine(c!, true)).toBeNull();
+        expect(railPointerLine(c!, false)).toBeNull();
+    });
+
+    it("keeps the line the agent hears as a hidden action", () => {
+        const line = brainstormLine({ kind: "saved", initiative: "Parser work" });
+        expect(line).toBe("brainstorm: saved Parser work");
+        expect(sendRecord({ kind: "saved", initiative: "Parser work" }, done(), [], TOPIC, line!, 1, 1000)).toEqual({
+            topic: TOPIC,
+            n: 0,
+            part: "",
+            text: line,
+            sentAt: 1000,
+            seen: 1,
+            kind: "action",
+        });
+    });
+});

@@ -125,6 +125,10 @@ export type BrainstormFile = {
     // writes nothing back after `brainstorm: approved`, so without it the file stays a done kickoff and Hand off stays
     // lit, refused by wavesrv as already handed off
     handedOff?: true;
+    // Arc's own, never in the file: an open later chunk keeps this design (Save for later), saved after the file's last
+    // write (saveddesign.ts savedForBrainstorm). The agent was told to stop, so the design waits on nobody; the file
+    // writing again drops the mark and the card comes back
+    saved?: true;
     // the agent's read of the build's size, written with the spec: "quick" when one worker builds it in one sitting
     runShape?: RunShape;
     compacted?: number;
@@ -512,11 +516,12 @@ export function handoffData(k: Kickoff): CommandEffortHandoffData {
 // a line Arc sent, which the agent has not answered yet: modifiedMs is the file's when it was sent. An answer closes
 // the question, a check hands the design to a builder (its send time outlives the line, sentCheckAt), any other line
 // is a change
-export type SentKind = "answer" | "check" | "line";
+// a `saved` line is the agent told to stop: it takes nothing in, so it never reads as the agent writing (shownFile)
+export type SentKind = "answer" | "check" | "line" | "saved";
 export type SentLine = { at: number; modifiedMs: number | null; kind: SentKind };
 
 export function sentKind(a: BrainstormAction): SentKind {
-    return a.kind === "answer" || a.kind === "check" ? a.kind : "line";
+    return a.kind === "answer" || a.kind === "check" || a.kind === "saved" ? a.kind : "line";
 }
 
 const PENDING_ANSWER = "Writing up your answer.";
@@ -615,7 +620,7 @@ export function terminalAnswer(
 // A line sent during the judge's wait reads as it does with no `working` at all: the judge's own `working` would
 // otherwise hide that Arc sent it.
 export function shownFile(f: BrainstormFile, sent: SentLine | null): BrainstormFile {
-    if (sent == null || (f.working != null && !judgeWait(f, false))) {
+    if (sent == null || sent.kind === "saved" || (f.working != null && !judgeWait(f, false))) {
         return f;
     }
     if (sent.kind === "answer") {
@@ -659,11 +664,13 @@ export function checkWaits(f: BrainstormFile): boolean {
 
 // the file waits on the user: a question to answer, guesses to confirm, or the builder check's questions and review.
 // A run being started or queued from it does not: the user approved, and the start is what it waits on. Nor does a
-// kickoff handed off: its parts may still read as guesses, but the conductor asks nothing more of them
+// kickoff handed off: its parts may still read as guesses, but the conductor asks nothing more of them. Nor a design
+// saved for later: the user chose to leave it, and the agent stopped
 export function waitsOnUser(f: BrainstormFile): boolean {
     return (
         f.starting !== true &&
         f.queued !== true &&
+        f.saved !== true &&
         !kickoffHandedOff(f) &&
         (isAsking(f) || awaitsReview(f) || checkWaits(f))
     );
@@ -738,6 +745,9 @@ export function rowCheckOffered(
     );
 }
 
+// the sidebar line of a design kept in an initiative (Save for later)
+export const SAVED_LINE = "saved for later";
+
 // runText is what Arc knows of the brainstorm's run
 export function treeLine(f: BrainstormFile, asking: boolean, runText?: string): TreeLine {
     if (f.run != null) {
@@ -748,6 +758,9 @@ export function treeLine(f: BrainstormFile, asking: boolean, runText?: string): 
     }
     if (f.queued === true) {
         return { text: "run queued" };
+    }
+    if (f.saved === true) {
+        return { text: SAVED_LINE };
     }
     if (asking && f.question == null && awaitsReview(f)) {
         return { text: `confirm ${plural(toReview(f), "decision", "decisions")}` };
@@ -793,6 +806,9 @@ export type BrainstormAction =
     | { kind: "builder-decide" }
     | { kind: "approved" }
     | { kind: "keep-talking" }
+    // Save for later: the design is kept in `initiative` (its title) and not built now. The agent writes nothing, starts
+    // nothing and stops; Arc reads that the design is saved from the initiative's chunk, not from the file
+    | { kind: "saved"; initiative: string }
     | { kind: "run"; runId: string }
     // Approve queued the run instead of starting it (After run… or Queue in the launcher): the agent records nothing and
     // waits for the `run` line wavesrv sends when the entry starts
@@ -839,6 +855,9 @@ export function brainstormLine(a: BrainstormAction): string | null {
             return "brainstorm: approved";
         case "keep-talking":
             return "brainstorm: keep talking";
+        case "saved":
+            // one line with words after `saved `: the unread count's notice rule needs them (unreadturns.ts)
+            return `brainstorm: saved ${oneLine(a.initiative) || "its initiative"}`;
         case "run":
             return `brainstorm: run ${a.runId}`;
         case "queued":

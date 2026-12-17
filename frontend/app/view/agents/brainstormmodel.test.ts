@@ -687,6 +687,52 @@ describe("shownFile", () => {
         const w = file({ working: "Writing it" });
         expect(shownFile(w, { at: 1, modifiedMs: 1, kind: "answer" })).toBe(w);
     });
+
+    it("reads a pending saved line as nothing: the agent was told to stop, not to write", () => {
+        expect(shownFile(f, { at: 1, modifiedMs: 1, kind: "saved" })).toBe(f);
+    });
+});
+
+describe("a design saved for later", () => {
+    const review = file({
+        done: true,
+        parts: [part("a", "yours")],
+        check: { yours: [{ q: "a?", a: "x" }], calls: [], answered: [] },
+    });
+
+    it("types its line with the initiative's title, on one line", () => {
+        expect(brainstormLine({ kind: "saved", initiative: "Parser work" })).toBe("brainstorm: saved Parser work");
+        expect(brainstormLine({ kind: "saved", initiative: "Parser\n  work " })).toBe("brainstorm: saved Parser work");
+    });
+
+    it("always has words after `saved `, whatever the title", () => {
+        expect(brainstormLine({ kind: "saved", initiative: "  \n" })).toBe("brainstorm: saved its initiative");
+    });
+
+    it("is a sent kind of its own", () => {
+        expect(sentKind({ kind: "saved", initiative: "x" })).toBe("saved");
+        expect(sentKind({ kind: "keep-talking" })).toBe("line");
+        expect(sentKind({ kind: "check" })).toBe("check");
+    });
+
+    it("waits on nobody once saved, where the review waited on the user", () => {
+        expect(waitsOnUser(review)).toBe(true);
+        const saved = { ...review, saved: true as const };
+        expect(waitsOnUser(saved)).toBe(false);
+        expect(waitsOnUser({ ...file({ question: { n: 1, text: "?", part: "a" } }), saved: true })).toBe(false);
+    });
+
+    it("reads `saved for later` as the sidebar line, after a run, a start and a queued run", () => {
+        expect(treeLine({ ...review, saved: true }, true)).toEqual({ text: "saved for later" });
+        expect(treeLine({ ...review, saved: true }, false)).toEqual({ text: "saved for later" });
+        expect(treeLine({ ...review, saved: true, run: "abcdef0123456789" }, false).text).toBe("run abcdef01");
+        expect(treeLine({ ...review, saved: true, starting: true }, false).text).toBe("starting run");
+        expect(treeLine({ ...review, saved: true, queued: true }, false).text).toBe("run queued");
+    });
+
+    it("leaves the row's Approve and Hand off buttons off", () => {
+        expect(rowApproveAction({ ...review, saved: true }, false)).toBeNull();
+    });
 });
 
 describe("judgeWait", () => {

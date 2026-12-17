@@ -61,6 +61,7 @@ import {
 } from "./chatbrainstormparts";
 import { answeredText } from "./chatbrainstormwire";
 import { railVisibleAtom } from "./railstore";
+import { SavedDesignRow } from "./saveddesignrow";
 
 // Send under the rows of a question that takes several, joining the ticked labels with " + " as the Brainstorm pane does.
 // It is always there, off until a row is ticked (then it names them: "Send A + C"), so ticking the first row shoves
@@ -304,7 +305,8 @@ export function ChatBrainstormRailLine({
 
 /** The card the conversation ends with, by its kind: the question it waits on (a click on an option sends exactly the
  *  line the Brainstorm pane sends, through sendBrainstorm, and `onPick` hears the text once it went), the Confirm the
- *  design card, or the builder check card. Each is its own `CardShell`, which enters on springReveal; the conversation
+ *  design card, the builder check card, or the saved row (a design kept for later). Each is its own `CardShell` (the
+ *  saved row is a ✓ row), which enters on springReveal; the conversation
  *  wraps this in an AnimatePresence so it also leaves on it. The run card is `ChatBrainstormRunRow`'s, which draws its own
  *  end row (a done run draws no row at all), so it is not a card this takes. `model` and `state` are the cockpit and the
  *  agent's brainstorm the check and Confirm cards read from (the clock, the launcher, the file they were made from). */
@@ -333,6 +335,9 @@ export function ChatBrainstormCard({
         }
         case "check":
             return <ChatBrainstormCheck agent={agent} card={card} model={model} state={state} />;
+        case "saved":
+            // the Approve card folded into its row: the design is kept in an initiative (Save for later)
+            return <SavedDesignRow model={model} saved={card} />;
     }
 }
 

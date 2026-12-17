@@ -3,6 +3,7 @@
 
 // Every brainstorm action reaches the agent as one line, sent as a prompt; Arc never writes brainstorm.json.
 
+import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import type { RunHandback } from "@/app/view/jarvis/newrun";
@@ -31,8 +32,11 @@ import {
 import { sendRecord, type SentAnswer } from "./chatbrainstorm";
 import { brainstormAnswers, recordBrainstormAnswer } from "./chatbrainstormstore";
 import { userTextCount } from "./chatpending";
+import { savedDesignsAtom } from "./conductorsummarystore";
 import { openLauncher } from "./launcherstore";
 import { recordStartedBrainstorm } from "./runqueuestore";
+import { approvedDesign, designFor } from "./saveddesign";
+import { saveDesign, type SaveDesignInput } from "./saveddesignstore";
 import { cachedTranscriptEntries } from "./transcriptviewcache";
 
 export type PromptIO = {
@@ -176,6 +180,14 @@ export function brainstormHandback(agent: AgentVM, path: string, io: PromptIO = 
     };
 }
 
+// The chunk this brainstorm's design is kept in (Save for later), as the run's `chunks` hand it over: a design that is
+// built must not stay in Later. The chunk is the one a second save updates (designFor: open, no run attached, the same
+// brainstorm.json), so the run Approve opens takes the chunk the last save made, whichever initiative it is in
+function savedChunks(path: string): RunEffortRef[] | undefined {
+    const kept = designFor(globalStore.get(savedDesignsAtom), { brainstorm: { tab: "", path } });
+    return kept != null ? [{ effortoid: kept.oref.replace(/^effort:/, ""), chunklabel: kept.label }] : undefined;
+}
+
 // Change on the approve bar: the launcher prefilled, with nothing typed into the agent
 export function openRunLauncher(
     model: AgentsViewModel,
@@ -187,11 +199,63 @@ export function openRunLauncher(
         return;
     }
     const path = s.path;
+    const chunks = savedChunks(path);
     openLauncher(model, "run", {
         ...runPrefill(s.file, { projectName: projectOf(agent), cwd: s.cwd }),
         // who waits for the run: wavesrv tells the agent the run's id once the run exists, started now or queued
         brainstorm: { tab: agent.id, path },
         handback: brainstormHandback(agent, path, io),
+        // the chunk a Save for later kept this design in, which the run takes out of Later
+        ...(chunks != null ? { chunks } : {}),
+    });
+}
+
+// why a Save for later made on `s` is not saved now, read again at the press and after the picker: the brainstorm another
+// one replaced, or the design no longer settled (Approve's own reasons)
+function notSavable(agentId: string, path: string): string | null {
+    const cur = getBrainstorm(agentId);
+    if (cur == null || cur.path !== path) {
+        return "The brainstorm changed, so nothing was saved.";
+    }
+    const f = shownBrainstormFile(cur);
+    if (f == null) {
+        return "The brainstorm is not read yet, so nothing was saved.";
+    }
+    return f.queued === true ? "A run is queued for this design" : approveBlocker(f, cur.starting);
+}
+
+/** Save for later on an Approve card (Chat's and the pane's bar): the design is kept as a later chunk of an initiative
+ *  (the agent's own, the picker's, or the one its earlier save is in), the agent's sleep is armed, and only then does the
+ *  agent hear `brainstorm: saved <initiative>`, which tells it to write nothing, start nothing and stop. Off where Approve
+ *  is, for a kickoff (it is handed off) and for a design still being written; a press that fails, or that finds the
+ *  design changed once the picker closed, saves nothing and tells the agent nothing. False: the picker was closed. */
+export async function saveForLater(
+    model: AgentsViewModel,
+    agent: AgentVM,
+    s: BrainstormState,
+    at: { x: number; y: number },
+    io: PromptIO = tauriPromptIO,
+    save: (input: SaveDesignInput) => Promise<boolean> = saveDesign
+): Promise<boolean> {
+    const f = shownBrainstormFile(s);
+    if (f == null) {
+        throw new Error("The brainstorm is not read yet");
+    }
+    if (f.kickoff != null) {
+        throw new Error("A kickoff is handed off, not saved");
+    }
+    const blocked = notSavable(agent.id, s.path);
+    if (blocked != null) {
+        throw new Error(blocked);
+    }
+    const path = s.path;
+    return save({
+        agent,
+        model,
+        design: approvedDesign(f, { projectName: projectOf(agent), cwd: s.cwd, tab: agent.id, path }),
+        at,
+        refuse: () => notSavable(agent.id, path),
+        tell: (initiative) => sendBrainstorm(agent, { kind: "saved", initiative }, io),
     });
 }
 

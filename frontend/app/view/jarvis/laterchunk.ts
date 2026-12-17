@@ -39,13 +39,15 @@ export function uniqueLabel(existing: readonly string[], label: string): string 
 
 /** The addChunk op that saves one item for later. `note` is the chunk's first note (see savedBody); `session` is the
  *  agent's `agent:<tabid>` and `conversation` its conversation id, which the server records on that note when the batch
- *  comes from the cockpit. `due` is a local date, YYYY-MM-DD. Empty arguments are left off the op. */
+ *  comes from the cockpit. `due` is a local date, YYYY-MM-DD. `design` is the saved design the chunk keeps (its
+ *  `savedts` 0 is the server's clock; a moved chunk brings the time it had). Empty arguments are left off the op. */
 export function laterChunkOp(args: {
     label: string;
     note: string;
     session?: string;
     conversation?: string;
     due?: string;
+    design?: SavedDesign;
 }): EffortOp {
     const op: EffortOp = { op: "addChunk", label: args.label, later: true, note: args.note };
     if (args.session) {
@@ -56,6 +58,9 @@ export function laterChunkOp(args: {
     }
     if (args.due) {
         op.due = args.due;
+    }
+    if (args.design != null) {
+        op.design = args.design;
     }
     return op;
 }

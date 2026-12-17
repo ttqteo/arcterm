@@ -31,7 +31,7 @@ import {
 } from "./brainstormmodel";
 import { BrainstormRail, RailRow, type RailFocus } from "./brainstormrail";
 import { AnsweredRail, CheckReview, ReviewHints } from "./brainstormreview";
-import { approveAndOpenRun, handOffKickoff, openRunLauncher, sendBrainstorm } from "./brainstormsend";
+import { approveAndOpenRun, handOffKickoff, openRunLauncher, saveForLater, sendBrainstorm } from "./brainstormsend";
 import { openBrainstormDesign, setReviewCursor, type BrainstormState } from "./brainstormstore";
 import {
     AnswerBox,
@@ -56,6 +56,8 @@ import {
     WorkingMain,
 } from "./brainstormui";
 import { useBrainstormQueue } from "./runqueuestore";
+import { SavedDesignRow } from "./saveddesignrow";
+import { useSaveTarget } from "./saveddesignstore";
 import { SWAP_BTN, SWAP_PRIMARY_BTN } from "./swapbar";
 
 type QueueState = AskModel["queue"][number]["state"];
@@ -162,7 +164,12 @@ export function Check({
                             <CheckReview model={model} agent={agent} s={s} f={f} onOpenPart={focusPart} />
                         )}
                         {main === "review" ? <LineBar agent={agent} box={lineBox(f)} /> : null}
-                        <ApproveBar model={model} agent={agent} s={s} f={f} />
+                        {/* a design kept for later folds the bar into one row, until the file is written again */}
+                        {f.saved === true && s.saved != null ? (
+                            <SavedDesignRow model={model} saved={s.saved} pane />
+                        ) : (
+                            <ApproveBar model={model} agent={agent} s={s} f={f} />
+                        )}
                     </>
                 }
                 rail={
@@ -480,6 +487,9 @@ function ApproveBar({
             : null;
     const blocker = approveBlocker(f, s.starting, queued);
     const shape = suggestedShape(f);
+    // where Save for later goes: the initiative of the chunk this brainstorm already has, else the agent's own; null: the
+    // picker opens at the button
+    const target = useSaveTarget(agent, { brainstorm: { tab: agent.id, path: s.path } });
     // @container: the title column (240 at least), the blocker's reason and the two buttons need ~700px in one line, so
     // a narrower bar (the builder rail takes 460px of the pane) stacks them: the run, the reason, the buttons at the end
     return (
@@ -523,6 +533,30 @@ function ApproveBar({
                         className={cn(SWAP_BTN, "disabled:cursor-default disabled:opacity-50")}
                     >
                         Keep talking
+                    </button>
+                    {/* Save for later keeps the design in an initiative and stops the agent: off where Approve is, with
+                        the same reason */}
+                    <button
+                        type="button"
+                        data-brainstorm-save
+                        disabled={blocker != null || act.busy}
+                        title={
+                            blocker ??
+                            (target != null
+                                ? `Keep the design in ${target}; nothing starts until you open it there`
+                                : "Keep the design in an initiative you pick; nothing starts until you open it there")
+                        }
+                        onClick={(e) => {
+                            // a press with the keyboard has no pointer: the picker opens under the button
+                            const r = e.currentTarget.getBoundingClientRect();
+                            const at = e.detail > 0 ? { x: e.clientX, y: e.clientY } : { x: r.left, y: r.bottom };
+                            void act.run(async () => {
+                                await saveForLater(model, agent, s, at);
+                            });
+                        }}
+                        className={cn(SWAP_BTN, "disabled:cursor-default disabled:opacity-50")}
+                    >
+                        Save for later
                     </button>
                     <button
                         type="button"
