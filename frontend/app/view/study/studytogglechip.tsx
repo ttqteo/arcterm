@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// English study mode's toggle in the row under the composer, beside the model and the permission mode: one word, `ENG`,
+// English study mode's toggle in the row under the composer, beside the model: one word, `ENG`,
 // an accent pill while English only is on and an inactive outlined badge while it is off (2026-12-17; it once drew the
 // state in words, `English: off for today`, `English · until 18:00`, with the level beside the pill). The state's words
 // still ride along for screen readers ([data-chat-study-text], [data-chat-study-level], both sr-only), and the tip names

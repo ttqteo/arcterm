@@ -3,7 +3,6 @@ import {
     splitRules,
     tuiDialog,
     tuiEffort,
-    tuiMode,
     tuiPermissionOptions,
     tuiPromptUp,
     tuiSafeguardsGoesOn,
@@ -34,7 +33,7 @@ describe("a screen whose rules came back joined to the row after them", () => {
     });
     it.each(screens)("%s reads the same as drawn", (_, lines) => {
         const joined = joinRules(lines);
-        expect(tuiMode(joined)).toBe(tuiMode(lines));
+        expect(tuiPromptUp(joined)).toBe(tuiPromptUp(lines));
         expect(tuiDialog(joined)).toEqual(tuiDialog(lines));
         expect(tuiScreenTail(joined)).toEqual(tuiScreenTail(lines));
     });
@@ -47,55 +46,20 @@ describe("a screen whose rules came back joined to the row after them", () => {
 });
 
 // every screen here was captured off Claude Code 2.1.319 (tuiscreen.fixtures.json), not written by hand
-describe("tuiMode", () => {
-    it("reads the footer Claude Code starts in as auto", () => {
-        expect(tuiMode(fixtures.idle)).toBe("auto");
-    });
-    it("reads each mode Shift+Tab cycles through", () => {
-        expect(tuiMode(fixtures.mode1)).toBe("default"); // "manual mode on"
-        expect(tuiMode(fixtures.mode2)).toBe("acceptEdits");
-        expect(tuiMode(fixtures.mode3)).toBe("plan");
-    });
-    it("reads bypass permissions", () => {
-        expect(tuiMode(fixtures.bypass)).toBe("bypassPermissions");
-    });
-    it("keeps the mode while a turn runs and the footer adds esc to interrupt", () => {
-        expect(tuiMode(fixtures.working)).toBe("auto");
-    });
-    it("is null while a dialog covers the footer", () => {
-        expect(tuiMode(fixtures.bashDialog)).toBeNull();
-        expect(tuiMode(fixtures.editDialog)).toBeNull();
-    });
-    it("is null for an empty screen", () => {
-        expect(tuiMode([])).toBeNull();
-    });
-    it("is null when the box shows no known footer marker, so the chip keeps its last mode", () => {
-        expect(tuiMode(["", "─".repeat(40), "❯ /mo", "─".repeat(40), "  /model  Set the AI model"])).toBeNull();
-    });
-    it("ignores a marker quoted in the conversation above the box", () => {
-        const lines = ["the footer says ⏸ plan mode on today", ...fixtures.idle];
-        expect(tuiMode(lines)).toBe("auto");
-    });
-    it("reads a footer joined to the box's bottom rule, which xterm marked a wrap", () => {
-        const rule = "─".repeat(60);
-        const lines = [rule, "❯", rule + "  ⏵⏵ auto mode on (shift+tab to cycle) · ← 3 agents"];
-        expect(tuiMode(lines)).toBe("auto");
-    });
-    it("matches case-insensitively", () => {
-        expect(tuiMode(["❯", "  ⏸ PLAN MODE ON (shift+tab to cycle)"])).toBe("plan");
-    });
-});
-
 describe("tuiPromptUp", () => {
-    it("sees the footer in every captured screen tuiMode reads, and in none it does not", () => {
-        for (const lines of Object.values(fixtures) as string[][]) {
-            expect(tuiPromptUp(lines)).toBe(tuiMode(lines) != null);
-            expect(tuiPromptUp(joinRules(lines))).toBe(tuiMode(lines) != null);
+    it("sees the footer in every captured screen but the ones a dialog covers", () => {
+        const covered = ["bashDialog", "editDialog", "pausedDialog"];
+        for (const [name, lines] of Object.entries(fixtures) as [string, string[]][]) {
+            expect([name, tuiPromptUp(lines)]).toEqual([name, !covered.includes(name)]);
+            expect([name, tuiPromptUp(joinRules(lines))]).toEqual([name, !covered.includes(name)]);
         }
     });
-    it("sees a footer whose mode words no reader knows", () => {
+    it("is false for an empty screen and for a box with no footer under it", () => {
+        expect(tuiPromptUp([])).toBe(false);
+        expect(tuiPromptUp(["", "─".repeat(40), "❯ /mo", "─".repeat(40), "  /model  Set the AI model"])).toBe(false);
+    });
+    it("sees a footer whatever its mode words are", () => {
         expect(tuiPromptUp(["❯", "  ⏵⏵ careful mode on (shift+tab to cycle)"])).toBe(true);
-        expect(tuiMode(["❯", "  ⏵⏵ careful mode on (shift+tab to cycle)"])).toBeNull();
     });
     it("ignores a glyph quoted mid-row in the conversation", () => {
         expect(tuiPromptUp(["the footer says ⏵⏵ auto mode on", "", "  > ____"])).toBe(false);

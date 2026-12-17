@@ -8,7 +8,7 @@
 // its right. Several lines of text, an attachment or bash mode grow it (composerLayout): the text and the attachments take
 // the top and `+` and Send/Stop sit in a row at the bottom; the editor is never remounted between the two, only placed
 // (flex-wrap and order). Outside the box: the line of chips above it (the running agent's actions, a finished turn's
-// suggested replies, chatsuggest.ts), and under it, right-aligned plain text, the model and effort, the permission mode and
+// suggested replies, chatsuggest.ts), and under it, right-aligned plain text, the model and effort and
 // the context ring (chatfooter.tsx), with the asleep words at that line's left. The parts fold in place when the agent
 // sleeps or wakes. The box is one object that changes shape by state (chatboxstate.ts: idle, running, drop, suggest, bash,
 // asleep): its root is `data-chat-box` carrying `data-chat-box-state` and `data-chat-box-layout` (row or grown), its
@@ -1128,7 +1128,7 @@ function ComposerBox({
         return () => ro.disconnect();
     }, []);
     // The line under the box springs to its height the same way: in a narrow Chat a part that comes or widens (the
-    // effort, the mode chip, a board beside it) can wrap the model's group to a second line
+    // effort, a board beside it) can wrap the model's group to a second line
     const underRef = useRef<HTMLDivElement>(null);
     const [underH, setUnderH] = useState<number | null>(null);
     const [underMoving, setUnderMoving] = useState(false);
@@ -1696,7 +1696,7 @@ function ComposerBox({
                         </span>
                     </div>
                 </motion.div>
-                {/* Under the box, right-aligned plain text: the model and effort, the permission mode, the context ring
+                {/* Under the box, right-aligned plain text: the model and effort, the context ring
                     (chatfooter.tsx), each opening its menu; the asleep words at the line's left. In a narrow Chat the
                     model's group wraps to a second line rather than run past the edge, the line's height springing open
                     as the box's does (clipped only while it moves, so a chip's menu shows once it has settled) */}

@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Chat's line under the message box no longer shows the permission mode, in any mode. To change it, press Shift+Tab in
+  the agent's terminal.
+
 ## 1.19.5 — 2026-12-17
 
 ### Changed

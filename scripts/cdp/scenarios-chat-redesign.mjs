@@ -3,7 +3,7 @@
 // panel, the type rhythm, the brainstorm question card in the conversation, the jump button, and frame timing while
 // blocks stream in. It is written against the spec's DOM contract ("Builder decisions"), not against the components:
 // [data-chat-box][data-chat-box-state], [data-chat-box-layout] (row or grown: the one-line box of
-// 2026-11-17-chat-calm-turn-design.md section 6, steps 1, 2, 6b, 18 and 18d), [data-chat-under] (the model, mode and
+// 2026-11-17-chat-calm-turn-design.md section 6, steps 1, 2, 6b, 18 and 18d), [data-chat-under] (the model and
 // context under the box), [data-chat-fade], [data-chat-send], [data-chat-stop],
 // [data-chat-action-chip] (diff or terminal, each once it has something to show: steps 2, 6b, 20),
 // [data-chat-suggest-chip] (step 18, the suggested replies; window.__chatSuggestFake answers their model call),
@@ -154,7 +154,7 @@ const lastFold = (id) => `[...(${layerOf(id)}?.querySelectorAll("[data-chat-work
 const lastTurnLine = (id) => `[...(${layerOf(id)}?.querySelectorAll("[data-chat-turn-fold]") ?? [])].pop()`;
 const lastStretchShown = (id) => `(() => { const w = [...(${layerOf(id)}?.querySelectorAll("[data-chat-work]") ?? [])].pop(); return !!w && w.getClientRects().length > 0; })()`;
 // The composer's geometry (chat-compact-composer/Main.dc.html): the box and its layout (row or grown), `+`, the well,
-// Send and Stop in it, the model, mode and context on the line under it, and the chips (actions or replies) over it
+// Send and Stop in it, the model and context on the line under it, and the chips (actions or replies) over it
 const composerGeo = (id) => `(() => {
     const layer = ${layerOf(id)};
     const box = layer?.querySelector("[data-chat-box]");
@@ -170,7 +170,6 @@ const composerGeo = (id) => `(() => {
         stop: R(box.querySelector("[data-chat-stop]")),
         under: R(under),
         model: R(under?.querySelector("[data-chat-model], [data-chat-model-label]")),
-        mode: R(under?.querySelector("button[data-chat-mode]")),
         context: R(under?.querySelector("[data-chat-context]")),
         chips: [...layer.querySelectorAll("[data-chat-action-chip], [data-chat-suggest-chip]")].map(R),
     };
@@ -184,11 +183,10 @@ const oneRow = (g) => {
         Math.abs(mid(g.plus) - mid(g.box)) <= 2 && Math.abs(mid(ctl) - mid(g.box)) <= 2 && g.plus.right <= g.well.left && g.well.right <= ctl.left
     );
 };
-// the model and the context under the box, at its right; the mode, when Claude Code's footer was read, between them
+// the model and the context under the box, at its right
 const underBox = (g) =>
     g?.model != null && g.context != null && g.model.top >= g.box.bottom && g.context.top >= g.box.bottom &&
-    g.box.right - g.context.right <= 16 && g.model.right <= g.context.left &&
-    (g.mode == null || (g.model.right <= g.mode.left && g.mode.right <= g.context.left));
+    g.box.right - g.context.right <= 16 && g.model.right <= g.context.left;
 // the chips over the box
 const chipsAbove = (g) => (g?.chips.length ?? 0) > 0 && g.chips.every((c) => c.bottom <= g.box.top);
 // grown: the well on top, + and Send under it in one row at the bottom

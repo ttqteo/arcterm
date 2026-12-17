@@ -47254,7 +47254,7 @@ const agentSleep = {
 // the roster. Steps 17-19 follow the keyboard out of the chat: an Alt-drop's @mention lands in the chat box of a cell
 // showing Chat (and in the PTY of one showing Terminal), and the float note closing hands focus back to the box. Steps 20-26
 // are the chat's second round: a message sent while Claude works (the Queued bubble, the hold behind a permission card, ↑
-// recall), the `/` menu, the footer's mode chip and the card's second choice (Claude Code's captured screens, from
+// recall), the `/` menu, the footer and the card's second choice (Claude Code's captured screens, from
 // tuiscreen.fixtures.json, written to the fixture terminal), a tool in flight, and Copy. Steps 40-44 are the inline visual
 // (docs/superpowers/specs/2026-11-10-chat-inline-visuals-design.md): a reply's ```arc-visual block names an HTML page in a folder of
 // the scenario's own (window.__chatVisualsDir, set in arrange; the pages are written by acWriteVisuals), drawn as a frame in the
@@ -49397,9 +49397,8 @@ const agentChat = {
                 { slashUp, items23, picked23, box23, fetched23: fetched23.length, live23: live23.length, filled23, sentEarly23, flipped23, header23, sentModel }
             );
 
-            // 24. the footer shows the model chip and the context as a ring with its percent; once the fixture terminal shows the
-            // captured plan-mode screen a chip names the mode, and a click on it opens its menu, typing nothing into the block
-            // (picking a mode, which types Shift+Tab, is step 29's)
+            // 24. the footer shows the model chip and the context as a ring with its percent, and no permission mode: not even with
+            // the captured plan-mode screen on the fixture terminal, read past the footer's 1s poll
             await AC.setRoster(h, acRoster(ctx, { ...workingA, usage: { contextpct: 42 } }));
             const footerUp = await polishWaitFor(h, `${acLayer(A)}?.querySelector("[data-chat-footer] [data-chat-context]")?.getAttribute("data-chat-context") === "42"`, 5000);
             const footerText = await h.ev(`${acLayer(A)}?.querySelector("[data-chat-footer]")?.textContent.replace(/\\s+/g, " ").trim() ?? null`);
@@ -49407,24 +49406,15 @@ const agentChat = {
                 const r = ${acLayer(A)}?.querySelector("[data-chat-footer] [data-chat-context]");
                 return { text: r?.textContent.trim() ?? null, title: r?.getAttribute("title") ?? null, svg: !!r?.querySelector("svg") };
             })()`);
-            const chipBefore = await h.ev(`!!${acLayer(A)}?.querySelector("button[data-chat-mode]")`);
             const screen24 = await acWriteScreen(h, blockA, AC_SCREENS.mode3);
-            const chipUp = await polishWaitFor(h, `!!${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')`, 6000);
+            await polishNap(1500);
+            const modeChip24 = await h.ev(`!!${acLayer(A)}?.querySelector("button[data-chat-mode]")`);
             await h.shot("cdp-shots/agent-chat-24-footer.png");
-            const beforeTab = (await acSettled(h, blockA)).length;
-            await h.ev(`${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.click()`);
-            const menuUp24 = await polishWaitFor(h, `${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.getAttribute("aria-expanded") === "true" && !!${acMenu("Permission mode")}`, 3000);
-            const typed24 = (await acInputs(h, blockA)).slice(beforeTab);
-            await acKey(h, acKeys.escape);
-            const menuDown24 = await polishWaitFor(h, `${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.getAttribute("aria-expanded") === "false" && !${acMenu("Permission mode")}`, 3000);
-            // Escape closes the menu and nothing else: it must not also send the Agent surface back to the Cockpit
-            const stayed24 = await h.ev(acOnScreen(A));
             rec(
-                "24. the footer shows the model chip and the context as a ring reading 42% (title Context 42%); with the captured plan-mode screen on the terminal a chip with data-chat-mode=plan appears, and clicking it opens the mode menu and types nothing into the block; Escape closes the menu and the chat stays on screen",
+                "24. the footer shows the model chip and the context as a ring reading 42% (title Context 42%), and no permission-mode chip, also with the captured plan-mode screen on the terminal",
                 footerUp && /opus/i.test(footerText ?? "") && ring24.text === "42%" && ring24.title === "Context 42%" && ring24.svg &&
-                    !/ctx/.test(footerText ?? "") && chipBefore === false && screen24?.ok === true && chipUp &&
-                    menuUp24 && typed24.length === 0 && menuDown24 && stayed24,
-                { footerText, ring24, chipBefore, screen24, chipUp, menuUp24, typed24, menuDown24, stayed24 }
+                    !/ctx/.test(footerText ?? "") && screen24?.ok === true && modeChip24 === false,
+                { footerText, ring24, screen24, modeChip24 }
             );
 
             // 25. with the captured Bash dialog on the terminal and its request pending, the card offers the dialog's option 2
@@ -49821,49 +49811,6 @@ const agentChat = {
                 { reported28c, chipText28c, attr28c, bare28c }
             );
 
-            // 29. the mode chip opens a menu of the four modes with a note each and the current one checked; Escape closes it; picking
-            // another presses Shift+Tab once (the fixture's screen never redraws, so the mode never changes), and Claude Code not
-            // offering it within the reads is a toast
-            const screen29 = await acWriteScreen(h, blockA, AC_SCREENS.mode3);
-            const chip29 = await polishWaitFor(h, `!!${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')`, 6000);
-            await h.ev(`${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.click()`);
-            const up29 = await polishWaitFor(h, `${acMenuRows("Permission mode")}.length === 4`, 3000);
-            const menu29 = await h.ev(`(() => ({
-                // the menu's last line: Shift+Tab is the terminal's key, the box does not forward it
-                foot: ${acMenu("Permission mode")}?.lastElementChild?.textContent.trim() ?? null,
-                rows: ${acMenuRows("Permission mode")}.map((r) => {
-                    // the row's first span holds the label and the note, in that order
-                    const words = r.querySelector(":scope > span:first-child");
-                    return {
-                        mode: r.getAttribute("data-chat-mode-choice"),
-                        checked: r.getAttribute("aria-checked"),
-                        label: words?.children[0]?.textContent.trim() ?? null,
-                        note: words?.children[1]?.textContent.trim() ?? null,
-                    };
-                }),
-            }))()`);
-            await h.shot("cdp-shots/agent-chat-29-mode-menu.png");
-            await acKey(h, acKeys.escape);
-            const closed29 = await polishWaitFor(h, `!${acMenu("Permission mode")}`, 3000);
-            const stayed29 = await h.ev(acOnScreen(A));
-            const before29 = (await acInputs(h, blockA)).length;
-            await h.ev(`${acLayer(A)}?.querySelector('button[data-chat-mode="plan"]')?.click()`);
-            await polishWaitFor(h, `${acMenuRows("Permission mode")}.length === 4`, 3000);
-            await h.ev(`${acMenu("Permission mode")}?.querySelector('[data-chat-mode-choice="acceptEdits"]')?.click()`);
-            const closedAfter29 = await polishWaitFor(h, `!${acMenu("Permission mode")}`, 3000);
-            const toast29 = await polishWaitFor(h, consumersToastExpr("did not offer", "Accept edits"), 6000);
-            const typed29 = (await acInputs(h, blockA)).slice(before29);
-            await h.shot("cdp-shots/agent-chat-29-mode-not-offered.png");
-            rec(
-                "29. the mode chip opens a menu of Default, Accept edits, Plan and Auto with a note each and the shown mode (Plan) checked, ending with the line `Shift+Tab in the terminal cycles them too`, Escape closes it and the chat stays on screen, and picking Accept edits presses Shift+Tab once and then a toast says Claude Code did not offer it",
-                screen29?.ok === true && chip29 && up29 && menu29.foot === "Shift+Tab in the terminal cycles them too" &&
-                    JSON.stringify(menu29.rows.map((r) => r.mode)) === JSON.stringify(["default", "acceptEdits", "plan", "auto"]) &&
-                    JSON.stringify(menu29.rows.map((r) => r.label)) === JSON.stringify(["Default", "Accept edits", "Plan", "Auto"]) &&
-                    menu29.rows.every((r) => (r.note ?? "").length > 0) &&
-                    menu29.rows.filter((r) => r.checked === "true").map((r) => r.mode).join() === "plan" &&
-                    closed29 && stayed29 && closedAfter29 && toast29 && JSON.stringify(typed29) === JSON.stringify(["\x1b[Z"]),
-                { screen29, chip29, menu29, closed29, stayed29, closedAfter29, toast29, typed29 }
-            );
             // the captured screen holds Claude Code's box, empty: a send now waits for its text to show there and, the
             // fixture never echoing it, gives up with no Enter (agentsubmit.ts waitForEcho). Clear it, so the later sends
             // read no box and press Enter at once, as they do before step 24
@@ -49925,8 +49872,6 @@ const agentChat = {
                 })()`,
                 5000
             );
-            const screen32 = await acWriteScreen(h, ctx.tabs.asleep.blockId, AC_SCREENS.mode3);
-            const mode32 = screen32?.ok === true ? await polishWaitFor(h, `!!document.querySelector('[data-verify-mark="woken"] button[data-chat-mode="plan"]')`, 6000) : null;
             const woken32 = await h.ev(`(() => {
                 const el = document.querySelector('[data-verify-mark="woken"]');
                 const pane = el?.closest("[data-agent-chat]");
@@ -49939,7 +49884,6 @@ const agentChat = {
                     model: !!el?.querySelector("[data-chat-model]"),
                     label: !!el?.querySelector("[data-chat-model-label]"),
                     asleepNote: !!el?.querySelector("[data-chat-asleep]"),
-                    modeChip: !!el?.querySelector("button[data-chat-mode]"),
                 };
             })()`);
             await h.shot("cdp-shots/agent-chat-32-woken.png");
@@ -49947,10 +49891,10 @@ const agentChat = {
             const slept32 = await polishWaitFor(h, `!!document.querySelector('[data-verify-mark="woken"][data-sleeping-composer="${F}"] [data-chat-asleep]')`, 5000);
             await h.ev(`document.querySelector('[data-verify-mark="woken"]')?.removeAttribute("data-verify-mark")`);
             rec(
-                "32. waking the asleep agent keeps the same message box element (no longer the sleeping composer) with the attach and the model chip in, no model label and no Asleep note, the pane no longer a sleeping cover and the mode chip back once the terminal shows a mode; sleeping it again puts the wake box back on the same element",
+                "32. waking the asleep agent keeps the same message box element (no longer the sleeping composer) with the attach and the model chip in, no model label and no Asleep note, the pane no longer a sleeping cover; sleeping it again puts the wake box back on the same element",
                 sleepingUp32 && woke32 && woken32.same && woken32.sleepingAttr === false && woken32.paneSleeping === false && woken32.paneIsF &&
-                    woken32.attach && woken32.model && !woken32.label && !woken32.asleepNote && (mode32 === null || (mode32 && woken32.modeChip)) && slept32,
-                { sleepingUp32, woke32, screen32, mode32, woken32, slept32 }
+                    woken32.attach && woken32.model && !woken32.label && !woken32.asleepNote && slept32,
+                { sleepingUp32, woke32, woken32, slept32 }
             );
 
             // 33. the transitions: the header's view control has one sliding fill, which moves from the Chat option to the Terminal one

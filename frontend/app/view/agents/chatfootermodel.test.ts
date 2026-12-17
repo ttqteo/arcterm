@@ -13,39 +13,13 @@ import {
     effortCommand,
     footerLeft,
     footerParts,
-    MODE_CHOICES,
-    modeChipShown,
     MODEL_CHOICES,
-    modeLabel,
     modelChipLabel,
     modelCommand,
-    modeStep,
     MORE_MODEL_CHOICES,
     reportedEffort,
     ringDash,
 } from "./chatfootermodel";
-
-describe("modeLabel", () => {
-    it("names every mode the footer can read", () => {
-        expect(modeLabel("default")).toBe("Default");
-        expect(modeLabel("acceptEdits")).toBe("Accept edits");
-        expect(modeLabel("plan")).toBe("Plan");
-        expect(modeLabel("bypassPermissions")).toBe("Bypass permissions");
-        expect(modeLabel("auto")).toBe("Auto");
-    });
-});
-
-describe("modeChipShown", () => {
-    it("draws the mode chip for every mode but Bypass permissions, and for no mode read", () => {
-        expect(modeChipShown("default")).toBe(true);
-        expect(modeChipShown("acceptEdits")).toBe(true);
-        expect(modeChipShown("plan")).toBe(true);
-        expect(modeChipShown("auto")).toBe(true);
-        expect(modeChipShown("bypassPermissions")).toBe(false);
-        expect(modeChipShown(null)).toBe(false);
-        expect(modeChipShown(undefined)).toBe(false);
-    });
-});
 
 describe("contextLabel", () => {
     it("rounds the percentage", () => {
@@ -193,40 +167,6 @@ describe("effort choices", () => {
     it("types /effort with the level", () => {
         expect(effortCommand("high")).toBe("/effort high");
         expect(effortCommand("auto")).toBe("/effort auto");
-    });
-});
-
-describe("modeStep", () => {
-    it("stops when the screen shows the target", () => {
-        expect(modeStep(["default", "acceptEdits"], "acceptEdits", 1, 2)).toBe("done");
-    });
-    it("presses again while the target is not reached", () => {
-        expect(modeStep(["default"], "plan", 0, 1)).toBe("press");
-        expect(modeStep(["default", "acceptEdits"], "plan", 1, 2)).toBe("press");
-    });
-    it("reads again without pressing while the screen still shows the mode before the press", () => {
-        expect(modeStep(["default", "default"], "plan", 1, 2)).toBe("wait");
-    });
-    it("gives up when an earlier mode comes back before the target", () => {
-        expect(modeStep(["default", "acceptEdits", "plan", "default"], "bypassPermissions", 3, 4)).toBe("give-up");
-    });
-    it("never presses blind: a read that finds no footer stops the loop", () => {
-        expect(modeStep([null], "plan", 0, 1)).toBe("no-footer");
-        expect(modeStep(["default", null], "plan", 1, 2)).toBe("no-footer");
-        // before the caps and the repeat check, too
-        expect(modeStep(["default", null], "plan", 6, 12)).toBe("no-footer");
-        expect(modeStep([], "plan", 0, 0)).toBe("no-footer");
-    });
-    it("caps the presses", () => {
-        expect(modeStep(["default", "acceptEdits"], "plan", 5, 6)).toBe("press");
-        expect(modeStep(["default", "acceptEdits"], "plan", 6, 7)).toBe("give-up");
-    });
-    it("caps the reads when the screen never redraws", () => {
-        expect(modeStep(["default", "default"], "plan", 1, 12)).toBe("give-up");
-    });
-    it("lists the four modes the menu offers, each with a line", () => {
-        expect(MODE_CHOICES.map((m) => m.mode)).toEqual(["default", "acceptEdits", "plan", "auto"]);
-        expect(MODE_CHOICES.every((m) => m.note !== "")).toBe(true);
     });
 });
 
