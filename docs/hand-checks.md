@@ -25,6 +25,13 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **The model label names the model and its effort, and its menu stays open** (`launchermodel.ts`,
+  `launchermodelpicker.tsx`, `chatbubbledraftview.tsx`; unit tests and the typecheck only, the `launcher` and
+  `draft-model-menu` steps for it come with the last task of the New agent plan). Open New agent on Claude Code: the
+  title row's label reads like "Opus 5.5 High ⌄", the model in white and the effort in grey, with no word "Default".
+  Open it: pick Sonnet 5.5 and the effort changes to the level saved for it in `~/.claude/settings.json`; the menu stays
+  open, so do a pick of Low and the keys 1–4; Esc shuts the menu and leaves the dialog. On a board, the + draft window
+  shows the same menu opening upward, with no Account row.
 - [ ] (arcterm) **A very large branch lists first, then counts** (`railbranchcounts.ts`, `pkg/gitinfo/branchcounts.go`; unit
   tests and the `rail-changes-commits` scenario on a two-file branch, the reads alone timed on the large one). In a SIEM
   worktree open Changes, choose Branch vs origin/BD-v2.5.19: 15,435 files show with "counting lines…", and within a
