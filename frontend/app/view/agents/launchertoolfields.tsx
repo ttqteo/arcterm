@@ -13,7 +13,7 @@ import { LAUNCHER_LABEL } from "./launcheragentfields";
 import { ColumnLabel, rowTone } from "./launcherrows";
 import { toolCommandLine } from "./toolsmodel";
 
-interface ToolListProps {
+export interface ToolListProps {
     // the tools in pickerOrder; null until the first status read lands
     tools: ToolStatus[] | null;
     // why the status could not be read, while there is nothing to list
@@ -115,6 +115,22 @@ interface ToolFieldsProps {
     tool: ToolStatus | null;
     // Home is picked, so the tool runs in the home folder
     atHome: boolean;
+}
+
+// The card's body for a Tool (launchercard.tsx): the list at its left, what the picked tool is and the command it runs at
+// its right. The list sits in the dialog's `third` column, where it was; it and its About text and command are the parts
+// the columns and ToolFields below hold, side by side.
+export function ToolCardBody({ atHome, ...list }: ToolListProps & { atHome: boolean }) {
+    return (
+        <div className="flex min-h-0 min-w-0 flex-1">
+            <div data-launcher-column="third" className="flex min-h-0 w-[232px] shrink-0 flex-col p-2">
+                <ToolList {...list} />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto py-3 pl-2 pr-4">
+                <ToolFields tool={list.tool} atHome={atHome} />
+            </div>
+        </div>
+    );
 }
 
 // Below the columns: what the picked tool is, and the command it runs

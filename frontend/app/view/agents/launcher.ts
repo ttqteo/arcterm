@@ -166,6 +166,35 @@ export function footerLine(input: FooterInput): FooterLine {
     };
 }
 
+// The line above the card's button row (spec section 5): the one thing the launch has to say, since the button row has
+// no room beside the model label. `kind` names which, for the scenarios and for the card's `data-launcher-footer`.
+export interface StatusLine {
+    tone: "error" | "warning";
+    kind: "error" | "held" | "ram";
+    text: string;
+    // the full words behind a short one (a held launch's reason)
+    title?: string;
+}
+
+// The first of: an error; "RAM high · will be held" for a launch the busy machine holds; the low-memory line of a launch
+// that is not held. null when there is none, so the card draws no line.
+export function statusLine(input: {
+    error: string | null;
+    held: { short: string; full: string } | null;
+    ram: string | null;
+}): StatusLine | null {
+    if (input.error) {
+        return { tone: "error", kind: "error", text: input.error };
+    }
+    if (input.held != null) {
+        return { tone: "warning", kind: "held", text: input.held.short, title: input.held.full };
+    }
+    if (input.ram) {
+        return { tone: "warning", kind: "ram", text: input.ram };
+    }
+    return null;
+}
+
 // The Project chips show at most the nine projects a digit picks, last used first: more would wrap past three rows. The
 // rest are a search away (the "+N more" chip, or /).
 export const CHIP_PROJECTS = 9;

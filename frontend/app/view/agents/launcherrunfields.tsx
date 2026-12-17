@@ -5,6 +5,11 @@
 // (a goal or a plan file) and how wide. Below the columns (RunFields): the goal or the plan with its preview, then an
 // Orchestrate's three route pickers. Every control writes the run launcher's own atoms (runconfigstore), the same ones
 // the Brief's launcher reads.
+//
+// The task card's slots (launchercard.tsx, docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md, section 8),
+// put together from the same parts: RunCardBody is the goal box, or the plan's path and table, with the Prototype chip;
+// RunStartSwitch is the card's "A goal / A plan file"; RunRows are the labelled rows under the card. RunFields and
+// RunColumn stay for the dialog's columns until the card replaces them.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
@@ -63,6 +68,16 @@ const MODEL_TONE: Record<PlanModelTone, string> = {
     "at-review": "text-muted",
     workers: "text-ink-mid",
 };
+// the segmented buttons of Approvals and of the card's start switch: one group, one tone
+const SEGMENT_GROUP = "flex w-fit gap-0.5 rounded-[8px] border border-border bg-surface p-0.5";
+function segmentTone(on: boolean): string {
+    return cn(
+        "cursor-pointer rounded-[6px] px-3 py-1 text-[11.5px] font-semibold",
+        on ? "bg-accentbg text-accent-soft" : "text-ink-mid hover:text-secondary"
+    );
+}
+// a labelled row under the card: the label has a width of its own, so the controls line up down the rows
+const ROW_LABEL = "w-28 shrink-0 text-[12.5px] text-muted";
 // grows with what is typed, up to about eleven lines, then scrolls
 const FIELD =
     "block field-sizing-content max-h-[240px] w-full resize-none overflow-y-auto rounded-[10px] border border-edge-mid bg-surface px-3 py-[10px] text-[13px] leading-normal text-primary outline-none placeholder:text-muted focus:border-accent-700";
@@ -217,23 +232,14 @@ function RunApprovals() {
     return (
         <div data-launcher-approvals className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className={LAUNCHER_LABEL}>Approvals</span>
-            <div
-                role="group"
-                aria-label="Approvals"
-                className="flex w-fit gap-0.5 rounded-[8px] border border-border bg-surface p-0.5"
-            >
+            <div role="group" aria-label="Approvals" className={SEGMENT_GROUP}>
                 {APPROVALS.map((option) => (
                     <button
                         key={option.label}
                         type="button"
                         aria-pressed={autonomous === option.autonomous}
                         onClick={() => setAutonomous(option.autonomous)}
-                        className={cn(
-                            "cursor-pointer rounded-[6px] px-3 py-1 text-[11.5px] font-semibold",
-                            autonomous === option.autonomous
-                                ? "bg-accentbg text-accent-soft"
-                                : "text-ink-mid hover:text-secondary"
-                        )}
+                        className={segmentTone(autonomous === option.autonomous)}
                     >
                         {option.label}
                     </button>
@@ -297,6 +303,45 @@ function RunModels() {
     );
 }
 
+// the goal's text box, for a Quick run and for an Orchestrate started from a goal
+function GoalBox({ goalRef, orchestrator }: { goalRef: RefObject<HTMLTextAreaElement>; orchestrator: boolean }) {
+    const goal = useAtomValue(launcherGoalAtom);
+    return (
+        <textarea
+            id="launcher-goal"
+            ref={goalRef}
+            aria-label="Goal"
+            value={goal}
+            onChange={(e) => globalStore.set(launcherGoalAtom, e.target.value)}
+            placeholder="What should it do?"
+            className={cn(FIELD, orchestrator ? "min-h-24" : "min-h-28")}
+        />
+    );
+}
+
+// The canvas a Build this… started from, which the goal is written against; null when there is none
+function PrototypeChip() {
+    const prototype = useAtomValue(launcherPrototypeAtom);
+    if (prototype === "") {
+        return null;
+    }
+    return (
+        <div data-launcher-prototype className="flex items-center gap-1.5">
+            <span title={prototype} className="min-w-0 truncate text-[11px] text-muted">
+                Prototype · {prototype}
+            </span>
+            <button
+                type="button"
+                aria-label="Remove prototype"
+                onClick={() => globalStore.set(launcherPrototypeAtom, "")}
+                className="flex flex-none cursor-pointer items-center text-muted hover:text-primary"
+            >
+                <X size={12} aria-hidden />
+            </button>
+        </div>
+    );
+}
+
 interface RunFieldsProps {
     projectPath: string;
     goalRef: RefObject<HTMLTextAreaElement>;
@@ -311,8 +356,6 @@ export function RunFields({ projectPath, goalRef, planRef, ramWarning }: RunFiel
     const workerRoute = useAtomValue(workerRouteAtom);
     const runRoute = useAtomValue(runRouteAtom);
     const reviewerPicks = useAtomValue(reviewerPicksAtom);
-    const goal = useAtomValue(launcherGoalAtom);
-    const prototype = useAtomValue(launcherPrototypeAtom);
     const orchestrator = shape === "orchestrator";
     // a plan start is named by its plan, so it has no goal field
     const planStart = orchestrator && start === "plan";
@@ -339,15 +382,7 @@ export function RunFields({ projectPath, goalRef, planRef, ramWarning }: RunFiel
                             </span>
                         </div>
                     )}
-                    <textarea
-                        id="launcher-goal"
-                        ref={goalRef}
-                        aria-label="Goal"
-                        value={goal}
-                        onChange={(e) => globalStore.set(launcherGoalAtom, e.target.value)}
-                        placeholder="What should it do?"
-                        className={cn(FIELD, orchestrator ? "min-h-24" : "min-h-28")}
-                    />
+                    <GoalBox goalRef={goalRef} orchestrator={orchestrator} />
                     {orchestrator ? (
                         <span className="text-[11px] leading-[1.45] text-muted">{startNote("goal")}</span>
                     ) : null}
@@ -355,21 +390,7 @@ export function RunFields({ projectPath, goalRef, planRef, ramWarning }: RunFiel
             )}
             {orchestrator ? <RunModels /> : null}
             {orchestrator ? <RunApprovals /> : null}
-            {orchestrator && prototype !== "" ? (
-                <div data-launcher-prototype className="flex items-center gap-1.5">
-                    <span title={prototype} className="min-w-0 truncate text-[11px] text-muted">
-                        Prototype · {prototype}
-                    </span>
-                    <button
-                        type="button"
-                        aria-label="Remove prototype"
-                        onClick={() => globalStore.set(launcherPrototypeAtom, "")}
-                        className="flex flex-none cursor-pointer items-center text-muted hover:text-primary"
-                    >
-                        <X size={12} aria-hidden />
-                    </button>
-                </div>
-            ) : null}
+            {orchestrator ? <PrototypeChip /> : null}
             {ramWarning ? (
                 <div data-ram-warn className="flex items-center gap-1.5 text-[12px] text-warning">
                     <TriangleAlert size={13} className="shrink-0" />
@@ -435,6 +456,114 @@ export function RunColumn({ projectPath, channelId }: { projectPath: string; cha
                 ) : null}
                 {when}
             </div>
+        </div>
+    );
+}
+
+// The card's body for a run (launchercard.tsx): the goal box, or for an Orchestrate started from a plan file the path and
+// the table of its tasks, with the parser's error in the table's place. A canvas's Prototype chip sits with them.
+export function RunCardBody({
+    projectPath,
+    goalRef,
+    planRef,
+}: {
+    projectPath: string;
+    goalRef: RefObject<HTMLTextAreaElement>;
+    planRef: RefObject<HTMLInputElement>;
+}) {
+    const shape = useAtomValue(runShapeAtom);
+    const start = useAtomValue(startAtom);
+    const workerRoute = useAtomValue(workerRouteAtom);
+    const runRoute = useAtomValue(runRouteAtom);
+    const reviewerPicks = useAtomValue(reviewerPicksAtom);
+    const orchestrator = shape === "orchestrator";
+    return (
+        <div className="flex min-w-0 flex-col gap-2 p-3">
+            {orchestrator && start === "plan" ? (
+                <PlanPane
+                    projectPath={projectPath}
+                    workers={{ picks: reviewerPicks, model: workersModelName(workerRoute, runRoute) }}
+                    inputRef={planRef}
+                />
+            ) : (
+                <GoalBox goalRef={goalRef} orchestrator={orchestrator} />
+            )}
+            {orchestrator ? <PrototypeChip /> : null}
+        </div>
+    );
+}
+
+// "A goal / A plan file", in the card's button row: where an Orchestrate starts. It writes the same atom as StartRows.
+export function RunStartSwitch() {
+    const start = useAtomValue(startAtom);
+    return (
+        <div role="group" aria-label="Start from" data-launcher-start-switch className={SEGMENT_GROUP}>
+            {START_OPTIONS.map((option) => (
+                <button
+                    key={option}
+                    type="button"
+                    aria-pressed={start === option}
+                    onClick={() => setStart(option)}
+                    className={segmentTone(start === option)}
+                >
+                    {START_LABEL[option]}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+// Workers at once: the stepper, with the capacity line under it when the width asks for more than the machine has room for
+function RunWorkersRow() {
+    const parallelism = useAtomValue(parallelismAtom);
+    const cap = useWorkerCapacity();
+    const extra = extraWorkers(parallelism);
+    const over = overCapacity(cap, extra);
+    return (
+        <div className="flex flex-col gap-1.5">
+            <div className="flex min-h-7 items-center gap-2.5">
+                <span className={ROW_LABEL}>Workers at once</span>
+                <WorkerStepper value={parallelism} onStep={stepParallelism} unsetLabel="auto" unsettable warn={over} />
+            </div>
+            {cap != null && over ? (
+                <div className="flex items-start gap-1.5 text-[11.5px] leading-[1.45] text-warning">
+                    <CapacityWarn cap={cap} extra={extra} />
+                    <span>{capacityWarnTitle(cap)}</span>
+                </div>
+            ) : null}
+        </div>
+    );
+}
+
+const QUICK_NOTE = "One fresh worker. It stops and asks if the goal turns out bigger.";
+
+// The rows under the card, each its own: a Quick run's model; an Orchestrate's four models, Approvals and Workers at once;
+// When for both (launcherwhenrow.tsx), where the After list opens under it. A line says what the start does, first. The
+// low-RAM line is not here: it is the card's status line.
+export function RunRows({ projectPath, channelId }: { projectPath: string; channelId: string | null }) {
+    const shape = useAtomValue(runShapeAtom);
+    const start = useAtomValue(startAtom);
+    const orchestrator = shape === "orchestrator";
+    return (
+        <div data-launcher-run-rows className="flex min-w-0 flex-col gap-2 px-4 pt-3">
+            <span className="text-[12px] leading-normal text-muted">
+                {orchestrator ? startNote(start) : QUICK_NOTE}
+            </span>
+            {orchestrator ? (
+                <>
+                    <RunModels />
+                    <RunApprovals />
+                    <RunWorkersRow />
+                </>
+            ) : (
+                <div className="flex min-h-7 items-center gap-2.5">
+                    <span className={ROW_LABEL}>Model</span>
+                    <div className={cn(FULL_WIDTH_PICKER, "w-[220px] max-w-full")}>
+                        <LeadPicker />
+                    </div>
+                </div>
+            )}
+            <WhenRow projectPath={projectPath} channelId={channelId} />
         </div>
     );
 }
