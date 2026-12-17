@@ -1219,44 +1219,47 @@ export function AgentHeader({
                         data-header-state
                         className={cn(
                             "items-baseline text-[12px] text-muted",
-                            // A failed start is three parts, the word, a colon and the error, and only the error may be
+                            // A failed start is two parts, the word with its colon and the error, and only the error may be
                             // cut. A grid whose last column is `minmax(0, auto)` asks for the error's whole width yet
                             // counts none of it in its minimum, which a flex row cannot do: every flex ancestor's minimum
                             // adds a `truncate`d text's full width, so the error would never shrink (measured in Edge).
                             failed
-                                ? "grid min-w-0 shrink grid-cols-[auto_auto_minmax(0,auto)] justify-start gap-x-[5px]"
+                                ? "grid min-w-0 shrink grid-cols-[auto_minmax(0,auto)] justify-start gap-x-[5px]"
                                 : "flex flex-none gap-[5px]"
                         )}
                     >
                         {queued ? (
                             <QueuedJobTag job={queued} />
                         ) : (
-                            <span
-                                data-agent-state-pill
-                                className={cn(
-                                    "flex-none transition-colors duration-[140ms]",
-                                    STATE_TONE[state.tone],
-                                    settling && "animate-[settle_0.5s_ease-out] motion-reduce:animate-none"
-                                )}
-                            >
-                                {state.text}
+                            // the colon sits in the word's own column, so the row's gap falls after it and not before
+                            <span className="inline-flex flex-none items-baseline">
+                                <span
+                                    data-agent-state-pill
+                                    className={cn(
+                                        "flex-none transition-colors duration-[140ms]",
+                                        STATE_TONE[state.tone],
+                                        settling && "animate-[settle_0.5s_ease-out] motion-reduce:animate-none"
+                                    )}
+                                >
+                                    {state.text}
+                                </span>
+                                {failed ? (
+                                    <span data-agent-state-colon aria-hidden className="flex-none text-error">
+                                        :
+                                    </span>
+                                ) : null}
                             </span>
                         )}
                         {failed ? (
                             // why, in the row: cut with an ellipsis when the row is too short for it, the full text as its
                             // title. It is the grid's last column, so it takes the room the word and the colon leave
-                            <>
-                                <span aria-hidden className="text-error">
-                                    :
-                                </span>
-                                <span
-                                    data-agent-start-error
-                                    title={agent.startError}
-                                    className="min-w-0 max-w-[360px] truncate font-medium text-error"
-                                >
-                                    {agent.startError}
-                                </span>
-                            </>
+                            <span
+                                data-agent-start-error
+                                title={agent.startError}
+                                className="min-w-0 max-w-[360px] truncate font-medium text-error"
+                            >
+                                {agent.startError}
+                            </span>
                         ) : null}
                         {metaShown ? (
                             <>

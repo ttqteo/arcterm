@@ -205,6 +205,8 @@ const readHeader = (root = HEADER) => `(() => {
         warning: probe("text-warning", "color"),
         error_: probe("text-error", "color"),
         error: q("[data-agent-start-error]") ? flat(q("[data-agent-start-error]")) : null,
+        // the px drawn before the colon (none) and after it (the row's gap)
+        colonGaps: q("[data-agent-state-colon]") && pill && q("[data-agent-start-error]") ? { before: box(q("[data-agent-state-colon]")).left - box(pill).right, after: box(q("[data-agent-start-error]")).left - box(q("[data-agent-state-colon]")).right } : null,
         errorTitle: q("[data-agent-start-error]")?.getAttribute("title") ?? null,
         errorCut: !!q("[data-agent-start-error]") && q("[data-agent-start-error]").scrollWidth > q("[data-agent-start-error]").clientWidth,
         // the name as wide as it would draw uncut (an element that clips keeps its text's width as its scrollWidth)
@@ -1030,6 +1032,8 @@ export default function (kit) {
                 await polishNap(300);
                 const failed = await h.ev(readHeader());
                 await shot(h, "States-failed");
+                // "failed to start: <error>": the colon touches the word, and the gap is after it
+                const colonFits = (r) => r?.colonGaps != null && Math.abs(r.colonGaps.before) <= 1 && r.colonGaps.after >= 3;
                 rec(
                     'States-failed. "failed to start: claude: command not found" in red with nothing after it: no model, no runtime name and no view switch',
                     failed?.state === "failed to start" &&
@@ -1037,7 +1041,8 @@ export default function (kit) {
                         failed.stateColour === failed.error_ &&
                         failed.model == null &&
                         failed.views.length === 0 &&
-                        /^failed to start\s*:\s*claude: command not found$/.test(failed.stateText),
+                        /^failed to start:\s*claude: command not found$/.test(failed.stateText) &&
+                        colonFits(failed),
                     { raised, ...failed }
                 );
 
@@ -1062,6 +1067,7 @@ export default function (kit) {
                     r.state === "failed to start" &&
                     r.error != null &&
                     r.errorCut === true &&
+                    colonFits(r) &&
                     r.errorTitle === r.error &&
                     r.moreBox != null &&
                     r.moreBox.right <= r.hd.right + 0.5 &&
