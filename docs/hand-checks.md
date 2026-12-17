@@ -25,29 +25,11 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
-- [ ] (arcterm) **New agent in the guides: the pictures still show the old dialog** (`docs/guide/agent.md`,
-  `docs/keyboard-shortcuts.md`; words only, no screenshot was taken). The guide's text and its picture's alt text now
-  describe the project list and the task card, but `docs/guide/images/agent-launcher.png` is still the three-column
-  dialog, and `getting-started.md` (lines 132-145) and `orchestrator.md` (lines 118-124) still name the Start column and
-  have their own old pictures. Retake the three on the dev app (New agent on Claude Code with a task; New run on
-  Orchestrate) and reword those two passages, then tick this.
-- [ ] (arcterm) **New agent: the projects at the left, the task in a card with Launch inside it** (`launchermodal.tsx`,
-  `launcherprojects.tsx`, `launchercard.tsx`, `launcheragentfields.tsx`, `launcherroutes.tsx`; unit tests and the
-  typecheck only, the `launcher*` steps for it come with the last task of the New agent plan). Open New agent: a project
-  list stands at the left (↑ ↓ walk it, digits and 0 pick, the picked row grey), the card at the right holds the text, the
-  buttons, the model label and Launch, and the agent chips and routes are under it. Tick a flag: its list hangs under the
-  button and stays open; turn Worktree on: the branch row opens under the text and its list opens under the field, or over
-  it when the window leaves no room below. Open Resume… on an agent with sessions: the sessions replace the projects, the
-  title row names the agent and the project, and the card keeps its text through Back. At 1100×700 the button row and the
-  routes stay inside the dialog for Quick run, Orchestrate and Tool too. On the Christmas preset the hats sit on the
-  agent chips and routes and the lights on the dialog's top edge.
-- [ ] (arcterm) **The model label names the model and its effort, and its menu stays open** (`launchermodel.ts`,
-  `launchermodelpicker.tsx`, `chatbubbledraftview.tsx`; unit tests and the typecheck only, the `launcher` and
-  `draft-model-menu` steps for it come with the last task of the New agent plan). Open New agent on Claude Code: the
-  title row's label reads like "Opus 5.5 High ⌄", the model in white and the effort in grey, with no word "Default".
-  Open it: pick Sonnet 5.5 and the effort changes to the level saved for it in `~/.claude/settings.json`; the menu stays
-  open, so do a pick of Low and the keys 1–4; Esc shuts the menu and leaves the dialog. On a board, the + draft window
-  shows the same menu opening upward, with no Account row.
+- [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
+  The guides' text describes the project list and the task card, but `docs/guide/images/agent-launcher.png`,
+  `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old
+  three-column dialog. Retake them on the dev app (New agent on Claude Code with a task; New run on Orchestrate, from a goal
+  and from a plan file), and reword the alt text of the last three, which still describes the old pictures.
 - [ ] (arcterm) **A very large branch lists first, then counts** (`railbranchcounts.ts`, `pkg/gitinfo/branchcounts.go`; unit
   tests and the `rail-changes-commits` scenario on a two-file branch, the reads alone timed on the large one). In a SIEM
   worktree open Changes, choose Branch vs origin/BD-v2.5.19: 15,435 files show with "counting lines…", and within a
