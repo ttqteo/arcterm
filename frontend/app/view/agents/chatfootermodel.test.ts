@@ -14,6 +14,7 @@ import {
     footerLeft,
     footerParts,
     MODE_CHOICES,
+    modeChipShown,
     MODEL_CHOICES,
     modeLabel,
     modelChipLabel,
@@ -31,6 +32,18 @@ describe("modeLabel", () => {
         expect(modeLabel("plan")).toBe("Plan");
         expect(modeLabel("bypassPermissions")).toBe("Bypass permissions");
         expect(modeLabel("auto")).toBe("Auto");
+    });
+});
+
+describe("modeChipShown", () => {
+    it("draws the mode chip for every mode but Bypass permissions, and for no mode read", () => {
+        expect(modeChipShown("default")).toBe(true);
+        expect(modeChipShown("acceptEdits")).toBe(true);
+        expect(modeChipShown("plan")).toBe(true);
+        expect(modeChipShown("auto")).toBe(true);
+        expect(modeChipShown("bypassPermissions")).toBe(false);
+        expect(modeChipShown(null)).toBe(false);
+        expect(modeChipShown(undefined)).toBe(false);
     });
 });
 

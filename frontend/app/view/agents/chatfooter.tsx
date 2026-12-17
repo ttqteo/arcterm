@@ -55,6 +55,7 @@ import {
     effortCommand,
     footerLeft,
     MODE_CHOICES,
+    modeChipShown,
     MODEL_CHOICES,
     modeLabel,
     modelChipLabel,
@@ -1072,7 +1073,7 @@ export function ChatFooter({
                     </AnimatePresence>
                 </div>
                 <AnimatePresence initial={false}>
-                    {!asleep && mode != null ? (
+                    {!asleep && mode != null && modeChipShown(mode) ? (
                         <Fold key="mode">
                             <ModeChip mode={mode} onPick={pickMode} />
                         </Fold>
