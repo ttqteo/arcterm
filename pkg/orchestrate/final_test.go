@@ -855,15 +855,16 @@ func TestFinalShowsTheRunningStepWithItsOutputAndRecordsEachStep(t *testing.T) {
 	}
 }
 
-func TestAFailedFinalStepIsRecordedAndTheStepsAfterItDoNotRun(t *testing.T) {
-	f := finalFixture(t, "exit 1", "", "echo never")
+// a Check that fails leaves code that may not build, so nothing after it runs; a failed Verify does not stop the Final
+func TestAFailedCheckIsRecordedAndTheStepsAfterItDoNotRun(t *testing.T) {
+	f := finalFixture(t, "echo never", "exit 1", "echo never")
 
 	g := runFinal(t, f)
 
 	if g.Final.State != FinalState_Failed || g.Final.Step != "" {
-		t.Fatalf("a failed Verify fails the stage with no step left showing, got %s / %q", g.Final.State, g.Final.Step)
+		t.Fatalf("a failed Check fails the stage with no step left showing, got %s / %q", g.Final.State, g.Final.Step)
 	}
-	if got, want := finalStepEvents(t, f), []string{"tree true", "verify false"}; !slices.Equal(got, want) {
+	if got, want := finalStepEvents(t, f), []string{"tree true", "check false"}; !slices.Equal(got, want) {
 		t.Fatalf("want %v, got %v", want, got)
 	}
 }

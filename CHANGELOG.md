@@ -36,6 +36,15 @@ and a picture given to a line that is not big.
 ### Added
 
 - A finished design or plan can be kept for later instead of built now. Save for later, between Keep talking and Approve on a design's card (in Chat and in the Brainstorm tab) and under the four choices of a plan's handoff card, keeps it as a later chunk of an initiative (the agent's own, or one you pick, or a new one), puts the agent to sleep and stops it; the card folds into "Saved for later · <initiative>" with Open, and Undo or Move to… sit on the toast. New run on that chunk opens the launcher filled in from the design. <!-- big --> <!-- shot: 1.20.0-save-for-later.webp -->
+### Changed
+
+- An orchestrator run needs fewer fix rounds: its final check runs the app's scenarios even when Verify failed, so one
+  round fixes both, and a run that passed opens another round only for a defect.
+
+### Fixed
+
+- A test that already fails on the branch a run started from no longer fails the run, its merges or its land: the run
+  lists it as unverified.
 
 ## 1.19.8 — 2026-12-17
 

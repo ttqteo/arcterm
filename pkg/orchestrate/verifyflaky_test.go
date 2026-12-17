@@ -101,9 +101,9 @@ func TestTheFinalStageVerifysFlakyTestsAreUnverified(t *testing.T) {
 }
 
 func TestAFailedVerifysFlakyReportIsNotRead(t *testing.T) {
-	out, flaky, err := runVerifyCommand(context.Background(), t.TempDir(), `echo pkg/x TestA >> "$`+verifyFlakyEnv+`"; exit 1`, nil, nil)
-	if err == nil || flaky != nil {
-		t.Fatalf("a failed Verify stays a failure with no flaky report, got %v %q (output %q)", err, flaky, out)
+	out, rep, err := runVerifyCommand(context.Background(), t.TempDir(), `echo pkg/x TestA >> "$`+verifyFlakyEnv+`"; exit 1`, nil, nil)
+	if err == nil || rep.flaky != nil {
+		t.Fatalf("a failed Verify stays a failure with no flaky report, got %v %q (output %q)", err, rep.flaky, out)
 	}
 }
 
