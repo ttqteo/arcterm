@@ -1,8 +1,8 @@
-// chat-cache-miss: the line under a Claude turn's reply that says what the turn re-billed for a missed prompt cache
-// ("Cache miss: 51k re-billed, 133m idle"), the one arc's mod draws above the prompt in the terminal (cache-core.ts).
+// chat-cache-miss: the strip over Chat's message box that says what a Claude turn re-billed for a missed prompt cache
+// ("Cache miss: 51k re-billed, 133m idle"), the line arc's mod draws above the prompt in the terminal (cache-core.ts).
 // One idle fixture agent over a temp transcript of two turns, the second 133 minutes after the first with nothing read
-// from cache. The line shows while the agent is idle, gives its place to the working line and comes back on the spring,
-// and goes once a turn that missed nothing ends. Nothing runs.
+// from cache. The strip shows while the agent is idle, folds away while the next turn works and opens again on the
+// spring, and goes once a turn that missed nothing ends. Nothing runs.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -86,29 +86,34 @@ export default function (kit) {
                 }
                 const layer = `document.querySelector('[data-agent-chat="${ctx.id}"]')`;
                 const miss = `${layer}?.querySelector("[data-chat-cache-miss]")`;
+                // the strip folds in its reveal (chatlimitstripview.tsx's StripReveal), two up from the notice: the
+                // reveal's height is the strip's height on screen
+                const reveal = `${miss}?.parentElement?.parentElement`;
                 const read = () =>
                     h.ev(`(() => {
                         const el = ${miss};
-                        const prose = [...(${layer}?.querySelectorAll("[data-chat-prose]") ?? [])].pop();
-                        const box = ${layer}?.querySelector("[data-chat-dock]");
+                        const wrap = ${reveal};
+                        const dock = ${layer}?.querySelector("[data-chat-dock]");
+                        const input = dock?.querySelector("[data-chat-input]");
                         const r = el?.getBoundingClientRect();
                         return {
                             text: el?.textContent ?? null,
                             lines: ${layer}?.querySelectorAll("[data-chat-cache-miss]").length ?? null,
-                            style: el?.getAttribute("style") ?? "",
-                            height: r ? Math.round(r.height) : null,
-                            underReply: r && prose ? Math.round(r.top - prose.getBoundingClientRect().bottom) : null,
-                            overBox: r && box ? Math.round(box.getBoundingClientRect().top - r.bottom) : null,
+                            // at rest the reveal holds no clip, a full opacity and an auto height
+                            rested: wrap != null && wrap.style.overflow !== "hidden" && (wrap.style.opacity === "" || wrap.style.opacity === "1") && (wrap.style.height === "" || wrap.style.height === "auto"),
+                            height: wrap ? Math.round(wrap.getBoundingClientRect().height) : null,
+                            inDock: el != null && dock != null && dock.contains(el),
+                            overInput: r && input ? Math.round(input.getBoundingClientRect().top - r.bottom) : null,
                             working: ${layer}?.querySelector("[data-chat-working]") != null,
                         };
                     })()`);
-                // the line's height in each frame until it has rested for 20 of them
+                // the strip's height in each frame until it has rested for 20 of them
                 const watch = `new Promise((done) => {
                     const seen = [];
                     let still = 0;
                     const t0 = performance.now();
                     const tick = () => {
-                        const el = ${miss};
+                        const el = ${reveal};
                         const h = el ? Math.round(el.getBoundingClientRect().height * 10) / 10 : null;
                         still = el && seen[seen.length - 1] === h ? still + 1 : 0;
                         seen.push(h);
@@ -123,8 +128,8 @@ export default function (kit) {
                 const first = await read();
                 await h.shot("cdp-shots/chat-cache-miss-1-idle.png");
                 rec(
-                    "1. the idle agent's last reply has the miss on one line under it, over the box",
-                    first.text === NOTICE && first.lines === 1 && first.style === "" && first.underReply >= 0 && first.overBox >= 0 && !first.working,
+                    "1. the idle agent's miss is one strip in the dock, over the message box",
+                    first.text === NOTICE && first.lines === 1 && first.rested && first.inDock && first.overInput >= 0 && first.height >= 24 && !first.working,
                     first
                 );
 
@@ -132,15 +137,15 @@ export default function (kit) {
                 await polishWaitFor(h, `${miss} == null && ${layer}?.querySelector("[data-chat-working]") != null`, WAIT_MS);
                 await polishNap(600);
                 const working = await read();
-                rec("2. the next turn's working line takes its place", working.text === null && working.working, working);
+                rec("2. it folds away while the next turn works, the working line under the reply", working.text === null && working.working, working);
 
                 const watching = h.ev(watch);
                 await setState(h, ctx, "idle");
                 const heights = await watching;
                 const back = await read();
                 rec(
-                    "3. it opens on the spring when the turn ends, not in one frame, and rests with no inline style",
-                    heights.length >= 4 && back.text === NOTICE && back.style === "" && back.height === first.height,
+                    "3. it opens on the spring when the turn ends, not in one frame, and rests unclipped at its height",
+                    heights.length >= 4 && back.text === NOTICE && back.rested && back.height === first.height,
                     { heights, back }
                 );
 
@@ -156,8 +161,8 @@ export default function (kit) {
                 await polishNap(1_000);
                 const cut = await read();
                 rec(
-                    "4. changes cut short leave one line at its full height",
-                    cut.text === NOTICE && cut.lines === 1 && cut.style === "" && cut.height === first.height && !cut.working,
+                    "4. changes cut short leave one strip at its full height",
+                    cut.text === NOTICE && cut.lines === 1 && cut.rested && cut.height === first.height && !cut.working,
                     cut
                 );
 
@@ -179,7 +184,7 @@ export default function (kit) {
                 await polishWaitFor(h, `${layer}?.textContent.includes("Anything else?") && ${miss} == null`, WAIT_MS);
                 const gone = await read();
                 await h.shot("cdp-shots/chat-cache-miss-5-gone.png");
-                rec("5. a turn that missed nothing has no line", gone.text === null, gone);
+                rec("5. a turn that missed nothing has no strip", gone.text === null, gone);
                 return steps;
             },
             async teardown(h, ctx) {

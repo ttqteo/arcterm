@@ -182,10 +182,12 @@ that re-billed **20,000 tokens or more** in one miss gets one notice, e.g.
 `Cache miss: 85k re-billed, 12m idle`; several misses in one turn are one notice of their count and
 total (`2 cache misses: 140k re-billed`).
 
-The notice shows in two places:
+The notice shows in three places:
 
 - **In the terminal, in every claude session** (Arc's or not): one line in the band above the prompt
   (`cache-band.tsx`), until the next turn starts.
+- **In Arc's Chat**: a strip over the message box, under the usage-limit strip (`chatcachemiss.tsx`), read
+  from the transcript with the same `cache-core.ts`, until the next turn starts.
 - **In Arc**, through `wsh notify <notice> --level warn --transient`: Jarvis's avatar says it in a
   bubble that names the agent. It is **said once**: not kept in the avatar's read-back list, and it
   leaves no unread marker.
