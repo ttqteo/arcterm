@@ -35,7 +35,8 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   there is no paperclip. Review the design opens it in the middle and the bulb joins the switch, pressed; Chat leads back
   and it goes. In fullscreen (`f`) with Chat up the bulb is in the switch. On Terminal the paperclip is back.
 - [ ] (arcterm) **The quota is beside New on a wide window** (`usagemeters.tsx` `PlanUsage`; `app-bar-narrow` was updated and
-  not run). From 1536 CSS px: each provider's logo with `5h n% · <time left>` and `wk n%` in a box before New, a click opens
+  not run). From 1536 CSS px: each provider's logo, then a 5h and a wk bar with a tick for the time passed, the percent
+  and the 5h countdown, in a box before New, a click opens
   Consumers by tokens under it, and the footer has the free RAM and CPU alone. With two providers and the sidebar open the
   agent's header still fits.
 - [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
