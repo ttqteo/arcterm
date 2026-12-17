@@ -575,9 +575,10 @@ export function VerifyTile({
 
 // ---- the header's chip ---------------------------------------------------------------------------------------------------
 
-/** "Verify: 1 failed" in the agent's header, after its state word, only while Verify is red or amber. Its title names what
- *  is wrong; a click opens the rail on Overview with the tile in view. It fades in on the micro ease. */
-export function VerifyChip({ agent }: { agent: AgentVM }) {
+/** "Verify: 1 failed" in the agent's header, before its state, only while Verify is red or amber. Its title names what
+ *  is wrong; a click opens the rail on Overview with the tile in view. It fades in on the micro ease. `bare`: the row
+ *  is short of room, so only the mark stays (its words are its label). */
+export function VerifyChip({ agent, bare = false }: { agent: AgentVM; bare?: boolean }) {
     const { st } = useAgentVerify(agent, true);
     const part = usePartMotion(microFade);
     // the chip reads no age, so the clock it is built against does not matter
@@ -590,11 +591,13 @@ export function VerifyChip({ agent }: { agent: AgentVM }) {
                     {...part}
                     type="button"
                     data-verify-chip
+                    data-header-item="verify"
                     data-verify-tone={chip.tone}
+                    aria-label={chip.text}
                     title={chip.title}
                     onClick={() => openRailSection(agent.id, "verify")}
                     className={cn(
-                        "inline-flex h-[20px] flex-none cursor-pointer items-center gap-[5px] self-center rounded-[6px] px-[7px] text-[11px]",
+                        "inline-flex h-[24px] flex-none cursor-pointer items-center gap-[5px] self-center rounded-[6px] px-[7px] text-[11px]",
                         chip.tone === "red"
                             ? "bg-error/15 text-error-soft hover:bg-error/25"
                             : "bg-askingbg text-warning-soft hover:bg-warning/20",
@@ -606,7 +609,7 @@ export function VerifyChip({ agent }: { agent: AgentVM }) {
                     ) : (
                         <TriangleAlert size={11} strokeWidth={2.2} aria-hidden className="flex-none" />
                     )}
-                    {chip.text}
+                    {bare ? null : chip.text}
                 </motion.button>
             ) : null}
         </AnimatePresence>

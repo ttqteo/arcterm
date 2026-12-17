@@ -25,6 +25,30 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-17
+- [ ] (arcterm) **The window drags by the agent header and by the empty bar** (`app-bar.tsx` `data-tauri-drag-region="deep"`
+  over `data-bar-header-slot`; no scenario can press and drag a native window). On Windows with an agent open on the
+  Agent surface: press on its name, then on the empty stretch of the bar between the header's right side and New, and
+  drag: the window moves each time. A press on ⋯, on an option of the view switch, on Ship or on any other button acts
+  and starts no drag; a double-click on the empty bar maximizes the window. With a split open (no header in the bar) the
+  empty bar drags too.
+- [ ] (arcterm) **The Mac bar keeps the window lights' room and its left part's width** (`app-bar.tsx`, `barheader.ts`
+  `barSidebarPx`; no Mac build compiled this). On a Mac: the lights sit clear of the logo and the project box; with the
+  sidebar open the bar's left part is as wide as the nav rail plus the Agent list and its right border lines up with the
+  sidebar's; a long project name ends in an ellipsis and the two buttons after it stay whole; the header starts 20px
+  after that border; in macOS fullscreen (lights hidden) the logo moves back to 16px from the edge.
+- [ ] (arcterm) **Scenarios whose reads of the agent header changed and that the Final does not run** (the Final runs
+  `agent-header-redesign`, `app-bar-narrow`, `initiative-link`, `pair-header`, `rail-tabs-split` and `agent-chat`; these were
+  edited against the new DOM in an Arc run that ran no CDP). Run `task verify:ui -- canvas-swap proto-chips proto-pane
+  doc-review-mode rail-initiative-tab chunk-priority-rail agent-start-failed boards-split chat-judge-reply code-peek
+  remote-hand worker-capacity consumers-popover jobqueue-chip overlays-frost-jarvis` and expect every step green.
+  `proto-chips` and `proto-pane` are unedited: they reach the view switch through `clickCanvasSwap`, which now finds the
+  option by `data-view-option`, as does `canvas-swap`. `worker-capacity`, `consumers-popover` and `jobqueue-chip` now set
+  a window below 1536 CSS px first, where the bar still holds the 5h figure and the warning chip; the footer's own
+  figures are read by `app-bar-narrow`.
+- [ ] (arcterm) **An initiative's count leaves deferred chunks out of done** (`initiativepopovermodel.ts`
+  `popoverProgress`; unit tests only). Focus an agent on "Calmer work lines in Chat: bugs left after run 0b3a8217" and
+  open the rail's Initiative tab: the count reads `10/17 · 6 deferred` (not 16/17), and the header's ◇ chip reads
+  `10/17`.
 - [ ] (arcterm) **A file window follows arcterm's zoom** (`chrome.ts` `followZoom`; a unit test, and the `file-window`
   scenario checks only the zoom at open). Open a markdown file in a new window, then press Ctrl+= twice in the main
   window: the file window grows to match (at once, or when you click it). On a Mac, the same with ⌘=. Its Preview shows

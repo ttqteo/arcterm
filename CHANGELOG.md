@@ -43,6 +43,9 @@ and a picture given to a line that is not big.
 
 - Chat lists the files a finished turn changed in a card under its answer, a row each with its folder and its +/− lines.
   A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
+- An agent's header is one row in the window's top bar, and Chat gains the height it took. The project, the initiative,
+  the run and Close moved into its ⋯ menu, which has nine rows at most, and Float is off in the header until Settings →
+  Appearance → Agent header turns it on. From 1536px wide the free RAM, CPU and quota figures sit in the footer.
 - A markdown file opened in its own window has the outline on its right edge, as the File tab has, and keeps its text
   to a centred reading column with roomier lines, so a wide window no longer runs each line across the whole screen.
 - When an agent talks with another Claude session (another agent, or a chat in Claude Desktop), Chat shows each
@@ -55,6 +58,8 @@ and a picture given to a line that is not big.
 - A project you gave a display name now shows by that name everywhere, not only in the sidebar and the project switcher:
   the New agent dialog (its filter finds the name too), the agent header and rail, Jarvis, Setup, Code, Library and the
   other places that named it by its folder.
+- An initiative's chunk count on the agent header, a split cell and the rail no longer counts deferred chunks as done:
+  the rail reads `10/17 · 6 deferred` where it read 16/17.
 
 ## 1.19.7 — 2026-12-17
 
