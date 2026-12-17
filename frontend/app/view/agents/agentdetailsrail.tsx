@@ -105,6 +105,7 @@ import { displayAgeMs, formatAgeShort, type AgentVM } from "./agentsviewmodel";
 import { setAgentView } from "./agentview";
 import { AppView } from "./appsurface";
 import { BackgroundTaskTail } from "./backgroundtaskpeek";
+import { headerInBarAtom } from "./barheaderstore";
 import { backgroundActivity, shownState } from "./bgactivity";
 import { brainstormTabDot } from "./brainstormband";
 import { waitsOnUser } from "./brainstormmodel";
@@ -129,6 +130,7 @@ import { machineServersReadingAtom } from "./machineserversstore";
 import { prettyModel } from "./modellabel";
 import { usePairOf, usePairView, useRelayPairs } from "./pairstore";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
+import { useProjectLabel } from "./projectsstore";
 import { appSurfaceService } from "./railapps";
 import { railAppAtom, railPinsAtom } from "./railappsstore";
 import { artifactsView } from "./railartifacts";
@@ -936,6 +938,9 @@ function CommitFilesFailed({ message, onRetry }: { message: string; onRetry: () 
 }
 
 export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
+    // the panel starts right under the app bar; with the agent's header in the bar the bar draws no line of its own, so the
+    // panel gets one on its top (its folded strip too)
+    const barHeader = useAtomValue(headerInBarAtom);
     const subs = useAtomValue(subagentsAtomFor(agent.id)) ?? [];
     const bgTasks = useAtomValue(backgroundTasksAtomFor(agent.id)) ?? [];
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
@@ -1221,7 +1226,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     }, [branchUnread, agent.id]);
     const { shown: shownFiles } = capFiles(changes, RailFilesCap);
 
-    const project = agentProject(lineage, agents, agent);
+    // the name the facts and the where line show: the project's label, else its key
+    const project = useProjectLabel(agentProject(lineage, agents, agent));
     // the Changes tab's where line and Commits section: the commits are the files list's own range
     const where = railState && !ended ? railWhere(railState, project) : null;
     const range = railState && !ended ? commitRange(changesRange, railState) : null;
@@ -2088,6 +2094,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         <CollapsibleRail
             openAtom={railVisibleAtom}
             ariaLabel="Agent details"
+            topLine={barHeader}
             // the stage's own id is no session, so its rail is the stage alone
             sections={isFinalStageId(agent.id) ? finalSection : sections}
             width={fixedWidth ? RAIL_OVERVIEW_PX : wide.width}

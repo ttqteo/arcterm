@@ -1590,7 +1590,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                             onClick={() => leaveStep("project")}
                                             className={cn(CRUMB, "min-w-0 shrink")}
                                         >
-                                            <span className="truncate">{project?.name ?? ""}</span>
+                                            <span className="truncate">{project?.label || project?.name || ""}</span>
                                         </button>
                                     </div>
                                 </>
@@ -1687,7 +1687,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                             resume={{
                                 offered: resumeOffered,
                                 shown: stepShown,
-                                project: project?.name ?? "",
+                                project: project?.label || project?.name || "",
                                 onOpen: openResumeStep,
                             }}
                             onPick={pickRow}

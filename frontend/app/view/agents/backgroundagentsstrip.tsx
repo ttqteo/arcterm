@@ -19,6 +19,7 @@ import type { AgentsViewModel } from "./agents";
 import { dedupBackgroundAgents, formatAge, matchesProjectFilter, type AgentVM } from "./agentsviewmodel";
 import { backgroundAgentVMsAtom, dismissBackgroundAgent } from "./backgroundagentsstore";
 import { batchReveal } from "./cardgridlayout";
+import { ProjectName } from "./projectnametext";
 import { SectionHeader } from "./sectionheader";
 
 export function BackgroundAgentsStrip({ model }: { model: AgentsViewModel }) {
@@ -76,7 +77,9 @@ export function BackgroundAgentsStrip({ model }: { model: AgentsViewModel }) {
                                             {a.name}
                                         </span>
                                         {a.project ? (
-                                            <span className="shrink-0 text-[11px] text-ink-mid">{a.project}</span>
+                                            <span className="shrink-0 text-[11px] text-ink-mid">
+                                                <ProjectName project={a.project} />
+                                            </span>
                                         ) : null}
                                         {a.needsInput ? (
                                             <span className="shrink-0 rounded-full bg-warning/15 px-2 py-0.5 text-[10.5px] font-semibold text-warning">

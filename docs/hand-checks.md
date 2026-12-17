@@ -30,6 +30,49 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old
   three-column dialog. Retake them on the dev app (New agent on Claude Code with a task; New run on Orchestrate, from a goal
   and from a plan file), and reword the alt text of the last three, which still describes the old pictures.
+- [ ] (arcterm) **The Boards header stays in view under a long Decided list** (`railbrainstormpane.tsx` `Fold`; the
+  `brainstorm-mode` scenario opens the folds but has no list long enough to scroll). In an agent's Brainstorm tab with three
+  or more answered questions, open "Decided so far" and scroll it: its header holds the top of the list and "Boards" holds
+  the bottom. Open Boards too and scroll down: the Boards header holds the top. Nothing shows through either header.
+  Drop this line if the decided-in-rail redesign lands first.
+- [ ] (arcterm) **A long message between two Claude sessions scrolls in its own box** (`narrationtimeline.tsx`
+  `PeerMessageRow`; the `chat-peer-messages` scenario has only short texts). In an agent's Chat, ask it to send a chat in
+  Claude Desktop a message of 15 lines or more, and have Desktop answer: the "To" and "From" rows each show the text in
+  a box about four lines high that scrolls to the last line, and Chat itself keeps its place. (ad46fd9e0)
+- [ ] (arcterm) **The window drags by the agent header and by the empty bar** (`app-bar.tsx` `data-tauri-drag-region="deep"`
+  over `data-bar-header-slot`; no scenario can press and drag a native window). On Windows with an agent open on the
+  Agent surface: press on its name, then on the empty stretch of the bar between the header's right side and New, and
+  drag: the window moves each time. A press on ⋯, on an option of the view switch, on Ship or on any other button acts
+  and starts no drag; a double-click on the empty bar maximizes the window. With a split open (no header in the bar) the
+  empty bar drags too.
+- [ ] (arcterm) **The Mac bar keeps the window lights' room and its left part's width** (`app-bar.tsx`, `barheader.ts`
+  `barSidebarPx`; no Mac build compiled this). On a Mac: the lights sit clear of the logo and the project box; with the
+  sidebar open the bar's left part is as wide as the nav rail plus the Agent list and its right border lines up with the
+  sidebar's; a long project name ends in an ellipsis and the two buttons after it stay whole; the header starts 20px
+  after that border; in macOS fullscreen (lights hidden) the logo moves back to 16px from the edge.
+- [ ] (arcterm) **Scenarios whose reads of the agent header changed and that the Final does not run** (the Final runs
+  `agent-header-redesign`, `app-bar-narrow`, `initiative-link`, `pair-header`, `rail-tabs-split` and `agent-chat`; these were
+  edited against the new DOM in an Arc run that ran no CDP). Run `task verify:ui -- canvas-swap proto-chips proto-pane
+  doc-review-mode rail-initiative-tab chunk-priority-rail agent-start-failed boards-split chat-judge-reply code-peek
+  remote-hand worker-capacity consumers-popover jobqueue-chip overlays-frost-jarvis` and expect every step green.
+  `proto-chips` and `proto-pane` are unedited: they reach the view switch through `clickCanvasSwap`, which now finds the
+  option by `data-view-option`, as does `canvas-swap`. `worker-capacity`, `consumers-popover` and `jobqueue-chip` now set
+  a window below 1536 CSS px first, where the bar still holds the 5h figure and the warning chip; the footer's own
+  figures are read by `app-bar-narrow`.
+- [ ] (arcterm) **An initiative's count leaves deferred chunks out of done** (`initiativepopovermodel.ts`
+  `popoverProgress`; unit tests only). Focus an agent on "Calmer work lines in Chat: bugs left after run 0b3a8217" and
+  open the rail's Initiative tab: the count reads `10/17 · 6 deferred` (not 16/17), and the header's ◇ chip reads
+  `10/17`.
+- [ ] (arcterm) **A file window follows arcterm's zoom** (`chrome.ts` `followZoom`; a unit test, and the `file-window`
+  scenario checks only the zoom at open). Open a markdown file in a new window, then press Ctrl+= twice in the main
+  window: the file window grows to match (at once, or when you click it). On a Mac, the same with ⌘=. Its Preview shows
+  the outline dashes on the right edge and keeps the text to a centred column when maximized.
+- [ ] (arcterm) **A project's display name everywhere** (`projectsstore.ts` `useProjectLabel`, `projectnametext.tsx`,
+  `projectlabel.ts` `channelProjectShown`; unit tests, and the `project-groups` scenario for the New agent dialog only).
+  With `My_Software_Engineer_Resume` labelled `resume`, focus an agent there: the header's folder line and the rail's
+  facts and Changes line read `resume`. Then look at the same project in Jarvis (a run's sheet and peek, an initiative
+  peek, session ideas), Setup › Memory and Context, Settings › Agents (its Claude account), Code's project picker, a
+  Library board row and the Tools form's folder list: each reads `resume`, never the folder key.
 - [ ] (arcterm) **A very large branch lists first, then counts** (`railbranchcounts.ts`, `pkg/gitinfo/branchcounts.go`; unit
   tests and the `rail-changes-commits` scenario on a two-file branch, the reads alone timed on the large one). In a SIEM
   worktree open Changes, choose Branch vs origin/BD-v2.5.19: 15,435 files show with "counting lines…", and within a

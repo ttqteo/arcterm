@@ -1406,6 +1406,7 @@ function ChatTaskNotification({
             summary={item.summary}
             status={item.status}
             result={item.result}
+            peer={item.peer}
             subagent={canOpen ? { id: sub.id, onOpen: () => openSubagent(agentId, sub) } : undefined}
         />
     );

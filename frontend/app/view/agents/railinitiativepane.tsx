@@ -705,6 +705,9 @@ function InitiativePane({ model, agent }: { model: AgentsViewModel; agent: Agent
                         className="flex-none text-[11.5px] font-semibold tabular-nums text-secondary"
                     >
                         {progress.done}/{progress.total}
+                        {progress.deferred > 0 ? (
+                            <span className="font-normal text-ink-mid"> · {progress.deferred} deferred</span>
+                        ) : null}
                     </span>
                 </div>
                 <div data-rail-initiative-on data-rail-initiative-state={state} className="flex items-start gap-[8px]">

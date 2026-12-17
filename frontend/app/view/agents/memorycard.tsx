@@ -38,6 +38,7 @@ import {
     setMemoryView,
     talkItOver,
 } from "./memorystore";
+import { ProjectName } from "./projectnametext";
 
 const QUEUE_TONE: Record<QueueTone, string> = {
     ok: "text-ink-mid",
@@ -68,7 +69,7 @@ export function MemoryQueue({ p, shown }: { p: MemHygieneProject; shown: string 
             <div className="flex flex-none items-baseline gap-2 px-4 pb-2.5 pt-3.5">
                 <span className="text-[13px] font-semibold text-primary">To review</span>
                 <span className="text-[12px] text-muted">
-                    {open} in {p.project}
+                    {open} in <ProjectName project={p.project} />
                 </span>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">

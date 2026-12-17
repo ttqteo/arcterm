@@ -45,6 +45,25 @@ and a picture given to a line that is not big.
   A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
 - New agent has a new look: projects in a list at the left, and the task in a card with Launch, the model and the
   effort inside it. The model menu stays open while you pick, and shows the effort you saved for each model.
+- An agent's header is one row in the window's top bar, and Chat gains the height it took. The project, the initiative,
+  the run and Close moved into its ⋯ menu, which has nine rows at most, and Float is off in the header until Settings →
+  Appearance → Agent header turns it on. From 1536px wide the free RAM, CPU and quota figures sit in the footer.
+- A markdown file opened in its own window has the outline on its right edge, as the File tab has, and keeps its text
+  to a centred reading column with roomier lines, so a wide window no longer runs each line across the whole screen.
+- When an agent talks with another Claude session (another agent, or a chat in Claude Desktop), Chat shows each
+  message with its text and who it came from or went to, in place of a folded "Task" card or a hidden step. A message
+  that arrived while the agent was idle shows too, and one that could not be sent says "Not sent".
+
+### Fixed
+
+- The Boards header in the Brainstorm tab stays in view while a long "Decided so far" list is open. It used to scroll out
+  of sight under the list.
+- A file opened in its own window shows at arcterm's zoom, and follows it when you zoom the main window.
+- A project you gave a display name now shows by that name everywhere, not only in the sidebar and the project switcher:
+  the New agent dialog (its filter finds the name too), the agent header and rail, Jarvis, Setup, Code, Library and the
+  other places that named it by its folder.
+- An initiative's chunk count on the agent header, a split cell and the rail no longer counts deferred chunks as done:
+  the rail reads `10/17 · 6 deferred` where it read 16/17.
 
 ## 1.19.7 — 2026-12-17
 

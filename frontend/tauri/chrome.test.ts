@@ -89,6 +89,26 @@ describe("zoom persistence", () => {
         chrome.restoreZoom();
         expect(chrome.getZoomFactor()).toBe(1);
     });
+    it("a file window follows the main window's saved zoom, and never saves its own", () => {
+        const win = new EventTarget();
+        vi.stubGlobal("window", win);
+        store.set("cockpit.zoom.v2", "1.3");
+        chrome.followZoom();
+        expect(h.setZoom).toHaveBeenLastCalledWith(1.3);
+        // the main window zooms in: its save reaches this page as a storage event
+        store.set("cockpit.zoom.v2", "1.4");
+        win.dispatchEvent(Object.assign(new Event("storage"), { key: "cockpit.zoom.v2" }));
+        expect(h.setZoom).toHaveBeenLastCalledWith(1.4);
+        // a webview that missed the event catches up when it comes to the front; an unchanged zoom is not set again
+        store.set("cockpit.zoom.v2", "1.2");
+        win.dispatchEvent(new Event("focus"));
+        expect(h.setZoom).toHaveBeenLastCalledWith(1.2);
+        h.setZoom.mockClear();
+        win.dispatchEvent(new Event("focus"));
+        expect(h.setZoom).not.toHaveBeenCalled();
+        expect(store.get("cockpit.zoom.v2")).toBe("1.2");
+        vi.unstubAllGlobals();
+    });
 });
 
 describe("fullscreen toggle", () => {

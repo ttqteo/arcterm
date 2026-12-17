@@ -52,7 +52,8 @@ import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue, useSetAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { MotionConfig } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { activeNavOrder } from "./activenav";
 import { centerModeAtom, showTerminal, type CenterMode } from "./agentcenter";
 import { getProcExitAtom } from "./agentcontrollerstore";
@@ -74,6 +75,8 @@ import { AgentTreeSlot } from "./agenttreeslot";
 import { appShows } from "./appmodel";
 import { AppPane } from "./apppane";
 import { appStatesAtom } from "./appstore";
+import { headerInBar } from "./barheader";
+import { barHeaderSlotAtom, barSceneAtom, NO_BAR_SCENE } from "./barheaderstore";
 import { BoardRail } from "./boardrail";
 import { ChatBoardDialog } from "./brainstormbandview";
 import { compactedSummary, procExited, talkInRail } from "./brainstormmodel";
@@ -142,7 +145,7 @@ import { typedIntoAgent } from "./jarvisroutebandmodel";
 import { rosterSeededAtom } from "./liveagents";
 import { agentFocusFallback } from "./modalfocusfallback";
 import { PairPane } from "./pairpane";
-import { NO_PANES, nextPaneMounts } from "./panemounts";
+import { nextPaneMounts, NO_PANES } from "./panemounts";
 import { PeerPane } from "./peerpane";
 import { ProjectOverview } from "./projectoverview";
 import { appSurfaceService } from "./railapps";
@@ -722,6 +725,30 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     }, [agent?.id, brainstorm?.file, surface]);
     // the sidebar's ended sessions: scanned after first paint on arriving here and when an agent exits, never at boot
     useSessionsScan(surface === "agent", agents);
+    // The agent's header is drawn in the app bar's slot, through a portal, whenever headerInBar says so (barheader.ts): the
+    // header keeps this surface as its React parent, so its handlers and hooks are as they were, and the grid takes one
+    // resize as the row leaves the stack, with no pane re-parented. What the bar's look depends on is written in a layout
+    // effect, so its grounds and its line change in the frame the header does. The slot is null before the bar is mounted
+    // (and in Float, which has no bar): the header then stays in the stack, where it drew before.
+    const barSlot = useAtomValue(barHeaderSlotAtom);
+    const inBar =
+        barSlot != null &&
+        headerInBar({
+            onAgentSurface: surface === "agent",
+            subject: subject == null ? null : subject.kind === "terminal" ? "terminal" : "agent",
+            floating,
+            inCell: headInCell,
+            noLiveBubble: headerHidden,
+            dockMax,
+            stackHidden,
+            pairInStack,
+        });
+    // the tree is not drawn in the terminal's fullscreen at rest (below), so the bar's left part is no sidebar's
+    const fullscreenAtRest = agent != null && fullscreen && centerMode === "terminal";
+    useLayoutEffect(() => {
+        globalStore.set(barSceneAtom, { header: inBar, fullscreenAtRest });
+    }, [inBar, fullscreenAtRest]);
+    useLayoutEffect(() => () => globalStore.set(barSceneAtom, NO_BAR_SCENE), []);
     // The held services on screen (serviceseen.ts), reported whole to wavesrv, which puts a service to sleep ten minutes
     // after it leaves the screen and starts it when it comes back. This surface is always mounted, so it reports on
     // mount too (an empty set included, so a reloaded page does not leave the old one's set standing).
@@ -1099,6 +1126,24 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
         );
     }
 
+    // the split's agent's header stays while its terminal has the focus: a press on it chooses that agent first, so what the
+    // header opens shows in its own cell. One wrapper either way (in the stack or in the bar's slot), so that choice never
+    // remounts the button being pressed.
+    const agentHeader = (
+        <div
+            className="contents"
+            onPointerDownCapture={() => {
+                if (subject!.id !== agent.id) {
+                    globalStore.set(model.focusIdAtom, subject!.id);
+                }
+            }}
+        >
+            <LiveAgent model={model} agent={subject!}>
+                {(a) => <AgentHeader model={model} agent={a} />}
+            </LiveAgent>
+        </div>
+    );
+
     return (
         <MotionConfig reducedMotion="user">
             <div
@@ -1121,22 +1166,11 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                             <>
                                 {floating || headInCell || headerHidden ? null : subject!.kind === "terminal" ? (
                                     <TerminalPaneHead model={model} terminal={subject!} />
+                                ) : inBar ? (
+                                    // in the app bar: portaled into its slot, still this surface's child
+                                    createPortal(agentHeader, barSlot!)
                                 ) : (
-                                    // the split's agent's header stays while its terminal has the focus: a press on it
-                                    // chooses that agent first, so what the header opens shows in its own cell. One
-                                    // wrapper either way, so that choice never remounts the button being pressed.
-                                    <div
-                                        className="contents"
-                                        onPointerDownCapture={() => {
-                                            if (subject!.id !== agent.id) {
-                                                globalStore.set(model.focusIdAtom, subject!.id);
-                                            }
-                                        }}
-                                    >
-                                        <LiveAgent model={model} agent={subject!}>
-                                            {(a) => <AgentHeader model={model} agent={a} />}
-                                        </LiveAgent>
-                                    </div>
+                                    agentHeader
                                 )}
                                 {/* the agent's own bands belong over its own view, not over its pair's conversation */}
                                 {pairInStack ? null : (

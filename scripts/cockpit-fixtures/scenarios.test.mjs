@@ -29,7 +29,7 @@ describe("validateScenario", () => {
     });
 });
 
-import { CHRISTMAS_ASKER, SCENARIOS } from "./scenarios.mjs";
+import { AGENT_HEADER_ENDED_TASK, AGENT_HEADER_IDS, CHRISTMAS_ASKER, SCENARIOS, agentHeader } from "./scenarios.mjs";
 
 const FIXED_NOW = 1_700_000_000_000;
 
@@ -66,6 +66,35 @@ describe("SCENARIOS", () => {
         const asking = roster.filter((a) => a.state === "asking");
         expect(asking.map((a) => a.id)).toEqual([CHRISTMAS_ASKER]);
         expect(asking[0].ask.questions.length).toBeGreaterThan(0);
+    });
+
+    test("agent-header has an agent for each state the header's boards draw", () => {
+        const links = { leadRunId: "lead-run", workerRunId: "worker-run", effortId: "e1", busyEffortId: "e2", endedRunId: "lead-run" };
+        const roster = agentHeader(FIXED_NOW, links);
+        const r = validateScenario(roster);
+        expect(r.ok, r.errors.join("; ")).toBe(true);
+        const by = (id) => roster.find((a) => a.id === id);
+        // every id the scenario names is in the roster, and each one has a terminal but the finished worker
+        for (const id of Object.values(AGENT_HEADER_IDS)) {
+            expect(by(id), id).toBeDefined();
+            expect(by(id).blockId != null, id).toBe(true);
+        }
+        expect(by(`ended:lead-run:${AGENT_HEADER_ENDED_TASK}`).blockId).toBeUndefined();
+        expect(by(AGENT_HEADER_IDS.ship)).toMatchObject({ state: "idle", edited: true });
+        expect(by(AGENT_HEADER_IDS.done)).toMatchObject({ state: "idle", committed: true });
+        expect(by(AGENT_HEADER_IDS.asleep).sleeping).toBeDefined();
+        expect(by(AGENT_HEADER_IDS.failed).startError).toBeDefined();
+        expect(by(AGENT_HEADER_IDS.busy).effortId).toBe("e2");
+        // a Spec review is a single question under that header whose first line names a markdown file
+        const ask = by(AGENT_HEADER_IDS.review).ask.questions;
+        expect(ask).toHaveLength(1);
+        expect(ask[0].header).toBe("Spec review");
+        expect(ask[0].question.split("\n")[0]).toMatch(/\.md$/);
+        // without the links, the agents that need a run or an initiative are left out
+        const bare = agentHeader(FIXED_NOW);
+        expect(bare.find((a) => a.id === AGENT_HEADER_IDS.busy)).toBeUndefined();
+        expect(bare.some((a) => a.id.startsWith("ended:"))).toBe(false);
+        expect(validateScenario(bare).ok).toBe(true);
     });
 
     test("empty is an empty array", () => {
