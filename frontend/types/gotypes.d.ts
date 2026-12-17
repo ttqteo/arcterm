@@ -2265,6 +2265,13 @@ declare global {
         blockid: string;
     };
 
+    // wshrpc.CommandGetClaudeSettingsRtnData
+    type CommandGetClaudeSettingsRtnData = {
+        model?: string;
+        effortlevel?: string;
+        modelefforts?: {[key: string]: string};
+    };
+
     // wshrpc.CommandGetConsumersRtnData
     type CommandGetConsumersRtnData = {
         totalbytes: number;

@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
 
 - Chat lists the files a finished turn changed in a card under its answer, a row each with its folder and its +/− lines.
   A click on a row opens its diff beside the chat, and past five files the rest open from "N more files".
+- New agent has a new look: projects in a list at the left, and the task in a card with Launch, the model and the
+  effort inside it. The model menu stays open while you pick, and shows the effort you saved for each model.
 - An agent's header is one row in the window's top bar, and Chat gains the height it took. The project, the initiative,
   the run and Close moved into its ⋯ menu, which has nine rows at most, and Float is off in the header until Settings →
   Appearance → Agent header turns it on. From 1536px wide the free RAM, CPU and quota figures sit in the footer.

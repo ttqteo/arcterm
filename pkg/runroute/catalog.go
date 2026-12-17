@@ -154,26 +154,72 @@ func enumerateClaude(ctx context.Context) ([]ModelEntry, error) {
 	return entries, nil
 }
 
-// ClaudeSettingsModel reads the operator's own model choice from ~/.claude/settings.json, the
-// same file claude reads — that is the "CLI default" picker row, and the model a launch with no
-// --model runs on. "" when the file names none or cannot be read. A file read, cheap enough to call
-// on every New agent dialog open (GetClaudeSettingsModelCommand), unlike the cached catalog.
-func ClaudeSettingsModel() string {
+// ClaudeSettings is what ~/.claude/settings.json says about the model and the effort, as the New agent card needs it
+// to word its model label (GetClaudeSettingsCommand).
+type ClaudeSettings struct {
+	Model        string            // "model", trimmed
+	EffortLevel  string            // top-level "effortLevel"
+	ModelEfforts map[string]string // modelSettings.<model>.effortLevel, by model id as written
+}
+
+// claudeSavedEfforts are the levels Claude Code writes to settings.json. Ultra and max are session-only there, so a file
+// that names one is not a saved level and reads as none.
+var claudeSavedEfforts = map[string]bool{"low": true, "medium": true, "high": true, "xhigh": true}
+
+// ReadClaudeSettings reads the operator's own model and effort choices from ~/.claude/settings.json, the same file
+// claude reads. The zero value when there is no file or it does not parse; a key of the wrong type costs only itself.
+// A file read, cheap enough to call on every New agent dialog open, unlike the cached catalog.
+func ReadClaudeSettings() ClaudeSettings {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ""
+		return ClaudeSettings{}
 	}
 	raw, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
 	if err != nil {
+		return ClaudeSettings{}
+	}
+	// each key decodes on its own, so one of the wrong type leaves the others readable
+	var top map[string]json.RawMessage
+	if json.Unmarshal(raw, &top) != nil {
+		return ClaudeSettings{}
+	}
+	var out ClaudeSettings
+	var model string
+	if json.Unmarshal(top["model"], &model) == nil {
+		out.Model = strings.TrimSpace(model)
+	}
+	out.EffortLevel = savedEffort(top["effortLevel"])
+	var perModel map[string]json.RawMessage
+	if json.Unmarshal(top["modelSettings"], &perModel) == nil {
+		for id, entry := range perModel {
+			var cfg map[string]json.RawMessage
+			if json.Unmarshal(entry, &cfg) != nil {
+				continue
+			}
+			if level := savedEffort(cfg["effortLevel"]); level != "" {
+				if out.ModelEfforts == nil {
+					out.ModelEfforts = map[string]string{}
+				}
+				out.ModelEfforts[id] = level
+			}
+		}
+	}
+	return out
+}
+
+// savedEffort decodes an effortLevel value: the level when Claude Code saves it, "" for anything else.
+func savedEffort(raw json.RawMessage) string {
+	var level string
+	if json.Unmarshal(raw, &level) != nil || !claudeSavedEfforts[level] {
 		return ""
 	}
-	var cfg struct {
-		Model string `json:"model"`
-	}
-	if json.Unmarshal(raw, &cfg) != nil {
-		return ""
-	}
-	return strings.TrimSpace(cfg.Model)
+	return level
+}
+
+// ClaudeSettingsModel is the model settings.json names, which a launch with no --model runs on and the catalog's
+// "CLI default" picker row: "" when the file names none or cannot be read.
+func ClaudeSettingsModel() string {
+	return ReadClaudeSettings().Model
 }
 
 func enumerateCodex(ctx context.Context) ([]ModelEntry, error) {

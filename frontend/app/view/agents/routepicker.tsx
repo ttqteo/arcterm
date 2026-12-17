@@ -62,6 +62,7 @@ export function RoutePicker({
     title,
     size = "default",
     disabled = false,
+    fill = false,
     extraOption,
     runtimes,
 }: {
@@ -74,6 +75,8 @@ export function RoutePicker({
     title?: string;
     size?: "default" | "compact" | "select";
     disabled?: boolean;
+    // the trigger takes the width of the place it sits in (the New dialog's rows), its label to the left, the chevron at the right
+    fill?: boolean;
     // an answer that is not a route (Reviewer picks), so it has no RoutePin for value to hold
     extraOption?: { label: string; selected: boolean; onSelect: () => void };
     // the only runtimes offered; unset offers every runtime with a model
@@ -188,7 +191,7 @@ export function RoutePicker({
     };
 
     return (
-        <div className="relative flex-none">
+        <div className={cn("relative flex-none", fill && "w-full")}>
             <button
                 ref={(node) => {
                     triggerRef.current = node;
@@ -208,6 +211,8 @@ export function RoutePicker({
                           ? // the Settings page's Select button (settingsui.tsx): same height, radius, border and type size
                             "h-7 max-w-[300px] rounded-sm px-2.5 text-[12px] font-medium"
                           : "max-w-[300px] px-2.5 py-1 text-[11px]",
+                    // the dialog's select: 30px tall, the face and the chevron at the two ends
+                    fill && "h-[30px] w-full max-w-none rounded-[7px] px-2.5 py-0 text-[12.5px] font-normal",
                     open
                         ? "border-accent-700 text-primary"
                         : size === "select"
@@ -215,7 +220,10 @@ export function RoutePicker({
                           : "border-border text-secondary hover:text-primary"
                 )}
             >
-                <span className="min-w-0 truncate" data-route-picker-empty={faceEmpty || undefined}>
+                <span
+                    className={cn("min-w-0 truncate", fill && "flex-1")}
+                    data-route-picker-empty={faceEmpty || undefined}
+                >
                     {face}
                 </span>
                 {refused ? (
@@ -284,13 +292,13 @@ export function RoutePicker({
                                     className={cn(
                                         "flex w-full cursor-pointer items-start rounded px-[9px] py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                                         inheritedSelected
-                                            ? "bg-surface-raised text-accent"
+                                            ? "bg-surface-selected text-primary"
                                             : "text-primary hover:bg-surface-hover"
                                     )}
                                 >
                                     <span className="min-w-0 flex-1 text-[12.5px] font-semibold">{emptyLabel}</span>
                                     {inheritedSelected ? (
-                                        <Check size={12} className="mt-[3px] flex-none text-accent" />
+                                        <Check size={12} className="mt-[3px] flex-none text-primary" />
                                     ) : null}
                                 </button>
                             ) : null}
@@ -306,7 +314,7 @@ export function RoutePicker({
                                     className={cn(
                                         "flex w-full cursor-pointer items-start rounded px-[9px] py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                                         extraSelected
-                                            ? "bg-surface-raised text-accent"
+                                            ? "bg-surface-selected text-primary"
                                             : "text-primary hover:bg-surface-hover"
                                     )}
                                 >
@@ -314,7 +322,7 @@ export function RoutePicker({
                                         {extraOption.label}
                                     </span>
                                     {extraSelected ? (
-                                        <Check size={12} className="mt-[3px] flex-none text-accent" />
+                                        <Check size={12} className="mt-[3px] flex-none text-primary" />
                                     ) : null}
                                 </button>
                             ) : null}
@@ -351,17 +359,12 @@ export function RoutePicker({
                                                     onClick={() => choose(normalizeRoute(row.runtime, row.model))}
                                                     className={cn(
                                                         "flex w-full cursor-pointer items-start gap-2 rounded px-[9px] py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                                                        selectedRow ? "bg-surface-raised" : "hover:bg-surface-hover",
+                                                        selectedRow ? "bg-surface-selected" : "hover:bg-surface-hover",
                                                         row.refusedtext && "opacity-55"
                                                     )}
                                                 >
                                                     <span className="min-w-0 flex-1">
-                                                        <span
-                                                            className={cn(
-                                                                "block text-[11.5px]",
-                                                                selectedRow ? "text-accent" : "text-primary"
-                                                            )}
-                                                        >
+                                                        <span className="block text-[11.5px] text-primary">
                                                             {pickerRowName(row)}
                                                         </span>
                                                         <span className="mt-[2px] block text-[10.5px] text-muted">
@@ -369,7 +372,7 @@ export function RoutePicker({
                                                         </span>
                                                     </span>
                                                     {selectedRow ? (
-                                                        <Check size={12} className="mt-[3px] flex-none text-accent" />
+                                                        <Check size={12} className="mt-[3px] flex-none text-primary" />
                                                     ) : null}
                                                 </button>
                                             );
@@ -465,7 +468,7 @@ function HarnessChips({
                     className={cn(
                         "cursor-pointer rounded-full border px-2 py-[2px] text-[10.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                         active === chip.runtime
-                            ? "border-accent-700 bg-surface-raised text-accent"
+                            ? "border-transparent bg-surface-selected text-primary"
                             : "border-border text-muted hover:text-secondary"
                     )}
                 >
