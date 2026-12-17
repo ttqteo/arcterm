@@ -1,16 +1,18 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The New launcher's Tool pick (docs/superpowers/specs/2026-10-13-terminals-and-tools-design.md, "The New dialog"): the
-// Tool list is the dialog's third column, where an agent has its sessions, picked by letters; below the columns an About
-// card and the command the tool runs. There is no Task, Flag or worktree toggle: a tool is a plain terminal that types
-// its command at the first prompt (toolsstore openTool).
+// The New launcher's Tool pick (docs/superpowers/specs/2026-10-13-terminals-and-tools-design.md, "The New dialog"; the new
+// look is docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md, section 8): the tool list stands at the card's
+// left, picked by letters with "All tools in Setup" last, and the picked tool's name, what it does, where it runs and the
+// command it types are at its right. There is no Task, Flag or worktree toggle: a tool is a plain terminal that types its
+// command at the first prompt (toolsstore openTool).
 
 import { cn } from "@/util/util";
+import { TriangleAlert } from "lucide-react";
 import { useEffect, type RefObject } from "react";
 import { toolAboutLine, toolRowNote } from "./launcher";
 import { LAUNCHER_LABEL } from "./launcheragentfields";
-import { ColumnLabel, rowTone } from "./launcherrows";
+import { rowTone } from "./launcherrows";
 import { toolCommandLine } from "./toolsmodel";
 
 export interface ToolListProps {
@@ -35,14 +37,15 @@ function letterOf(i: number): string {
     return i < 26 ? String.fromCharCode(97 + i) : "";
 }
 
-// The third column: the tools scroll, All tools in Setup stays pinned under them
+// The tool list, as the board `Tool` draws it: one lettered row per tool (name, and its category or why it cannot open at
+// the right), with the loading or error text standing in the rows. The tools scroll; All tools in Setup stays pinned
+// under them, as the list's last row. The list has no header of its own: the card around it says what it is.
 export function ToolList({ tools, error, tool, focused, listRef, onFocus, onBlur, onPick, onAll }: ToolListProps) {
     useEffect(() => {
         listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
     }, [tool?.id, listRef]);
     return (
-        <div className="flex min-h-0 flex-1 flex-col">
-            <ColumnLabel label="Tool" hint={focused ? "a–z · ↑↓" : ""} focused={focused} />
+        <div className="flex min-h-0 flex-1 flex-col gap-px">
             <div
                 ref={listRef}
                 role="listbox"
@@ -54,12 +57,22 @@ export function ToolList({ tools, error, tool, focused, listRef, onFocus, onBlur
                 className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto outline-none"
             >
                 {tools == null ? (
-                    <span
-                        data-launcher-tool-status
-                        className={cn("px-2 py-[7px] text-[12px]", error != null ? "text-error" : "text-muted")}
-                    >
-                        {error != null ? `Could not read the tool list: ${error}` : "Reading the tool list…"}
-                    </span>
+                    error != null ? (
+                        <span
+                            role="alert"
+                            data-launcher-tool-status
+                            className="flex items-start gap-2 px-2.5 py-[7px] text-[12.5px] leading-[1.5] text-error"
+                        >
+                            <TriangleAlert size={13} strokeWidth={1.9} aria-hidden className="mt-[3px] shrink-0" />
+                            <span className="min-w-0 [overflow-wrap:anywhere]">
+                                Could not read the tool list: {error}
+                            </span>
+                        </span>
+                    ) : (
+                        <span data-launcher-tool-status className="px-2.5 py-[7px] text-[12.5px] text-muted">
+                            Reading the tool list…
+                        </span>
+                    )
                 ) : (
                     tools.map((t, i) => {
                         const selected = t.id === tool?.id;
@@ -70,26 +83,27 @@ export function ToolList({ tools, error, tool, focused, listRef, onFocus, onBlur
                                 aria-selected={selected}
                                 data-launcher-tool={t.id}
                                 onClick={() => onPick(t.id)}
-                                className={cn(rowTone(selected, focused), "shrink-0 gap-[10px] py-2")}
+                                className={cn(rowTone(selected, focused), "h-[30px] shrink-0 gap-[10px] px-2.5")}
                             >
+                                {/* the letter, bare as the project list's digit: it brightens while the list has focus */}
                                 <span
                                     aria-hidden
                                     className={cn(
-                                        "w-[18px] shrink-0 text-center font-mono text-[10.5px]",
-                                        focused ? "text-ink-hi" : "text-muted"
+                                        "w-2 shrink-0 font-mono text-[10px] font-normal",
+                                        focused ? "text-secondary" : "text-muted"
                                     )}
                                 >
                                     {letterOf(i)}
                                 </span>
                                 <span
                                     className={cn(
-                                        "min-w-0 truncate text-[12.5px]",
-                                        selected ? "font-semibold text-primary" : "text-muted-foreground"
+                                        "min-w-0 flex-1 truncate text-[13px]",
+                                        selected ? "font-semibold text-primary" : "text-secondary"
                                     )}
                                 >
                                     {t.name}
                                 </span>
-                                <span className="min-w-0 flex-1 truncate text-right text-[11px] text-muted">
+                                <span className="min-w-0 max-w-[50%] shrink-0 truncate text-[11px] font-normal text-muted">
                                     {toolRowNote(t)}
                                 </span>
                             </div>
@@ -97,13 +111,14 @@ export function ToolList({ tools, error, tool, focused, listRef, onFocus, onBlur
                     })
                 )}
             </div>
-            <div aria-hidden className="mx-2 my-1 h-px shrink-0 bg-border" />
             <button
                 type="button"
                 data-launcher-tool-all
                 onClick={onAll}
-                className="flex shrink-0 cursor-pointer items-center rounded-[7px] py-2 pl-[36px] pr-2 text-left text-[12.5px] text-accent-soft hover:bg-surface-hover hover:text-accent"
+                className="flex h-[30px] shrink-0 cursor-pointer items-center gap-[10px] rounded-[7px] px-2.5 text-left text-[13px] text-accent-soft hover:bg-surface-hover hover:text-accent"
             >
+                {/* the letters' room, empty, so the name lines up with the tools' */}
+                <span aria-hidden className="w-2 shrink-0" />
                 All tools in Setup
             </button>
         </div>
@@ -117,17 +132,46 @@ interface ToolFieldsProps {
     atHome: boolean;
 }
 
-// The card's body for a Tool (launchercard.tsx): the list at its left, what the picked tool is and the command it runs at
-// its right. The list sits in the dialog's `third` column, where it was; it and its About text and command are the parts
-// the columns and ToolFields below hold, side by side.
+// What the picked tool is, at the card's right: its name, what it does, where it runs, and under them the command it
+// types, as a strip at the foot. With no tool on show (the list still reading, or it failed) one muted line says so and
+// there is no command.
+function ToolDetail({ tool, atHome }: ToolFieldsProps) {
+    if (tool == null) {
+        return (
+            <span data-launcher-tool-about className="text-[12.5px] text-muted">
+                Pick a tool to read what it does.
+            </span>
+        );
+    }
+    return (
+        <>
+            <div data-launcher-tool-about className="flex flex-col gap-1.5">
+                <span className="text-[15px] font-semibold text-primary">{tool.name}</span>
+                <span className="text-[13px] leading-[1.5] text-secondary">{tool.purpose}</span>
+                <span className="text-[12px] leading-[1.5] text-muted">{toolAboutLine(tool, atHome)}</span>
+            </div>
+            <div
+                data-launcher-tool-command
+                className="mt-auto flex min-h-[34px] shrink-0 items-center gap-2 rounded-[8px] bg-surface-code px-3 font-mono text-[12px] text-secondary"
+            >
+                <span className="font-semibold text-success">›</span>
+                <span className="min-w-0 flex-1 truncate">{toolCommandLine(tool)}</span>
+            </div>
+        </>
+    );
+}
+
+// The card's body for a Tool (launchercard.tsx), as the board `Tool` draws it: the list at its left (the dialog's `third`
+// column, where the tools were), the picked tool at its right. Each side scrolls on its own, so a short dialog never cuts
+// the button row.
 export function ToolCardBody({ atHome, ...list }: ToolListProps & { atHome: boolean }) {
     return (
         <div className="flex min-h-0 min-w-0 flex-1">
             <div data-launcher-column="third" className="flex min-h-0 w-[232px] shrink-0 flex-col p-2">
                 <ToolList {...list} />
             </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto py-3 pl-2 pr-4">
-                <ToolFields tool={list.tool} atHome={atHome} />
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 overflow-y-auto pb-2.5 pl-2 pr-4 pt-3.5">
+                <ToolDetail tool={list.tool} atHome={atHome} />
             </div>
         </div>
     );
