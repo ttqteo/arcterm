@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **↑ in New agent's empty task box opens Resume** (`launcherKey` in `launcher.ts`, `taskEmpty`; unit
+  tests only, the dev app was not run). In a project with past Claude sessions, press `Ctrl`+`N`, then `↑`: the resume
+  step opens on the latest session, and `Enter` resumes it. Type a word first and `↑` only moves the cursor.
+  Commit: feat(launcher) ↑ in the empty task box opens the resume step.
 - [ ] (arcterm) **Land anyway on a run held by another agent's unsaved edits** (`LandRunCarrying`, `wsh runs land
   --carry`, `landNeedsForce`; Go tests on a temp repo, vitest, and the `land-anyway-dirty` scenario that draws a
   fixture hold, never a live one). Make a live dirty hold: let an orchestrator run finish while another agent has an
