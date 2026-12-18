@@ -35,6 +35,11 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- With the agent's details rail folded, its strip shows four small labelled meters: CPU and RAM, a rule, then the Claude
+  5-hour and weekly quota (5h, 7d). Each is grey until 80%, amber from 80% and red from 95%, and its tooltip has the rest
+  (RAM in GB, when the window resets); a click opens the usage panel. The app bar then leaves the Claude 5h figure to the
+  rail, the strip no longer draws the unlabelled context bar (Chat's status bar shows the context), and a short window
+  drops CPU and RAM first.
 - While an agent asks its design questions, the Brainstorm tab has a switch at its top, Question · Decided · Boards
   (keys `1` `2` `3`), and each view takes the whole tab. Decided so far lists each answer as one short row, the question
   on one line and your answer in bold under it, that opens to the other options and the reasoning; the answer you gave
