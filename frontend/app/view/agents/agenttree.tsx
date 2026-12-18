@@ -316,6 +316,7 @@ import { sameRosterShape, useLiveAgent } from "./rostershare";
 import { rowCols, type RamReading, type RowCell, type RowColKey } from "./rowcols";
 import { AGENT_TREE_PX } from "./rowfields";
 import { rowFieldsAtom } from "./rowfieldsstore";
+import { projectOnFirstLine } from "./rowprojectinline";
 import { RenameBox, startRowRename } from "./rowrename";
 import { renamingRowAtom } from "./rowrenameatom";
 import { cancellingRunIdsAtom, resumePausedRun, resumingRunIdsAtom } from "./runactions";
@@ -2260,13 +2261,14 @@ function ParentRow({
 
     // the RAM, tokens and age that end its second line (rowcols.ts): always in place, so they line up with every other
     // row's, empty where there is no figure yet
+    const colCells = rowCols(fields, {
+        ram,
+        tokens,
+        age: agent.sleeping ? sleepingAge(agent, now) : formatAgeShort(displayAgeMs(agent, now)),
+    });
     const cols = (
         <RowCols
-            cells={rowCols(fields, {
-                ram,
-                tokens,
-                age: agent.sleeping ? sleepingAge(agent, now) : formatAgeShort(displayAgeMs(agent, now)),
-            })}
+            cells={colCells}
             ram={{
                 attrs: { "data-agent-ram": agent.id },
                 title: runTotal
@@ -2378,6 +2380,32 @@ function ParentRow({
     // put in its block by hand: a mark at the head of the line under the name, where no badge of the name line can push it.
     // None in a block made by hand, whose divider already shows the hand
     const movedMark = moved && !inHandBlock ? <MovedMark /> : null;
+
+    // a project that is all its second line would say goes to the right of its name, and the row takes one line
+    // (rowprojectinline.ts). A lead's and a conductor's second lines are their run's and initiative's, so they keep it
+    const badgeShown = !asking && startError == null;
+    const projectInline =
+        lead == null &&
+        conductor == null &&
+        projectOnFirstLine(where, {
+            moved: movedMark != null,
+            drafted,
+            ask: askNote != null,
+            compacting: compactNote != null,
+            waitsFor: !!waitsFor,
+            origin: originChip != null,
+            brainstorm: showBrainstormLine,
+            model: !!shownModel,
+            branch: !!shownBranch,
+            checks: checks != null,
+            subagents: subsChip != null,
+            tasks: tasksChip != null,
+            inCouncil: !!inCouncil,
+            review: review != null,
+            queued: badgeShown && queued != null,
+            done: badgeShown && !queued && !!done,
+            cols: colCells.length > 0,
+        });
 
     // The animating motion.div wrapper lives in AgentTree (direct AnimatePresence child, required for
     // popLayout to pop an exiting row out of flow). This is just the row body + subagent reveal.
@@ -2492,6 +2520,17 @@ function ParentRow({
                                 {conductorView.word}
                             </span>
                         ) : null}
+                        {projectInline && where != null ? (
+                            <span
+                                data-tree-where-inline
+                                className={cn(
+                                    "flex min-w-0 max-w-[40%] flex-none text-[10.5px]",
+                                    dim ? "text-ink-faint" : "text-muted"
+                                )}
+                            >
+                                <WhereLabel model={model} agentId={agent.id} where={where} />
+                            </span>
+                        ) : null}
                         {unreadBadge}
                     </div>
                 )}
@@ -2530,7 +2569,7 @@ function ParentRow({
                             }
                         />
                     </>
-                ) : (
+                ) : projectInline ? null : (
                     // under the name: the runs it started, its model, a branch other than the default, its subagents
                     // chip and its badges; while it brainstorms, the brainstorm's line in place of the model and the
                     // branch. @container: the subagents chip drops its word when this line is narrow. The project comes

@@ -303,19 +303,22 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
         <nav
             data-nav-rail
             onContextMenu={railMenu}
+            // no border: on the Agent surface the rail and the agent list share bg-surface and read as one panel; beside
+            // any other surface the step down to bg-background is the edge
             className={cn(
-                "relative isolate flex shrink-0 select-none flex-col gap-[3px] border-r border-border bg-surface py-2.5",
+                "relative isolate flex shrink-0 select-none flex-col gap-[3px] bg-surface py-2.5",
                 narrow ? "w-[56px]" : "w-[78px]"
             )}
         >
             <PanelWeb />
             {CORE_ITEMS.map(({ key, label }) => renderItem(key, label, badges[key] ?? 0))}
-            {/* a div, not a button: CDP scenarios count the surfaces as `nav button` */}
-            <div data-nav-divider aria-hidden="true" className="mx-auto my-1.5 h-px w-8 shrink-0 bg-edge-mid" />
+            {/* a div, not a button: CDP scenarios count the surfaces as `nav button`. A gap, not a line: the groups
+                read apart by the space alone */}
+            <div data-nav-divider aria-hidden="true" className="my-1.5 h-px shrink-0" />
             {TOOL_ITEMS.map(({ key, label }) => renderItem(key, label, badges[key] ?? 0, true))}
             {pinned.length > 0 ? (
                 <>
-                    <div data-nav-divider aria-hidden="true" className="mx-auto my-1.5 h-px w-8 shrink-0 bg-edge-mid" />
+                    <div data-nav-divider aria-hidden="true" className="my-1.5 h-px shrink-0" />
                     {pinned.map((s, at) => (
                         <RailAppItem
                             key={`app:${s.id}`}
