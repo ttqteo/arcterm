@@ -52,7 +52,7 @@ func TestPlan(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			start, reason := plan(c.jobs, c.slots, manyCPUs, ModeSlots, c.available, PressureUnknown, t0)
+			start, reason := plan(c.jobs, c.slots, manyCPUs, ModeSlots, c.available, PressureUnknown, t0, nil)
 			if len(start) != len(c.start) {
 				t.Fatalf("start = %v, want %v", start, c.start)
 			}
@@ -95,7 +95,7 @@ func TestPlanModes(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			// one slot throughout: neither mode reads it
-			start, reason := plan(c.jobs, 1, manyCPUs, c.mode, c.available, PressureUnknown, t0)
+			start, reason := plan(c.jobs, 1, manyCPUs, c.mode, c.available, PressureUnknown, t0, nil)
 			if !slices.Equal(start, c.start) {
 				t.Fatalf("start = %v, want %v", start, c.start)
 			}
@@ -138,7 +138,7 @@ func TestPlanAutoCapsByCPU(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			start, reason := plan(c.jobs, 3, c.cpus, c.mode, 64*gb, PressureUnknown, t0)
+			start, reason := plan(c.jobs, 3, c.cpus, c.mode, 64*gb, PressureUnknown, t0, nil)
 			if !slices.Equal(start, c.start) {
 				t.Fatalf("start = %v, want %v", start, c.start)
 			}
@@ -265,7 +265,7 @@ func TestPlanPressure(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			start, reason := plan(c.jobs, 1, manyCPUs, c.mode, c.available, c.pressure, t0)
+			start, reason := plan(c.jobs, 1, manyCPUs, c.mode, c.available, c.pressure, t0, nil)
 			if !slices.Equal(start, c.start) {
 				t.Fatalf("start = %v, want %v", start, c.start)
 			}
@@ -775,18 +775,114 @@ func TestHoldLetsRunNowThrough(t *testing.T) {
 // the head's turn can be told from the running jobs' times only when a running job's end is what it waits on
 func TestWaitsOnJob(t *testing.T) {
 	for reason, want := range map[string]bool{
-		reasonSlotBusy:                    true,
-		fmt.Sprintf(reasonCPUBusy, 2):     true,
-		ReasonBrowserRunBusy:              true,
-		ReasonPressureHigh:                false,
-		ReasonPressureCritical:            false,
-		"needs 3.0 GB, 1.2 GB free":       false,
-		ReasonHeld:                        false,
-		fmt.Sprintf(reasonProtected, "x"): false,
-		"":                                false,
+		reasonSlotBusy:                                   true,
+		fmt.Sprintf(reasonCPUBusy, 2):                    true,
+		ReasonBrowserRunBusy:                             true,
+		ReasonPressureHigh:                               false,
+		ReasonPressureCritical:                           false,
+		"needs 3.0 GB, 1.2 GB free":                      false,
+		ReasonHeld:                                       false,
+		fmt.Sprintf(reasonProtected, "x"):                false,
+		fmt.Sprintf(reasonShortAlone, "4 GB", "3 GB", 5): false,
+		"": false,
 	} {
 		if got := WaitsOnJob(reason); got != want {
 			t.Errorf("WaitsOnJob(%q) = %v, want %v", reason, got, want)
 		}
+	}
+}
+
+// Run 40bd8364 (2026-11-28): with about 3 GB free and no heavy job running, the queue started a worker's 4 GB e2e at
+// once, and Claude Code stopped the background command for low memory. Alone and short of RAM, an agent's job now waits
+// while work outside its own run can still end and make room, at most AloneWait after it asked; it starts at once when
+// only its own run could free the RAM, which waits on it and never will.
+func TestPlanShortAloneWaitsForOutsideWork(t *testing.T) {
+	asked := t0.Add(-time.Minute)
+	wait := func(id string, bytes uint64) Job {
+		return Job{Id: id, Request: Request{Name: id, Bytes: bytes, Source: Source{TabId: "tab-" + id}}, QueuedAt: asked}
+	}
+	run := func(id string, bytes uint64) Job {
+		return Job{Id: id, Request: Request{Name: id, Bytes: bytes}, Running: true, StartedAt: t0.Add(-2 * RampUp)}
+	}
+	engine := func(j Job) Job { j.Engine = true; return j }
+	queuedAt := func(j Job, at time.Time) Job { j.QueuedAt = at; return j }
+	short := fmt.Sprintf(reasonShortAlone, "4 GB", "3 GB", 5)
+	cases := []struct {
+		name     string
+		jobs     []Job
+		pressure Pressure
+		outside  bool
+		start    []string
+		reason   string
+		asked    []string // the heads Outside was asked about
+	}{
+		{"waits while outside work can make room", []Job{wait("e2e", 4*gb), wait("b", gb)}, PressureUnknown, true, nil, short, []string{"e2e"}},
+		{"starts at once when only its own run could", []Job{wait("e2e", 4*gb)}, PressureUnknown, false, []string{"e2e"}, "", []string{"e2e"}},
+		{"starts once AloneWait has passed since it asked", []Job{queuedAt(wait("e2e", 4*gb), t0.Add(-AloneWait))}, PressureUnknown, true, []string{"e2e"}, "", nil},
+		{"a head that fits starts", []Job{wait("e2e", 2*gb)}, PressureUnknown, true, []string{"e2e"}, "", nil},
+		{"an engine step starts: the guard does not reach it", []Job{engine(wait("Verify", 4*gb))}, PressureUnknown, true, []string{"Verify"}, "", nil},
+		{"macOS's normal pressure decides over the free count", []Job{wait("e2e", 4*gb)}, PressureNormal, true, []string{"e2e"}, "", nil},
+		{"warn with the RAM short waits too", []Job{wait("e2e", 4*gb)}, PressureWarn, true, nil, short, []string{"e2e"}},
+		{"with a heavy job running the running rule decides", []Job{run("r", gb), wait("e2e", 4*gb)}, PressureUnknown, true, nil, "needs 4 GB, 3 GB free", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var got []string
+			outside := func(j Job) bool { got = append(got, j.Id); return c.outside }
+			start, reason := plan(c.jobs, 1, manyCPUs, ModeAuto, 3*gb, c.pressure, t0, outside)
+			if !slices.Equal(start, c.start) {
+				t.Fatalf("start = %v, want %v", start, c.start)
+			}
+			if reason != c.reason {
+				t.Fatalf("reason = %q, want %q", reason, c.reason)
+			}
+			if !slices.Equal(got, c.asked) {
+				t.Fatalf("Outside asked about %v, want %v", got, c.asked)
+			}
+		})
+	}
+}
+
+// The queue asks Config.Outside outside its lock with the head's source and those of every job waiting beside it, and
+// starts the head on the next evaluation once the outside work is over, short of RAM or not.
+func TestShortAloneJobStartsWhenOutsideWorkEnds(t *testing.T) {
+	var working atomic.Bool
+	working.Store(true)
+	var heads atomic.Value
+	q := New(Config{
+		Mode:      func() string { return ModeAuto },
+		CPUs:      func() int { return manyCPUs },
+		Available: func(context.Context) (uint64, error) { return 3 * gb, nil },
+		Outside: func(_ context.Context, head Source, waiting []Source) bool {
+			heads.Store(head)
+			if len(waiting) != 1 || waiting[0] != head {
+				t.Errorf("waiting = %v, want the head alone", waiting)
+			}
+			return working.Load()
+		},
+	})
+	ctx := context.Background()
+	src := Source{BlockId: "b1", TabId: "tab1"}
+	got := make(chan *Slot, 1)
+	go func() { s, _ := q.Acquire(ctx, Request{Name: "e2e script", Bytes: 4 * gb, Source: src}, nil); got <- s }()
+	waitFor(t, func() bool { jobs := q.Snapshot().Jobs; return len(jobs) == 1 && jobs[0].Reason != "" })
+	if r := q.Snapshot().Jobs[0].Reason; !strings.HasPrefix(r, "needs 4 GB, 3 GB free; waits up to") {
+		t.Fatalf("reason = %q", r)
+	}
+	select {
+	case <-got:
+		t.Fatal("a 4 GB job started alone on 3 GB free while outside work could still make room")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if h, _ := heads.Load().(Source); h != src {
+		t.Fatalf("Outside was asked about %+v, want %+v", h, src)
+	}
+	working.Store(false)
+	q.evaluate(ctx) // Run's next Tick
+	select {
+	case s := <-got:
+		s.Release()
+	case <-time.After(time.Second):
+		t.Fatal("the job did not start once the outside work was over")
 	}
 }

@@ -400,3 +400,37 @@ func TestJobPeaksAgentsKeepsTheLastRosterWhenOneCannotBeRead(t *testing.T) {
 		t.Fatalf("poll with an unreadable roster: agents = %+v, want agent A kept", got)
 	}
 }
+
+// A run whose tree drove Docker took its containers' RAM in the daemon, outside what the meter summed: it is kept at no
+// less than a Docker job's figure, or the table's when higher. In run 40bd8364's project the e2e scripts kept
+// 1.2-1.3 GB against the table's 4 GB, and kind-e2e.sh was let start on 3 GB free (2026-11-28).
+func TestJobPeaksKeepsADockerDrivenRunAtTheDockerFloor(t *testing.T) {
+	s := installPeaks(t)
+	onDone := JobMeterConfig().OnDone
+	clients := uint64(1300) << 20
+	figure := func(gb uint64) uint64 { return gb + gb/5 }
+
+	onDone(jobmeter.Done{Command: "sh k8s/test/kind-e2e.sh", Peak: clients, Docker: true})
+	if got, _ := s.Estimate("e2e script", "", 0); got != figure(4*testGB) {
+		t.Fatalf("a Docker-driven e2e run admits its next at %d, want the table's 4 GB × 1.2", got)
+	}
+
+	// a script memgate does not know is learned heavy once it is seen driving Docker
+	onDone(jobmeter.Done{Command: "make e2e", Peak: 200 << 20, Docker: true})
+	if got, _ := s.Estimate("make e2e", "", 0); got != figure(2*testGB) {
+		t.Fatalf("a Docker-driven unknown command admits its next at %d, want 2 GB × 1.2", got)
+	}
+	if !s.Learned()["make e2e"] {
+		t.Fatal("a Docker-driven unknown command was not learned heavy")
+	}
+
+	// a run with no Docker client is kept at what it measured, and a known one that never ran is still not kept
+	onDone(jobmeter.Done{Command: "npm run build", Peak: clients})
+	if got, _ := s.Estimate("npm run build", "", 0); got != figure(clients) {
+		t.Fatalf("a plain run admits its next at %d, want its own peak × 1.2", got)
+	}
+	onDone(jobmeter.Done{Command: "task check:ts", Peak: 14 << 20, Docker: true})
+	if s.Has("task check:ts", "") {
+		t.Fatal("a skipped typecheck's 14 MB was kept because a Docker client was seen")
+	}
+}

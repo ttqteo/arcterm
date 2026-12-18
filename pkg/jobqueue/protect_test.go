@@ -45,7 +45,7 @@ func TestPlanProtect(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			start, reason := plan(c.jobs, 1, manyCPUs, c.mode, 64*gb, PressureUnknown, t0)
+			start, reason := plan(c.jobs, 1, manyCPUs, c.mode, 64*gb, PressureUnknown, t0, nil)
 			if !slices.Equal(start, c.start) {
 				t.Fatalf("start = %v, want %v", start, c.start)
 			}

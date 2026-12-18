@@ -33,6 +33,13 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- An agent's heavy test run no longer starts into memory the machine does not have just because no other heavy job
+  is running: while another agent's work could still free some, it waits up to 5 minutes (the Jobs popover says so),
+  so Claude Code stops fewer background test runs for low memory. Scripts run by name and commands that drive Docker
+  now count as heavy once they are seen to be.
+
 ## 1.19.15 — 2026-12-18
 
 ### Added
