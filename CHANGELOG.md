@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The suggestion card under Chat's last reply is more compact: the pick, where it comes from and Read the code and pick
+  share one row, and the reason sits under it.
+
 ## 1.19.12 — 2026-12-18
 
 ### Added

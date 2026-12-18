@@ -5,9 +5,9 @@
 // choice-judge-design.md, board C-under-reply): one muted line under a hairline rule, no box. The magnifier icon (a
 // spinner while the deep judge reads), the head and the pick's name (the hover target: its tooltip says why), the dim
 // hint, and at the line's end the one action the person can take: Đọc code rồi chọn (Read the code and pick), Dừng or
-// Thử lại. Under the conversation's last message it is a card instead (data-look="card"): a small head with where the
-// pick comes from, the pick's name, the reason written out ([data-chat-judge-reason]) and the action as a button, with
-// no hover; the action alone (no pick) stays a line there too. What it says is chatjudge.ts's judgeLine; this draws it
+// Thử lại. Under the conversation's last message it is a compact card instead (data-look="card"): a top row with the
+// pick's name, a small head with where the pick comes from and the action as a button at its end, then the reason
+// written out ([data-chat-judge-reason]), with no hover; the action alone (no pick) stays a line there too. What it says is chatjudge.ts's judgeLine; this draws it
 // and ticks the reading seconds. The record is chatJudgeAtom's, and every action goes through runLiveJudge, which acts
 // on what the pane offers for its live turn (liveJudgeAtom, written by chatpane.tsx).
 // Motion: the line opens under its message on the spring and fades in (chatconversation.tsx says when it arrives, `arrive`),
@@ -151,7 +151,7 @@ export function ChatJudgeLine({
                                     className={cn(
                                         "motion-safe:transition-[background-color,border-color] motion-safe:duration-200",
                                         card
-                                            ? "rounded-md border border-edge-mid bg-surface-raised px-3 py-[10px]"
+                                            ? "rounded-md border border-edge-mid bg-surface-raised px-3 py-[7px]"
                                             : "border-t border-edge-mid pt-[6px]"
                                     )}
                                 >
@@ -383,9 +383,10 @@ function JudgeRow({
     );
 }
 
-/** The last message's judge as a card (one state of it, cross-fading as JudgeRow does): a small head with the icon, what
- *  the judge did and where the pick comes from (the source, or the cost or reading seconds as its tail), the pick's name
- *  in high ink, the reason written out, a failed judge's error, and the one action as a button. No hover. `ref` goes on
+/** The last message's judge as a compact card (one state of it, cross-fading as JudgeRow does): a top row with the icon,
+ *  the pick's name in high ink, a small head with what the judge did and where the pick comes from (the source, or the
+ *  cost or reading seconds as its tail) and the one action as a button at its end; under it the reason written out and a
+ *  failed judge's error. No hover. `ref` goes on
  *  the motion element for the same reason as JudgeRow's. */
 function JudgeCard({
     line,
@@ -411,52 +412,43 @@ function JudgeCard({
             ref={ref}
             {...rowFade(reduce)}
             aria-hidden={present ? undefined : true}
-            className={cn("flex flex-col gap-[6px]", !present && "pointer-events-none")}
+            className={cn("flex flex-col gap-[3px]", !present && "pointer-events-none")}
         >
-            <div data-chat-judge-head="" className="flex items-start gap-[6px] text-[11.5px] leading-[1.45]">
-                <JudgeIcon reading={reading} className="mt-[2px]" />
-                <span className="min-w-0 [overflow-wrap:anywhere]">
-                    {line.head}
-                    {tail != null ? (
+            {/* the top row: the pick in high ink, then the small head (what the judge did and where the pick comes from),
+            and the action at the row's end */}
+            <div className="flex items-start gap-[8px]">
+                <JudgeIcon reading={reading} className="mt-[3px]" />
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    {line.name != null ? (
                         <>
-                            {" · "}
-                            <span data-chat-judge-tail="" className="tabular-nums">
-                                {tail}
+                            <span data-chat-judge-name="" className="font-semibold text-primary">
+                                {line.name}
                             </span>
+                            {line.state === "done" && line.note != null ? <span> ({line.note})</span> : null}{" "}
                         </>
-                    ) : line.source != null ? (
-                        <span className="text-ink-faint"> · {line.source}</span>
                     ) : null}
-                </span>
-            </div>
-            {line.name != null ? (
-                <div className="min-w-0 [overflow-wrap:anywhere]">
-                    <span data-chat-judge-name="" className="text-[13.5px] font-semibold text-primary">
-                        {line.name}
+                    <span data-chat-judge-head="" className={cn(line.name != null && "ml-[4px] text-[11.5px]")}>
+                        {line.head}
+                        {tail != null ? (
+                            <>
+                                {" · "}
+                                <span data-chat-judge-tail="" className="tabular-nums">
+                                    {tail}
+                                </span>
+                            </>
+                        ) : line.source != null ? (
+                            <span className="text-ink-faint"> · {line.source}</span>
+                        ) : null}
                     </span>
-                    {line.state === "done" && line.note != null ? <span> ({line.note})</span> : null}
                 </div>
-            ) : null}
-            {line.reason != null ? (
-                <div data-chat-judge-reason="" className="min-w-0 text-secondary [overflow-wrap:anywhere]">
-                    {line.reason}
-                </div>
-            ) : null}
-            {/* a long error stops at three lines; the app's tooltip on it has all of it */}
-            {line.state === "failed" && line.note != null ? (
-                <div title={line.note} className="line-clamp-3 min-w-0 text-error [overflow-wrap:anywhere]">
-                    {line.note}
-                </div>
-            ) : null}
-            {action != null ? (
-                <div className="flex pt-[2px]">
+                {action != null ? (
                     <button
                         type="button"
                         data-chat-judge-action={action}
                         title={actionTip(action, vi)}
                         onClick={() => runLiveJudge(agentId)}
                         className={cn(
-                            "flex cursor-pointer items-center gap-[6px] rounded-[4px] border border-edge-strong bg-transparent px-[9px] py-[3px] text-[12px] text-primary hover:bg-hover",
+                            "flex flex-none cursor-pointer items-center gap-[6px] rounded-[4px] border border-edge-strong bg-transparent px-[8px] py-[1px] text-[12px] text-primary hover:bg-hover",
                             FOCUS_RING
                         )}
                     >
@@ -467,6 +459,17 @@ function JudgeCard({
                             </kbd>
                         ) : null}
                     </button>
+                ) : null}
+            </div>
+            {line.reason != null ? (
+                <div data-chat-judge-reason="" className="min-w-0 pl-[21px] text-secondary [overflow-wrap:anywhere]">
+                    {line.reason}
+                </div>
+            ) : null}
+            {/* a long error stops at three lines; the app's tooltip on it has all of it */}
+            {line.state === "failed" && line.note != null ? (
+                <div title={line.note} className="line-clamp-3 min-w-0 pl-[21px] text-error [overflow-wrap:anywhere]">
+                    {line.note}
                 </div>
             ) : null}
         </motion.div>
