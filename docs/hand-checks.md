@@ -28,6 +28,13 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-19
+- [ ] (arcterm) **The agent rail's commit row opens the Log on that commit when the Diff surface was last on another
+  project** (`openRailCommit` in `agentdetailsrail.tsx`, the path with no branch compare: `openDiff` names the agent, then
+  `showInLog` selects the commit; `githistorystore.test.ts` covers the store, unit tests only). On the Diff surface pick
+  a commit in a project's Log and leave. In an agent on the default branch (so the rail has no Branch view), use a
+  commit row's View diff in the rail: the Diff surface opens on the Log tab with that commit selected and its first
+  file open. Switch the source back to the project through the dropdown: the commit you picked there is selected
+  again, with the file you left open.
 - [ ] (arcterm) **A Codex run worker on Windows asks through a questions file** (`codexAskTool` in
   `pkg/jarvis/leadprompt.go`, `wsh ask --questions-file`; the PowerShell 5.1 hop is covered by
   `TestCodexAskWorksThroughWindowsPowerShell`, but no live codex worker ran the new text). On Windows without
