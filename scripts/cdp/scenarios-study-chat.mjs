@@ -31,6 +31,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const WAIT_MS = 15000;
 const PROJECT = "verify-study-chat";
@@ -907,6 +908,8 @@ export default function (kit) {
                 const started = await click(h, BUTTON);
                 const playing = await polishWaitFor(h, `${listenExpr(A)}.button?.state === "playing" && ${listenExpr(A)}.spoken?.length === 1`, WAIT_MS);
                 await polishNap(300);
+                // the tint is a 140 ms background-color transition: read it once the page has drawn it
+                await waitDrawn(h, rowOfExpr(A, L_P1));
                 const first = await listen();
                 await shot(h, "17-listen-playing");
                 // What's new's picture of this feature (CHANGELOG's big line): the reply, its tinted paragraph and its row of
@@ -932,6 +935,7 @@ export default function (kit) {
                 const ended = await fireEnd(h, 0);
                 const movedOn = await polishWaitFor(h, `${listenExpr(A)}.spoken?.length === 2 && ${listenExpr(A)}.speaking?.[0]?.text === ${JSON.stringify(L_P2)}`, WAIT_MS);
                 await polishNap(300);
+                await waitDrawn(h, rowOfExpr(A, L_P1));
                 const second = await listen();
                 await shot(h, "17-listen-next");
                 // Stop cuts the voice off and takes the tint away

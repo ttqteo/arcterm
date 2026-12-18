@@ -32,6 +32,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentPage, focusAgent, restoreRoster, setRoster } from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 import {
     PAIR,
     ROUND_PROJECT,
@@ -176,6 +177,15 @@ const frameOf = (pairId) => `(() => {
         color: bar ? getComputedStyle(bar, "::before").backgroundColor : null,
         texts: mark ? [...mark.querySelectorAll("[data-chat-pair-mark-text]")].map(eff) : [],
     };
+})()`;
+// every pinned band's card box and its root's text, for waitDrawn's `still`: a band that leaves stays the first in the page until
+// its exit ends, and the card scales in and out on a spring run by JS frames (springPop), which getAnimations cannot see
+const bandsStill = `(() => {
+    const px = (n) => Math.round(n * 10) / 10;
+    return [...(${LAYER}?.querySelectorAll("[data-pinned-prompt]") ?? [])].map((b) => {
+        const r = (b.firstElementChild ?? b).getBoundingClientRect();
+        return [px(r.top), px(r.left), px(r.width), px(r.height), (b.querySelector("[data-prompt-round-root]")?.textContent ?? "").trim()];
+    });
 })()`;
 // every animation frame of that, from now until stopFrames
 const startFrames = (h, pairId) =>
@@ -488,6 +498,9 @@ export default function (kit) {
                     // band read 600 ms after the scroll was the frame before it (run 7d966e4f, round 1). A band that never shows
                     // a root still fails the step below: `shown.root` stays null
                     await polishWaitFor(h, `!!${LAYER}?.querySelector("[data-pinned-prompt] [data-prompt-round-root]")`, 5_000);
+                    // and drawn: the band that leaves stays the first in the page until its exit ends, so the first one read
+                    // is the band that is going until the page has drawn that far
+                    await waitDrawn(h, LAYER, bandsStill);
                     const band = () =>
                         h.ev(`(() => {
                             const b = ${LAYER}?.querySelector("[data-pinned-prompt]");
@@ -514,7 +527,7 @@ export default function (kit) {
                         }
                     })()`);
                     // where the third reply's top sits under the scroller's, read over 2.5 s: the scroll back is smooth
-                    const topNow = () => h.ev(`(() => { try {
+                    const topExpr = `(() => { try {
                         const rows = [...(${LAYER}?.querySelectorAll("[data-chat-item]") ?? [])];
                         const row = rows.find((r) => (r.textContent ?? "").includes(${q(ROUND_REPLIES[FROM - 1].text)}));
                         if (row == null) return null;
@@ -525,12 +538,16 @@ export default function (kit) {
                         const band = ${LAYER}?.querySelector("[data-pinned-prompt] > *");
                         const under = band == null ? 0 : band.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
                         return { top: Math.round(row.getBoundingClientRect().top - scroller.getBoundingClientRect().top) + 0, under: Math.round(under) + 0 };
-                    } catch (e) { return String(e); } })()`);
+                    } catch (e) { return String(e); } })()`;
+                    const topNow = () => h.ev(topExpr);
                     const tops = [];
                     for (let i = 0; i < 10; i++) {
                         await polishNap(250);
                         tops.push(await topNow());
                     }
+                    // the smooth scroll moves only as frames are drawn: one more sample once the row and the band hold still is the last
+                    await waitDrawn(h, LAYER, topExpr);
+                    tops.push(await topNow());
                     const last = tops.at(-1);
                     await h.cdp("Emulation.setDeviceMetricsOverride", { width: WINDOW_W, height: 950, deviceScaleFactor: 1, mobile: false });
                     await polishNap(400);
@@ -574,6 +591,7 @@ export default function (kit) {
                         // read once the band shows a root, up to 5 s, as in session-root above: this step read the band 600 ms after
                         // the scroll in round 1's Final and got the frame before it ("Pick the pilot cases. 3/6", no root)
                         await polishWaitFor(h, `!!${LAYER}?.querySelector("[data-pinned-prompt] [data-prompt-round-root]")`, 5_000);
+                        await waitDrawn(h, LAYER, bandsStill);
                         const shown = await h.ev(`(() => {
                             const b = ${LAYER}?.querySelector("[data-pinned-prompt]");
                             const r = b?.querySelector("[data-prompt-round-root]");
@@ -599,7 +617,7 @@ export default function (kit) {
                         })()`);
                         // where the nearest drawn row above the hidden reply sits under the scroller's top, against where the band
                         // pinned over it ends, read over 2.5 s: the scroll is smooth. `rects` is the hidden row's own, which stays 0
-                        const topNow = () => h.ev(`(() => { try {
+                        const topExpr = `(() => { try {
                             const row = ${LAYER}?.querySelector("[${MARK_HIDDEN}]");
                             if (row == null) return null;
                             let above = row.previousElementSibling;
@@ -612,12 +630,16 @@ export default function (kit) {
                             const under = band == null ? 0 : band.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
                             // (+ 0: CDP cannot send -0)
                             return { rects: row.getClientRects().length, top: Math.round(above.getBoundingClientRect().top - scroller.getBoundingClientRect().top) + 0, under: Math.round(under) + 0 };
-                        } catch (e) { return String(e); } })()`);
+                        } catch (e) { return String(e); } })()`;
+                        const topNow = () => h.ev(topExpr);
                         const tops = [];
                         for (let i = 0; i < 10; i++) {
                             await polishNap(250);
                             tops.push(await topNow());
                         }
+                        // the smooth scroll moves only as frames are drawn: one more sample once the row and the band hold still is the last
+                        await waitDrawn(h, LAYER, topExpr);
+                        tops.push(await topNow());
                         const last = tops.at(-1);
                         rec(
                             "session-root-folded: with the fourth reply at the top of the view and the third reply's row folded away whole (no client rects), the pinned band shows the live round's root with the third reply's first line, and pressing it scrolls the nearest drawn row above the folded one to just under the band that pins there, the folded row staying without a box",
@@ -725,6 +747,8 @@ export default function (kit) {
                     await polishNap(700);
                     await scrollTo(h, MARK("round-a"));
                     await polishNap(400);
+                    // the colour is read once the ::before transition has drawn to its end
+                    await waitDrawn(h, LAYER);
                     const m = await read(h);
                     const line = lineOf(m, "round-a");
                     const span = barSpan(m, "round-a");
@@ -776,6 +800,7 @@ export default function (kit) {
                     await polishNap(700);
                     await scrollTo(h, MARK("round-b"));
                     await polishNap(400);
+                    await waitDrawn(h, LAYER);
                     const m = await read(h);
                     const lines = m.lines.filter((l) => l.under === FROM);
                     const olderLine = lineOf(m, "round-a");
@@ -820,6 +845,8 @@ export default function (kit) {
                         await seedPair(h, [roundView(now(), { id, from: 3, startedAgo: 2_000 })]);
                         await waitSettled(h, id, "reading");
                         await polishNap(600);
+                        // the sampler's last frame is the end state: the page has drawn it and the line holds still
+                        await waitDrawn(h, LAYER, frameOf(id));
                         return stopFrames(h);
                     };
                     const ending = async (id) => {
@@ -827,6 +854,7 @@ export default function (kit) {
                         await seedPair(h, [roundView(now(), { id, from: 3, last: 4, ended: true, startedAgo: 20 * MIN, agreed: 1, open: 0 })]);
                         await waitSettled(h, id, "ended");
                         await polishNap(700);
+                        await waitDrawn(h, LAYER, frameOf(id));
                         return stopFrames(h);
                     };
                     const drawnFrames = (frames) => frames.filter((f) => f.h != null);

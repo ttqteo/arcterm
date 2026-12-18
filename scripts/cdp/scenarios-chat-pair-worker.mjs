@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
+import { waitDrawn } from "./drawn.mjs";
 import { restorePairRpc, seedPair, stubPairRpc } from "./pair-fixtures.mjs";
 
 const NAME = "chat-pair-worker";
@@ -126,9 +127,13 @@ const seen = (id) => `(() => {
     };
 })()`;
 
-// The pinned band once it has stopped changing: the same single band and counter drawn BAND_STILL_FRAMES frames in a row.
-// Resolves true then, false after WAIT_MS. Counted in frames, since the band follows a scroll one frame later
-// (usePinnedPrompt measures in an animation frame) and the band it replaces takes its exit to leave.
+// The pinned band once it has stopped changing: the same single band, fully shown, with the same counter drawn
+// BAND_STILL_FRAMES frames in a row. Resolves true then, false after WAIT_MS. Counted in frames, since the band follows a
+// scroll one frame later (usePinnedPrompt measures in an animation frame) and the band it replaces takes its exit to leave.
+// A band on its way out keeps its one counter and its label for the whole exit (springPop, opacity over 0.14 s and a scale
+// spring, about 20 frames), so the same label alone reads as still on a band that is about to go. A frame counts only with
+// the band's card (the first element child of [data-pinned-prompt], the springPop element) at computed opacity 1: not
+// arriving (opacity rising from 0) and not leaving (falling to 0).
 const BAND_STILL_FRAMES = 10;
 const bandStill = (id) => `new Promise((resolve) => {
     const l = ${layerOf(id)};
@@ -137,8 +142,10 @@ const bandStill = (id) => `new Promise((resolve) => {
     const timer = setTimeout(() => resolve(false), ${WAIT_MS});
     const tick = () => {
         const counters = l?.querySelectorAll("[data-prompt-counter]") ?? [];
-        const bands = l?.querySelectorAll("[data-pinned-prompt]").length ?? 0;
-        const label = bands === 1 && counters.length === 1 ? counters[0].getAttribute("aria-label") : null;
+        const bands = l?.querySelectorAll("[data-pinned-prompt]") ?? [];
+        const card = bands.length === 1 ? bands[0].firstElementChild : null;
+        const shown = card != null && getComputedStyle(card).opacity === "1";
+        const label = shown && counters.length === 1 ? counters[0].getAttribute("aria-label") : null;
         still = label != null && label === last ? still + 1 : 0;
         last = label;
         if (still >= ${BAND_STILL_FRAMES}) {
@@ -150,6 +157,38 @@ const bandStill = (id) => `new Promise((resolve) => {
     };
     requestAnimationFrame(tick);
 })`;
+
+// Scrolls the Chat to the middle of the gap between your prompt and the first judge reply after it, the list's first two
+// entries (chatconversation.tsx YouBubble, chatpairrelay.tsx ReplyCard: the layer's first two [data-user-prompt]). There the
+// view's top is past your prompt's top and short of that reply's, so Chat's pin (topTurnPromptIndex) is on your prompt, index
+// 0 and "1 of 4", at rest whatever the window's height; scrolling the reply to the middle of the view instead puts the view's
+// top above your prompt in a tall window, where nothing pins. The scroller is the one usePinnedPrompt finds for the
+// conversation's root (pinnedpromptbar.tsx scrollParent: the nearest ancestor with overflow-y auto or scroll) and each
+// anchor is measured in its content, as usePinnedPrompt measures them. Gives back what it measured and set, or null when
+// the layer lacks the two prompts or the scroller.
+const scrollToGap = (id) => `(() => {
+    const layer = ${layerOf(id)};
+    const [first, second] = layer?.querySelectorAll("[data-user-prompt]") ?? [];
+    if (first == null || second == null) return null;
+    let scroller = null;
+    for (let p = (first.closest("[data-chat-conversation]") ?? first).parentElement; p != null; p = p.parentElement) {
+        const oy = getComputedStyle(p).overflowY;
+        if (oy === "auto" || oy === "scroll") {
+            scroller = p;
+            break;
+        }
+    }
+    if (scroller == null) return null;
+    const top = (el) => el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    const bottom = (el) => el.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    const place = { firstTop: top(first), firstBottom: bottom(first), secondTop: top(second) };
+    place.target = (place.firstBottom + place.secondTop) / 2;
+    scroller.scrollTop = place.target;
+    place.scrollTop = scroller.scrollTop;
+    place.scrollHeight = scroller.scrollHeight;
+    place.clientHeight = scroller.clientHeight;
+    return place;
+})()`;
 
 // the open Judge & you list (portalled, so read from the document), by its parts: the title and count over it, each row
 // drawn (its tag, level and text), and the fold on your prompt's row
@@ -315,15 +354,18 @@ export default function (kit) {
                 });
 
                 await run("3. jump list: Judge & you", async (name) => {
-                    // a place in the middle, so the pinned band shows; its counter opens the list
-                    await scrollTo('[data-chat-relay-msg="judge"]');
+                    // a place between your prompt and the first judge reply, so the pinned band shows on your prompt at rest
+                    // (scrollToGap); its counter opens the list
+                    const place = await h.ev(scrollToGap(w));
                     const counter = `${layerOf(w)}?.querySelector("[data-prompt-counter]")`;
                     const band = `(() => { const l = ${layerOf(w)}; return { bands: l?.querySelectorAll("[data-pinned-prompt]").length ?? 0, counters: l?.querySelectorAll("[data-prompt-counter]").length ?? 0, label: l?.querySelector("[data-prompt-counter]")?.getAttribute("aria-label") ?? null }; })()`;
                     // The band follows the scroll a frame later (usePinnedPrompt measures in an animation frame), so right after
-                    // it the band of step 2's place ("2 of 4") is still the only one drawn. Then the new band arrives while that
-                    // one leaves (`key={index}`, pinnedpromptbar.tsx), both drawn until the old one's exit ends, and the first
-                    // counter in the layer is the leaving band's: a list opened on it goes with the band. So the counter is
-                    // pressed once the band has stopped changing, not at the first single band seen.
+                    // it the band of step 2's place is still the only one drawn. Then, if the new place pins another prompt, the
+                    // new band arrives while that one leaves (`key={index}`, pinnedpromptbar.tsx), both drawn until the old
+                    // one's exit ends, and the first counter in the layer is the leaving band's: a list opened on it goes with
+                    // the band. And a band that leaves with none to follow keeps its one counter and label through its exit.
+                    // So the counter is pressed once the band has stopped changing and is fully shown (bandStill), not at the
+                    // first single band seen.
                     const settled = await h.ev(bandStill(w));
                     const banded = await h.ev(band);
                     await h.ev(`(() => { ${counter}?.click(); return true; })()`);
@@ -363,7 +405,7 @@ export default function (kit) {
                     rec(
                         `${name}: the band's counter opens the list as "Judge & you" with 4 entries: your prompt, and one level in under it the three judge replies (two relayed, then the one not sent), each judge card marked to pin`,
                         c,
-                        { settled, banded, opened, opening, list: l, pins: s.pins }
+                        { place, settled, banded, opened, opening, list: l, pins: s.pins }
                     );
                     // closed by its own counter: Escape here would also take the page back to Cockpit
                     await h.ev(`(() => { ${counter}?.click(); return true; })()`);
@@ -376,9 +418,12 @@ export default function (kit) {
                     await polishNap(400);
                     const card = `${layerOf(w)}?.querySelector("[data-chat-relay-withheld]")`;
                     const button = `${card}?.querySelector("[data-chat-relay-unread]")`;
+                    // the button's opacity moves only as frames are drawn (a :hover and its 140 ms fade): read it once the card has drawn
+                    const drawn4 = await waitDrawn(h, card);
                     const before = await opacityOf(button);
                     await hover(card);
                     await polishNap(400);
+                    const drawnAfter4 = await waitDrawn(h, card);
                     const after = await opacityOf(button);
                     await shot(h, "4-judge-unread-hover");
                     await page(`const P = await mod("app/view/agents/pairstore.ts"); globalStore.set(P.pairSeenAtom(${JSON.stringify(PAIR_ID)}), 5); return true;`);
@@ -388,7 +433,7 @@ export default function (kit) {
                     rec(
                         `${name}: the mail button sits hidden on the not-sent card and shows on hover; pressed, the pair's seen count drops from 5 to 3 (the reply and the pause after it are new again)`,
                         before === "0" && after === "1" && seenNow === 3,
-                        { before, after, seenNow }
+                        { before, after, seenNow, drawn4, drawnAfter4 }
                     );
                 });
 
@@ -400,6 +445,7 @@ export default function (kit) {
                     const exists = await h.ev(`(() => ${button} != null)()`);
                     await hover(prose);
                     await polishNap(400);
+                    await waitDrawn(h, prose);
                     const shown = await opacityOf(`${prose}?.querySelector("[data-chat-copy]")`);
                     await shot(h, "5-worker-unread-hover");
                     await h.ev(`(() => { ${button}?.click(); return true; })()`);
@@ -409,6 +455,7 @@ export default function (kit) {
                     // scroll to the end: the marked turns stay unread while the agent is on screen
                     await h.ev(`(() => { const last = [...(${layerOf(w)}?.querySelectorAll("[data-chat-prose]") ?? [])].at(-1); last?.scrollIntoView({ block: "end" }); return true; })()`);
                     await polishNap(1200);
+                    await waitDrawn(h, layerOf(w));
                     const held = await count();
                     rec(
                         `${name}: under "Swapped the steps." the hover row (Copy, Fork, ⚖) shows a Mark unread button; pressed, the worker's unread count is 2 (that turn and the next), and scrolling to the end leaves it at 2`,

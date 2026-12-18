@@ -22,6 +22,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_HEADER_ENDED_TASK, AGENT_HEADER_IDS as IDS, agentHeader } from "../cockpit-fixtures/scenarios.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const NAME = "agent-header-redesign";
 const WAIT_MS = 8_000;
@@ -115,6 +116,53 @@ const setQueue = (h, data) =>
         const prev = globalStore.get(jobQueueAtom);
         globalStore.set(jobQueueAtom, ${JSON.stringify(data)});
         return prev;`
+    );
+
+// The person's own Claude quota, pinned to no reading. On a wide window the bar draws it beside New (usagemeters.tsx
+// PlanUsage: "5h … 0% 59m  wk … 31%"), about 285px of the room the header's slot has, and what it draws is the account's that
+// day (claudequota.ts polls GetClaudeQuotaCommand every 5 min into savedRateLimitsAtom; the header fixture has no reading). The
+// steps here were written for the room without it (the wide row at MAIN_PX), so they are read with it pinned out; how the header
+// fits in less room is Small and Width-1 to Width-5's. A mock RPC client answers the two quota commands with an empty answer
+// (quotaUsage gives null for it, so a poll records nothing) and hands every other call to the client that was there before
+// (installAppBarMock in scenarios.mjs); then the saved readings are emptied. Gives the readings the atom held. A reload drops
+// the mock, and goto only clicks the nav, so the pin stands for the scenario.
+const QUOTA_MOCK_KEY = "__arcHeaderQuotaMock";
+const pinQuotaOut = (h) =>
+    pageEval(
+        h,
+        `const { RpcApi } = await mod("app/store/wshclientapi.ts");
+        const { savedRateLimitsAtom } = await mod("app/view/agents/ratelimitstore.ts");
+        if (!RpcApi || typeof RpcApi.setMockRpcClient !== "function") throw new Error("no RpcApi.setMockRpcClient to answer the quota with");
+        // a mock left by an earlier run keeps its own previous client; a second one is not stacked over it
+        if (!window.${QUOTA_MOCK_KEY}) {
+            const prev = RpcApi.mockClient ?? null;
+            RpcApi.setMockRpcClient({
+                mockWshRpcCall(client, command, data, opts) {
+                    if (command === "getclaudequota" || command === "refreshclaudequota") return Promise.resolve({});
+                    return prev ? prev.mockWshRpcCall(client, command, data, opts) : client.wshRpcCall(command, data, opts);
+                },
+                mockWshRpcStream(client, command, data, opts) {
+                    return prev ? prev.mockWshRpcStream(client, command, data, opts) : client.wshRpcStream(command, data, opts);
+                },
+            });
+            window.${QUOTA_MOCK_KEY} = { api: RpcApi, prev };
+        }
+        const held = globalStore.get(savedRateLimitsAtom);
+        globalStore.set(savedRateLimitsAtom, {});
+        return held;`
+    );
+// puts back the client that was there and the readings the atom held
+const restoreQuota = (h, held) =>
+    pageEval(
+        h,
+        `const { savedRateLimitsAtom } = await mod("app/view/agents/ratelimitstore.ts");
+        const m = window.${QUOTA_MOCK_KEY};
+        if (m) {
+            m.api.setMockRpcClient(m.prev);
+            delete window.${QUOTA_MOCK_KEY};
+        }
+        globalStore.set(savedRateLimitsAtom, ${JSON.stringify(held)});
+        return true;`
     );
 
 // Chat or Terminal for one agent (chatmodestore.ts), and the agent in focus on the Agent surface
@@ -250,6 +298,16 @@ const readHeader = (root = HEADER) => `(() => {
     };
 })()`;
 
+// what waitDrawn holds still on (it must not throw): the header's rect and its fit attributes, the geometry readHeader then
+// reads. `root` is the expression of the header's element, as for readHeader; null while the header is not drawn
+const stillHeader = (root = HEADER) => `(() => {
+    const hd = ${root};
+    if (hd == null) return null;
+    const b = hd.getBoundingClientRect();
+    const r = (n) => Math.round(n * 10) / 10;
+    return [r(b.left), r(b.right), r(b.top), r(b.bottom), hd.getAttribute("data-header-step"), hd.getAttribute("data-header-width"), hd.getAttribute("data-header-labels")];
+})()`;
+
 // what the bar draws: its scene, grounds, the left part's width, the lines, and where the header's slot starts
 const readBar = `(() => {
     const bar = ${BAR};
@@ -375,6 +433,9 @@ export default function (kit) {
     const sized = async (h, ctx, css, fn, height = BASE.height) => {
         await h.cdp("Emulation.setDeviceMetricsOverride", { ...BASE, width: Math.ceil(css * ctx.zoom), height });
         await polishNap(450);
+        // the viewport's resize event and the header's ResizeObserver come with drawn frames: the header is in the bar's slot or
+        // in the active cell
+        await waitDrawn(h, "document", stillHeader(`(${HEADER} ?? ${CELL_HEADER})`));
         try {
             return await fn();
         } finally {
@@ -430,15 +491,9 @@ export default function (kit) {
     const waitHeader = (h, name, extra = "true") =>
         wait(h, `(${HEADER}?.querySelector("[data-header-name]")?.textContent ?? "").includes(${JSON.stringify(name)}) && (${extra})`);
     const settle = async (h, root = HEADER) => {
-        // the fit takes one step per read: wait until `data-header-step` stops moving
-        let last = null;
-        for (let n = 0, same = 0; n < 40 && same < 3; n++) {
-            await polishNap(120);
-            const now = await h.ev(`${root}?.getAttribute("data-header-step") ?? null`);
-            same = now === last ? same + 1 : 0;
-            last = now;
-        }
-        return last;
+        // the fit takes one step per drawn frame (a ResizeObserver): wait until the header's fit and width stop moving
+        await waitDrawn(h, root, stillHeader(root));
+        return h.ev(`${root}?.getAttribute("data-header-step") ?? null`);
     };
     const openMenu = async (h, via = "[data-bar-header-slot] [data-agent-header-more]") => {
         await mouse(h, via);
@@ -478,6 +533,13 @@ export default function (kit) {
                     ctx.prevRail = await setRail(h, false);
                     ctx.prevFolded = await setTreeFolded(h, false);
                     await setHeaderButtons(h, null);
+                    // the bar's quota is pinned out (pinQuotaOut): a header read beside it has 285px less than its steps were written for
+                    ctx.prevQuota = await pinQuotaOut(h);
+                    if (!(await wait(h, `!document.querySelector("[data-app-usage]")`))) {
+                        // step 0 fails with this and nothing else runs: no fixture is made for a header that has the wrong room
+                        ctx.arrangeError = "the bar still draws the Claude quota (data-app-usage) with the saved readings emptied and the quota commands answered with none, so the header would be read without the room its steps were written for";
+                        return ctx;
+                    }
                     const bootTab = String(await h.ev("window.TabRpcClient.routeId")).replace(/^tab:/, "");
                     const wslist = await h.rpc("workspacelist", null);
                     ctx.workspaceId = (wslist.find((w) => (w.workspacedata?.tabids ?? []).includes(bootTab)) ?? wslist[0]).workspacedata.oid;
@@ -915,6 +977,8 @@ export default function (kit) {
                     await show(h, id, "chat");
                     await waitHeader(h, name, extra);
                     await polishNap(350);
+                    // the state word's colour is a 140 ms transition
+                    await waitDrawn(h, HEADER);
                     return h.ev(readHeader());
                 };
 
@@ -989,6 +1053,7 @@ export default function (kit) {
                 await setStartError(h, IDS.failed, FAILED_REASON);
                 await wait(h, `${flatText}(${HEADER}?.querySelector("[data-agent-start-error]")) === ${JSON.stringify(FAILED_REASON)}`, 4000);
                 await polishNap(300);
+                await waitDrawn(h, HEADER);
                 const failed = await h.ev(readHeader());
                 await shot(h, "States-failed");
                 // "failed to start: <error>": the colon touches the word, and the gap is after it
@@ -1585,6 +1650,7 @@ export default function (kit) {
                 if (ctx.prevFolded !== undefined) await attempt("restore the Agent list", () => setTreeFolded(h, ctx.prevFolded));
                 await attempt("restore the header width", () => fixWidth(h, null));
                 await attempt("restore the header buttons", () => setHeaderButtons(h, null));
+                if (ctx.prevQuota !== undefined) await attempt("restore the quota", () => restoreQuota(h, ctx.prevQuota));
                 await attempt("clear the project filter", () => pageEval(h, `globalStore.set(agentsModel().projectFilterAtom, "all"); return true;`));
                 await attempt("clear the waking mark", () => pageEval(h, `const { wakingAtom } = await mod("app/view/agents/wakingstore.ts"); globalStore.set(wakingAtom, new Map()); return true;`));
                 await attempt("detach the canvas", () =>

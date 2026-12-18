@@ -16,6 +16,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const NAME = "chat-unread-turns";
 const AGENT_NAME = "unread turns";
@@ -32,6 +33,21 @@ const PARAGRAPHS = 40; // per reply: taller than the view, so a turn's end needs
 const WAIT_MS = 15_000;
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
+
+// what waitDrawn holds still on (it must not throw): the geometry seen() then reads, the scroller's scrollTop, the rule's
+// and the pinned prompt's band's place
+const stillOf = (id) => `(() => {
+    const layer = ${layerOf(id)};
+    const at = (el) => {
+        const b = el?.getBoundingClientRect();
+        return b == null ? null : [b.top, b.bottom];
+    };
+    return {
+        top: layer?.querySelector("[data-chat-scroller]")?.scrollTop ?? null,
+        rule: at(layer?.querySelector("[data-chat-unread-rule]")),
+        band: at(layer?.querySelector("[data-chat-conversation] > [data-pinned-prompt] > *")),
+    };
+})()`;
 
 // what Chat and the count show, read in one call
 const seen = (id) => `(async () => {
@@ -175,6 +191,7 @@ export default function (kit) {
                 await run("1. opens at the first unread turn", async (name) => {
                     await until(`s.rule === ${UNREAD}`);
                     await polishNap(400);
+                    await waitDrawn(h, layerOf(id), stillOf(id));
                     const s = await h.ev(seen(id));
                     await h.shot("cdp-shots/chat-unread-turns-1-open.png");
                     rec(
@@ -228,6 +245,7 @@ export default function (kit) {
                     await openWith(h, id, 0, "chat");
                     await until(`s.items > 0`);
                     await polishNap(500);
+                    await waitDrawn(h, layerOf(id), stillOf(id));
                     const s = await h.ev(seen(id));
                     rec(`${name}: back on the agent with nothing unread, Chat has no rule and is at the end`, s.rule == null && s.atEnd && s.count === 0, s);
                 });
@@ -244,6 +262,7 @@ export default function (kit) {
                     // your last question's turn and every one after it (SINCE): the most the rule can cover
                     await until(`s.rule === ${SINCE}`);
                     await polishNap(400);
+                    await waitDrawn(h, layerOf(id), stillOf(id));
                     const s = await h.ev(seen(id));
                     await h.shot("cdp-shots/chat-unread-turns-6-your-last.png");
                     rec(
