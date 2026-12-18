@@ -78416,20 +78416,28 @@ const LQ_TREE_READ = `(() => {
     }
     return out;
 })()`;
-// the sheet's reading, its status strip (the verb and what follows it) and the dock's land lines
+// the sheet's reading, its status strip (the verb and what follows it) and the dock's land lines. A done run draws its
+// report or evidence where Tasks would draw the next line, so the dock draws it, right under the land line it follows (a
+// held land's reason, or its conflicts when it lists them)
 const LQ_SHEET_READ = `(() => {
     const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
     const sheet = document.querySelector("[data-run-sheet]");
     if (!sheet) return null;
     const verb = sheet.querySelector("[data-run-sheet-verb]");
     const line = sheet.querySelector("[data-run-sheet-land-line]");
+    const held = sheet.querySelector("[data-run-sheet-land-held]");
+    const conflicts = sheet.querySelector("[data-run-sheet-land-conflicts]");
+    const next = sheet.querySelector("[data-run-sheet-dock] [data-run-sheet-land-next]");
+    const above = line ?? conflicts ?? held;
     return {
         verb: flat(verb),
         sub: flat(verb?.nextElementSibling),
         line: line ? flat(line) : null,
         lineKind: line?.getAttribute("data-run-sheet-land-line") ?? null,
-        held: flat(sheet.querySelector("[data-run-sheet-land-held]")) || null,
-        conflicts: flat(sheet.querySelector("[data-run-sheet-land-conflicts]")) || null,
+        held: flat(held) || null,
+        conflicts: flat(conflicts) || null,
+        next: next ? flat(next) : null,
+        nextUnderLine: next != null && above != null && next.previousElementSibling === above,
         landAgain: sheet.querySelector("[data-run-sheet-land-again]") != null,
     };
 })()`;
@@ -78557,9 +78565,11 @@ const landQueueScenario = {
             const queued = await h.ev(LQ_SHEET_READ);
             await h.shot("cdp-shots/land-queue-2-queued-sheet.png");
             rec(
-                "2. the queued run's sheet reads In line to land: #2, and its strip says Landing, in line",
+                "2. the queued run's sheet reads In line to land: #2, with next: lands by itself when its turn comes under it, and its strip says Landing, in line",
                 ctx.queuedOpened?.ok === true &&
                     (queued?.line ?? "").startsWith("In line to land: #2") &&
+                    queued?.next === "next: lands by itself when its turn comes" &&
+                    queued?.nextUnderLine === true &&
                     queued?.verb === "Landing" &&
                     (queued?.sub ?? "").includes(`#2 in line to merge wave/${byKey.queued.id}`),
                 { opened: ctx.queuedOpened, ...queued }
@@ -78571,10 +78581,12 @@ const landQueueScenario = {
             const resolving = await h.ev(LQ_SHEET_READ);
             await h.shot("cdp-shots/land-queue-3-resolving-sheet.png");
             rec(
-                "3. the resolving run's sheet reads A resolver is merging … CHANGELOG.md, and its strip says Landing",
+                "3. the resolving run's sheet reads A resolver is merging … CHANGELOG.md, with next: lands by itself once the resolver has merged under it, and its strip says Landing",
                 ctx.resolvingOpened?.ok === true &&
                     (resolving?.line ?? "").includes("A resolver is merging") &&
                     (resolving?.line ?? "").includes("CHANGELOG.md") &&
+                    resolving?.next === "next: lands by itself once the resolver has merged" &&
+                    resolving?.nextUnderLine === true &&
                     resolving?.verb === "Landing" &&
                     (resolving?.sub ?? "").includes(`wave/${byKey.resolving.id}`),
                 { opened: ctx.resolvingOpened, ...resolving }
@@ -78586,10 +78598,12 @@ const landQueueScenario = {
             const held = await h.ev(LQ_SHEET_READ);
             await h.shot("cdp-shots/land-queue-4-held-sheet.png");
             rec(
-                "4. the held run's sheet lists docs/open-issues.md as its conflicts, under the reason, with Land again",
+                "4. the held run's sheet lists docs/open-issues.md as its conflicts, under the reason, then next: Land again once the reason is cleared, with Land again",
                 ctx.heldOpened?.ok === true &&
                     (held?.conflicts ?? "").includes("docs/open-issues.md") &&
                     (held?.held ?? "").includes("Not merged back") &&
+                    held?.next === "next: Land again once the reason is cleared" &&
+                    held?.nextUnderLine === true &&
                     held?.landAgain === true,
                 { opened: ctx.heldOpened, ...held }
             );
