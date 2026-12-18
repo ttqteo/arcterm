@@ -637,8 +637,8 @@ export default function (kit) {
             const turns = () => h.ev(TURNS);
             const turn = (id) => h.ev(turnOf(id));
             const box = () => h.ev(BOX);
-            // Ask is a wide tab (wideTabOf), so the rail springs between Overview's 300px and the wide width when the
-            // tab changes: a measure taken right after a click catches it mid-way. Read until it stops moving.
+            // Ask is a wide tab (wideTabOf), so the rail widens from Overview's 300px when it opens on Ask: a measure
+            // taken right after a click can catch it mid-way. Read until it stops moving.
             // The page has to draw it: two equal reads 40 ms apart are also what a window that draws nothing gives, so the
             // wait is for frames, and for the width to be the same on the last three of them.
             const width = async () => {
@@ -949,7 +949,9 @@ export default function (kit) {
                 const n2 = Number(/^Answering · (\d+) s$/.exec((await turn(id))?.line ?? "")?.[1] ?? NaN);
                 await shot(h, "2-answering");
 
-                // the person goes to another rail tab: the tab wears the green dot, and the answer keeps arriving
+                // the person goes to another rail tab: the tab wears the green dot, and the answer keeps arriving; the open
+                // panel keeps Ask's width on Overview (holdRailWidth: a tab switch never makes it narrower)
+                const widthAsk = await width();
                 await h.ev(`${ASIDE}?.querySelector('[data-rail-tab="overview"]')?.click()`);
                 const away = await polishWaitFor(h, `!${PANE} && !(${TAB_SELECTED})`, SHORT_MS);
                 const dotAway = await h.ev(TAB_DOT);
@@ -1038,17 +1040,18 @@ export default function (kit) {
                     { first, t1, n1, n2, box: afterSend.box, head: afterSend.head }
                 );
                 rec(
-                    `${name} (on another tab): on Overview the Ask tab wears the green dot, the pane is gone and the rail is back to Overview's 300px; the answer went on arriving meanwhile, so coming back shows the second piece, then the third, and a done turn has no state line, no caret and no dot on the tab`,
+                    `${name} (on another tab): on Overview the Ask tab wears the green dot, the pane is gone and the rail keeps Ask's width (a tab switch never narrows it); the answer went on arriving meanwhile, so coming back shows the second piece, then the third, and a done turn has no state line, no caret and no dot on the tab`,
                     away &&
                         dotAway === true &&
-                        Math.abs(widthAway - 300) <= 2 &&
+                        widthAsk >= WIDE_MIN &&
+                        Math.abs(widthAway - widthAsk) <= 2 &&
                         back &&
                         second &&
                         third &&
                         done &&
                         dotGone &&
-                        widthBack >= WIDE_MIN,
-                    { away, dotAway, widthAway, back, second, third, done, dotGone, widthBack }
+                        Math.abs(widthBack - widthAsk) <= 2,
+                    { away, dotAway, widthAsk, widthAway, back, second, third, done, dotGone, widthBack }
                 );
             });
 

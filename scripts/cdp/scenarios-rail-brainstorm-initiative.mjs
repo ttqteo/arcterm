@@ -2039,7 +2039,11 @@ export default function (kit) {
             await run("2. the strip at 300px", async (name) => {
                 await AC.focusAgent(h, T.b);
                 await polishWaitFor(h, `!!${tabOf("council")} && !!${tabOf("brainstorm")} && !!${tabOf("initiative")} && !!${ASIDE}?.querySelector('[data-rail-stat="verify"]')`, WAIT_MS);
-                await click(h, tabOf("overview"));
+                // fold the panel and open it from the strip's Overview icon: from a wider tab, Overview keeps that width
+                // while the panel stays open (holdRailWidth), and opened on it the panel takes Overview's own 300px
+                await h.ev(`${ASIDE}?.querySelector('button[aria-label="Collapse panel"]')?.click()`);
+                await polishNap(700);
+                await h.ev(`${ASIDE}?.querySelector('button[aria-label="Overview"]')?.click()`);
                 await polishNap(700);
                 const got = await h.ev(`(() => {
                     const aside = ${ASIDE};

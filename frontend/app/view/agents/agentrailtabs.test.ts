@@ -24,6 +24,7 @@ import {
     goBack,
     goForward,
     hasStudyTab,
+    holdRailWidth,
     keepFile,
     nextTab,
     openFile,
@@ -36,6 +37,7 @@ import {
     RAIL_BRAINSTORM_DEFAULT_PX,
     RAIL_FILES_DEFAULT_PX,
     RAIL_FILES_TREE_PX,
+    RAIL_OVERVIEW_PX,
     RAIL_WIDE_DEFAULT_PX,
     RAIL_WIDE_MIN_PX,
     RAIL_WIDTHS,
@@ -595,6 +597,89 @@ describe("filesTreeFits and filesTreeShown", () => {
     it("never shows a tree there is none of", () => {
         expect(filesTreeShown({ tree: false, fileOpen: false, on: true, width: 780 })).toBe(false);
         expect(filesTreeShown({ tree: false, fileOpen: true, on: true, width: 780 })).toBe(false);
+    });
+});
+
+describe("holdRailWidth", () => {
+    const max = 1200;
+    // the open panel on agent "a": each step is one render, given the shown tab and its own width
+    const walk = (steps: { tab: RailTab; own: number; owner?: string; open?: boolean; max?: number }[]) => {
+        let held: ReturnType<typeof holdRailWidth> = null;
+        return steps.map((s) => {
+            held = holdRailWidth(held, { owner: s.owner ?? "a", open: s.open ?? true, max: s.max ?? max, ...s });
+            return held?.width ?? null;
+        });
+    };
+
+    it("opens at the tab's own width", () => {
+        expect(walk([{ tab: "overview", own: RAIL_OVERVIEW_PX }])).toEqual([RAIL_OVERVIEW_PX]);
+        expect(walk([{ tab: "tree", own: 840 }])).toEqual([840]);
+    });
+
+    it("keeps the wider width when a fixed tab opens from a wide one", () => {
+        expect(
+            walk([
+                { tab: "tree", own: 840 },
+                { tab: "overview", own: RAIL_OVERVIEW_PX },
+                { tab: "decided", own: RAIL_OVERVIEW_PX },
+            ])
+        ).toEqual([840, 840, 840]);
+    });
+
+    it("keeps the wider width when a resizable tab's own width is smaller, and widens for a larger one", () => {
+        expect(
+            walk([
+                { tab: "tree", own: 840 },
+                { tab: "ask", own: 530 },
+                { tab: "brainstorm", own: 900 },
+                { tab: "overview", own: RAIL_OVERVIEW_PX },
+            ])
+        ).toEqual([840, 840, 900, 900]);
+        expect(
+            walk([
+                { tab: "overview", own: RAIL_OVERVIEW_PX },
+                { tab: "ask", own: 530 },
+            ])
+        ).toEqual([RAIL_OVERVIEW_PX, 530]);
+    });
+
+    it("follows a drag on the shown tab, down as well, and holds what the drag left", () => {
+        expect(
+            walk([
+                { tab: "tree", own: 840 },
+                { tab: "ask", own: 530 },
+                // the grip starts from the 840 shown, so the drag's first width sets Ask's own
+                { tab: "ask", own: 700 },
+                { tab: "ask", own: 450 },
+                { tab: "overview", own: RAIL_OVERVIEW_PX },
+            ])
+        ).toEqual([840, 840, 700, 450, 450]);
+    });
+
+    it("caps the held width at what the window leaves, never under the tab's own", () => {
+        expect(
+            walk([
+                { tab: "tree", own: 840 },
+                { tab: "overview", own: RAIL_OVERVIEW_PX, max: 600 },
+                { tab: "overview", own: RAIL_OVERVIEW_PX, max: 1200 },
+            ])
+        ).toEqual([840, 600, 600]);
+    });
+
+    it("lets go once the panel is hidden or another agent is shown", () => {
+        expect(
+            walk([
+                { tab: "tree", own: 840 },
+                { tab: "overview", own: RAIL_OVERVIEW_PX, open: false },
+                { tab: "overview", own: RAIL_OVERVIEW_PX },
+            ])
+        ).toEqual([840, null, RAIL_OVERVIEW_PX]);
+        expect(
+            walk([
+                { tab: "tree", own: 840 },
+                { tab: "overview", own: RAIL_OVERVIEW_PX, owner: "b" },
+            ])
+        ).toEqual([840, RAIL_OVERVIEW_PX]);
     });
 });
 

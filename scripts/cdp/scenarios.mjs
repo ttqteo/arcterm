@@ -42199,8 +42199,11 @@ const agentRailTabs = {
 
         // 4b. Overview's 300px with the four files open: the strip shows one Files icon with the count of open files beside
         // it (the files are the Files view's row, not tabs of the strip), and the strip's row (five icons, the count, the
-        // counts, the panel's own buttons) fits without cutting a tab
-        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-rail-tab="overview"]')?.click()`);
+        // counts, the panel's own buttons) fits without cutting a tab. Overview opened from Files keeps Files' width while
+        // the panel stays open (holdRailWidth), so the panel folds and opens again from the strip's Overview icon
+        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('button[aria-label="Collapse panel"]')?.click()`);
+        await railTabsNap(700);
+        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('button[aria-label="Overview"]')?.click()`);
         await railTabsNap(700);
         const fit4b = await h.ev(`(() => {
             const aside = ${RAIL_TABS_ASIDE};

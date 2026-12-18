@@ -26,6 +26,13 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **A tab switch no longer narrows the open Agent panel** (`holdRailWidth` in `agentrailtabs.ts`,
+  `useHeldRailWidth` in `agentrailpanel.tsx`; unit tests and typecheck; the `rail-ask`, `agent-rail-tabs` and
+  `rail-brainstorm-initiative` scenarios updated for Final, not run here). Open a file on Files (about 800px), then click
+  Ask, Overview, Decided: the panel keeps its width each time, no snap. From Overview click a tab wider than it is now:
+  it widens. On Ask held wider than its own width, drag the grip: the panel follows from where it is, narrower too.
+  Fold the panel (`d`) and open it on Overview, or select another agent: Overview is 300px again. Commit: the one
+  adding `holdRailWidth`.
 - [ ] (arcterm) **A brainstorm's run sits under its agent** (`brainstormHeld` / `heldBlock` in `agenttreemodel.ts`,
   `brainstormRunsAtom` in `runoriginlitstore.ts`; unit tests, typecheck and step 4 of the `run-nesting` scenario passed,
   on a seeded brainstorm and a lead with no workers). Approve a real brainstorm and start the run: the run's
