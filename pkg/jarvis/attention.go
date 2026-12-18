@@ -10,6 +10,7 @@ package jarvis
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -28,6 +29,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/learn"
 	"github.com/wavetermdev/waveterm/pkg/runqueue"
 	"github.com/wavetermdev/waveterm/pkg/sessionideas"
+	"github.com/wavetermdev/waveterm/pkg/util/shellutil"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
@@ -899,7 +901,7 @@ func landHeldItem(ch AttentionChannel, run *waveobj.Run, dags []*waveobj.TaskGro
 		}
 		why = fmt.Sprintf("The work is on wave/%s. Landing again reads the same failed stage, and a fix on the branch does not clear it: Land anyway (`wsh runs land %s --force`) lands it as it is, or Open shows what failed.", run.ID, run.ID)
 	} else if len(run.Land.Overlap) > 0 {
-		why = fmt.Sprintf("The work is on wave/%s. It lands by itself once those edits are committed; Land anyway (`wsh runs land %s --force --carry %s`) lands it now and keeps them on top.", run.ID, run.ID, strings.Join(run.Land.Overlap, ","))
+		why = fmt.Sprintf("The work is on wave/%s. It lands by itself once those edits are committed; Land anyway (`wsh runs land %s --force --carry %s`) lands it now and keeps them on top.", run.ID, run.ID, CarryArg(run.Land.Overlap))
 	} else if run.Land.Dirty {
 		why = fmt.Sprintf("The work is on wave/%s. It lands by itself once the checkout is clear (changes committed, stashed or moved aside, a merge, rebase or cherry-pick finished or aborted); `wsh runs land %s` tries now.", run.ID, run.ID)
 	}
@@ -919,6 +921,23 @@ func landHeldItem(ch AttentionChannel, run *waveobj.Run, dags []*waveobj.TaskGro
 		Why:          why,
 		Overlap:      run.Land.Overlap,
 	}, true
+}
+
+// CarryArg is the value of `wsh runs land --force --carry <value>` for a list of files, as it is printed to paste
+// into a shell. It is the one place that writes a carry list on a command line. The flag is a string slice, which
+// reads each value as one CSV record, so the files are written as a CSV record (a name holding a comma or a double
+// quote is CSV-quoted and comes back whole); that record is one shell word, so it is POSIX-quoted (a name holding a
+// space stays together). Ordinary names stay bare: `src/app.ts,src/b.ts` prints as it reads.
+func CarryArg(files []string) string {
+	if len(files) == 0 {
+		return ""
+	}
+	var record strings.Builder
+	w := csv.NewWriter(&record)
+	// a write to a strings.Builder does not fail
+	_ = w.Write(files)
+	w.Flush()
+	return shellutil.HardQuote(strings.TrimSuffix(record.String(), "\n"))
 }
 
 func dagOfRun(dags []*waveobj.TaskGroup, runID string) *waveobj.TaskGroup {

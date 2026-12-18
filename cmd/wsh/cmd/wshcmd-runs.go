@@ -1488,7 +1488,7 @@ func runsLandLines(r *waveobj.Run, runs []*waveobj.Run) []string {
 	}
 	if l.State == orchestrate.LandState_Held && len(l.Overlap) > 0 {
 		// the same command the cockpit's Land anyway sends: the files are the press's own list
-		lines = append(lines, "         land anyway: wsh runs land "+r.ID+" --force --carry "+strings.Join(l.Overlap, ","))
+		lines = append(lines, "         land anyway: wsh runs land "+r.ID+" --force --carry "+jarvis.CarryArg(l.Overlap))
 	}
 	for _, note := range l.Notes {
 		lines = append(lines, "         note: "+note)
