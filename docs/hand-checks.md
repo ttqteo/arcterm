@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **A fold keeps an agent whose subagent still works** (`busyInBackground` in `bgactivity.ts` reads
+  `subagentsByIdAtom`; unit tests only). Have an agent start a background subagent and end its turn. Fold its project
+  folder (and, in By work, its block): the agent and its subagent row stay drawn under the fold. Once the subagent
+  ends, a fold hides it. Commit: fix(agents) fold keeps an agent whose subagent still works.
 - [ ] (arcterm) **The Claude theme looks like the Claude app** (`themes.ts` claude palette; unit tests only). With
   Settings → Appearance → Theme on Claude, put the Claude desktop app beside arcterm: the centre is the app's #191919,
   the agent list and rail its #1f1f1f sidebar, a selected row its #404040, and the text a plain grey with no brown in

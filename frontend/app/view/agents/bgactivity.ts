@@ -56,23 +56,26 @@ export function shownState(state: AgentState, activity: "working" | "waiting" | 
     return state === "idle" && activity != null ? activity : state;
 }
 
-/** Pure: the ids of the idle agents whose row reads working only from a background command at work, by the row's own
- *  rule (agenttree.tsx): a paused run's agent (`paused`) and one that failed to start count no background work. A fold
+/** Pure: the ids of the idle agents at work in the background: a background command at work, by the row's own rule
+ *  (agenttree.tsx), or a subagent still working (one spawned to run in the background keeps going after its parent's
+ *  turn ends, drawn as a row under it). A paused run's agent (`paused`) and one that failed to start count no background
+ *  work, and a sleeping one no subagent (its process is gone; its transcript may still read one as working). A fold
  *  keeps these drawn as it keeps a working agent (railblocks.ts agentsKept). A task that only watches does not count. */
-export function busyInBackground<A extends { id: string; state: AgentState; startError?: unknown }>(
+export function busyInBackground<A extends { id: string; state: AgentState; startError?: unknown; sleeping?: unknown }>(
     agents: readonly A[],
     tasksById: Readonly<Record<string, BackgroundTask[] | undefined>>,
     servers: { launchercmdline?: string }[] | null,
-    paused?: (agent: A) => boolean
+    paused?: (agent: A) => boolean,
+    subagentsById: Readonly<Record<string, readonly { state: string }[] | undefined>> = {}
 ): string[] {
     return agents
         .filter(
             (a) =>
                 a.state === "idle" &&
                 a.startError == null &&
-                tasksById[a.id] != null &&
                 paused?.(a) !== true &&
-                backgroundActivity(tasksById[a.id], servers) === "working"
+                ((tasksById[a.id] != null && backgroundActivity(tasksById[a.id], servers) === "working") ||
+                    (a.sleeping == null && (subagentsById[a.id] ?? []).some((s) => s.state === "working")))
         )
         .map((a) => a.id);
 }

@@ -34,7 +34,7 @@ import { treeFoldsAtom } from "./runlineagestore";
 import { brainstormRunsAtom } from "./runoriginlitstore";
 import { treeServiceInput } from "./servicesmodel";
 import { hiddenServicesAtom, servicesAtom } from "./servicesstore";
-import { backgroundTasksByIdAtom } from "./subagentsstore";
+import { backgroundTasksByIdAtom, subagentsByIdAtom } from "./subagentsstore";
 import { blockOrderAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { unreadAgentsAtom } from "./unreadagentsstore";
 
@@ -75,12 +75,13 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
     const keptAgents = agentsKept(
         focusId,
         globalStore.get(unreadAgentsAtom),
-        // an idle agent whose row reads working from a background command stays under a fold, as the tree keeps it
+        // an idle agent at work in the background (a command, a subagent) stays under a fold, as the tree keeps it
         busyInBackground(
             agents,
             globalStore.get(backgroundTasksByIdAtom),
             globalStore.get(machineServersReadingAtom).servers,
-            (a) => runPausedFor(lineage, a)
+            (a) => runPausedFor(lineage, a),
+            globalStore.get(subagentsByIdAtom)
         )
     );
     const rows = sidebarRows(

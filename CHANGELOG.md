@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A folded project folder or block in the Agent tree keeps an agent whose turn ended while a subagent it started still
+  works. The fold used to hide it and the subagent with it.
+
 ## 1.19.14 — 2026-12-18
 
 ### Changed
