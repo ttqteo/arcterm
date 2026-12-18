@@ -362,11 +362,13 @@ require("http").createServer((req, res) => res.end(${JSON.stringify(JSON.stringi
         const out = join(dir, "out");
         const envFile = join(dir, "env.json");
         const fakeDev = join(dir, "fake-dev.cjs");
-        // stands in for the dev app: records its env and writes a log into the store it was given
+        // stands in for the dev app: records its env and the settings its store holds at start, and writes a log into the store
         writeFileSync(
             fakeDev,
             `const fs = require("fs"), path = require("path");
-fs.writeFileSync(${JSON.stringify(envFile)}, JSON.stringify({ ...process.env, FAKE_DEV_CWD: process.cwd() }));
+const settingsFile = path.join(process.env.ARC_DEV_DATA_DIR, "config", "settings.json");
+const settings = fs.existsSync(settingsFile) ? fs.readFileSync(settingsFile, "utf8") : null;
+fs.writeFileSync(${JSON.stringify(envFile)}, JSON.stringify({ ...process.env, FAKE_DEV_CWD: process.cwd(), FAKE_DEV_SETTINGS: settings }));
 const data = path.join(process.env.ARC_DEV_DATA_DIR, "data");
 fs.mkdirSync(data, { recursive: true });
 fs.writeFileSync(path.join(data, "waveapp.log"), "boot log");
@@ -424,6 +426,8 @@ fs.writeFileSync(path.join(data, "waveapp.log"), "boot log");
         expect(existsSync(env.ARC_DEV_DATA_DIR)).toBe(false);
         expect(readFileSync(join(out, "waveapp.log"), "utf8")).toBe("boot log");
         expect(env.ARC_DEV_NO_GLOBAL_INSTALL).toBe("1");
+        // the store starts with the storage nudge off, so its once-a-day toast lands in no scenario (chunk 44)
+        expect(JSON.parse(env.FAKE_DEV_SETTINGS)).toEqual({ "storage:nudgegb": 0 });
         // what a scenario types into a shell goes to the store's history file, not the person's
         expect(env.ARC_SHELL_HISTORY).toBe(join(env.ARC_DEV_DATA_DIR, "shell-history.txt"));
         // the profile lives in the store, so dropping the store drops it

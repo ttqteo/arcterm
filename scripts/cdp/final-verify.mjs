@@ -82,6 +82,20 @@ function storeDir(out, slot) {
     return join(slotPath("stores", slot), createHash("sha1").update(out).digest("hex").slice(0, STORE_ID_LEN));
 }
 
+// The settings the dev app's fresh store starts with: <store>/config/settings.json, the local layer wavesrv merges over
+// the defaults and the vault layer (pkg/wconfig vaultlayer.go). storage:nudgegb 0 turns the storage nudge off
+// (storagemodel.ts shouldNudge). Its toast comes when the server's first scan ends, 2 minutes after start or later while
+// heavy jobs run (pkg/storage AutoCleanDelay, IdleWaitMax). On a fresh profile it came once in a Final on a machine with
+// more than 2 GB to clean, in whichever scenario was reading toasts then (boards-chat step 3, run d66b27f2). The
+// nudge's own scenario, settings-storage step 12, sets its threshold itself and puts this one back.
+const STORE_SETTINGS = { "storage:nudgegb": 0 };
+
+function seedStoreSettings(store) {
+    const config = join(store, "config");
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, "settings.json"), JSON.stringify(STORE_SETTINGS, null, 2));
+}
+
 // keeps the dev app's log for whoever reads the result, then drops the throwaway store
 function dropStore(store, out) {
     // runs in a finally, so a failure here is reported and must not replace the result
@@ -476,6 +490,8 @@ async function main() {
     unlinkBuildJunctions(process.cwd());
     const store = storeDir(out, slot);
     sweepStaleStores(slotPath("stores", slot));
+    // after the sweep, which drops this store too when an earlier round left it
+    seedStoreSettings(store);
     const port = await pickPort(DEFAULT_PORT + portOffset);
 
     let devCmd;
