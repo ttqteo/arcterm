@@ -32,6 +32,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   `useStickToBottom`; unit tests only). In a Chat stuck at its end, open the last Task card (or a Show more): its head
   stays where you clicked and the result grows below, with the ↓ pill. Scrolling back to the end follows new turns
   again. A Copy press does not stop the follow. Commit: feat(agents) a fold opened at Chat's end grows down.
+- [ ] (arcterm) **Copy as markdown in Chat's selection menu** (`selectionmarkdown.ts`; unit tests only). In Chat,
+  select part of a reply with bold, a nested list, a code block and a `$…$` formula, right-click it and pick Copy as
+  markdown (or press m with the menu open). Paste in a text editor: you should see `**…**`, `- ` items indented under
+  their parent, a ```` ```lang ```` fence without line numbers and `$tex$`, and no button labels (Copy code, Run, Wrap).
+  Commit: feat(chat) copy a selection as markdown.
 - [ ] (arcterm) **A fold keeps an agent whose subagent still works** (`busyInBackground` in `bgactivity.ts` reads
   `subagentsByIdAtom`; unit tests only). Have an agent start a background subagent and end its turn. Fold its project
   folder (and, in By work, its block): the agent and its subagent row stay drawn under the fold. Once the subagent

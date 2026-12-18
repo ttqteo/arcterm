@@ -15,6 +15,10 @@
 // selection as the conversation scrolls. QuoteMenu is the same over any box (a council's chat, councilchat.tsx): the
 // box is named by `target`, given the selection.
 //
+// Copy as markdown (the m key while the menu is open; selectionmarkdown.ts) copies the passage with its bold, lists,
+// headings, links, code fences and formulas written back as markdown, where Copy gives the plain text. It is in the
+// right-click menu only, as Add to words is.
+//
 // A selection made with the mouse is copied as soon as the button is let go (copy on select), the copy button showing
 // its check, so c and Copy are only needed again after the clipboard has changed.
 //
@@ -49,7 +53,17 @@ import { addStudyWord, checkAddWord } from "@/app/view/study/studyaddword";
 import { formatChordString } from "@/util/keysym";
 import { isMacOS } from "@/util/platformutil";
 import { cn, fireAndForget } from "@/util/util";
-import { BookPlus, Check, Clock, Copy, Lightbulb, MessageCircleQuestion, Reply, StickyNote } from "lucide-react";
+import {
+    BookPlus,
+    Check,
+    Clock,
+    Copy,
+    FileText,
+    Lightbulb,
+    MessageCircleQuestion,
+    Reply,
+    StickyNote,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { openRailAsk } from "./agentrailstore";
@@ -63,6 +77,7 @@ import { pickInitiative } from "./laterpickerstore";
 import { pushFailed, pushSaved, saveFailure } from "./latertoast";
 import { useInitiativeTitle } from "./saveddesignstore";
 import { saveLaterTo } from "./savelater";
+import { toMarkdown, treeOf } from "./selectionmarkdown";
 import { setPendingQuote } from "./sidechatstore";
 
 const BTN = 22;
@@ -310,6 +325,35 @@ function reply(target: QuoteTarget, p: Picked) {
     }
 }
 
+// the passage as markdown (selectionmarkdown.ts). A passage inside one code block is its code as it is, and one inside a
+// formula its TeX; a passage the writer makes nothing of is its plain text
+function markdownOf(p: Picked): string {
+    const at = p.range.commonAncestorContainer;
+    const el = at instanceof Element ? at : at.parentElement;
+    const math = el?.closest('[role="math"]');
+    if (math != null) {
+        return `$${math.getAttribute("aria-label") ?? p.text}$`;
+    }
+    if (el?.closest('[data-md-block="fence"],pre') != null) {
+        return p.text;
+    }
+    let tree = treeOf(p.range.cloneContents());
+    // a selection across a list's items clones them without the list: an ordered one is put back, to number them
+    if (el != null && (el.tagName === "OL" || el.tagName === "UL")) {
+        const start = el.getAttribute("start");
+        tree = [{ tag: el.tagName.toLowerCase(), attrs: start != null ? { start } : {}, children: tree }];
+    }
+    const md = toMarkdown(tree);
+    return md.trim() === "" ? p.text : md;
+}
+
+function copyMarkdown(p: Picked) {
+    navigator.clipboard.writeText(markdownOf(p)).then(
+        () => pushToast({ title: "Copied as markdown", message: selectionTitle(p.text), level: "info", check: true }),
+        (e) => pushFailed("copy the selection", e)
+    );
+}
+
 // the passage asked about privately: its selection goes first, so the caret is the pane's box and not the page's
 function askAbout(ask: (text: string) => void, p: Picked) {
     window.getSelection()?.removeAllRanges();
@@ -503,6 +547,13 @@ export function QuoteMenu({
                         icon: <Copy size={15} />,
                         click: () => void navigator.clipboard.writeText(p.text),
                     },
+                    {
+                        label: "Copy as markdown",
+                        accel: "m",
+                        icon: <FileText size={15} />,
+                        click: () => copyMarkdown(p),
+                        attrs: { "data-chat-copy-markdown": "" },
+                    },
                     ...(ask != null
                         ? [
                               {
@@ -645,7 +696,7 @@ export function QuoteMenu({
                 e.altKey ||
                 e.repeat ||
                 editable(e.target as Node | null) ||
-                // the right-click menu is open: its rows take q, c, a and w (their accel), and close it
+                // the right-click menu is open: its rows take q, c, m, a and w (their accel), and close it
                 globalStore.get(contextMenuAtom) != null
             ) {
                 return;
