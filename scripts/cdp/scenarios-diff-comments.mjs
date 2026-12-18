@@ -212,24 +212,39 @@ export default function (kits) {
                 await drag({ x: a.textLeft + 2, y: a.mid }, { x: b.textLeft + 300, y: b.mid });
                 return h.ev(`!!document.activeElement?.closest('[data-diff-pane] .editor.${side}')`);
             };
-            // The first move onto a freshly opened pair can reach Monaco without an onMouseMove the layer sees, and the
-            // line can shift a row while the diff settles; a user's pointer keeps moving, so this re-measures and moves a
-            // few pixels on until the + shows.
+            // The + on line n, drawn there. The layer moves its one + on every mousemove over the editor, and Chromium fires
+            // one at a resting pointer whenever the layout under it changes, so a + already on screen may sit on another
+            // line (the pointer an earlier step left over the pane put it there), and a click opens the draft on the line
+            // the + is on. Its label names its line at once; it reaches that line's row at Monaco's next frame.
+            const PLUS = '[data-diff-comment-plus="modified"]';
+            const plusOnLine = (n) => `(() => { ${DIFF_LINE_LIB}
+                const p = ${q(PLUS)};
+                const l = lineBox("modified", ${n});
+                if (!p || !l || p.getAttribute("aria-label") !== "Comment on line ${n}") return false;
+                const r = p.getBoundingClientRect();
+                return r.height > 0 && Math.abs((r.top + r.bottom) / 2 - l.mid) < 4; })()`;
+            // The first move onto a freshly opened pair can reach Monaco without an onMouseMove the layer sees; a user's
+            // pointer keeps moving, so this re-measures and moves a few pixels on until the + shows on line n.
             const plusOn = async (n) => {
                 for (let attempt = 0; attempt < PLUS_HOVER_TRIES; attempt++) {
                     const l = await lineBox("modified", n);
                     if (l == null) return null;
                     await mouse("mouseMoved", l.textLeft + 40 + attempt * 3, l.mid);
-                    if (await until(`!!${q("[data-diff-comment-plus]")}`, 1500)) {
-                        return { plus: await rectOf("[data-diff-comment-plus]"), line: l };
+                    if (await until(plusOnLine(n), 1500)) {
+                        return { plus: await rectOf(PLUS), line: await lineBox("modified", n) };
                     }
                 }
                 return null;
             };
+            // Open once the file's diff is drawn, not at its first line: Monaco computes the diff after the editor draws,
+            // and the removed-line zone it then adds moves the lines under it (policy.go's line 4 drops a row), so a line
+            // measured before is not where the pointer lands. Every file here has changes, so the diff shows as Monaco's
+            // line-insert or line-delete decorations; the old file's editor is gone once the row is current.
+            const DIFF_DRAWN = `!!document.querySelector("[data-diff-pane] .line-insert, [data-diff-pane] .line-delete")`;
             const openFile = async (path) => {
                 await click(rowSel(path));
                 return until(
-                    `${q(rowSel(path))}?.getAttribute("aria-current") === "true" && (() => { ${DIFF_LINE_LIB} return !!lineBox("modified", 1) || !!lineBox("original", 1); })()`,
+                    `${q(rowSel(path))}?.getAttribute("aria-current") === "true" && (() => { ${DIFF_LINE_LIB} return !!lineBox("modified", 1) || !!lineBox("original", 1); })() && ${DIFF_DRAWN}`,
                     10000
                 );
             };
@@ -406,14 +421,14 @@ export default function (kits) {
                 await pin();
 
                 // 6. one more on policy.go, so two files carry comments; the rows badge them
-                await openFile(POLICY);
+                const reopened = await openFile(POLICY);
                 const third = await commentOnLine(4, NOTE_RETURN);
                 // step 4 left the floor comment on 7-9 and this one on 4, with the legacy one on the other file
                 const badges = { policy: await badge(POLICY), legacy: await badge(LEGACY), readme: await badge(README) };
                 rec(
                     "6. with comments on two files the list badges them: 2 pending comments on policy.go, 1 on legacy.go, none on README.md",
                     third && badges.policy === "2 pending comments" && badges.legacy === "1 pending comment" && badges.readme === null,
-                    JSON.stringify({ third, badges })
+                    JSON.stringify({ reopened, third, draft: await draftTitle(), badges })
                 );
                 await h.shot("cdp-shots/diff-comments-badges.png");
 
