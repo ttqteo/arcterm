@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **A sleeping row's name has no empty slot before it** (`SleepGlyph` `collapsed`, `SLEEP_NAME_PULL` in
+  `agenttree.tsx`; typecheck only). In the Agent list, a sleeping agent's name starts where an awake row's ✳ stands,
+  not 18px to its right. Press Ctrl+click on a row to enter select mode: the sleeping rows get their slot back, and the
+  checkbox sits in it, not over the name. Hold Alt: the digit hint on a sleeping row sits at the name's start.
+  Commit: feat(agents) a sleeping row's name takes the empty glyph slot.
 - [ ] (arcterm) **A git read that runs out of time says so** (`killed` in `pkg/gitexec/gitexec.go`, HistoryLog's
   `faultFailure`; unit tests only, a timeout cannot be staged on demand). Next time the Diff surface's commits list
   fails on a busy disk, its message reads "git did not answer in time", not "exit status 1", and Retry loads it.
