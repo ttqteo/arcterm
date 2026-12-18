@@ -582,6 +582,12 @@ export function holdRailWidth(
     return { owner, tab, own, width: Math.max(own, Math.min(prev.width, max)) };
 }
 
+// A double-click on the panel's edge lets the hold go: the shown tab takes its own width again (Overview's fixed one,
+// or a resizable tab's own), and later switches hold from there
+export function releaseRailHold(prev: HeldRailWidth | null): HeldRailWidth | null {
+    return prev == null ? null : { ...prev, width: prev.own };
+}
+
 export function nextTab<T>(tabs: T[], current: T, key: "ArrowLeft" | "ArrowRight" | "Home" | "End"): T {
     if (key === "Home") {
         return tabs[0];

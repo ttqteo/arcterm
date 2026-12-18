@@ -43,6 +43,7 @@ import {
     RAIL_WIDTHS,
     railShows,
     railSummaryShown,
+    releaseRailHold,
     selectFile,
     selectTab,
     shownTab,
@@ -680,6 +681,20 @@ describe("holdRailWidth", () => {
                 { tab: "overview", own: RAIL_OVERVIEW_PX, owner: "b" },
             ])
         ).toEqual([840, RAIL_OVERVIEW_PX]);
+    });
+
+    it("lets go on a double-click of the edge: the shown tab takes its own width, and switches hold from there", () => {
+        const at = { owner: "a", open: true, max };
+        let held = holdRailWidth(null, { ...at, tab: "tree", own: 840 });
+        held = holdRailWidth(held, { ...at, tab: "overview", own: RAIL_OVERVIEW_PX });
+        expect(held?.width).toBe(840);
+        held = releaseRailHold(held);
+        expect(held?.width).toBe(RAIL_OVERVIEW_PX);
+        held = holdRailWidth(held, { ...at, tab: "overview", own: RAIL_OVERVIEW_PX });
+        expect(held?.width).toBe(RAIL_OVERVIEW_PX);
+        held = holdRailWidth(held, { ...at, tab: "ask", own: 530 });
+        expect(held?.width).toBe(530);
+        expect(releaseRailHold(null)).toBeNull();
     });
 });
 
