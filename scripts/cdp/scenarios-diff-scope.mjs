@@ -319,9 +319,18 @@ export default function (kits) {
                 if (ctx.runError) {
                     rec("2-3. the landed run fixture", false, ctx.runError);
                 } else {
-                    const onProject = await pickFilesSource(h, PROJECT, PROJECT);
+                    // the commit is picked once the project's own history read has settled the selection (watchHistoryReads)
+                    await watchHistoryReads(h);
+                    let onProject = false;
+                    let projectRead = false;
+                    try {
+                        onProject = await pickFilesSource(h, PROJECT, PROJECT);
+                        projectRead = onProject && (await until(h, "window.__dsSettledReads > 0", 20000));
+                    } finally {
+                        await unwatchHistoryReads(h);
+                    }
                     await openLog(h);
-                    const projectRows = onProject && (await until(h, historyHas("filler commit 3"), 15000));
+                    const projectRows = projectRead && (await until(h, historyHas("filler commit 3"), 15000));
                     const picked = projectRows && (await pickHistoryRow(h, "filler commit 3"));
                     const pickedRow = picked ? await settled(h, `${SELECTED_JS}`) : "";
                     const opened = await openRunFromSheet(h, ctx.runId);
@@ -342,7 +351,7 @@ export default function (kits) {
                     rec(
                         "3. a run link selects Run changes: the commit picked on the project gives way to the run's own row, and its history starts at the run's tip",
                         pickedRow.includes("filler commit 3") && onRun && commitListed && !laterListed,
-                        JSON.stringify({ pickedRow, onRun, commitListed, laterListed })
+                        JSON.stringify({ projectRead, pickedRow, onRun, commitListed, laterListed })
                     );
 
                     // 3b. Review on the run's row reads base..tip as its list does: the run's files, not the commit landed after
@@ -406,6 +415,38 @@ export default function (kits) {
     function panelText0() {
         return `(document.querySelector("[data-diff-panel]")?.innerText ?? "")`;
     }
+
+    // Steps 2-3 switch from the agent to the project and pick a commit there. Both read one repository, so the Log's rows
+    // are one read (githistorystore.ts's load token leaves the scope out) and stay on screen through the switch while the
+    // project's own read is out. When that read lands with the project's change list in, the history store takes the
+    // project for a new subject (settleSelection) and re-picks its default row, Uncommitted changes, over a commit picked
+    // before. This counts the history reads, issued from here on, that answer with the change list in: from the first,
+    // the selection is the project's and a later read keeps a pick. The count is taken where the read answers, ahead of
+    // the store's own continuation, with no task between them.
+    const watchHistoryReads = (h) =>
+        modEval(
+            h,
+            `const { globalStore } = await mod("app/store/jotaiStore.ts");
+             const { filesStateAtom } = await mod("app/view/agents/filesstore.ts");
+             const c = window.TabRpcClient;
+             window.__dsSettledReads = 0;
+             if (!c.__dsHistOrig) {
+                 c.__dsHistOrig = c.wshRpcCall;
+                 c.wshRpcCall = function (cmd, ...a) {
+                     const p = c.__dsHistOrig.call(this, cmd, ...a);
+                     if (cmd === "githistory") {
+                         p.then((r) => {
+                             if (r?.isrepo && !r.failure && globalStore.get(filesStateAtom) != null) window.__dsSettledReads++;
+                         }, () => {});
+                     }
+                     return p;
+                 };
+             }`
+        );
+    const unwatchHistoryReads = (h) =>
+        h.ev(
+            `(() => { const c = window.TabRpcClient; if (c.__dsHistOrig) { c.wshRpcCall = c.__dsHistOrig; delete c.__dsHistOrig; } delete window.__dsSettledReads; })()`
+        );
 
     // opens the run's sheet the way a finished run is reached and follows its diff link, which calls openRunDiff
     async function openRunFromSheet(h, runId) {
