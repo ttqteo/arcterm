@@ -41,6 +41,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   `subagentsByIdAtom`; unit tests only). Have an agent start a background subagent and end its turn. Fold its project
   folder (and, in By work, its block): the agent and its subagent row stay drawn under the fold. Once the subagent
   ends, a fold hides it. Commit: fix(agents) fold keeps an agent whose subagent still works.
+- [ ] (arcterm) **An agent reads working while its subagent works** (`withSubagents` in `bgactivity.ts`; unit tests
+  only). Same setup: after the turn ends, the agent's row (and its split cell) shows the working glyph, not idle. Once
+  the subagent ends, it reads idle. Commit: fix(agents) an agent reads working while its subagent works.
 - [ ] (arcterm) **The Claude theme looks like the Claude app** (`themes.ts` claude palette; unit tests only). With
   Settings → Appearance → Theme on Claude, put the Claude desktop app beside arcterm: the centre is the app's #191919,
   the agent list and rail its #1f1f1f sidebar, a selected row its #404040, and the text a plain grey with no brown in

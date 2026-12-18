@@ -222,7 +222,14 @@ import { sameWaits, waitMap } from "./agentwaits";
 import { jumpLabel, offscreenWaits, waitsOnYou, type WaitRect } from "./askingjump";
 import { attentionAtom, splitAttention } from "./attentionstore";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
-import { backgroundActivity, busyInBackground, launchedServers, shownState, type ShownState } from "./bgactivity";
+import {
+    backgroundActivity,
+    busyInBackground,
+    launchedServers,
+    shownState,
+    withSubagents,
+    type ShownState,
+} from "./bgactivity";
 import { treeLine, treeLineAsks, waitsOnUser, type BrainstormFile, type BuilderCheckRecord } from "./brainstormmodel";
 import { showBrainstorm } from "./brainstormroute";
 import { BrainstormRowLine } from "./brainstormrowline";
@@ -2086,7 +2093,13 @@ function ParentRow({
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     // a controller that refused to start started nothing: no background work can make its row read as working
     const startError = agent.startError;
-    const shown = startError != null ? "idle" : shownState(agent.state, backgroundActivity(liveTasks, machineServers));
+    // a subagent still working reads as working too, as a command at work does; a paused run's or a sleeping agent's
+    // transcript may still name one as working after its process is gone
+    const liveSubs = pausedRun || agent.sleeping ? undefined : subs;
+    const shown =
+        startError != null
+            ? "idle"
+            : shownState(agent.state, withSubagents(backgroundActivity(liveTasks, machineServers), liveSubs));
     // the dev servers it left listening: not work, so a green server glyph beside the state instead of a working dot
     // and what it started with `wsh detach`, which Servers names it the owner of (treeservers.ts)
     const servers = rowServers(machineServers, agent.id, launchedServers(bgTasks, machineServers));
@@ -4267,6 +4280,7 @@ function SplitCell({
     const unreadCount = useAtomValue(unreadAgentsAtom).get(vm.id) ?? 0;
     const drafted = useAtomValue(draftAgentIdsAtom).has(vm.id);
     const bgTasks = useAtomValue(backgroundTasksAtomFor(vm.id));
+    const subagents = useAtomValue(subagentsAtomFor(vm.id));
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     const laterAt = laterSince(useAtomValue(laterMarksAtom), vm.transcriptPath);
     const pinned = laterSince(useAtomValue(pinMarksAtom), vm.transcriptPath) != null;
@@ -4303,7 +4317,10 @@ function SplitCell({
                 ) : (
                     <RuntimeGlyph
                         runtime={vm.agent}
-                        state={shownState(vm.state, backgroundActivity(bgTasks, machineServers))}
+                        state={shownState(
+                            vm.state,
+                            withSubagents(backgroundActivity(bgTasks, machineServers), subagents)
+                        )}
                     />
                 )}
             </DigitHint>

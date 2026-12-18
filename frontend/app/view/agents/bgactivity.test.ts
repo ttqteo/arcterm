@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { backgroundActivity, busyInBackground, launchedServers, shownState } from "./bgactivity";
+import { backgroundActivity, busyInBackground, launchedServers, shownState, withSubagents } from "./bgactivity";
 import type { BackgroundTask } from "./transcriptprojection";
 
 describe("backgroundActivity", () => {
@@ -119,5 +119,14 @@ describe("busyInBackground", () => {
         const agents = [idle("paused", { runId: "r" }), idle("failed", { startError: "no key" }), idle("done")];
         const tasks = { paused: [build], failed: [build], done: [{ ...build, status: "completed" as const }] };
         expect(busyInBackground(agents, tasks, null, (a) => a.runId === "r")).toEqual([]);
+    });
+});
+
+describe("withSubagents", () => {
+    it("reads working while a subagent works, else keeps the commands' activity", () => {
+        expect(withSubagents(null, [{ state: "done" }, { state: "working" }])).toBe("working");
+        expect(withSubagents("waiting", [{ state: "working" }])).toBe("working");
+        expect(withSubagents("waiting", [{ state: "done" }])).toBe("waiting");
+        expect(withSubagents(null, undefined)).toBeNull();
     });
 });
