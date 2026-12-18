@@ -122,6 +122,7 @@ import brainstormRailScenarios from "./scenarios-brainstorm-rail.mjs";
 import brainstormRunScenarios from "./scenarios-brainstorm-run.mjs";
 import runStartChoiceScenarios from "./scenarios-run-start-choice.mjs";
 import runQueueRecheckScenarios from "./scenarios-run-queue-recheck.mjs";
+import runStartAtScenarios from "./scenarios-run-start-at.mjs";
 import bugReportBoxScenarios from "./scenarios-bug-report-box.mjs";
 import bugReportJarvisScenarios from "./scenarios-bug-report-jarvis.mjs";
 import briefActScenarios from "./scenarios-brief-act.mjs";
@@ -78995,10 +78996,10 @@ async function setupMemoryAssert(h, ctx) {
     };
     // the header's status, right of the tabs
     const toolbarStatus = () => h.ev(`(document.querySelector("[data-memory-status]")?.textContent ?? "").trim()`);
-    // the check line sits under the project name, beside Check now
+    // the check line sits under the project name, beside Check now (a data attribute: Check now's title wrapper broke a DOM walk)
     const checkLine = () =>
         h.ev(
-            `(document.querySelector("[data-memory-check]")?.parentElement?.firstElementChild?.lastElementChild?.textContent ?? "").trim()`
+            `(document.querySelector("[data-memory-check-line]")?.textContent ?? "").trim()`
         );
     const railStatus = (name) =>
         h.ev(`(document.querySelector(${q(projectSel(name))})?.lastElementChild?.textContent ?? "").trim()`);
@@ -80117,12 +80118,13 @@ async function setupMemoryAssert(h, ctx) {
             const got = await h.ev(`(() => {
                 const rows = [...document.querySelectorAll("[data-memory-project]")];
                 const at = (n) => rows.findIndex((b) => b.getAttribute("data-memory-project") === n);
-                // a row's status is its last line; no project with nothing to review may sit above one with some
-                const toReview = rows.map((b) => /to review$/.test((b.lastElementChild?.textContent ?? "").trim()));
+                // a row's status is its last line ("N to review"; "Nothing to review" also ends so); no project with nothing to review may sit above one with some
+                const toReview = rows.map((b) => /^\\d+ to review$/.test((b.lastElementChild?.textContent ?? "").trim()));
                 const fresh = rows[at(${q(name)})];
                 const own = rows[at(${q(MEMORY_PROJECTS.own)})];
                 return {
                     ordered: toReview.indexOf(false) < 0 || !toReview.slice(toReview.indexOf(false)).includes(true),
+                    statuses: rows.map((b) => b.getAttribute("data-memory-project") + ": " + (b.lastElementChild?.textContent ?? "").trim()),
                     ownAbove: at(${q(MEMORY_PROJECTS.own)}) >= 0 && at(${q(MEMORY_PROJECTS.own)}) < at(${q(name)}),
                     oneLine: fresh?.hasAttribute("data-memory-empty") === true,
                     freshText: (fresh?.textContent ?? "").trim(),
@@ -80495,7 +80497,7 @@ async function setupMemoryLintAssert(h, ctx) {
     // the check line sits under the project's name, in the pane's header
     const checkLine = () =>
         h.ev(
-            `(document.querySelector("[data-memory-pane]")?.firstElementChild?.firstElementChild?.lastElementChild?.textContent ?? "").trim()`
+            `(document.querySelector("[data-memory-check-line]")?.textContent ?? "").trim()`
         );
     const stateOf = (project) => JSON.parse(readFileSync(memoryStatePath(ctx.dataDir, project), "utf8"));
     // a state file written by hand does not publish what a backend write does; the tab re-lists on this event
@@ -80813,7 +80815,8 @@ async function setupMemoryLintAssert(h, ctx) {
                 ["fixed-noname.md", "fixed-dup.md", "MEMORY.md"].every((name, i) => card.diffs[i].includes(name)) &&
                 card.diffs[0].includes("name: fixed-noname") &&
                 card.diffs[1].includes("deleted") &&
-                card.status.startsWith("Applied by Fix all at ") &&
+                // "at 18:05", or "yesterday at 23:37" when the fixture's fix time falls before midnight
+                /^Applied by Fix all (\S+ )*at \d{1,2}:\d{2}\b/.test(card.status) &&
                 same(card.buttons, ["Undo"]) &&
                 // the fold: it starts from the full strip, only falls, passes a value between full and gone on the
                 // way (the first reading, taken as it starts) and is gone when it settles
@@ -85773,6 +85776,7 @@ export const SCENARIOS = [
     ...brainstormRunScenarios(BS_KIT),
     ...runStartChoiceScenarios(RUN_START_KIT),
     ...runQueueRecheckScenarios(RUN_START_KIT),
+    ...runStartAtScenarios(RUN_START_KIT),
     ...bugReportBoxScenarios(RUN_START_KIT),
     ...bugReportJarvisScenarios(RUN_START_KIT),
     canvasTabsScenario,
