@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- When the open files in the Agent panel's Files view no longer fit their row, a ⌄ at its end lists them all, each with
+  its folder under its name: a click shows one, its × closes one and keeps the list open.
+
 ### Changed
 
 - The run a brainstorm's Approve starts now sits under that brainstorm's agent in the Agent tree, one level in, instead of
@@ -51,6 +56,11 @@ and a picture given to a line that is not big.
 - The agent's header is quieter: the state word, the model and the context are gone (the dot shows the state, its
   tooltip says it, and the details rail has the rest), and so are the Verify chip and the Ship and Close buttons. Ship
   and Close stay in the ⋯ menu and on `Alt+S` and `Alt+W`; Verify stays in the details rail.
+- A message's right-click menu in Chat is smaller: no icons, shorter rows, and the hint for Fork from here sits under it
+  instead of beside it, so the menu is about half as wide.
+- The left side is lighter. The icon rail has no border or divider lines, so beside the agent list it reads as one
+  panel. An agent whose second line held only its project now takes one line, with the project at the right of its
+  name; a row with a model, a branch, figures or anything else keeps its two lines.
 
 ### Fixed
 
