@@ -375,11 +375,13 @@ fs.writeFileSync(path.join(data, "waveapp.log"), "boot log");
         const held = await listen(0, "::1");
         const heldPort = held.address().port;
         try {
+            // no ARC_FINAL_BOOT_MS: the stage's wait ends on the fake's exit, which the last line reads. A 3 s boot
+            // raced that exit: on windows the boot is counted from when the stage first sees the fake's node.exe, and a
+            // loaded machine took seconds more to run the fake, so the wait could end first, as "did not answer" (chunk 43)
             const r = await run({
                 ...process.env,
                 LOCALAPPDATA: join(dir, "localappdata"),
                 ARC_FINAL_OUT: out,
-                ARC_FINAL_BOOT_MS: "3000",
                 ARC_FINAL_DEV_CMD: `node "${fakeDev}"`,
                 ARC_FINAL_VITE_PORT: String(heldPort),
                 ARC_FINAL_BROWSER: "0",

@@ -13,6 +13,7 @@
 // The user's packaged arcterm shares the dev app's image names, so a process is only ever killed by a PID this script
 // was given or by the full path of a slot's own exe, which only a Final's dev app runs.
 import { execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -77,10 +78,12 @@ export async function devRoots(pid, { waitMs = 5_000, platform = process.platfor
     }
 }
 
-// stops each root's tree, then whatever still runs exe (a closed console leaves wave-tauri with every parent gone)
-export function stopDevTree(roots, exe) {
+// stops each root's tree, then whatever still runs exe (a closed console leaves wave-tauri with every parent gone).
+// With no file at exe nothing runs it (windows refuses to delete a running image), so the WMI query is skipped: it is
+// a PowerShell launch, 3-10 s on a loaded machine, which a stage whose dev app never built the exe paid for nothing
+export function stopDevTree(roots, exe, { platform = process.platform, pids = exePids } = {}) {
     for (const pid of roots) if (alive(pid)) killTree(pid);
-    if (exe && process.platform === "win32") for (const pid of exePids(exe)) killTree(pid);
+    if (exe && platform === "win32" && existsSync(exe)) for (const pid of pids(exe)) killTree(pid);
 }
 
 // a process of its own that stops the dev app when parentPid dies. Kill it (child.kill()) before stopping the dev app
