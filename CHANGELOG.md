@@ -46,6 +46,9 @@ and a picture given to a line that is not big.
 - The Brief tries its read again when it fails, and reads again when the app's link to its server comes back. A failed
   first read used to leave the error banner and old runs in Activity until you pressed Refresh.
 - A queued plan's sheet says when it couldn't read the cap. It used to show the plan waiting with no cap at all.
+- A Codex run worker on Windows can ask you or the lead a question again. Its shell, Windows PowerShell 5.1 when
+  PowerShell 7 is not installed, stripped the quotes from the question it typed into the command, so the question
+  never reached the cockpit. Codex now writes the question to a file first.
 ### Added
 
 - `wsh runs start --at 22:00` queues a run to start at a clock time (also `sat 22:00`, `2026-12-20T22:00`, `+2h`),
