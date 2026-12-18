@@ -11,7 +11,8 @@ export interface TermHandle {
     // false when the terminal cannot take input yet (nothing was pasted)
     paste: (text: string) => boolean;
     focus: () => void;
-    // the bottom `count` rows of the terminal's buffer as text, where a TUI draws its prompt and dialogs
+    // the bottom `count` rows of the terminal's buffer as text, where a TUI draws its prompt and dialogs: one per screen
+    // row, a row xterm marks as wrapped included (termutil.ts bufferRowsToText)
     lines: (count: number) => string[];
     // false until the terminal has loaded its first data (its rows are not the program's screen yet); a handle that
     // leaves it out is always ready
