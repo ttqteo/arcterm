@@ -5,6 +5,10 @@
 // stored "flat" (No grouping) or "project" (By project) as it is, and never writes the key just by being read.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// the module's first load (81 modules: 1.7 s cold, 40 ms warm) runs while vitest collects the file, which nothing
+// times, so each case's fresh() copy re-runs modules the server has already transformed: the first case no longer pays
+// the cold transform under its 20 s timeout in a loaded Verify
+import "./treeviewstore";
 
 const lsMock = vi.hoisted(() => {
     const store = new Map<string, string>();
