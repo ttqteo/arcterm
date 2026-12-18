@@ -37,6 +37,8 @@ and a picture given to a line that is not big.
 
 - In the Agent list, the pointer on an agent now also marks the runs it started, not only the other way round. The
   linked row gets a thin accent edge instead of a grey fill, so it no longer looks like the selected row.
+- The suggestion card under Chat's last reply is more compact: the pick, where it comes from and Read the code and pick
+  share one row, and the reason sits under it.
 
 ## 1.19.12 — 2026-12-18
 
