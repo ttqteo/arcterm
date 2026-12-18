@@ -48,10 +48,14 @@ and a picture given to a line that is not big.
 - The agent's header is quieter: the state word, the model and the context are gone (the dot shows the state, its
   tooltip says it, and the details rail has the rest), and so are the Verify chip and the Ship and Close buttons. Ship
   and Close stay in the ⋯ menu and on `Alt+S` and `Alt+W`; Verify stays in the details rail.
+- A message's right-click menu in Chat is smaller: no icons, shorter rows, and the hint for Fork from here sits under it
+  instead of beside it, so the menu is about half as wide.
 
 ### Fixed
 
 - Close run closes all of a run's agents at once, instead of one after another.
+- A run's row in the Agent sidebar shows a × when you hover it, which closes the run. Before, Close run was only in the
+  right-click menu.
 - Just after you answer a brainstorm question in the terminal, the Brainstorm tab no longer drops back to the timeline,
   and Chat no longer shows the answered question as a full card, until the agent writes the next one.
 - Decided so far in the Brainstorm tab lines up with the question above it instead of sitting 8 px to the right.

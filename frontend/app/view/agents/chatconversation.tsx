@@ -62,11 +62,9 @@ import {
     ArrowUpRight,
     ChevronDown,
     ChevronRight,
-    Copy,
     Diamond,
     Flag,
     GitFork,
-    Link,
     MailOpen,
     MessageCircle,
     Scale,
@@ -2666,53 +2664,40 @@ export function ChatConversation({
             openMessageCard(at.agentId, at.anchor, text);
         }
     }, []);
+    // compact and without icons, as Claude desktop's: a group per kind of action, and a note only where the label
+    // does not say what happens (Fork keeps this session)
     const copyMenu: CopyMenu = useCallback(
         (text, fork, initiative) => (e) => {
             const link = linkAt(e.target);
             ContextMenuModel.getInstance().showContextMenu(
                 [
                     ...(link != null
-                        ? [
-                              {
-                                  label: "Copy link",
-                                  icon: <Link size={15} />,
-                                  click: () => void navigator.clipboard.writeText(link),
-                              },
-                          ]
+                        ? [{ label: "Copy link", click: () => void navigator.clipboard.writeText(link) }]
                         : []),
-                    {
-                        label: "Copy text",
-                        icon: <Copy size={15} />,
-                        click: () => void navigator.clipboard.writeText(text),
-                    },
+                    { label: "Copy text", click: () => void navigator.clipboard.writeText(text) },
                     {
                         label: "Copy conversation",
-                        icon: <Copy size={15} />,
                         click: () => void navigator.clipboard.writeText(conversationText(entriesRef.current)),
                     },
-                    ...(initiative != null || fork != null ? [{ type: "separator" as const }] : []),
                     ...(initiative != null
                         ? [
-                              {
-                                  label: "Add to initiative…",
-                                  sublabel: "a note, a chunk or a new initiative",
-                                  icon: <Flag size={15} />,
-                                  click: () => addToInitiative(initiative),
-                              },
+                              { type: "separator" as const },
+                              { label: "Add to initiative…", click: () => addToInitiative(initiative) },
                           ]
                         : []),
                     ...(fork != null
                         ? [
+                              { type: "separator" as const },
                               {
                                   label: "Fork from here",
-                                  sublabel: "a new session up to this point",
-                                  icon: <GitFork size={15} />,
+                                  note: "Starts a new session, keeps this one",
                                   click: () => forkRef.current?.(fork),
                               },
                           ]
                         : []),
                 ],
-                e
+                e,
+                { compact: true }
             );
         },
         [addToInitiative]
