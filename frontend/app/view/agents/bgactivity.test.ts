@@ -105,6 +105,16 @@ describe("busyInBackground", () => {
         const tasks = { build: [build], watch: [monitor], turn: [build] };
         expect(busyInBackground(agents, tasks, null)).toEqual(["build"]);
     });
+    it("names an idle agent with a subagent still working, not a sleeping one or one whose subagents ended", () => {
+        const agents = [idle("sub"), { ...idle("slept"), sleeping: {} }, idle("ended"), idle("paused", { runId: "r" })];
+        const subs = {
+            sub: [{ state: "done" }, { state: "working" }],
+            slept: [{ state: "working" }],
+            ended: [{ state: "done" }, { state: "failure" }],
+            paused: [{ state: "working" }],
+        };
+        expect(busyInBackground(agents, {}, null, (a) => a.runId === "r", subs)).toEqual(["sub"]);
+    });
     it("leaves out a paused run's agent, one that failed to start, and a task done", () => {
         const agents = [idle("paused", { runId: "r" }), idle("failed", { startError: "no key" }), idle("done")];
         const tasks = { paused: [build], failed: [build], done: [{ ...build, status: "completed" as const }] };

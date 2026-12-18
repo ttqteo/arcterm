@@ -423,6 +423,7 @@ import {
     monitorPeekAtom,
     openSubagent,
     subagentsAtomFor,
+    subagentsByIdAtom,
 } from "./subagentsstore";
 import { showTerminalMenu, splitCellMenuItems, ToolGlyph } from "./terminalsrail";
 import { terminalStatusLine, type TerminalStatusLine } from "./terminalstatus";
@@ -6257,14 +6258,16 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         get(model.agentsAtom),
                         get(backgroundTasksByIdAtom),
                         get(machineServersReadingAtom).servers,
-                        (a) => runPausedFor(lineage, a)
+                        (a) => runPausedFor(lineage, a),
+                        get(subagentsByIdAtom)
                     ).join("\n");
                 }),
             [model]
         )
     );
     // the agents a fold keeps drawn besides those asking you and working: the one open, the unread ones, the ones a
-    // background command keeps at work (a folded By project folder, foldedFolderRows; a folded block, foldMarks)
+    // background command or a subagent keeps at work (a folded By project folder, foldedFolderRows; a folded block,
+    // foldMarks)
     const keptAgents = useMemo(
         () => agentsKept(focusId, unreadAgents, busyKey === "" ? [] : busyKey.split("\n")),
         [focusId, unreadAgents, busyKey]
