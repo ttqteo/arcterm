@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-19
+- [ ] (arcterm) **chat-redesign step 16 judges only the frames the machine left alone** (`scripts/cdp/frametiming.mjs`;
+  unit tests only, the step itself first runs in a Final). Run `task verify:ui -- chat-redesign` on a quiet machine:
+  step 16 passes with `judged: true`, and `rendererPct` and `mainThreadCpuMs` hold numbers (WebView2 reports
+  `ProcessTime` and `ThreadTime`). Run it again while a build keeps the CPU near 100%: step 16 is a SKIP that names the
+  load, not a FAIL.
 - [ ] (arcterm) **The agent rail's commit row opens the Log on that commit when the Diff surface was last on another
   project** (`openRailCommit` in `agentdetailsrail.tsx`, the path with no branch compare: `openDiff` names the agent, then
   `showInLog` selects the commit; `githistorystore.test.ts` covers the store, unit tests only). On the Diff surface pick
