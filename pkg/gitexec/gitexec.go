@@ -23,6 +23,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -320,7 +321,7 @@ func OutputCapped(ctx context.Context, max int, args ...string) (out string, cut
 	if cut {
 		_ = cmd.Process.Kill()
 	}
-	werr := cmd.Wait()
+	werr := killed(ctx, cmd.Wait())
 	if cut {
 		return b.String()[:max], true, nil
 	}
@@ -343,6 +344,7 @@ func (f *flight) run(ctx context.Context, key string, k kind, args []string) {
 	runCtx, cancel := detach(ctx)
 	defer cancel()
 	out, err := runFn(runCtx, args)
+	err = killed(runCtx, err)
 	mu.Lock()
 	f.out, f.err = out, err
 	if flights[key] == f {
@@ -364,6 +366,18 @@ func detach(ctx context.Context) (context.Context, context.CancelFunc) {
 		return context.WithDeadline(base, d)
 	}
 	return context.WithTimeout(base, detachedRunCap)
+}
+
+// killed names a read git did not finish. A git stopped at the run's deadline exits 1 on Windows, the code git uses
+// for "no such ref", so the kill would pass for git's own answer: to the caller, to a caller that joined the run with
+// time left on its own context, and to the reuse window. On 2026-12-18 the Diff surface's commits list showed a
+// killed log read as "exit status 1". Past the deadline a failed run is the context's error, never an exit status.
+func killed(ctx context.Context, err error) error {
+	var ee *exec.ExitError
+	if err == nil || ctx.Err() == nil || !errors.As(err, &ee) {
+		return err
+	}
+	return fmt.Errorf("git did not answer in time: %w", ctx.Err())
 }
 
 // answered reports whether git gave an answer: its output, or its own non-zero exit status ("no upstream" is an

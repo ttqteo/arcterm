@@ -1252,7 +1252,7 @@ func HistoryLog(ctx context.Context, cwd string, opts HistoryOpts) (*History, er
 		if _, verr := run(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); verr != nil && exitCodeOf(verr) == 1 {
 			return &History{IsRepo: true}, nil
 		}
-		return &History{IsRepo: true, Failure: failureOf(args, err)}, nil
+		return &History{IsRepo: true, Failure: faultFailure(ctx, args, err)}, nil
 	}
 	head, _ := run(ctx, cwd, "rev-parse", "HEAD")
 	return &History{Commits: parseHistory(out, opts.Body), Head: strings.TrimSpace(head), IsRepo: true}, nil
