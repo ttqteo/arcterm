@@ -93,7 +93,9 @@ func newBoardWorld(t *testing.T) *boardWorld {
 	w.typed = scriptAgents(t, w.facts)
 
 	oldDrawer, oldForwards, oldRun, oldWait, oldTabOf := boardDrawer, boardForwards, boarddrawer.RunModel, boardDrawWait, findTabForBlock
-	boardDrawer, boardForwards, boarddrawer.RunModel, boardDrawWait = newBoardDrawer(), &boardForwarder{}, w.model.run, 10*time.Second
+	// `wsh board draw` waits for its turn to end, which the test's own ack ends: a 10 s wait can run out first on a
+	// loaded machine, and the draw then comes back answering (TestBoardAgentDrawModelFlagReachesTheTurn, run e0dd0e5c)
+	boardDrawer, boardForwards, boarddrawer.RunModel, boardDrawWait = newBoardDrawer(), &boardForwarder{}, w.model.run, time.Until(hangDeadline(t))
 	// the world's one block sits in its one tab; any other block is not in the store
 	findTabForBlock = func(_ context.Context, blockId string) (string, error) {
 		for _, tf := range w.facts.Tabs {
@@ -122,14 +124,10 @@ func (w *boardWorld) endTurns() {
 		w.t.Errorf("listing the boards to end their turns: %v", err)
 		return
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := hangDeadline(w.t)
 	for _, info := range boards {
 		b := boarddrawer.Board{Project: w.project, BoardId: info.ID}
 		for boardDrawer.Busy(b) {
-			if time.Now().After(deadline) {
-				w.t.Errorf("the drawer still runs a turn on board %s after the test", info.ID)
-				return
-			}
 			// Stop refuses once the drawing is delivered or when nothing answers: the ack below covers the first, and
 			// the loop's Busy check the second
 			_ = boardDrawer.Stop(b)
@@ -146,6 +144,11 @@ func (w *boardWorld) endTurns() {
 				if err != nil {
 					w.t.Logf("ending the answer %s of board %s: %v", a.ID, info.ID, err)
 				}
+			}
+			// checked after the stop and the acks, so a test whose own wait spent the deadline still ends its turns once
+			if time.Now().After(deadline) {
+				w.t.Errorf("the drawer still runs a turn on board %s after the test", info.ID)
+				return
 			}
 			time.Sleep(time.Millisecond)
 		}
@@ -212,9 +215,12 @@ func (w *boardWorld) waitTurn(boardId, turnId, state string) wshrpc.BoardTurn {
 	return t
 }
 
+// waitFor polls until ok. What it waits for is the drawer's goroutine at work (talk writes, the inbox write, dropping
+// the board's run once its drawing landed), which a loaded merge Verify can stretch past any fixed clock (run
+// 42892a14): the wait gives up only at the test's hang deadline.
 func waitFor(t *testing.T, ok func() bool, what string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := hangDeadline(t)
 	for !ok() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
