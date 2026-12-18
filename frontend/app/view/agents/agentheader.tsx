@@ -33,7 +33,6 @@ import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
 import {
     ArrowUpFromLine,
-    Check,
     ChevronLeft,
     CircleStop,
     Columns2,
@@ -53,7 +52,6 @@ import {
     PictureInPicture2,
     Plus,
     RotateCw,
-    ShieldAlert,
     Smartphone,
     Trash2,
     Workflow,
@@ -76,11 +74,9 @@ import { getProcExitAtom } from "./agentcontrollerstore";
 import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
 import { pruneMissing } from "./agentgrid";
 import { headerMenu, type HeaderMenuAction, type HeaderMenuEntry, type HeaderMenuFacts } from "./agentheadermenu";
-import { contextLevel, contextTokens } from "./agentrailmodel";
-import { openRailInitiative, railShownAtom } from "./agentrailstore";
-import { railShows } from "./agentrailtabs";
+import { openRailInitiative } from "./agentrailstore";
 import type { AgentsViewModel } from "./agents";
-import { askingLabel, askSentKey, formatTokens, projectOf, type AgentVM } from "./agentsviewmodel";
+import { askingLabel, askSentKey, projectOf, type AgentVM } from "./agentsviewmodel";
 import { setAgentView, type AgentView } from "./agentview";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
 import { brainstormTabDot } from "./brainstormband";
@@ -98,7 +94,6 @@ import { ASLEEP_VIEW_TITLE } from "./chatswitch";
 import { canDrive } from "./consumers";
 import { DOC_REVIEW_HEADERS, docReviewAtom, parseDocReview } from "./docreview";
 import { docReviewStateAtom, openReview } from "./docreviewstore";
-import { DONE_TITLE, doneSuggestion, ORIGIN_DONE_TITLE, startedRunLanded } from "./donesuggest";
 import { fallAsleepLabel, useFallingAsleep } from "./fallasleepstore";
 import { isFinalStageId } from "./finalstage";
 import { floatModeAtom, toggleFloat } from "./floatstore";
@@ -119,7 +114,6 @@ import { headerButtonsAtom } from "./headerbuttonsstore";
 import {
     foldsIntoMore,
     freshHeaderFit,
-    headerMetaText,
     headerState,
     headerSteps,
     nameLack,
@@ -133,7 +127,6 @@ import { chipCount, linkChunk } from "./initiativepopovermodel";
 import { KeyTip } from "./keytip";
 import { openLauncher } from "./launcherstore";
 import { rosterSeededAtom } from "./liveagents";
-import { liveTokensAtom } from "./livetokensstore";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { PairHeaderControls } from "./pairjudgemenu";
 import { canPair, pausedStateText, waitingOnJudge } from "./pairmodel";
@@ -143,23 +136,18 @@ import { planEditChunks } from "./planreviewmodel";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
 import { useProjectLabel } from "./projectsstore";
 import { railVisibleAtom, terminalFullscreenAtom } from "./railstore";
-import { VerifyChip } from "./railverify";
 import { remoteStatusAtom, toggleHandToPhone } from "./remotestore";
 import { agentProject, isEndedWorkerId, leadAgentOf } from "./runlineage";
 import { closeFinishedRunsLabel, finishedRun, finishedRunsToClose, startedRunsShown } from "./runorigin";
 import { hiddenRunIdsAtom, hideStartedRuns, openRunOrigin, useRunOrigin, useRunsStartedBy } from "./runoriginstore";
-import { runQueueAtom } from "./runqueuestore";
 import { runtimeMeta } from "./runtimemeta";
-import { safeguardNote } from "./safeguardmark";
-import { canDeleteAgent, CLOSE_AGENT_LABEL } from "./sessiondelete";
-import { canShip, shipOffer } from "./shipmodel";
-import { loadShipGit, shipAgent, shipGitAtom } from "./shipstore";
+import { canDeleteAgent } from "./sessiondelete";
+import { canShip } from "./shipmodel";
+import { loadShipGit, shipAgent } from "./shipstore";
 import { splitMenuState } from "./splitmenu";
 import { ServerMark, StatusDot } from "./statusdot";
 import { backgroundTasksAtomFor } from "./subagentsstore";
 import { openToolPicker } from "./toolsstore";
-import { runningBackgroundTasks } from "./transcriptprojection";
-import { unreadAgentsAtom } from "./unreadagentsstore";
 import { ViewSwitch, type ViewOption } from "./viewswitch";
 import { useWaking } from "./wakingstore";
 
@@ -202,8 +190,6 @@ const HEAD_TEXT_BTN = cn(
     "relative flex h-[26px] flex-none cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border bg-transparent px-[9px] text-[12px] font-semibold disabled:cursor-default disabled:opacity-40",
     FOCUS
 );
-// the context's colour: grey until it warns (contextLevel)
-const CTX_HEAD: Record<"ok" | "warn" | "hot", string> = { ok: "", warn: "text-warning", hot: "text-error" };
 // the state word's colour: only asking and a failed start keep theirs
 const STATE_TONE = { muted: "", asking: "text-warning", error: "text-error" } as const;
 
@@ -374,13 +360,6 @@ export function AgentHeader({
 }) {
     const inCell = cell != null;
     const railVisible = useAtomValue(railVisibleAtom);
-    // the rail's Overview opens on this agent's context and model, so the header leaves them to it
-    const railHasModel = useAtomValue(
-        useMemo(
-            () => atom((get) => railShows(get(railShownAtom), get(railVisibleAtom), agent.id, "overview")),
-            [agent.id]
-        )
-    );
     const fullscreen = useAtomValue(terminalFullscreenAtom);
     const floating = useAtomValue(floatModeAtom);
     const brainstorm = useAtomValue(brainstormAtom(agent.id));
@@ -680,20 +659,7 @@ export function AgentHeader({
     const falling = useFallingAsleep(agent.id, agent.sleeping != null);
     const held = waking || falling != null;
     const heldTitle = waking ? "Waking…" : falling != null ? fallAsleepLabel(falling) : undefined;
-    // its last turn committed, you have read it and no run it started is still going: the header offers Close with the
-    // session's token total, the figure its sidebar row shows (donesuggest.ts)
-    const lineageRuns = useAtomValue(model.lineageAtom).runs;
-    const done = doneSuggestion(
-        agent,
-        useAtomValue(unreadAgentsAtom).get(agent.id) ?? 0,
-        lineageRuns,
-        runningBackgroundTasks(useAtomValue(backgroundTasksAtomFor(agent.id))).length,
-        useAtomValue(runQueueAtom)
-    );
-    const sessionTokens = useAtomValue(liveTokensAtom).get(agent.id);
-    // its last turn did git work and the repo still holds some of it: the header offers Ship, which hands the agent the
-    // commit → pull and resolve → push prompt (shipmodel.ts). The repo is read once per turn that ends on git work.
-    const ship = shipOffer(agent, useAtomValue(shipGitAtom)[agent.id]);
+    // its last turn did git work: read the repo once per such turn, for Alt+S and Chat's Ship offer (shipmodel.ts)
     const gitTurn = agent.state === "idle" && (agent.edited === true || agent.committed === true);
     useEffect(() => {
         if (gitTurn) {
@@ -962,22 +928,6 @@ export function AgentHeader({
         </button>
     );
 
-    // the model and the context after the state, one grey text: left to the rail's Overview while it shows them, except
-    // for a session the safeguards moved, which keeps its shield; and the first to leave a row short of room
-    const meta = headerMetaText({ model: agent.model, runtime: rt.label, moved: !!agent.safeguard }, width);
-    const metaShown =
-        !stage && !failed && !steps.noMeta && !(railHasModel && !agent.safeguard) && !(ended && !agent.model);
-    const ctx =
-        agent.usage?.contextpct != null
-            ? {
-                  level: contextLevel(agent.usage.contextpct, agent.usage.contextmax),
-                  text:
-                      contextTokens(agent.usage.contextpct, agent.usage.contextmax) ??
-                      `${Math.round(agent.usage.contextpct)}%`,
-                  pct: Math.round(agent.usage.contextpct),
-              }
-            : null;
-
     const viewSwitchOptions: ViewOption[] = [
         ...(chatShown
             ? [
@@ -1067,15 +1017,18 @@ export function AgentHeader({
                         <GripVertical size={12} aria-hidden className="text-ink-faint" />
                     </span>
                 ) : null}
+                {/* the row has no state word: the dot carries it as its title (and data-header-dot, for the scenarios) */}
                 {stage ? null : state.dot === "ended" || state.dot === "failed" ? (
                     <span
+                        data-header-dot={state.text}
+                        title={state.text}
                         className={cn(
                             "h-[7px] w-[7px] shrink-0 rounded-full",
                             state.dot === "ended" ? "bg-success" : "bg-error"
                         )}
                     />
                 ) : (
-                    <span className="flex shrink-0">
+                    <span data-header-dot={state.text} title={state.text} className="flex shrink-0">
                         <StatusDot state={state.dot} pulse={state.dot !== "idle"} className="!h-[7px] !w-[7px]" />
                     </span>
                 )}
@@ -1129,8 +1082,6 @@ export function AgentHeader({
                     </button>
                 ) : null}
                 {agent.effortId != null ? <PlanReviewChip agent={agent} words={words} /> : null}
-                {/* Verify: 1 failed: only while the agent's scenario results are red or amber */}
-                {ended || agent.blockId == null || stage ? null : <VerifyChip agent={agent} bare={bareMarks} />}
                 {servers.length > 0 ? (
                     <span data-header-item="servers" className="flex flex-none">
                         <ServerMark
@@ -1139,29 +1090,6 @@ export function AgentHeader({
                             count={width !== "wide" && !bareMarks}
                         />
                     </span>
-                ) : null}
-                {blockId != null && ship != null ? (
-                    <button
-                        type="button"
-                        data-header-item="ship"
-                        data-agent-header-ship={ship.kind}
-                        onClick={() => fireAndForget(() => shipAgent(agent, ship.kind))}
-                        disabled={held}
-                        title={`${ship.title} (${formatChordString("Alt:s")})`}
-                        aria-label={ship.kind === "ship" ? "Ship" : "Commit"}
-                        className={cn(
-                            HEAD_TEXT_BTN,
-                            "border-accent/45 text-accent hover:border-accent disabled:hover:border-accent/45"
-                        )}
-                    >
-                        <KeyTip id="agent:ship" />
-                        {ship.kind === "ship" ? (
-                            <ArrowUpFromLine size={14} strokeWidth={2.2} aria-hidden />
-                        ) : (
-                            <GitCommitHorizontal size={14} strokeWidth={2.2} aria-hidden />
-                        )}
-                        {words ? (ship.kind === "ship" ? "Ship" : "Commit") : null}
-                    </button>
                 ) : null}
                 {blockId != null && handed ? (
                     <button
@@ -1192,35 +1120,9 @@ export function AgentHeader({
                         />
                     </span>
                 ) : null}
-                {/* one Close: its work done (donesuggest.ts), the same close as the menu's, under a sign that says it is
-                    time, with the session's tokens */}
-                {blockId != null && done ? (
-                    <button
-                        type="button"
-                        data-header-item="done"
-                        data-agent-header-done
-                        onClick={closeSession}
-                        disabled={held}
-                        // with the words gone the session's tokens move into the title
-                        title={`${!agent.committed && startedRunLanded(agent.id, lineageRuns) ? ORIGIN_DONE_TITLE : DONE_TITLE} (${formatChordString("Alt:w")})${!words && sessionTokens ? ` · ${formatTokens(sessionTokens)} tokens` : ""}`}
-                        aria-label="Close"
-                        className={cn(
-                            HEAD_TEXT_BTN,
-                            "border-success/45 text-success hover:border-success disabled:hover:border-success/45"
-                        )}
-                    >
-                        <KeyTip id="agent:done-close" />
-                        <Check size={14} strokeWidth={2.2} aria-hidden />
-                        {words ? CLOSE_AGENT_LABEL : null}
-                        {words && sessionTokens ? (
-                            <span className="font-normal tabular-nums text-muted">
-                                · {formatTokens(sessionTokens)} tok
-                            </span>
-                        ) : null}
-                    </button>
-                ) : null}
-                {/* state · model · context as one grey text: only the dot has colour, save asking and a failed start */}
-                {stage ? null : (
+                {/* no state, model or context here: the dot says the state, and the rail's Overview the rest. Only a
+                    queued job and a failed start's error stay, as they are said nowhere else */}
+                {stage || (!queued && !failed) ? null : (
                     <span
                         data-header-state
                         className={cn(
@@ -1266,37 +1168,6 @@ export function AgentHeader({
                             >
                                 {agent.startError}
                             </span>
-                        ) : null}
-                        {metaShown ? (
-                            <>
-                                <span aria-hidden>·</span>
-                                <span data-header-model className="inline-flex items-baseline gap-[5px]">
-                                    {meta.moved && agent.safeguard ? (
-                                        // the safeguards moved the session: a shield and the version, kept whole
-                                        <span
-                                            data-header-safeguard
-                                            title={safeguardNote(agent.safeguard)}
-                                            className="inline-flex items-center gap-[4px] self-center text-secondary"
-                                        >
-                                            <ShieldAlert size={12} strokeWidth={2} aria-hidden className="flex-none" />
-                                            <span>{meta.model}</span>
-                                        </span>
-                                    ) : (
-                                        <span title={agent.model || rt.label}>{meta.model}</span>
-                                    )}
-                                    {ctx != null ? (
-                                        <>
-                                            <span aria-hidden>·</span>
-                                            <span
-                                                title={`context: ${ctx.pct}% of the window`}
-                                                className={cn("tabular-nums", CTX_HEAD[ctx.level])}
-                                            >
-                                                {ctx.text}
-                                            </span>
-                                        </>
-                                    ) : null}
-                                </span>
-                            </>
                         ) : null}
                     </span>
                 )}

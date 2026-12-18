@@ -2,9 +2,9 @@
 // (docs/superpowers/specs/2026-12-17-agent-header-compact-design.md; frontend/app/view/agents/agentheader.tsx,
 // agentheadermenu.ts, headermodel.ts, barheader.ts, cockpit/app-bar.tsx). One shot a step, and each step's text starts with
 // the name of its board or case: Head, Main, Main-menu, Menu-submenus, Menus-working, Menus-idle, Menus-worker, Rail, Small,
-// Split, Cell, States-asking / -ship / -done / -review / -asleep / -lead / -failed / -failed-narrow (its second shot
+// Split, Cell, States-asking / -buttons / -review / -asleep / -lead / -failed / -failed-narrow (its second shot
 // States-failed-cell) / -queued, then Main-long-project,
-// Menus-run, Menus-ended, Menus-held, Link, Views, Rail-folded, Rail-overview, Width-1 to Width-5 and Width-back, Safeguard,
+// Menus-run, Menus-ended, Menus-held, Link, Views, Rail-folded, Width-1 to Width-4 and Width-back,
 // Right-click, Type, Away, Line, Lights and Settings.
 // The roster is the `agent-header` cockpit fixture (scripts/cockpit-fixtures/scenarios.mjs), set straight into the page's
 // dev mock roster atom, so no agent launches and no file is written. What it links to is real where the header reads it
@@ -611,20 +611,20 @@ export default function (kit) {
                 await mainView(h, ctx);
                 await polishNap(450);
 
-                // Head. The header close up: the dot, the name and ⋯ at the left; at the right state · model · context as one
-                // grey text, then the view switch (icons only, the selected one filled). No second line, no runtime mark, no ×
+                // Head. The header close up: the dot, the name and ⋯ at the left; at the right only the view switch (icons
+                // only, the selected one filled). No state word, model or context, no second line, no runtime mark, no ×
                 await setRail(h, false);
                 await show(h, IDS.chat, "chat");
-                await waitHeader(h, "Fix table 4.2", `!!${HEADER}.querySelector("[data-header-model]")`);
+                await waitHeader(h, "Fix table 4.2");
                 await polishNap(400);
                 const head = await h.ev(readHeader());
                 await shot(h, "Head");
                 rec(
-                    "Head. one row in the bar: dot, name, ⋯ at the left; at the right working · sonnet 4.5 · its context as one grey text, then the view switch with icons only (Chat selected, Terminal beside it); no second line, no runtime mark, no ×; the name's tooltip has the whole name and the runtime",
+                    "Head. one row in the bar: dot, name, ⋯ at the left; at the right only the view switch with icons only (Chat selected, Terminal beside it); no state word, model or context, no second line, no runtime mark, no ×; the name's tooltip has the whole name and the runtime",
                     head != null &&
                         head.kids.join() === "dot,name,more" &&
-                        head.state === "working" &&
-                        /^sonnet 4\.5\s*·\s*\d+(\.\d+)?k$/.test((head.model ?? "").replace(/\s+/g, " ")) &&
+                        !head.statePill &&
+                        head.model == null &&
                         head.views.join() === "chat,terminal" &&
                         head.selected.join() === "chat" &&
                         head.viewWords.every((t) => t === "") &&
@@ -632,7 +632,6 @@ export default function (kit) {
                         !head.cellX &&
                         head.hd.height <= 38 &&
                         head.titleBox.right <= head.side.left &&
-                        head.stateBox.right <= head.switchBox.left &&
                         head.nameTitle.includes("Fix table 4.2 and chapter 5 figures") &&
                         head.nameTitle.includes("Claude Code"),
                     head
@@ -750,26 +749,9 @@ export default function (kit) {
                 );
 
                 // Menus-idle. An idle agent with no initiative: "Link to an initiative…" (key i), then Ship (Alt+S) in Interrupt's
-                // place, and Commit only in More. The repo read the header does is set to a dirty branch that is ahead
-                const shipGit = { dirty: 2, ahead: 1, upstream: "origin/main" };
-                const setShipGit = (id, git) =>
-                    pageEval(
-                        h,
-                        `const { shipGitAtom } = await mod("app/view/agents/shipstore.ts");
-                        const cur = globalStore.get(shipGitAtom);
-                        const next = { ...cur };
-                        if (${JSON.stringify(git)} == null) delete next[${JSON.stringify(id)}]; else next[${JSON.stringify(id)}] = ${JSON.stringify(git)};
-                        globalStore.set(shipGitAtom, next);
-                        return true;`
-                    );
+                // place, and Commit only in More. The row has no Ship button: ⋯ and Alt+S are where Ship is
                 await show(h, IDS.ship, "chat");
                 await waitHeader(h, "Rewrite the evaluation chapter");
-                // the header's own read of the repo (a fixture has none) lands after the first draw and clears what is set
-                // before it: set it until the Ship button shows
-                for (let n = 0; n < 6; n++) {
-                    await setShipGit(IDS.ship, shipGit);
-                    if (await wait(h, `!!${HEADER}?.querySelector("[data-agent-header-ship]")`, 1500)) break;
-                }
                 await polishNap(300);
                 const shipHeader = await h.ev(readHeader());
                 const idle = await openMenu(h);
@@ -855,26 +837,6 @@ export default function (kit) {
                     "Rail-folded. the folded strip is under the bar with the line on its top",
                     strip != null && strip.width < 80 && hairline(strip.borderTop) && near(strip.top, stripBar.barBox.bottom, 1.5) && stripBar.header,
                     { strip, bar: stripBar.barBox, header: stripBar.header }
-                );
-
-                // Rail-overview. With the Overview tab open the rail holds model and context, so the row leaves them; a session
-                // the safeguards moved keeps its shield
-                await setRail(h, true);
-                await wait(h, `!!document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="overview"]')`);
-                await h.ev(`document.querySelector('aside[aria-label="Agent details"] [data-rail-tab="overview"]')?.click()`);
-                await polishNap(500);
-                const noModel = await h.ev(readHeader());
-                const sw0 = { from: "claude-opus-5-5", to: "claude-opus-4-8", ts: Date.now() - 10 * 60_000 };
-                await setRoster(h, ctx.roster.map((a) => (a.id === IDS.chat ? { ...a, model: "opus 4.8", safeguard: sw0 } : a)));
-                await wait(h, `!!${HEADER}?.querySelector("[data-header-safeguard] svg")`, 4000);
-                const moved0 = await h.ev(readHeader());
-                await shot(h, "Rail-overview");
-                await setRoster(h, ctx.roster);
-                await setRail(h, false);
-                rec(
-                    "Rail-overview. with the Overview tab open the row names no model and no context; a session the safeguards moved keeps its shield and its model",
-                    noModel != null && noModel.model == null && moved0 != null && moved0.safeguard === true && /^opus 4\.8/.test(moved0.model ?? ""),
-                    { noModel: noModel?.model, moved: moved0?.model, shield: moved0?.safeguard }
                 );
 
                 // Small. 1280px, the Agent list folded: the bar is one piece on the Chat's ground, the project box, a thin rule,
@@ -1023,30 +985,27 @@ export default function (kit) {
                 const asking = await state(IDS.lead, "Schedule runs");
                 await shot(h, "States-asking");
                 rec(
-                    "States-asking. the lead asking: its state word in the asking colour (the dot is the only other colour), model and context in grey, the lead's mark before its name",
-                    asking != null && asking.stateColour === asking.warning && asking.stateColour !== asking.muted && asking.lead && asking.kids.join() === "dot,lead,name,more" && /^opus 4\.5/.test(asking.model ?? ""),
+                    "States-asking. the lead asking: the dot says it, with no state word, model or context in the row; the lead's mark before its name",
+                    asking != null && !asking.statePill && asking.model == null && asking.lead && asking.kids.join() === "dot,lead,name,more",
                     asking
                 );
 
+                // States-buttons. Git work left, or its work done: the row has no Ship and no Close button (⋯ and the keys
+                // hold them)
                 const shipState = await state(IDS.ship, "Rewrite the evaluation chapter");
-                for (let n = 0; n < 6 && shipState?.ship == null; n++) {
-                    await setShipGit(IDS.ship, shipGit);
-                    await wait(h, `!!${HEADER}?.querySelector("[data-agent-header-ship]")`, 1500);
-                }
-                const shipNow = await h.ev(readHeader());
-                await shot(h, "States-ship");
-                rec(
-                    'States-ship. idle with git work left: the Ship button with its word, before the state, and the state word grey',
-                    shipNow?.ship?.kind === "ship" && shipNow.ship.text === "Ship" && shipNow.items.includes("ship") && shipNow.stateColour === shipNow.muted && shipNow.state === "idle",
-                    shipNow
-                );
-
                 const doneState = await state(IDS.done, "Update the changelog");
-                await shot(h, "States-done");
+                await shot(h, "States-buttons");
                 rec(
-                    "States-done. its work done: ✓ Close with its word, before the state",
-                    doneState?.done != null && /^Close\b/.test(doneState.done) && doneState.items.includes("done") && doneState.state === "idle",
-                    doneState
+                    "States-buttons. the agent with git work left has no Ship button and the done one no Close button; neither has a state word",
+                    shipState != null &&
+                        shipState.ship == null &&
+                        !shipState.items.includes("ship") &&
+                        !shipState.statePill &&
+                        doneState != null &&
+                        doneState.done == null &&
+                        !doneState.items.includes("done") &&
+                        !doneState.statePill,
+                    { ship: shipState?.items, done: doneState?.items }
                 );
 
                 await show(h, IDS.review, "chat");
@@ -1058,7 +1017,7 @@ export default function (kit) {
                 const review = await h.ev(readHeader());
                 await shot(h, "States-review");
                 rec(
-                    "States-review. asking a Spec review: the amber \"Spec review\" button opens the review, then the state",
+                    "States-review. asking a Spec review: the amber \"Spec review\" button opens the review",
                     review?.review != null && /^Spec review/.test(review.review.text) && review.review.label === "Spec review" && review.items[0] === "review",
                     review
                 );
@@ -1066,8 +1025,8 @@ export default function (kit) {
                 const asleep = await state(IDS.asleep, "Plan the ASIACCS rebuttal");
                 await shot(h, "States-asleep");
                 rec(
-                    'States-asleep. a sleeping agent reads "asleep", its context is shown when known, and Terminal in the switch is off',
-                    asleep?.state === "asleep" && asleep.stateColour === asleep.muted && /\d+(\.\d+)?k$/.test(asleep.model ?? "") && asleep.asleepTerminal && asleep.viewDisabled.includes("terminal"),
+                    "States-asleep. a sleeping agent: no state word, model or context in the row, and Terminal in the switch is off",
+                    asleep != null && !asleep.statePill && asleep.model == null && asleep.asleepTerminal && asleep.viewDisabled.includes("terminal"),
                     asleep
                 );
 
@@ -1419,15 +1378,11 @@ export default function (kit) {
                     { views0: views0?.views, selected: views0?.selected, titles, afterCanvas, dotGone, afterTerminal, afterChat }
                 );
 
-                // Width-1 to Width-5 and Width-back. The header given a fixed width, one step at a time as it narrows: below
-                // 720px the short model and Split, Float and Fullscreen into ⋯ (here all three are on in Settings); then the words
-                // to icons; the name cut; model and context out; Verify and servers bare. Each is undone in the reverse order
+                // Width-1 to Width-4 and Width-back. The header given a fixed width, one step at a time as it narrows: below
+                // 720px Split, Float and Fullscreen into ⋯ (here all three are on in Settings); then the words to icons; the
+                // name cut; then the last steps. Each is undone in the reverse order
                 await show(h, IDS.ship, "chat");
                 await waitHeader(h, "Rewrite the evaluation chapter");
-                for (let n = 0; n < 6; n++) {
-                    await setShipGit(IDS.ship, shipGit);
-                    if (await wait(h, `!!${HEADER}?.querySelector("[data-agent-header-ship]")`, 1500)) break;
-                }
                 await setHeaderButtons(h, { split: true, float: true, fullscreen: true });
                 await wait(h, `!!${HEADER}?.querySelector("[data-agent-split]")`, 4000);
                 await polishNap(300);
@@ -1449,12 +1404,11 @@ export default function (kit) {
                 const w1 = await h.ev(readHeader());
                 await shot(h, "Width-1");
                 rec(
-                    "Width-1. below 720px (header 700px): narrow, the short model name, and Split, Float and Fullscreen only in ⋯ whatever Settings says; the words are still there",
+                    "Width-1. below 720px (header 700px): narrow, and Split, Float and Fullscreen only in ⋯ whatever Settings says; the words are still there",
                     full?.width === "wide" &&
                         full.split && full.float && full.fullscreen &&
                         w1?.width === "narrow" &&
                         !w1.split && !w1.float && !w1.fullscreen &&
-                        /^sonnet\s*·/.test((w1.model ?? "").replace(/\s+/g, " ")) &&
                         (w1.step > 0 || w1.labels === "words"),
                     { full: { width: full?.width, split: full?.split }, w1 }
                 );
@@ -1462,12 +1416,10 @@ export default function (kit) {
                 const s2 = await walkTo(1, 700);
                 await shot(h, "Width-2");
                 rec(
-                    `Width-2. (header ${s2.px}px) the words give way to icons: Ship is its mark with the word as its name, "to review" is a number, and the state, ⋯ and the switch all stay`,
+                    `Width-2. (header ${s2.px}px) the words give way to icons; ⋯ and the switch stay`,
                     s2.read?.step >= 1 &&
                         s2.read.labels === "icons" &&
-                        !/Ship/.test(s2.read.ship?.text ?? "Ship") &&
                         s2.read.more &&
-                        s2.read.statePill &&
                         s2.read.views.length > 0 &&
                         s2.read.overflow <= 1,
                     s2.read
@@ -1481,26 +1433,20 @@ export default function (kit) {
                     s3.read
                 );
 
+                // Width-4. With no state, model or Verify chip the row has little left to give: at the narrowest the walk
+                // reaches (240px) it still fits, with ⋯ and the switch, whatever step it took
                 const s4 = await walkTo(3, s3.px);
                 await shot(h, "Width-4");
                 rec(
-                    `Width-4. (header ${s4.px}px) model and context leave the row; the state, the buttons that ask for you, the switch and ⋯ stay`,
-                    s4.read?.step >= 3 && s4.read.model == null && s4.read.statePill && s4.read.more && s4.read.views.length > 0 && s4.read.overflow <= 1,
+                    `Width-4. (header ${Math.max(240, s4.px)}px, the narrowest) nothing runs past the slot; the switch and ⋯ still show and the name keeps 120px`,
+                    s4.read != null && s4.read.overflow <= 1 && s4.read.more && s4.read.views.length > 0 && s4.read.titleBox.right <= s4.read.side.left && s4.read.nameBox.width >= 118,
                     s4.read
-                );
-
-                const s5 = await walkTo(4, s4.px);
-                await shot(h, "Width-5");
-                rec(
-                    `Width-5. (header ${s5.px}px) the last step: Verify and servers as bare marks; nothing runs past the slot, and the state, the switch and ⋯ still show`,
-                    s5.read?.step === 4 && s5.read.overflow <= 1 && s5.read.statePill && s5.read.more && s5.read.views.length > 0 && s5.read.titleBox.right <= s5.read.side.left,
-                    s5.read
                 );
 
                 // Width-back: the width given back, the steps come back in reverse and the full row is whole again
                 const seen = [];
                 const slotW = Math.floor(await h.ev(`document.querySelector("[data-bar-header-slot]")?.getBoundingClientRect().width ?? 0`));
-                for (const px of [s5.px + 60, s4.px + 60, s3.px + 60, s2.px + 60, slotW]) {
+                for (const px of [s4.px + 20, s3.px + 60, s2.px + 60, slotW]) {
                     await fixWidth(h, px);
                     await settle(h);
                     const r = await h.ev(readHeader());
@@ -1511,46 +1457,11 @@ export default function (kit) {
                 const wb = await h.ev(readHeader());
                 await shot(h, "Width-back");
                 rec(
-                    "Width-back. with the room given back the steps are undone one at a time, the last first (the step never rises as the width grows), and the full row is back: words, the whole name, model and context",
-                    seen.every((s, i) => i === 0 || s <= seen[i - 1]) &&
-                        wb?.step === 0 &&
-                        wb.labels === "words" &&
-                        wb.model != null &&
-                        !wb.nameCut &&
-                        wb.ship?.text === "Ship",
+                    "Width-back. with the room given back the steps are undone one at a time, the last first (the step never rises as the width grows), and the full row is back: words and the whole name",
+                    seen.every((s, i) => i === 0 || s <= seen[i - 1]) && wb?.step === 0 && wb.labels === "words" && !wb.nameCut,
                     { seen, wb }
                 );
                 await setHeaderButtons(h, null);
-                await setShipGit(IDS.ship, null);
-
-                // Safeguard. A session Claude's safeguards moved to Opus 4.8: wide, the model reads "opus 4.8" behind a shield, the
-                // tooltip naming both models and the time; narrow (a header of 560px) the version stays whole; without the switch
-                // the plain model is back
-                const sw = { from: "claude-opus-5-5", to: "claude-opus-4-8", ts: Date.now() - 10 * 60_000 };
-                await show(h, IDS.chat, "chat");
-                await waitHeader(h, "Fix table 4.2");
-                await setRoster(h, ctx.roster.map((a) => (a.id === IDS.chat ? { ...a, model: "opus 4.8", safeguard: sw } : a)));
-                await wait(h, `!!${HEADER}?.querySelector("[data-header-safeguard] svg")`);
-                await polishNap(300);
-                const moved = await h.ev(readHeader());
-                const movedTitle = await h.ev(`${HEADER}?.querySelector("[data-header-safeguard]")?.title ?? ""`);
-                await shot(h, "Safeguard");
-                await fixWidth(h, 560);
-                await settle(h);
-                const movedNarrow = await h.ev(readHeader());
-                await fixWidth(h, null);
-                await setRoster(h, ctx.roster);
-                const unmoved = await wait(h, `!${HEADER}?.querySelector("[data-header-safeguard]")`);
-                rec(
-                    "Safeguard. a session the safeguards moved: wide reads opus 4.8 behind a shield, the tooltip says from Opus 5.5 to Opus 4.8 at the time; narrow keeps opus 4.8; without the switch the mark is gone",
-                    /^opus 4\.8/.test(moved?.model ?? "") &&
-                        moved.safeguard &&
-                        /from Opus 5\.5 to Opus 4\.8 at \d\d:\d\d\./.test(movedTitle) &&
-                        movedNarrow?.width === "narrow" &&
-                        /^opus 4\.8/.test(movedNarrow.model ?? "") &&
-                        unmoved,
-                    { moved: moved?.model, movedTitle, movedNarrow: movedNarrow?.model, unmoved }
-                );
 
                 // Type. Pressing Chat in the bar and typing a letter puts it in the chat box: a button of the bar's header counts as
                 // focus on the Agent surface
