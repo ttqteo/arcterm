@@ -6707,6 +6707,10 @@ const gitHistory = {
 // project, and a fixture agent that works in it and started its session before the newest commit. The boards
 // (.superpowers/design/diff-commit-log/project): step 1 is the quick look, step 2 the Log board (the rail's View diff),
 // step 3 the Loading board, step 5 the Rail board (the folded panel) and step 6 the Compare board.
+// Step 2b (recorded in step 3's sequence, once the project is picked again): each subject remembers where the reader
+// left it (docs/superpowers/specs/2026-12-19-diff-log-subject-selection-design.md, D1). Step 1 leaves the project's top
+// commit selected with b.txt open, step 2 moves to the agent's own Log, and back on the project the top commit and
+// b.txt return, where a fresh open would show a.txt.
 const DLT_PROJECT = "verify-dlt-repo";
 const DLT_AGENT = { id: "fx-dlt-agent", name: "dlt-agent" };
 const RAIL_RANGE_KEY = "agent.rail.changesRange";
@@ -6943,6 +6947,22 @@ const diffLogTab = {
             `${historyBtn(0)}?.className.includes("bg-surface-selected") && document.querySelectorAll("[data-changed-file-row]").length === 2`,
             10000
         );
+
+        // 2b. back on the project, its Log is where the reader left it (spec D1): step 1's last move was b.txt on the top
+        // commit, the agent's Log in step 2 does not take that spot, and a fresh open would show a.txt. It only reads:
+        // step 3 below clicks the second row as before
+        const back2b = await wait(
+            `${historyBtn(0)}?.className.includes("bg-surface-selected") && (document.querySelector("[data-diff-header]")?.textContent || "").includes("b.txt")`,
+            8000
+        );
+        const topSelected2b = await ev(`${historyBtn(0)}?.className.includes("bg-surface-selected") ?? false`);
+        const header2b = await header();
+        rec(
+            "2b. back on the project through the source dropdown, its Log is where the reader left it: the top commit selected and b.txt open (the file step 1 left open; a fresh open shows a.txt)",
+            back2b,
+            JSON.stringify({ back2b, topSelected2b, header2b })
+        );
+
         await ev(`window.__commitChangesFault = "hang"`);
         await ev(`${historyBtn(1)}?.click()`);
         await nap(600);
