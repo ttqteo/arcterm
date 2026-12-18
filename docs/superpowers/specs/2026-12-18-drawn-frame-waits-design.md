@@ -268,3 +268,19 @@ numbers are of main at `25af0be84`.
 - The mechanism is measured in `chrome-headless-shell` 150, not WebView2. Both are Chromium's renderer; the Final is
   the first live run of the wait.
 - Sites left alone are listed with the reason, so the next failure of that kind can be checked against the list.
+
+## Round 2: the Final's other failures
+
+Round 1's Final passed 387 of 394 steps; the 7 left were not of this kind, and round 2 fixed them in the scenarios. Its
+Final passed 394 of 394 (`final-shots/99103537-73bd-4a1a-acfc-7fe5f89054ad/2`), at about 75 fps, so the waits settled
+in 2 frames there; the slow-window case rests on the measurement above.
+
+- agent-header-redesign Head, Rail, States-asking, States-ship, Width-1, Width-back: main's `54a20356e` and `b2bb955af`
+  (2026-12-17) put the quota with its bars beside New on a wide window, about 285 px of the bar, and it draws the
+  person's own account. The header's slot at the scenario's 1560 px fell from 919 to 634 px, under its 720 px
+  breakpoint. The app stays as the person asked; the scenario pins the quota to no reading (`pinQuotaOut`) and step 0
+  fails if it is still drawn. How the header fits in less room stays Small's and Width-1 to Width-5's.
+- chat-pair-worker 3 (failing since 2026-12-16): its scroll put your prompt back in view, where Chat pins no band, and
+  `bandStill` took the band of step 2's place, still leaving, for a still one; the list opened on it went with it. The
+  step now scrolls into the gap between your prompt and the first judge reply, and `bandStill` counts only a band whose
+  card is fully shown.
