@@ -62,8 +62,10 @@ const DEEP_REASON = "readLoop đã gom đủ byte cho mọi khung khác (conn.go
 // the deep judge's cost as the line's end reads it (model, files read, seconds), and the error a failed judge gives
 const DEEP_COST = "sonnet · 14 file · 41 s";
 const JUDGE_ERROR = "hết giờ sau 180 s";
-// how far under its message the line sits (chatjudgeline.tsx UNDER_MESSAGE)
-const UNDER = 8;
+// how far under its message the line sits (chatjudgeline.tsx UNDER_MESSAGE), and the line's margin at rest, which takes
+// the column's 16 px gap (chatconversation.tsx ITEM_GAP) back down to it
+const UNDER = 14;
+const UNDER_MT = UNDER - 16;
 
 // --- page expressions -------------------------------------------------------------------------------------------------
 
@@ -643,10 +645,10 @@ export default function (kit) {
                     frames.length >= 4 &&
                         frames[0].opacity <= 0.5 &&
                         frames[0].height <= last.height / 2 &&
-                        frames[0].mt < -UNDER &&
+                        frames[0].mt < UNDER_MT &&
                         frames.some((f) => (f.opacity > 0.05 && f.opacity < 0.95) || (f.height > 0 && f.height < last.height - 1)) &&
                         last.opacity === 1 &&
-                        last.mt === -UNDER &&
+                        last.mt === UNDER_MT &&
                         last.height > 0 &&
                         frames.every((f) => f.height <= last.height + 1) &&
                         monotone,
@@ -1072,7 +1074,7 @@ export default function (kit) {
                         up &&
                         sampled &&
                         frames.length >= 3 &&
-                        frames.every((f) => f.opacity === 1 && f.mt === -UNDER && Math.abs(f.height - last.height) <= 1) &&
+                        frames.every((f) => f.opacity === 1 && f.mt === UNDER_MT &&Math.abs(f.height - last.height) <= 1) &&
                         change?.state === "reading" &&
                         change.kids === 1 &&
                         change.opacity === 1 &&

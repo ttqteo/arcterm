@@ -37,8 +37,9 @@ import { requestDeepJudge, runLiveJudge, useChatJudge } from "./chatsuggeststore
 import { useChartTip } from "./councilchartparts";
 import type { PairBar } from "./pairmark";
 
-/** how far under its message the line sits, whatever gap the column keeps between its rows */
-const UNDER_MESSAGE = 8;
+/** how far under its message the line sits, whatever gap the column keeps between its rows: the message's hover row
+ *  (BubbleCopy, ~20px in the message's 12px bottom margin) reaches 8px into this, so 14 leaves it 6px of air */
+const UNDER_MESSAGE = 14;
 
 /** the tooltip's chip: the line's own text size, and room for a reason of a sentence or two */
 const TIP_CHIP = "max-w-[420px] px-[10px] py-2 text-[12.5px] leading-[1.5] text-primary";
