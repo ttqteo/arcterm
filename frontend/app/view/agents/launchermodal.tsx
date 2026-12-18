@@ -48,7 +48,6 @@ import { MODEL_CHOICES } from "./chatfootermodel";
 import { expandPastes } from "./chatpastes";
 import {
     accountLaunchMeta,
-    CLAUDE_ACCOUNT_META,
     launchAccountChoices,
     launchAccountName,
     pickedLaunchAccount,
@@ -104,7 +103,7 @@ import {
 import { AgentFields, useProjectBranches } from "./launcheragentfields";
 import { LauncherCard, useDialogHeight } from "./launchercard";
 import { launchCommand, nextLaunchModel, type LaunchBasis } from "./launchermodel";
-import { LaunchModelPicker, pickLaunchModel } from "./launchermodelpicker";
+import { LaunchAccountPicker, LaunchModelPicker, pickLaunchModel } from "./launchermodelpicker";
 import {
     createPeekLoader,
     PEEK_COUNT,
@@ -118,14 +117,7 @@ import {
 } from "./launcherpeek";
 import { LauncherPeekPane } from "./launcherpeekpanel";
 import { LauncherProjects } from "./launcherprojects";
-import {
-    pickedResume,
-    resumeChoices,
-    resumeLaunchSpec,
-    resumeScopeKey,
-    sessionSearchable,
-    sessionTitle,
-} from "./launcherresume";
+import { pickedResume, resumeChoices, resumeLaunchSpec, resumeScopeKey, sessionSearchable } from "./launcherresume";
 import { ResumeList } from "./launcherresumelist";
 import { AgentRow, RouteRow, StartMark } from "./launcherroutes";
 import { handBack, queueLauncherRun, startLauncherRun } from "./launcherrun";
@@ -181,7 +173,7 @@ import { startBlocker, startLabel, waitingOn } from "./launcherwhen";
 import { opensNewAgent, startedInBackgroundToast } from "./launchfocus";
 import { naFlagsAtom, naRememberFlagsAtom } from "./naflagsstore";
 import { busyLine } from "./parkedmodel";
-import { parkLaunch, settleParkedLaunch, showHeld, useMachine } from "./parkedstore";
+import { settleParkedLaunch, useMachine } from "./parkedstore";
 import {
     noteRecentProject,
     projectListAtom,
@@ -469,27 +461,27 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     // a lead picker never seeds a runtime that cannot lead; memoized, since the seed effect keys on it and a
     // fallback route is a fresh object each call
     const profileRoute = useMemo(() => leadRouteSeed(rawRoute, harnesses), [rawRoute, harnesses]);
-    // While the machine reads busy (memory pressure high, or the CPU pegged), Launch agent holds a new agent instead
-    // of starting it (parkedmodel.ts), a resume of a past session too; the dialog itself is the same, only amber words in
-    // the card's status line, over the button, say so. A plain terminal is light, so it is never held; the machine is read
-    // only while the dialog is open on an agent that would be.
-    const holdable = isAgent && runtimeShowsTask(runtime);
-    const machineBusy = useMachine(open && holdable).busy;
-    const holds = holdable && machineBusy != null;
-    // a tool is a terminal running one program, and a council's Setup starts nothing: neither asks for room
-    const heldWarning = holds ? busyLine(machineBusy) : null;
-    const ramWarning = holds
-        ? null
-        : isTool || isCouncil
-          ? null
-          : isRun
-            ? shape === "quick"
-                ? newAgentRamWarning(cap, "run", "worker")
-                : null
-            : newAgentRamWarning(cap, runtime);
-    // The card's status line (spec section 5): an error, "RAM high · will be held", or the low-memory line. A blocker is
-    // not here: what stops a start stands in the button row beside the button.
-    const status = statusLine({ error, held: heldWarning, ram: ramWarning });
+    // While the machine reads busy (memory pressure high, or the CPU pegged), amber words in the button row say so
+    // ("CPU busy"), and their tooltip that Launch agent still starts the agent now: the button is the same blue one. A plain
+    // terminal is light, so it gets no warning; the machine is read only while the dialog is open on an agent.
+    const taskAgent = isAgent && runtimeShowsTask(runtime);
+    const machineBusy = useMachine(open && taskAgent).busy;
+    const busyWarning = taskAgent && machineBusy != null ? busyLine(machineBusy) : null;
+    // a tool is a terminal running one program, and a council's Setup starts nothing: neither asks for room. The busy
+    // words already speak for the machine, so the low-memory line waits while they show.
+    const ramWarning =
+        busyWarning != null
+            ? null
+            : isTool || isCouncil
+              ? null
+              : isRun
+                ? shape === "quick"
+                    ? newAgentRamWarning(cap, "run", "worker")
+                    : null
+                : newAgentRamWarning(cap, runtime);
+    // The card's status line (spec section 5): an error, or the low-memory line. A blocker and the busy words are not
+    // here: they stand in the button row beside the button.
+    const status = statusLine({ error, ram: ramWarning });
     const primaryDisabled = where == null || blocker != null || busy;
     // the list the resume step shows at the right, or the Tool list at the card's left, which ← from the projects steps into
     const thirdList: "resume" | "tools" | null =
@@ -916,7 +908,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             }
             // a held agent opened in New and started is no longer held; one switched to a terminal was not what was
             // held, so it stays
-            if (holdable) {
+            if (taskAgent) {
                 settleParkedLaunch();
             }
             endLauncherDraft();
@@ -937,69 +929,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             }
         } catch (e) {
             setError(String(e));
-        } finally {
-            endLauncherLaunch();
-        }
-    };
-
-    // Hold the agent: what the dialog holds (its project, command, branch, task and images) becomes a held agent, which
-    // the centre then shows as a launched agent would be shown. The attachments ride as their paths: a pasted or dropped
-    // file's kept copy under ~/.arc/attachments, which outlives the dialog, or a picked file where it is.
-    const holdAgentRow = async (p: ProjectRow) => {
-        let branch: string | undefined;
-        if (wantsWorktree) {
-            if (!chosenBranch) {
-                setError("Enter a branch name or turn off the worktree option.");
-                return;
-            }
-            branch = landingBranch;
-        }
-        if (!beginLauncherLaunch()) {
-            return;
-        }
-        // a resume keeps the spec New would resume it with, so Start now picks up the same session
-        const spec = resume != null ? resumeLaunchSpec(resume, runtime, naFlags[runtime] ?? {}) : null;
-        try {
-            const held = await parkLaunch({
-                project: p.name,
-                projectPath: p.path,
-                runtime,
-                // the model pick rides the held command, so the agent starts later on it
-                command: withModel(
-                    spec?.startupCommand ??
-                        composeStartupCommand(
-                            commands[runtime] ?? runtimeStartupCommand(runtime),
-                            runtime,
-                            naFlags[runtime] ?? {}
-                        )
-                ),
-                branch,
-                ...(resume != null
-                    ? {
-                          args: spec?.startupArgs,
-                          resumePath: spec?.resumePath,
-                          resumeOf: resume.transcriptpath,
-                          resumeTitle: sessionTitle(resume),
-                      }
-                    : {}),
-                // the pastes written out plain, so the held pane and Edit in New read them as text
-                // the account pick rides too, so Start now runs it on the account the dialog showed
-                ...(claudeLaunch
-                    ? { account: accountLaunchMeta(launchAccount, usualAccount)[CLAUDE_ACCOUNT_META] }
-                    : {}),
-                task: expandPastes(task),
-                ...readyPaths(attachments),
-                reason: machineBusy,
-            });
-            if (!globalStore.get(naRememberFlagsAtom)) {
-                globalStore.set(naFlagsAtom, {});
-            }
-            endLauncherDraft();
-            close();
-            // the held view it lands on says it was held and why; a toast over it would only cover its bar
-            showHeld(model, held.id);
-        } catch (e) {
-            setError(`Could not hold it: ${String(e)}`);
         } finally {
             endLauncherLaunch();
         }
@@ -1151,10 +1080,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 return;
             }
             startRun(project);
-            return;
-        }
-        if (holds) {
-            void holdAgentRow(project);
             return;
         }
         void launchAgentRow(project);
@@ -1344,7 +1269,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const agentRow = agentRows.find((r) => r.id === runtime) ?? agentRows[0];
     const altKey = (key: string) => (key ? formatChordString(`Alt:${key}`) : "");
     // The words beside the button: what blocks a start, else what the launch will do (a tool's folder, a run's shape). An
-    // agent has none while nothing blocks it: its account is in the model label's menu, its errors in the status line.
+    // agent has none while nothing blocks it: its account has its own label, its errors are in the status line.
     const blockerText = footer.blocked || !isAgent ? `${footer.lead}${footer.strong}${footer.tail}` : "";
     // the session the resume step shows, with the messages above the card (Claude Code's) or without (the others')
     const stepOn = stepShown && resume != null;
@@ -1356,13 +1281,12 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     useDialogHeight(rootRef, shapeKey, open);
 
     const primaryButton = (
-        // Enter launches from every zone, the Task box included, where Shift+Enter is the newline. While the machine is busy
-        // the same button holds the agent (the status line's amber words say so). Esc, the ×, or a click outside closes,
-        // keeping the draft
+        // Enter launches from every zone, the Task box included, where Shift+Enter is the newline. A busy machine changes
+        // nothing here: the amber words beside it only warn. Esc, the ×, or a click outside closes, keeping the draft
         <DialogButton
             variant="primary"
             hint={formatChordString("Enter")}
-            data-launcher-primary={holds ? "hold" : "start"}
+            data-launcher-primary="start"
             title={
                 isTool || isCouncil
                     ? formatChordString("Enter")
@@ -1393,23 +1317,27 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
         </button>
     ) : undefined;
     const accountName = claudeLaunch ? launchAccountName(launchAccount, claudeIdentity) : "";
-    // the model label beside Launch, with the Account row in its menu. The pick is for this launch only.
+    // the account and model labels beside Launch, each with its own menu. A pick is for this launch only.
     const modelPicker = claudeLaunch ? (
-        <LaunchModelPicker
-            current={modelPick}
-            effort={effortPick}
-            session={resume != null ? resume.model : undefined}
-            chord={altKey("m")}
-            open={modelMenuShown}
-            accounts={{
-                choices: accountChoices,
-                current: launchAccount,
-                active: activeAccount,
-                projectOwn: usualAccount !== activeAccount ? usualAccount : null,
-                label: accountName,
-                onPick: (pick) => globalStore.set(launcherAccountAtom, pick),
-            }}
-        />
+        <>
+            <LaunchAccountPicker
+                accounts={{
+                    choices: accountChoices,
+                    current: launchAccount,
+                    active: activeAccount,
+                    projectOwn: usualAccount !== activeAccount ? usualAccount : null,
+                    label: accountName,
+                    onPick: (pick) => globalStore.set(launcherAccountAtom, pick),
+                }}
+            />
+            <LaunchModelPicker
+                current={modelPick}
+                effort={effortPick}
+                session={resume != null ? resume.model : undefined}
+                chord={altKey("m")}
+                open={modelMenuShown}
+            />
+        </>
     ) : undefined;
     // each kind's card is the same LauncherCard in the same place; an agent's draws it itself (it holds the Task box's state)
     const cardKey = isAgent && runtimeShowsTask(runtime) ? "agent" : isAgent ? "terminal" : kind;
@@ -1426,6 +1354,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             taskRef={taskRef}
             status={status}
             blocker={blockerText || undefined}
+            busy={busyWarning}
             picker={modelPicker}
             back={backButton}
             primary={primaryButton}
@@ -1541,16 +1470,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                             </span>
                         ) : null}
                         <div className="flex-1" />
-                        {/* the account's name, when this launch is not on the one it would use anyway */}
-                        {claudeLaunch && launchAccount !== usualAccount && accountName !== "" ? (
-                            <span
-                                data-launcher-footer="account"
-                                title={`Claude account: ${accountName}`}
-                                className="min-w-0 max-w-[200px] shrink-[3] truncate pr-1 text-[12px] text-muted"
-                            >
-                                {accountName}
-                            </span>
-                        ) : null}
                         <button
                             type="button"
                             tabIndex={-1}
