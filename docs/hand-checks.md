@@ -31,6 +31,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 - [ ] (arcterm) **Chat logs a jump nobody asked for** (`chatdriftwatch.ts`, a diagnostic; unit test and typecheck only).
   Read a long Chat at its end and scroll by hand: `waveapp.log` gets no `[chat-drift]` line, and Chat scrolls as before.
   When the view jumps up to an old turn on its own, a `[chat-drift]` line names the move. 2172f20c2
+- [ ] (arcterm) **The Chat drift line names the rows that moved the view** (`rowChanges` in `chatdrift.ts`; unit test and
+  typecheck only). In a long Chat whose view jumped before on coming back to the agent (another agent's tab, then back),
+  read mid-Chat, switch away and back: a `[chat-drift]` line now ends `changed …; window …`, naming the rows that grew,
+  with `^` on those above the row you read and `(shut -> open)` when a fold opened.
 - [ ] (arcterm) **A folder pill in Chat is a folder** (`useMentionIsDir` in `mentionlabel.tsx`, `openFolderInPanel`;
   typecheck only). Send a message with `@D:\…\some-folder` (no closing slash, as a drop or paste writes it): the pill in
   the box and in your bubble shows a folder icon. A click opens the rail's Files tree with that folder open and its row

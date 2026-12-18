@@ -5,12 +5,13 @@
 // most of a screen with no input just before, logs a `[chat-drift]` line to waveapp.log. The line says how scrollTop, the
 // page's height and the count of rows changed across the move, so it tells a scroll some code wrote (scrollTop moved) from
 // rows drawn in front without the place kept (rows and height grew, scrollTop stayed), and names the rows that headed the
-// view before and after. It changes nothing on screen.
+// view before and after, and which rows changed height or fold across the move (a `^` marks those in front of the row
+// that headed the view: they are what moved it). It changes nothing on screen.
 
 import { getApi } from "@/app/store/global";
 import { useEffect, type RefObject } from "react";
 import { isNearBottom } from "./agentsviewmodel";
-import { DRIFT_LOG_GAP_MS, isUnaskedJump, keyMayScroll } from "./chatdrift";
+import { DRIFT_LOG_GAP_MS, isUnaskedJump, keyMayScroll, rowChanges, type RowSize } from "./chatdrift";
 import { rowDrawn, shownRowBottom } from "./chatrows";
 import { PROMPT_JUMP_EVENT } from "./pinnedprompt";
 import { scrollParent } from "./pinnedpromptbar";
@@ -24,6 +25,7 @@ interface Noted {
     scrollTop: number;
     height: number;
     rows: number;
+    sizes: RowSize[];
 }
 
 function inField(t: EventTarget | null): boolean {
@@ -74,6 +76,13 @@ export function useChatDriftWatch(rootRef: RefObject<HTMLElement | null>, placeI
                 scrollTop: scroller.scrollTop,
                 height: scroller.scrollHeight,
                 rows: all.length,
+                // offsetHeight is 0 for a row that draws nothing (a folded one); read after layout, in the frame
+                sizes: Array.from(all, (el) => ({
+                    key: el.dataset.chatItem ?? "?",
+                    height: el.offsetHeight,
+                    // Arriving writes a shut fold's display: none on the row itself
+                    folded: el.dataset.chatFolded == null ? undefined : el.style.display === "none" ? "shut" : "open",
+                })),
             };
         };
 
@@ -103,7 +112,7 @@ export function useChatDriftWatch(rootRef: RefObject<HTMLElement | null>, placeI
             lastLog = now;
             const input = Number.isFinite(lastInput) ? `${((now - lastInput) / 1000).toFixed(1)}s` : "none";
             getApi().sendLog(
-                `[chat-drift] ${placeId ?? "?"}: view moved ${shift > 0 ? "up" : "down"} ${Math.round(Math.abs(shift))}px with no input (last ${input} ago); scrollTop ${Math.round(before.scrollTop)} -> ${Math.round(after.scrollTop)}, height ${before.height} -> ${after.height}, rows ${before.rows} -> ${after.rows}, view ${scroller.clientHeight}px; top row ${before.row.dataset.chatItem ?? "?"} -> ${after.row.dataset.chatItem ?? "?"}`
+                `[chat-drift] ${placeId ?? "?"}: view moved ${shift > 0 ? "up" : "down"} ${Math.round(Math.abs(shift))}px with no input (last ${input} ago); scrollTop ${Math.round(before.scrollTop)} -> ${Math.round(after.scrollTop)}, height ${before.height} -> ${after.height}, rows ${before.rows} -> ${after.rows}, view ${scroller.clientHeight}px; top row ${before.row.dataset.chatItem ?? "?"} -> ${after.row.dataset.chatItem ?? "?"}; changed ${rowChanges(before.sizes, after.sizes, before.row.dataset.chatItem)}; window ${document.hidden ? "hidden" : "shown"}${document.hasFocus() ? " focused" : ""}`
             );
         };
         const schedule = () => {
