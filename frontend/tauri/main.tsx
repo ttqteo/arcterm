@@ -51,6 +51,22 @@ window.addEventListener("error", (e) => {
 });
 window.addEventListener("unhandledrejection", (e) => hlog("UNHANDLED REJECTION: " + (e.reason?.stack ?? String(e.reason))));
 
+// The webview's own drag-drop is off (tauri.conf.json), so a file dropped where no drop zone takes it would make the
+// webview open the file in place of the cockpit. These run last (bubbling, on window): a drag of files no zone accepted
+// is refused here, with the no-drop cursor, and a drop no zone took is cancelled.
+const dragHoldsFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+window.addEventListener("dragover", (e) => {
+    if (!e.defaultPrevented && dragHoldsFiles(e) && e.dataTransfer != null) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "none";
+    }
+});
+window.addEventListener("drop", (e) => {
+    if (!e.defaultPrevented && dragHoldsFiles(e)) {
+        e.preventDefault();
+    }
+});
+
 // the page's launch marks, epoch ms: when the webview began loading the page, then when this module ran
 const pageMarks: [string, number][] = [
     ["page", performance.timeOrigin],
