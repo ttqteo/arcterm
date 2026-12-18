@@ -27,6 +27,15 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-19
+- [ ] (arcterm) **A run queued for a set time** (`wsh runs start --at`; unit tests and typecheck only, the CDP scenario
+  `run-start-at` was written but not run: this run's agent runs no CDP). `wsh runs start --plan <plan.md> --at +5m`
+  prints `queued q-… — starts at <day> <time>, when fewer than N runs are active`; its row on the Agent tree reads
+  `Queued · at <time>`, and `wsh runs list` marks it `at <time>`. At the time it starts once there is room. Queue one
+  with `--at +2m`, quit arcterm for 20 minutes, open it again: the row reads `Blocked · Missed <time>` in the warning
+  tone and a Needs you row says `Did not start: Missed <time>`; Run next clears it to `Queued #N`. Then
+  `task verify:ui -- run-start-at`.
+
 ## 2026-12-18
 - [ ] (arcterm) **Chat logs a jump nobody asked for** (`chatdriftwatch.ts`, a diagnostic; unit test and typecheck only).
   Read a long Chat at its end and scroll by hand: `waveapp.log` gets no `[chat-drift]` line, and Chat scrolls as before.
