@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **A git read that runs out of time says so** (`killed` in `pkg/gitexec/gitexec.go`, HistoryLog's
+  `faultFailure`; unit tests only, a timeout cannot be staged on demand). Next time the Diff surface's commits list
+  fails on a busy disk, its message reads "git did not answer in time", not "exit status 1", and Retry loads it.
+  Commit: fix(git) a read killed at its deadline is not an exit status.
 - [ ] (arcterm) **A fold keeps an agent whose background command still runs** (`busyInBackground` in `bgactivity.ts`,
   `agentsKept`; unit tests only, a live background shell cannot be staged over CDP). Have an agent start a long
   background command (`sleep 600` with `run_in_background`) and end its turn: its row reads working with the task row
