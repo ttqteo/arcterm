@@ -31,6 +31,7 @@ import { fileURLToPath } from "node:url";
 import { crc32 as zlibCrc32, deflateSync } from "node:zlib";
 import { SURFACE_LABEL } from "./attach.mjs";
 import { checks } from "./checks.mjs";
+import { waitDrawn } from "./drawn.mjs";
 import { fileMenuJs } from "./file-menu.mjs";
 import { narrationFeed } from "./narrationfeed.mjs";
 import {
@@ -51015,6 +51016,15 @@ const agentChat = {
             await h.ev(`(() => { const l = [...(${acLayer(A)}?.querySelectorAll('[data-chat-turn-fold][aria-expanded="false"]') ?? [])].pop(); l?.click(); return !!l; })()`);
             const retryUp = await polishWaitFor(h, `((${retryProse})?.getClientRects().length ?? 0) > 0`, 5000);
             await polishNap(450);
+            // the stretch leaves on a height spring run by JS frames: wait till what the click below reads has been drawn
+            await waitDrawn(
+                h,
+                acLayer(A),
+                `(() => {
+                    const l = ${acLayer(A)};
+                    return [[...(l?.querySelectorAll("[data-chat-tools]") ?? [])].map((e) => e.getBoundingClientRect().height), l?.querySelectorAll("[data-tool-settled]").length ?? null];
+                })()`
+            );
             // the stretch is no longer the live one, so it may have folded; its pill opens it again
             if (!(await h.ev(`!!${acLayer(A)}?.querySelector("[data-tool-settled]")`))) {
                 await h.ev(`${lastFold}?.click()`);
@@ -51035,6 +51045,8 @@ const agentChat = {
                 })()`);
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
             await polishNap(250);
+            // the Copy row fades out over 140 ms once the pointer has left: wait till the frames of the move and the fade are drawn
+            await waitDrawn(h, `(${retryProse})`);
             const idleOpacity = await copyOpacity();
             if (spot != null) {
                 await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: spot.x, y: spot.y });
@@ -51160,18 +51172,20 @@ const agentChat = {
             })()`);
             await h.ev(`${acLayer(A)}?.querySelector("[data-chat-conversation] [data-prompt-counter]")?.click()`);
             const open27b = await polishWaitFor(h, `!!${pmMenu} && document.activeElement?.dataset?.promptItem === "0"`, 3000);
-            // the list is focused as it mounts, while its entry motion still moves it: its box is read once it holds still
-            // (run of 2026-11-30 read it mid-motion and failed `under`; the shot a beat later shows it in place)
-            await polishWaitFor(
+            // the list is focused as it mounts, while its entry motion (springPop, scale run by JS frames) still moves it: its box
+            // and the band's are read once the page has drawn them and they hold still over three frames (run of 2026-11-30
+            // read it mid-motion and failed `under`; the shot a beat later shows it in place). Two equal reads 250 ms apart,
+            // which this poll was, are also what a window that draws nothing gives
+            await waitDrawn(
                 h,
+                "document",
                 `(() => {
-                    const r = ${pmMenu}?.getBoundingClientRect();
-                    const key = r ? [r.top, r.right, r.width].map(Math.round).join() : "";
-                    const same = key !== "" && key === window.__pm27bLast;
-                    window.__pm27bLast = key;
-                    return same;
-                })()`,
-                2000
+                    const box = (e) => {
+                        const r = e?.getBoundingClientRect();
+                        return r ? [r.top, r.right, r.width, r.height] : null;
+                    };
+                    return [box(${pmMenu}), box(${acLayer(A)}?.querySelector("[data-pinned-prompt] [data-prompt-counter]")?.parentElement)];
+                })()`
             );
             const menu27b = await h.ev(`(() => {
                 const m = ${pmMenu};
@@ -51589,6 +51603,7 @@ const agentChat = {
             const away36 = await polishWaitFor(h, `${gap36} > 200`, 3000);
             // the scroll event releases the tail a frame later
             await polishNap(150);
+            await waitDrawn(h, acScroller(A));
             const scrolledUp36 = await h.ev(gap36);
             await acType(h, acBox(A), S36);
             const pendingOf36 = `[...(${acLayer(A)}?.querySelectorAll("[data-chat-pending]") ?? [])].filter((p) => p.firstElementChild?.textContent.trim() === ${JSON.stringify(S36)})`;
@@ -52195,6 +52210,8 @@ const agentChat = {
             await acScrollTo(h, you63b);
             // the new row opens on a spring: wait it out, so the shot shows the bubble whole
             await polishNap(1200);
+            const loneHeight63b = `(${you63b})?.getBoundingClientRect().height ?? null`;
+            await waitDrawn(h, `(${you63b})`, loneHeight63b);
             const readLone = () =>
                 h.ev(`(() => {
                     const you = ${you63b};
@@ -52205,6 +52222,7 @@ const agentChat = {
             await h.shot("cdp-shots/agent-chat-63b-lone-paste.png");
             await h.ev(`[...(${you63b}).querySelectorAll("button[aria-expanded]")].find((x) => x.textContent.trim() === "Show more")?.click()`);
             await polishNap(900);
+            await waitDrawn(h, `(${you63b})`, loneHeight63b);
             const open63b = await readLone();
             await h.shot("cdp-shots/agent-chat-63b-lone-paste-open.png");
             rec(
@@ -52288,6 +52306,8 @@ const agentChat = {
 
             // 71. Backspace beside a pill selects it (the accent ring), the next one takes it away whole. A pick leaves the pill and a
             // space with the caret after both, so one step left puts the caret right after the pill
+            // (the composer, for the waits below: a pick puts the caret back in a rAF, and a key sent before it runs is undone)
+            const composer71 = `${acLayer(A)}?.querySelector("[data-agent-chat-composer]")`;
             await acClear(h, acBox(A));
             await polishWaitFor(h, `${acVal(acBox(A))} === ""`, 3000);
             await acType(h, acBox(A), "@../al", false);
@@ -52295,6 +52315,7 @@ const agentChat = {
             await acKey(h, acKeys.enter);
             const pilled71 = await polishWaitFor(h, `!!${acBox(A)}?.querySelector("[data-chat-pill]")`, 3000);
             await polishNap(250);
+            await waitDrawn(h, composer71);
             await acKey(h, acKeys.left);
             await polishNap(150);
             const idle71 = await acPills(h, acBox(A));
@@ -52324,6 +52345,7 @@ const agentChat = {
             await acKey(h, acKeys.enter);
             const pilled71b = await polishWaitFor(h, `!!${acBox(A)}?.querySelector('[data-chat-pill="../alpha.ts"]')`, 3000);
             await polishNap(250);
+            await waitDrawn(h, composer71);
             await acKey(h, acKeys.left);
             await polishNap(100);
             await acKey(h, acKeys.left);
@@ -52422,11 +52444,13 @@ const agentChat = {
             const moved75 = await polishWaitFor(h, `document.querySelectorAll("[data-chat-mention]")[1]?.getAttribute("aria-selected") === "true"`, 2000);
             // a stray select event would come within a frame or two of the key
             await polishNap(500);
+            await waitDrawn(h, composer71);
             const down75 = await acMentionState(h);
             await acKey(h, acKeys.enter);
             const pilled75 = await polishWaitFor(h, `!!${acBox(A)}?.querySelector('[data-chat-pill="../beta.md"]')`, 3000);
             // the pick puts the caret back after the pill and its space on the next frame
             await polishNap(250);
+            await waitDrawn(h, composer71);
             const shut75 = async (ms) => {
                 let seen = 0;
                 for (const end = Date.now() + ms; Date.now() < end; await polishNap(80)) {
@@ -52847,6 +52871,8 @@ const agentChat = {
             const pane80 = `${RAIL_ASIDE}?.querySelector("[data-rail-compaction-summary]")`;
             const opened80 = await polishWaitFor(h, `(${pane80}?.textContent ?? "").includes("Kept point 60")`, 5000);
             await polishNap(600);
+            // the rail's width: motion applies even a duration-0 width on a frame
+            await waitDrawn(h, RAIL_ASIDE, `${RAIL_ASIDE}?.getBoundingClientRect().width ?? null`);
             const tab80 = await h.ev(`${RAIL_ASIDE}?.querySelector('[role="tab"][aria-selected="true"]')?.dataset.railTab ?? null`);
             const width80 = await h.ev(`Math.round(${RAIL_ASIDE}?.getBoundingClientRect().width ?? 0)`);
             const grip80 = await h.ev(`!!${RAIL_ASIDE}?.querySelector('[role="separator"][aria-label="Resize panel"]')`);
@@ -53024,18 +53050,23 @@ const agentChat = {
             }
             const typed83ok = await polishWaitFor(h, `${acVal(acBox(A))} === ${JSON.stringify("!" + typed83)}`, 5000);
             const ghosted83 = await polishWaitFor(h, `${composer76}?.querySelector("[data-chat-ghost]")?.textContent === ${JSON.stringify(tail83)}`, 5000);
-            // to the end of the text, the way the caret scrolls it (and the layer is told by the editor's scroll event)
+            // to the end of the text, the way the caret scrolls it (and the layer is told by the editor's scroll event, which
+            // is sent with the next frame: each read waits for the frames the page has drawn, and its detail says if they came)
             await h.ev(`(() => { const b = ${acBox(A)}; if (b) b.scrollTop = b.scrollHeight; return true; })()`);
             await polishNap(400);
+            const drawnEnd83 = await waitDrawn(h, composer76);
             const end83 = await align83();
             await h.shot("cdp-shots/agent-chat-83-bash-ghost-scrolled.png");
             // scrolled up and back: the layer follows each time
             await h.ev(`(() => { const b = ${acBox(A)}; if (b) b.scrollTop = 40; return true; })()`);
             await polishNap(300);
+            const drawnUp83 = await waitDrawn(h, composer76);
             const up83 = await align83();
             await h.ev(`(() => { const b = ${acBox(A)}; if (b) b.scrollTop = b.scrollHeight; return true; })()`);
             await polishNap(300);
+            const drawnBack83 = await waitDrawn(h, composer76);
             const back83 = await align83();
+            const drawn83 = { end: drawnEnd83, up: drawnUp83, back: drawnBack83 };
             await acClear(h, acBox(A));
             await polishWaitFor(h, `${acVal(acBox(A))} === ""`, 3000);
             rec(
@@ -53044,7 +53075,7 @@ const agentChat = {
                     end83.layerTop != null && Math.abs(end83.layerTop - end83.scrollTop) <= 1 && lined(end83) && end83.inView === true &&
                     up83 != null && Math.abs(up83.scrollTop - 40) <= 1 && up83.layerTop != null && Math.abs(up83.layerTop - up83.scrollTop) <= 1 &&
                     back83 != null && Math.abs(back83.layerTop - back83.scrollTop) <= 1 && lined(back83),
-                { typed83ok, ghosted83, end83, up83, back83 }
+                { typed83ok, ghosted83, end83, up83, back83, drawn83 }
             );
 
             // 84. No pill in a bash command. The history holds `ls @src/a.ts now` and `ls @src/a.ts now then more` (the first one newest).
