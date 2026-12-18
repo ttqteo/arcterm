@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/jobpeaks"
 	"github.com/wavetermdev/waveterm/pkg/jobqueue"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wshutil"
 )
@@ -685,5 +687,63 @@ func TestJobSlotCountsTheMissedItCarries(t *testing.T) {
 	s := q.Snapshot()
 	if s.Bypassed != 2 || s.LastBypass.Name != "npm test" || !s.LastBypass.At.Equal(at) {
 		t.Fatalf("snapshot = %+v, want 2 bypasses, the latest npm test at %v", s, at)
+	}
+}
+
+// A job short of RAM with no heavy job running waits only for work outside its own run (jobqueue.AloneWait): an agent
+// of another run, or of none, that is working and has nothing waiting in the queue. Its own run's lead and workers
+// wait on it, and an agent with a job waiting waits with it, so neither gives RAM back.
+func TestJobQueueOutsideCountsOnlyWorkBeyondTheHeadsRun(t *testing.T) {
+	const (
+		lead, worker, sibling, other = "lead-tab", "worker-tab", "sibling-tab", "other-tab"
+	)
+	now := time.Now().UnixMilli()
+	tab := func(id, state string, ts int64) agentTabFacts {
+		f := agentFacts(id, id, id+"-block", "claude", state)
+		f.Status.Ts = ts
+		return f
+	}
+	child := func(id, tabId string) *waveobj.Run {
+		return &waveobj.Run{OID: id, DagORef: "dag-own", Phases: []waveobj.RunPhase{{WorkerOrefs: []string{"tab:" + tabId}}}}
+	}
+	runs := []*waveobj.Run{
+		{OID: "run-own", Mode: jarvis.RunMode_Orchestrator, Phases: []waveobj.RunPhase{{WorkerOrefs: []string{"tab:" + lead}}}},
+		child("run-w", worker), child("run-s", sibling),
+	}
+	oldDag := consumerLoadDag
+	consumerLoadDag = func(_ context.Context, dagId string) (*waveobj.TaskGroup, error) {
+		return &waveobj.TaskGroup{OID: dagId, RunID: "run-own"}, nil
+	}
+	t.Cleanup(func() { consumerLoadDag = oldDag })
+	head := jobqueue.Source{BlockId: worker + "-block", TabId: worker}
+	working, idle := baseds.AgentState_Working, baseds.AgentState_Idle
+	stale := now - (31 * time.Minute).Milliseconds()
+	gone := tab(other, working, now)
+	gone.ShellRunning = false
+	cases := []struct {
+		name    string
+		tabs    []agentTabFacts
+		waiting []jobqueue.Source
+		want    bool
+	}{
+		{"its own run's lead and workers are not outside", []agentTabFacts{tab(lead, working, now), tab(worker, working, now), tab(sibling, working, now)}, nil, false},
+		{"another agent working is", []agentTabFacts{tab(lead, working, now), tab(other, working, now)}, nil, true},
+		{"an idle one is not", []agentTabFacts{tab(other, idle, now)}, nil, false},
+		{"one with a job waiting waits with the head", []agentTabFacts{tab(other, working, now)}, []jobqueue.Source{head, {TabId: other}}, false},
+		{"one whose shell has exited is not", []agentTabFacts{gone}, nil, false},
+		{"a working status gone stale is not", []agentTabFacts{tab(other, working, stale)}, nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			scriptAgents(t, &agentRosterFacts{Tabs: c.tabs, Runs: runs})
+			if got := JobQueueOutside(context.Background(), head, c.waiting); got != c.want {
+				t.Fatalf("JobQueueOutside = %v, want %v", got, c.want)
+			}
+		})
+	}
+	// a head whose agent's tab is not known cannot tell its own run from the rest: it starts at once
+	scriptAgents(t, &agentRosterFacts{Tabs: []agentTabFacts{tab(other, working, now)}, Runs: runs})
+	if JobQueueOutside(context.Background(), jobqueue.Source{BlockId: "x"}, nil) {
+		t.Fatal("a head with no tab waited on outside work")
 	}
 }

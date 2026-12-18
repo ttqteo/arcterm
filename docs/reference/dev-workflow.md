@@ -190,12 +190,19 @@ never queues.
 - A heavy Claude command run with `run_in_background` waits inside its own shell instead (the mod puts
   `wsh jobslot --hold-parent` in front of it), and wavesrv holds the slot until that shell exits; the permission check
   still reads the command as written. The engine's Verify, Final and heavy Setup queue too.
+- With no heavy job running, a job whose RAM does not fit still starts at once, except an agent's job while an agent
+  outside its own run is working with nothing queued (`Config.Outside`, `JobQueueOutside`): that one waits for the
+  RAM up to `jobqueue.AloneWait` (5 min), then starts anyway. Claude Code stops a background command when the machine
+  runs critically low on memory while its session is idle, which is how run 40bd8364 lost two workers' test runs.
+  Engine steps run under wavesrv, out of that guard's reach, and never take this wait.
 - The commands and their RAM estimates are one table in `pkg/memgate/memgate.go`, the fallback: wavesrv measures each
   Claude Bash command's process-tree peak (`pkg/jobmeter`), keeps the last 5 per command pattern and project in
   `jobpeaks.json` in the data dir (`pkg/jobpeaks`) and admits the next run on the largest × 1.2, so a measured peak
-  replaces the table's number; an unknown command (`make build`) measured at 1 GB or more queues too, which wavesrv
+  replaces the table's number; an unknown command (`make build`, or a script run by name such as `sh test/render.sh`
+  that is not named e2e or smoke) measured at 1 GB or more queues too, which wavesrv
   tells `wsh jobslot` through `~/.arc/jobslot-learned.json` (written only by a wavesrv that installs the global hooks,
-  not a dev app).
+  not a dev app). A run whose tree ran `docker`, `docker-compose` or `kind` is kept at no less than 2 GB, or its table
+  figure when higher: its containers take their RAM in Docker's daemon, outside the tree the meter reads.
 
 ## Subagent cost: what the rules come from
 

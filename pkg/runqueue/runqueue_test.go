@@ -301,6 +301,42 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+func TestAddKeepsTheTime(t *testing.T) {
+	useTempStore(t)
+	e, err := Add(wshrpc.RunQueueEntry{Title: "Night", At: 1_700_000_900_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := List()
+	if e.At != 1_700_000_900_000 || len(list) != 1 || list[0].At != e.At {
+		t.Fatalf("added %+v, listed %+v: the time is the caller's and is kept", e, list)
+	}
+}
+
+func TestClearAt(t *testing.T) {
+	path := useTempStore(t)
+	a, _ := Add(wshrpc.RunQueueEntry{Title: "A", At: 1_700_000_900_000})
+	b, _ := Add(wshrpc.RunQueueEntry{Title: "B", At: 1_700_000_900_000})
+	c := addPlan(t, "C")
+	if err := ClearAt(a.Id, "q-gone"); err != nil {
+		t.Fatalf("ClearAt: %v (an id no longer queued is skipped)", err)
+	}
+	list, _ := List()
+	if list[0].At != 0 || list[1].At != b.At {
+		t.Fatalf("after clearing A: %+v, want A's time gone and B's kept", list)
+	}
+	// nothing to clear writes nothing
+	if err := os.Chtimes(path, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ClearAt(a.Id, c.Id); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.Stat(path); !after.ModTime().Equal(time.Unix(1, 0)) {
+		t.Errorf("ClearAt with no time to clear wrote the file")
+	}
+}
+
 func TestRetarget(t *testing.T) {
 	useTempStore(t)
 	a := addPlan(t, "a", "")
