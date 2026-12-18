@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const requestFileLink = vi.fn();
 vi.mock("./filesstore", () => ({ requestFileLink: (...a: any[]) => requestFileLink(...a) }));
+// the history store hears which subject a caller names (nameSubject), before the surface mounts
+const nameSubject = vi.fn();
+vi.mock("./githistorystore", () => ({ nameSubject: (...a: any[]) => nameSubject(...a) }));
 const listWorktrees = vi.fn();
 const gitHistory = vi.fn();
 vi.mock("@/app/store/wshclientapi", () => ({
@@ -71,6 +74,33 @@ describe("openDiff", () => {
         requestFileLink.mockClear();
         openDiff(model, agentDiffScope("a1", "jarvis-recall"));
         expect(requestFileLink).not.toHaveBeenCalled();
+    });
+
+    // The caller named what to see, so that subject opens as new (D2 of the Diff Log spec): the history store hears of
+    // it before the surface mounts, or `showInLog` and the first read would settle it as the subject left behind.
+    it("names the subject it opens to the history store, under the key the loader will use", () => {
+        nameSubject.mockClear();
+        const scope = agentDiffScope("a1", "jarvis-recall");
+        openDiff(model, scope);
+        expect(nameSubject).toHaveBeenCalledTimes(1);
+        expect(nameSubject).toHaveBeenCalledWith(scopeKey(scope));
+    });
+
+    it("names it after the file link, so a settle at once can claim the link, and before the scope is set", () => {
+        nameSubject.mockReset();
+        requestFileLink.mockClear();
+        const scopeWhenNamed: unknown[] = [];
+        nameSubject.mockImplementation(() => scopeWhenNamed.push(globalStore.get(diffScopeAtom)));
+        globalStore.set(diffScopeAtom, null);
+        const scope = runDiffScope("r1", "/repo", "9f2c1de");
+        openDiff(model, scope, "pkg/jarvis/evidence.go");
+        expect(requestFileLink).toHaveBeenCalledTimes(1);
+        expect(nameSubject).toHaveBeenCalledTimes(1);
+        expect(requestFileLink.mock.invocationCallOrder[0]).toBeLessThan(nameSubject.mock.invocationCallOrder[0]);
+        // the stored scope was still empty when the subject was named
+        expect(scopeWhenNamed).toEqual([null]);
+        expect(globalStore.get(diffScopeAtom)).toEqual(scope);
+        nameSubject.mockReset();
     });
 
     it("opens a run on the run range", () => {

@@ -17,6 +17,7 @@ import { panelAppliedKeyAtom } from "./difflayout";
 import { rangeChoiceFor } from "./diffrangechoice";
 import { defaultRangeFor, scopeKey, type DiffOrigin, type DiffScope } from "./diffscope";
 import { requestFileLink } from "./filesstore";
+import { nameSubject } from "./githistorystore";
 import { HISTORY_RPC_TIMEOUT_MS } from "./historyquery";
 import { endedRowRunId, endedVerifierOf, endedWorkerId, isFinishedRowId, type RunInfo } from "./runlineage";
 import { loadFinishedFacts } from "./runlineagestore";
@@ -249,11 +250,14 @@ export function projectDiffScope(name: string, path: string): DiffScope {
 }
 
 // The file link is requested before the surface switch because the surface's mount triggers the load
-// that consumes it.
+// that consumes it. The history store is told which subject this names after the link (a subject already shown settles
+// at once, and claims it) and before the scope is set: it opens as new, on its default row, and a commit the caller
+// shows next (showInLog) is chosen after that.
 export function openDiff(model: AgentsViewModel, scope: DiffScope, file?: string): void {
     if (file) {
         requestFileLink(scopeKey(scope), file);
     }
+    nameSubject(scopeKey(scope));
     globalStore.set(model.diffScopeAtom, scope);
     // the caller named what to see, so the panel opens on the tab that subject calls for even if it was shown before
     globalStore.set(panelAppliedKeyAtom, "");
