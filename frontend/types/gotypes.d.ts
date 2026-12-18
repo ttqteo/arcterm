@@ -889,6 +889,12 @@ declare global {
         text: string;
     };
 
+    // wshrpc.CommandAgentScreenDialogData
+    type CommandAgentScreenDialogData = {
+        oref: string;
+        title?: string;
+    };
+
     // wshrpc.CommandAgentSyncAdoptData
     type CommandAgentSyncAdoptData = {
         apply?: boolean;

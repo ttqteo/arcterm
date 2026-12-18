@@ -71,6 +71,12 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The safeguards' "Session paused" menu (Switch to Opus 4.8, or edit and retry) shows in Chat again as a card with a
+  button per choice. Claude Code now pads a menu's rows to the screen's edge, and Chat read the two choices as one
+  line, so it showed no card and only "Working" while the agent waited in its terminal. Other menus drawn that way, a
+  permission prompt's Yes / No among them, read right again too.
+- An agent whose reply Claude's safeguards stopped, and whose retry they flagged too, now reads asking under Needs you
+  while Claude Code's "Session paused" menu waits on you. Before, it read working for as long as the menu sat there.
 - Close run closes all of a run's agents at once, instead of one after another.
 - A run's row in the Agent sidebar shows a × when you hover it, which closes the run. Before, Close run was only in the
   right-click menu.

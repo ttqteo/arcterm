@@ -417,6 +417,29 @@ export function bufferLinesToText(buffer: TermTypes.IBuffer, startIndex: number,
     return lines;
 }
 
+/** The buffer's rows from `startIndex` to `endIndex` (exclusive) as text, one per screen row, never joined: the screen as
+ *  a TUI drew it. Claude Code 2.1.352 pads a row with spaces to the screen's edge and goes on to the next row's text
+ *  without a line break, so xterm marks that row a wrap of the one above, and bufferLinesToText reads its " ❯ 1. Switch
+ *  to Opus 4.8" and "   2. Edit prompt …" as one line. Trailing blank rows go, as there, when the range ends at the
+ *  buffer's end. */
+export function bufferRowsToText(buffer: TermTypes.IBuffer, startIndex: number, endIndex: number): string[] {
+    const start = Math.max(0, Math.min(startIndex, buffer.length));
+    const end = Math.max(0, Math.min(endIndex, buffer.length));
+    const rows: string[] = [];
+    for (let i = start; i < end; i++) {
+        const line = buffer.getLine(i);
+        if (line) {
+            rows.push(line.translateToString(true));
+        }
+    }
+    if (end >= buffer.length) {
+        while (rows.length > 0 && rows[rows.length - 1].trim() === "") {
+            rows.pop();
+        }
+    }
+    return rows;
+}
+
 export function isLikelyOnSameHost(lastCommand: string): boolean {
     if (lastCommand == null) {
         return true;
