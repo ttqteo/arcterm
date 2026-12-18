@@ -61,7 +61,9 @@ async function ask(post: (message: unknown) => void): Promise<string[]> {
         });
     });
     try {
-        post({ arcDropPaths: id });
+        // a string, not an object: wry's own message handler, which WebView2 calls first, fails on a message that is
+        // not a string, and WebView2 then calls no handler after it, so an object never reached the host's
+        post(JSON.stringify({ arcDropPaths: id }));
     } catch (err) {
         waiting.delete(id);
         throw err;
