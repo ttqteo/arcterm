@@ -28,6 +28,24 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-19
+- [ ] (arcterm) **The agent rail's commit row opens the Log on that commit when the Diff surface was last on another
+  project** (`openRailCommit` in `agentdetailsrail.tsx`, the path with no branch compare: `openDiff` names the agent, then
+  `showInLog` selects the commit; `githistorystore.test.ts` covers the store, unit tests only). On the Diff surface pick
+  a commit in a project's Log and leave. In an agent on the default branch (so the rail has no Branch view), use a
+  commit row's View diff in the rail: the Diff surface opens on the Log tab with that commit selected and its first
+  file open. Switch the source back to the project through the dropdown: the commit you picked there is selected
+  again, with the file you left open.
+- [ ] (arcterm) **A Codex run worker on Windows asks through a questions file** (`codexAskTool` in
+  `pkg/jarvis/leadprompt.go`, `wsh ask --questions-file`; the PowerShell 5.1 hop is covered by
+  `TestCodexAskWorksThroughWindowsPowerShell`, but no live codex worker ran the new text). On Windows without
+  PowerShell 7, start a run with one task on `**Model:** codex` whose text leaves a choice open, say which of two names
+  to use. The worker writes a JSON file in the temp folder with its edit tool and runs
+  `wsh ask --wait --questions-file <file>`; the question reaches the lead, or the run sheet, with its quotes and any
+  Vietnamese intact, and the answer comes back to the worker.
+- [ ] (arcterm) **Open a terminal here starts its shell in the repository** (`SyncFailure` in `syncbar.tsx`,
+  `quickTerminal`; `diff-sync` step 7 reads the new block's `cmd:cwd`, and the shot was taken before the prompt drew).
+  On the Diff surface, make a Push fail (the branch's upstream moved on) and click Open a terminal here in the red
+  notice: a terminal opens on Agent under the project, and its prompt shows the repository's folder. 8da972657
 - [ ] (arcterm) **A finished run in line to land says it lands by itself** (`dockNext`, `dockShowsResult` in
   `runsheetmodel.ts`; unit tests and typecheck only, the run had no CDP). Run `task verify:ui -- land-queue`: steps
   2–4 pass, and `land-queue-2-queued-sheet.png` and `land-queue-3-resolving-sheet.png` show "next: lands by itself …"

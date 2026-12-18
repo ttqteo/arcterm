@@ -7,6 +7,7 @@
 // here so the pane stays a renderer. Lane assignment is gitgraph.ts; coordinates are gitgraphgeom.ts.
 
 import { formatAge } from "./agentsviewmodel";
+import type { ChangesStatus } from "./changesstatus";
 import { EDITS_LABEL, editsCaption, type DiffRange } from "./diffscope";
 import type { FilesState } from "./filesstore";
 import type { GraphCommit } from "./gitgraph";
@@ -265,4 +266,15 @@ export function keepSelection(rows: HistoryRow[], selected: string | null): stri
         return selected;
     }
     return defaultSelection(rows);
+}
+
+// Whether keeping the selected row has to read it again: only when it has nothing to show (no file open) and no read of
+// it is under way. A commit being read has no open file yet either, so a second history read landing then must not start
+// a second read of the same commit. The working-tree row has no read to wait for: it takes its first file when none is
+// open, and a status left by some commit's read says nothing about it.
+export function keptRowNeedsRead(hash: string, openFile: string | null, status: ChangesStatus): boolean {
+    if (openFile != null) {
+        return false;
+    }
+    return hash === WORKING_TREE || status !== "loading";
 }

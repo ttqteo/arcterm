@@ -4,8 +4,13 @@
 package cmd
 
 import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -69,6 +74,98 @@ func TestParseAskQuestionsKeepsPreview(t *testing.T) {
 	}
 	if qs[0].Options[0].Preview != "mockup A" || qs[0].Options[1].Preview != "" {
 		t.Fatalf("preview not carried: %#v", qs[0].Options)
+	}
+}
+
+// setAskSources sets wsh ask's two flag sources for one test and puts them back after it.
+func setAskSources(t *testing.T, questionsJson, questionsFile string) {
+	t.Helper()
+	oldJson, oldFile := askQuestionsJson, askQuestionsFile
+	askQuestionsJson, askQuestionsFile = questionsJson, questionsFile
+	t.Cleanup(func() { askQuestionsJson, askQuestionsFile = oldJson, oldFile })
+}
+
+// untouchedStdin fails the test when read: an ask whose questions come from a flag must not wait on a stdin its caller
+// left open (a shell tool can hand a command one), which would hold the ask before it is ever sent.
+type untouchedStdin struct{ t *testing.T }
+
+func (r untouchedStdin) Read([]byte) (int, error) {
+	r.t.Error("stdin was read though a flag gave the questions")
+	return 0, io.EOF
+}
+
+const askFileJson = `{"questions":[{"question":"Dùng \"sonic\" cho t-3? It's faster","header":"Parser","options":[{"label":"json","description":"giữ encoding/json"}]}]}`
+
+func writeAskFile(t *testing.T, content []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "questions.json")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestReadAskQuestionsFromAFile(t *testing.T) {
+	setAskSources(t, "", writeAskFile(t, []byte(askFileJson)))
+	qs, err := readAskQuestions(untouchedStdin{t})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(qs) != 1 || qs[0].Question != `Dùng "sonic" cho t-3? It's faster` || qs[0].Options[0].Description != "giữ encoding/json" {
+		t.Fatalf("bad questions from the file: %#v", qs)
+	}
+}
+
+// a codex worker on Windows may write the file through PowerShell 5.1 instead of its edit tool: Set-Content
+// -Encoding utf8 leads with a UTF-8 BOM, Out-File and > write UTF-16 LE with a BOM.
+func TestReadAskQuestionsFromAFileWindowsPowerShellWrote(t *testing.T) {
+	utf16le := []byte{0xFF, 0xFE}
+	for _, u := range utf16.Encode([]rune(askFileJson)) {
+		utf16le = append(utf16le, byte(u), byte(u>>8))
+	}
+	for name, content := range map[string][]byte{
+		"utf-8 bom": append([]byte{0xEF, 0xBB, 0xBF}, askFileJson...),
+		"utf-16le":  utf16le,
+	} {
+		setAskSources(t, "", writeAskFile(t, content))
+		qs, err := readAskQuestions(untouchedStdin{t})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(qs) != 1 || qs[0].Question != `Dùng "sonic" cho t-3? It's faster` {
+			t.Fatalf("%s: bad questions: %#v", name, qs)
+		}
+	}
+}
+
+func TestReadAskQuestionsFromTheJsonFlagLeavesStdinAlone(t *testing.T) {
+	setAskSources(t, askFileJson, "")
+	if _, err := readAskQuestions(untouchedStdin{t}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadAskQuestionsFromStdin(t *testing.T) {
+	setAskSources(t, "", "")
+	qs, err := readAskQuestions(strings.NewReader(askFileJson))
+	if err != nil || len(qs) != 1 {
+		t.Fatalf("stdin questions: %v %#v", err, qs)
+	}
+}
+
+func TestReadAskQuestionsRefusesTwoSources(t *testing.T) {
+	setAskSources(t, askFileJson, writeAskFile(t, []byte(askFileJson)))
+	if _, err := readAskQuestions(untouchedStdin{t}); err == nil {
+		t.Fatal("--questions-json with --questions-file must be refused, not one silently picked")
+	}
+}
+
+func TestReadAskQuestionsNamesAMissingFile(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "nope.json")
+	setAskSources(t, "", missing)
+	_, err := readAskQuestions(untouchedStdin{t})
+	if err == nil || !strings.Contains(err.Error(), "nope.json") {
+		t.Fatalf("want an error naming the file, got %v", err)
 	}
 }
 
