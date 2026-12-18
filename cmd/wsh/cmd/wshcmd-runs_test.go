@@ -650,6 +650,92 @@ func TestRunsLandLinesHeldConflicts(t *testing.T) {
 	}
 }
 
+// a hold made by another session's unsaved edits to files the run changes offers Land anyway, with the files the
+// press carries; every other hold keeps the plain lines
+func TestRunsLandLinesOffersLandAnywayOnAnOverlap(t *testing.T) {
+	reason := "the checkout has unstaged edits to files the run changes: src/app.ts, docs/b.md"
+	run := &waveobj.Run{ID: "r-1", Land: &waveobj.RunLand{
+		State: "held", Dirty: true, Reason: reason, Overlap: []string{"src/app.ts", "docs/b.md"}, Notes: []string{"a note"},
+	}}
+	want := []string{
+		"land     held: " + reason,
+		"         land anyway: wsh runs land r-1 --force --carry src/app.ts,docs/b.md",
+		"         note: a note",
+	}
+	if got := runsLandLines(run, nil); !slices.Equal(got, want) {
+		t.Fatalf("an overlap hold names Land anyway before its notes:\n%s", strings.Join(got, "\n"))
+	}
+
+	// staged changes, and every other hold with no overlap, say nothing of it
+	run.Land = &waveobj.RunLand{State: "held", Dirty: true, Reason: "the checkout has staged changes"}
+	if got := runsLandLines(run, nil); !slices.Equal(got, []string{"land     held: the checkout has staged changes"}) {
+		t.Fatalf("a hold with no overlap offers no Land anyway:\n%s", strings.Join(got, "\n"))
+	}
+
+	// a land that has left the hold offers nothing, even with an overlap still on it
+	run.Land = &waveobj.RunLand{State: "queued", Overlap: []string{"src/app.ts"}}
+	if got := runsLandLines(run, nil); !slices.Equal(got, []string{"land     queued"}) {
+		t.Fatalf("only a held land offers Land anyway:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// landFlagsCmd is a bare command with the flags runsLandRun reads.
+func landFlagsCmd(t *testing.T, set ...string) *cobra.Command {
+	t.Helper()
+	c := &cobra.Command{Use: "land"}
+	c.Flags().Bool("force", false, "")
+	c.Flags().StringSlice("carry", nil, "")
+	for i := 0; i+1 < len(set); i += 2 {
+		if err := c.Flags().Set(set[i], set[i+1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return c
+}
+
+// --carry is the press's own list and only Land anyway sends one: without --force it is refused, before anything is
+// sent to wavesrv
+func TestRunsLandCarryNeedsForce(t *testing.T) {
+	_, _, err := runsLandFlags(landFlagsCmd(t, "carry", "src/app.ts"))
+	if err == nil || !strings.Contains(err.Error(), "--carry needs --force") {
+		t.Fatalf("--carry without --force: err = %v, want it refused", err)
+	}
+	// the run command refuses first: the test has no rpc client, so reaching one would panic
+	if err := runsLandRun(landFlagsCmd(t, "carry", "src/app.ts"), []string{"r-1"}); err == nil || !strings.Contains(err.Error(), "--carry needs --force") {
+		t.Fatalf("runsLandRun: err = %v, want --carry refused without --force", err)
+	}
+
+	force, carry, err := runsLandFlags(landFlagsCmd(t, "force", "true", "carry", "src/app.ts,docs/b.md", "carry", "c.go"))
+	if err != nil || !force || !slices.Equal(carry, []string{"src/app.ts", "docs/b.md", "c.go"}) {
+		t.Fatalf("force with a comma list and a repeated flag: %v %v %v", force, carry, err)
+	}
+	if _, carry, err = runsLandFlags(landFlagsCmd(t, "force", "true", "carry", " a.go , ,b.go")); err != nil || !slices.Equal(carry, []string{"a.go", "b.go"}) {
+		t.Fatalf("blank entries are dropped and names trimmed: %v %v", carry, err)
+	}
+	// --force alone is the failed-final land of today: no list
+	if force, carry, err = runsLandFlags(landFlagsCmd(t, "force", "true")); err != nil || !force || carry != nil {
+		t.Fatalf("--force alone: %v %v %v", force, carry, err)
+	}
+	// a blank --carry without --force names no file, so there is nothing to refuse
+	if force, carry, err = runsLandFlags(landFlagsCmd(t, "carry", " ")); err != nil || force || carry != nil {
+		t.Fatalf("a blank --carry: %v %v %v", force, carry, err)
+	}
+}
+
+func TestRunsLandSendsTheCarryList(t *testing.T) {
+	req := fakeRunsRpc(t, func() error {
+		_, err := runsLand("ch-1", "r-1", true, []string{"src/app.ts", "docs/b.md"})
+		return err
+	}, waveobj.RunLand{State: "landed", Commit: "abc"})
+	var data wshrpc.CommandLandRunData
+	b, _ := json.Marshal(req.Data)
+	json.Unmarshal(b, &data)
+	want := wshrpc.CommandLandRunData{ChannelId: "ch-1", RunId: "r-1", Force: true, Carry: []string{"src/app.ts", "docs/b.md"}}
+	if req.Command != "landrun" || !reflect.DeepEqual(data, want) {
+		t.Fatalf("request = %s %+v, want landrun with force and the carry list", req.Command, data)
+	}
+}
+
 func TestRunsShowLinesPrintsTheLinePlace(t *testing.T) {
 	ch := &waveobj.Channel{OID: "ch-1", Name: "arc"}
 	ahead := &waveobj.Run{ID: "r-1", Goal: "First", ProjectPath: "/work/arc", Land: &waveobj.RunLand{State: "queued", QueuedTs: 1}}
@@ -717,7 +803,7 @@ func fakeRunsRpc(t *testing.T, call func() error, rtn any) wshutil.RpcMessage {
 func TestRunsLandAndAckSendTheirRpcs(t *testing.T) {
 	var land *waveobj.RunLand
 	req := fakeRunsRpc(t, func() (err error) {
-		land, err = runsLand("ch-1", "r-1", true)
+		land, err = runsLand("ch-1", "r-1", true, nil)
 		return err
 	}, waveobj.RunLand{State: "landed", Commit: "abc"})
 	var data wshrpc.CommandLandRunData

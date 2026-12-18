@@ -25,6 +25,16 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **Land anyway on a run held by another agent's unsaved edits** (`LandRunCarrying`, `wsh runs land
+  --carry`, `landNeedsForce`; Go tests on a temp repo, vitest, and the `land-anyway-dirty` scenario that draws a
+  fixture hold, never a live one). Make a live dirty hold: let an orchestrator run finish while another agent has an
+  unsaved edit, in the same checkout, to a file the run also changes (different lines, so it merges cleanly). The run's
+  row reads Land anyway, not Land again. Press it: the confirm names the file and says the edit is put back on top of the
+  merged files. Confirm: the run lands, its notes name the file, and the other agent's edit is still in its file on top
+  of the landed version, unstaged and not in the land commit. Repeat with an edit on the same lines as the run: the land
+  holds again, names the file "(does not merge cleanly)", and the file is untouched. Then check the pet's peek and the
+  Sidecar on a dirty hold: each shows Land anyway on it, with the same confirm naming the files (no scenario draws
+  either; their model tests are the only check). Commit: the one adding `--carry` to `wsh runs land`.
 - [ ] (arcterm) **Close run closes a run's agents in one go** (`closeTabsLogged` → `WorkspaceService.CloseTabs`; unit
   tests only). On a finished orchestrator run with several open sessions, press Close run on its row. Every session
   leaves at once, waveapp.log has one `[close]` line per tab then the `CloseTab:` lines a few ms apart (not 0.3 s
