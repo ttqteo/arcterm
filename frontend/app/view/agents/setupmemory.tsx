@@ -519,7 +519,7 @@ function ProjectPane({
             <div className="flex items-center gap-3.5">
                 <div className="flex min-w-0 flex-col gap-[3px]">
                     <div className="text-[15px] font-semibold text-primary">{shownName}</div>
-                    <div className="text-[12px] text-muted">
+                    <div data-memory-check-line className="text-[12px] text-muted">
                         {checkLine(p, Date.now())}
                         {judged ? (
                             <>
