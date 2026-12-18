@@ -35,7 +35,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
-- A sleeping agent's row keeps its agent mark (✳, Pi…) in grey, like an idle one, instead of a moon.
+- A sleeping agent's row shows no mark in front of its name, in place of the moon.
 - The suggestion card under Chat's last reply is more compact: the pick, where it comes from and Read the code and pick
   share one row, and the reason sits under it.
 
