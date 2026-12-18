@@ -117,13 +117,54 @@ Today's code no longer has it, so this run changes nothing for it.
   working agent's card is drawn.
 - The Final runs `agent-rail-tabs` (Windows profile); the Mac `dev:browser` profile is not run by this plan.
 
+## Round 2: the two agent-rail-tabs steps the round-1 Final failed
+
+Round 1's Final passed rail-verify 12/12 and rail-pinned 5/5, and failed agent-rail-tabs steps 6 and 7b
+(`final-shots/3e138fc7-…/1`). Neither file this run changed is involved. Both steps passed in the four Finals of
+2026-12-14 that ran them (runs 2f2f5d1e and fba4cafa, `w6min` 360, `toOverview7b` `[677,300]`). The round changes only
+those two steps in `scripts/cdp/scenarios.mjs`.
+
+### Step 7b reads a switch the app no longer makes
+
+`3f9078637` (2026-12-18, "a tab switch never narrows the open Agent panel") holds the open panel's width across a tab
+switch (`holdRailWidth`, `agentrailtabs.ts:571-583`). Files at 677 to Overview now keeps 677, so `toOverview7b` is `[677]`
+and `toFile7b` `[677]` on every run, while the step still wants a snap to Overview's 300 and back. The commit updated step
+4b for the hold and left 7b as it was. This is not a flake: the step fails every time.
+
+Decision 3: step 7b reads the hold and still reads a snap between Overview's width and a wide tab's.
+
+- Files to Overview: the width does not change (`toOverview7b` is one width, Files' `w7f`).
+- A double-click on the held Overview's edge (`RailHoldEdge`, `48985e9f7`, its `title` "Double-click for this tab's own
+  width") gives Overview its 300 back in one frame (`released7b`: snap to 300).
+- Overview at 300 to Files: one frame to `w7f` (`toFile7b`: snap to `w7f`).
+- Collapsing and opening, normal and reduced motion: as they are.
+
+### Step 6 reads the grip's width after a nap, and the width lands on a drawn frame
+
+The panel's width is motion's `animate={{ width }}` (`collapsiblerail.tsx:248-249`), and a change that is not an open or
+a fold is a `duration: 0` animation. motion applies such an animation's final value in `frame.update`, its
+`requestAnimationFrame` loop (`motion-dom` 12.40 `animation/interfaces/motion-value.mjs:89-96`), not when React commits.
+Home sets the Files width to 360 at once, but the aside is 360 only from the next drawn frame. Step 6 reads it after
+`railTabsKey`'s 300 ms nap, and the Final's off-screen window can draw no frame for 250-900 ms
+(`2026-12-18-drawn-frame-waits-design.md`, table 1). With no frame in the nap the read sees 677. End then sets the target
+back to 677 before the frame comes, so the frame applies 360 and then 677, and `w6max` reads 677. That gives
+`w6min` 677, `w6max` 677 and `w6drag` 677, which is exactly the failed detail. Since `3f9078637` the panel's width also
+goes through `useHeldRailWidth`, but on the same tab the hold follows the tab's own width down
+(`holdRailWidth`: `prev.tab === tab && prev.own !== own`), so the hold does not stop Home.
+
+Decision 4: after the drag, after Home and after End, step 6 calls `waitDrawn(h, RAIL_TABS_ASIDE, railTabsWidth)`
+(`drawn.mjs`, already imported by `scenarios.mjs`) before it reads the width. The read, the assertion and its bounds stay
+as they are. The detail gains `drawn6` (the three waits' results) and `focused6`, whether the grip held the focus when Home
+was pressed. If the step fails again with every wait settled, `focused6` tells a key that went elsewhere from a width
+that never changed.
+
 ## How it is checked
 
 - Each task's Check: `node --check` on its scenario file.
 - Verify: `node scripts/verify.mjs` (no Go package is touched; at a merge it runs the vitest tests related to the changed
   scenario files, in the final stage the frontend typecheck and every vitest test).
 - Final: `node scripts/cdp/final-verify.mjs rail-verify rail-pinned agent-rail-tabs`: every step of the three passes,
-  rail-pinned step 1's detail carries `drawn1`.
+  rail-pinned step 1's detail carries `drawn1`, agent-rail-tabs step 6's `drawn6` and step 7b's `released7b`.
 
 ## Open issue reported, not done here
 
