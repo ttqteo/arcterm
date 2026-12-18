@@ -1442,3 +1442,25 @@ func TestAckRunDismissesAHeldLand(t *testing.T) {
 		t.Fatalf("land = %+v, ackts = %d; want a dismissed held land and the unverified outcome untouched", got.Land, got.VerificationAckTs)
 	}
 }
+
+// A carry names the files whose unsaved edits one Land anyway press keeps, and only a forced land reads it: a land
+// with no force would drop the list without a word, so the request is refused before it reaches the engine.
+func TestLandRunCommandRefusesCarryWithoutForce(t *testing.T) {
+	ctx := context.Background()
+	ch, run := newEngineRun(t, ctx, "land-carry-no-force", jarvis.Orchestration_Engine)
+	seeded := &waveobj.RunLand{State: orchestrate.LandState_Held, Reason: "the checkout has unstaged edits to files the run changes: src/app.ts", Dirty: true, Overlap: []string{"src/app.ts"}}
+	if err := wstore.UpdateRun(ctx, ch.OID, run.ID, func(r *waveobj.Run) error {
+		r.Land = seeded
+		return nil
+	}); err != nil {
+		t.Fatalf("UpdateRun: %v", err)
+	}
+
+	_, err := (&WshServer{}).LandRunCommand(ctx, wshrpc.CommandLandRunData{ChannelId: ch.OID, RunId: run.ID, Carry: []string{"src/app.ts"}})
+	if err == nil || !strings.Contains(err.Error(), "force") {
+		t.Fatalf("LandRunCommand with a carry and no force: err = %v, want a refusal that names force", err)
+	}
+	if got := mustRun(t, ctx, ch.OID, run.ID); got.Land == nil || got.Land.State != orchestrate.LandState_Held || got.Land.Reason != seeded.Reason {
+		t.Fatalf("land = %+v, want the refused request to leave the held land as it was", got.Land)
+	}
+}

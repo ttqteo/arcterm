@@ -234,3 +234,64 @@ func TestResolveAddOnlyFileWhenBothSidesAddedTheFile(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// git merge-file's exit code is its conflict count: the clean-merge rule reads it, and add-only resolves ignore it.
+func TestMergeFileDiff3CountsTheConflicts(t *testing.T) {
+	dir := newGitRepo(t)
+	for _, c := range []struct {
+		name         string
+		run, landed  string
+		wantConflict int
+	}{
+		{"changes apart", carryEdit, carryRun, 0},
+		{"one clash", carryClash, carryRun, 1},
+		{"two clashes", carryLines("one, by the agent", "ten, by the agent"), carryLines("one, by the run", "ten, by the run"), 2},
+	} {
+		merged, got, err := mergeFileDiff3(context.Background(), dir, []byte(c.run), []byte(carryBase), []byte(c.landed))
+		if err != nil || got != c.wantConflict {
+			t.Fatalf("%s: conflicts = %d, err = %v, want %d", c.name, got, err, c.wantConflict)
+		}
+		if c.wantConflict == 0 && merged != carryBoth {
+			t.Fatalf("%s: merged = %q, want both changes: %q", c.name, merged, carryBoth)
+		}
+	}
+}
+
+// Both sides adding a line at the end of a file is a conflict git reports and the add-only resolve settles: right for a
+// listed CHANGELOG, wrong for code, so a file no list names carries only under the clean-merge rule.
+func TestCarryableEditAppliesTheRuleOfItsFile(t *testing.T) {
+	ctx := context.Background()
+	dir := newGitRepo(t)
+	commitOnBase(t, dir, "code.go", carryBase)
+	gitCmd(t, dir, "checkout", "-b", "wave/run")
+	commitOnBranch(t, dir, "code.go", carryAdds)
+	gitCmd(t, dir, "checkout", "main")
+	writeFile(t, filepath.Join(dir, "code.go"), carryTail)
+
+	if c, err := carryableEdit(ctx, dir, "wave/run", "code.go", true); err != nil || c != nil {
+		t.Fatalf("clean rule: carryableEdit = %+v, %v, want none for an add-only overlap", c, err)
+	}
+	c, err := carryableEdit(ctx, dir, "wave/run", "code.go", false)
+	if err != nil || c == nil || c.clean {
+		t.Fatalf("add-only rule: carryableEdit = %+v, %v, want the edit, read under the add-only rule", c, err)
+	}
+}
+
+// When the base moved since the fork, the run's version is the merge syncBase will make, read under the file's rule.
+func TestRunVersionOfAMovedBaseFollowsTheRule(t *testing.T) {
+	ctx := context.Background()
+	dir := newGitRepo(t)
+	commitOnBase(t, dir, "code.go", carryBase)
+	gitCmd(t, dir, "checkout", "-b", "wave/run")
+	commitOnBranch(t, dir, "code.go", carryAdds)
+	gitCmd(t, dir, "checkout", "main")
+	commitOnBase(t, dir, "code.go", carryBase+"added by main\n")
+
+	if got, err := runVersion(ctx, dir, "wave/run", "code.go", true); err != nil || got != nil {
+		t.Fatalf("clean rule: runVersion = %q, %v, want none for a merge that conflicts", got, err)
+	}
+	got, err := runVersion(ctx, dir, "wave/run", "code.go", false)
+	if err != nil || string(got) != carryBase+"added by main\nadded by the run\n" {
+		t.Fatalf("add-only rule: runVersion = %q, %v, want main's line, then the run's", got, err)
+	}
+}
