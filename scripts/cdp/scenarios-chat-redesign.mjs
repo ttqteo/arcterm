@@ -25,9 +25,11 @@
 // was for the steps that measure the box beside it. scenarios-chat-brainstorm-review.mjs step 1c reads the line itself.
 //
 // Frame timing (step 16): `requestAnimationFrame` intervals while 30 assistant blocks land ~150 ms apart and the
-// view follows the tail. It takes up to 3 samples, passes at the first with p95 <= 20 ms, and reports p95 and the worst
-// frame of every sample in its detail. Each sample's blocks carry the sample's number, so a later sample cannot pass on the
-// last block an earlier one left in the pane.
+// view follows the tail, with the bar at p95 <= 20 ms. Frame intervals are wall time, so they measure the machine as
+// much as Chat: the step also reads the machine's CPU load over the same seconds (frametiming.mjs) and judges only the
+// frames drawn while other processes left the machine at most half busy. A sample the machine never left quiet long
+// enough is a skip that names the load, not a failure. The detail also carries the renderer main thread's CPU time per
+// block (Performance.getMetrics ThreadTime): Chat's own cost, which other processes barely move, for a later bar.
 //   main baseline (before the redesign, measured 2026-11-11 on main at 741a8c38a in a dev app of its own, one run on a
 //   machine shared with other agents; steps 1-15 fail there except 8, since main has today's Chat):
 //   p95 26.7 ms, worst frame 53.5 ms, p50 13.4 ms over 503 frames. main is already over the 20 ms bar at the p95.
@@ -38,6 +40,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
 import { waitDrawn } from "./drawn.mjs";
+import { MIN_QUIET_MS, OTHERS_MAX, judgeFrames, loadWindows, startLoadSampler } from "./frametiming.mjs";
 
 const NAME = "chat redesign main";
 const PROJECT = "verify-chat-redesign";
@@ -51,13 +54,10 @@ const SHORT_MS = 5000;
 const BLOCKS = 30;
 const BLOCK_GAP_MS = 150;
 const FRAME_P95_MAX_MS = 20;
+// the frames measured after the last block shows: its row's opening motion
 const FRAME_SETTLE_MS = 1500;
-// one 6 s sample is decided by whatever else the machine is doing (six recorded Finals: p95 13.5 ms three times, 26.7, 36.9
-// and 322.9 ms the other three, with no change in Chat's rendering between a pass and a fail), so the step takes up to
-// FRAME_SAMPLES and stops at the first that meets the bar: a cost in Chat's own code shows in every sample, a busy machine
-// rarely does, and a pause between samples keeps one burst of load from covering them all
-const FRAME_SAMPLES = 3;
-const FRAME_SAMPLE_GAP_MS = 3000;
+// round trips that put the page's clock on the load sampler's: the shortest one is kept
+const CLOCK_TRIPS = 5;
 
 // --- the fixture transcript ---------------------------------------------------------------------------------------
 
@@ -1160,67 +1160,93 @@ export default function (kit) {
                 rec(`${name}: scrolled up [data-chat-jump] is visible (32 px high, above the box, naming its key in a kbd or, for an arrow key, in its tooltip on the round ↓); a click returns to the end and it leaves`, shown && geo?.h === 32 && keyShown && geo.aboveBox === true && atEnd && gone, { scrolled, shown, geo, atEnd, gone });
             });
 
-            // 16. frame timing while 30 blocks stream in: up to FRAME_SAMPLES samples, the first that meets every part of the
-            // check ends the step; it fails when all miss
+            // 16. frame timing while 30 blocks stream in. Frame intervals are wall time, which other processes stretch as
+            // much as Chat's own work does, so the step reads the machine's load over the same seconds (frametiming.mjs)
+            // and judges only the frames drawn while the machine was quiet. A sample the machine never left quiet for
+            // MIN_QUIET_MS cannot say anything about Chat: it is a skip that names the load it read
             await run("16. frame timing", async (name) => {
                 await setRoster(WORKING);
-                const round = (v) => Math.round(v * 10) / 10;
-                // one sample: the view at the tail, the frame probe on, BLOCKS blocks landing BLOCK_GAP_MS apart, then the
-                // stats. The blocks say which sample they belong to, and the last-block check looks for that sample's last
-                // one: the pane keeps an earlier sample's blocks, so a bare "Block 30 of 30." would pass a later sample at once
-                const sample = async (n) => {
-                    await h.ev(`(() => { const s = ${scrollerOf(A)}; if (s) s.scrollTop = s.scrollHeight; return true; })()`);
-                    await polishNap(800);
+                const step = `${name}: while ${BLOCKS} blocks land ${BLOCK_GAP_MS} ms apart the view follows the tail to the end, and the frames drawn while other processes kept at most ${Math.round(OTHERS_MAX * 100)}% of the machine busy have a p95 interval of at most ${FRAME_P95_MAX_MS} ms`;
+                const atEnd = `(() => { const s = ${scrollerOf(A)}; return !!s && s.scrollHeight - s.scrollTop - s.clientHeight <= 8; })()`;
+                await h.ev(`(() => { const s = ${scrollerOf(A)}; if (s) s.scrollTop = s.scrollHeight; return true; })()`);
+                await polishWaitFor(h, atEnd, SHORT_MS);
+                // the renderer's CPU over the sample: its share comes out of the machine's load, and its main thread's time
+                // is Chat's own cost. A page that does not report them still runs the step, with the whole machine's load
+                // counted as other processes'
+                await h.cdp("Performance.enable").catch(() => {});
+                const metrics = async () => Object.fromEntries(((await h.cdp("Performance.getMetrics").catch(() => null))?.metrics ?? []).map((m) => [m.name, m.value]));
+                // the page's clock on the sampler's (performance.now() here): sampler = page + offsetMs, off by at most half
+                // the shortest round trip
+                let clock = null;
+                for (let i = 0; i < CLOCK_TRIPS; i++) {
+                    const a = performance.now();
+                    const p = await h.ev("performance.now()");
+                    const b = performance.now();
+                    if (clock == null || b - a < clock.rttMs) clock = { rttMs: b - a, offsetMs: (a + b) / 2 - p };
+                }
+                const sampler = startLoadSampler();
+                let snaps = null;
+                try {
+                    const t0 = performance.now();
+                    const m0 = await metrics();
+                    const from = performance.now();
                     await h.ev(`(() => {
-                        const f = { on: true, last: 0, deltas: [] };
+                        const f = { on: true, times: [] };
                         window.__crFrames = f;
                         const tick = (t) => {
                             if (!f.on) return;
-                            if (f.last) f.deltas.push(t - f.last);
-                            f.last = t;
+                            f.times.push(t);
                             requestAnimationFrame(tick);
                         };
                         requestAnimationFrame(tick);
                         return true;
                     })()`);
                     for (let i = 0; i < BLOCKS; i++) {
-                        append(ctx, AC.assistantText(`Sample ${n}, block ${i + 1} of ${BLOCKS}. ${PROSE}`, ts(ctx)));
+                        append(ctx, AC.assistantText(`Block ${i + 1} of ${BLOCKS}. ${PROSE}`, ts(ctx)));
                         await polishNap(BLOCK_GAP_MS);
                     }
+                    // the last block drawn and the view at the end, waited on: a loaded machine draws them later than any
+                    // fixed nap allows. The frames keep being measured through the last row's opening motion after it
+                    const followed = await polishWaitFor(h, `(${FLAT}(${layerOf(A)})).includes("Block ${BLOCKS} of ${BLOCKS}.") && ${atEnd}`, WAIT_MS);
                     await polishNap(FRAME_SETTLE_MS);
-                    const stats = await h.ev(`(() => {
-                        const f = window.__crFrames;
-                        f.on = false;
-                        const d = [...f.deltas].sort((a, b) => a - b);
-                        delete window.__crFrames;
-                        if (d.length === 0) return null;
-                        const at = (q) => d[Math.min(d.length - 1, Math.ceil(q * d.length) - 1)];
-                        const s = ${scrollerOf(A)};
-                        return { frames: d.length, p50: at(0.5), p95: at(0.95), worst: d[d.length - 1], atEnd: !!s && s.scrollHeight - s.scrollTop - s.clientHeight <= 8 };
-                    })()`);
-                    const shown = await h.ev(`(${FLAT}(${layerOf(A)})).includes("Sample ${n}, block ${BLOCKS} of ${BLOCKS}.")`);
-                    const met = stats != null && stats.frames > 30 && stats.p95 <= FRAME_P95_MAX_MS && shown && stats.atEnd;
-                    return {
-                        sample: n,
-                        met,
-                        ...(stats == null
-                            ? { frames: 0, lastBlockShown: shown }
-                            : { p95Ms: round(stats.p95), worstMs: round(stats.worst), p50Ms: round(stats.p50), frames: stats.frames, followedTail: stats.atEnd, lastBlockShown: shown }),
+                    const frames = await h.ev(`(() => { const f = window.__crFrames; if (!f) return null; f.on = false; delete window.__crFrames; return f.times; })()`);
+                    const to = performance.now();
+                    const m1 = await metrics();
+                    const t1 = performance.now();
+                    snaps = sampler.stop();
+
+                    const cpus = snaps[0].cpus;
+                    const num = (v) => typeof v === "number" && Number.isFinite(v);
+                    const rendererShare = num(m0.ProcessTime) && num(m1.ProcessTime) ? ((m1.ProcessTime - m0.ProcessTime) * 1000) / (cpus * (t1 - t0)) : null;
+                    const mainCpuMs = num(m0.ThreadTime) && num(m1.ThreadTime) ? (m1.ThreadTime - m0.ThreadTime) * 1000 : null;
+                    const verdict = judgeFrames({
+                        frames: frames ?? [],
+                        offsetMs: clock.offsetMs,
+                        slackMs: clock.rttMs / 2,
+                        windows: loadWindows(snaps),
+                        span: { from, to },
+                        rendererShare: rendererShare ?? 0,
+                        barMs: FRAME_P95_MAX_MS,
+                    });
+                    await shot(h, "16-frame-timing");
+                    const detail = {
+                        ...verdict,
+                        followedTail: followed,
+                        cpus,
+                        rendererPct: rendererShare == null ? null : Math.round(rendererShare * 100),
+                        clockRttMs: Math.round(clock.rttMs * 10) / 10,
+                        mainThreadCpuMs: mainCpuMs == null ? null : { total: Math.round(mainCpuMs), perBlock: Math.round((mainCpuMs / BLOCKS) * 10) / 10 },
                     };
-                };
-                const samples = [];
-                for (let n = 1; n <= FRAME_SAMPLES; n++) {
-                    if (n > 1) await polishNap(FRAME_SAMPLE_GAP_MS);
-                    samples.push(await sample(n));
-                    if (samples.at(-1).met) break;
+                    if (followed && !verdict.judged) {
+                        const busy = `other processes kept over ${Math.round(OTHERS_MAX * 100)}% of the machine busy for all but ${verdict.quietMs} ms of the ${verdict.spanMs} ms sample (less than the ${MIN_QUIET_MS} ms it needs), so its frames measured the machine, not Chat`;
+                        steps.push({ step, ok: false, skip: true, detail: `${busy}: ${JSON.stringify(detail)}` });
+                        return;
+                    }
+                    rec(step, followed && verdict.met, detail);
+                } finally {
+                    // the sampler's timer would keep the run's node process alive past a step that threw
+                    if (snaps == null) sampler.stop();
                 }
-                await shot(h, "16-frame-timing");
-                const passedAt = samples.find((s) => s.met)?.sample ?? null;
-                rec(
-                    `${name}: while ${BLOCKS} blocks land ${BLOCK_GAP_MS} ms apart the p95 frame interval is at most ${FRAME_P95_MAX_MS} ms and the view follows the tail to the end, in the best of up to ${FRAME_SAMPLES} samples (the first that meets it ends the step)`,
-                    passedAt != null,
-                    { passedAt, samples }
-                );
             });
 
             // an image pasted into the box, as a person's Ctrl+V does
