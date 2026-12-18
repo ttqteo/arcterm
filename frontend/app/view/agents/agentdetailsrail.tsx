@@ -66,6 +66,7 @@ import {
     RailResizeGrip,
     RailStats,
     RailTabStrip,
+    useHeldRailWidth,
     useWideWidth,
 } from "./agentrailpanel";
 import {
@@ -181,6 +182,7 @@ import { RailAppIcon } from "./railiconpicker";
 import { RAIL_ICON } from "./railicons";
 import { RailInitiativePane } from "./railinitiativepane";
 import { RailJarvisSlot } from "./railjarvisslot";
+import { RailMeters } from "./railmeters";
 import { RAIL_ROW, RAIL_ROW_ACTION } from "./railrow";
 import { clearRailSectionRequest, railSectionRequestAtom } from "./railsection";
 import { ServersSection, ServerStopButton } from "./railservers";
@@ -220,12 +222,6 @@ import { pickAndAttach } from "./uploadsingest";
 import { uploadsAtom } from "./uploadsstore";
 import { fmt } from "./usagestats";
 import { verifyTile } from "./verifymodel";
-
-const GAUGE_FILL: Record<"ok" | "warn" | "hot", string> = {
-    ok: "bg-accent",
-    warn: "bg-warning",
-    hot: "bg-error",
-};
 
 const GAUGE_TEXT: Record<"ok" | "warn" | "hot", string> = {
     ok: "text-accent",
@@ -453,54 +449,30 @@ function ResetActions({ onReset }: { onReset: (cmd: string) => void }) {
     );
 }
 
-// RailStrip is the collapsed rail: the expand chevron, a badge for questions waiting on you, and the context
-// window as a vertical gauge, so both read without opening the rail.
-function RailStrip({ needs, ctxPct, ctxMax }: { needs: number; ctxPct?: number; ctxMax?: number }) {
-    const level = ctxPct != null ? contextLevel(ctxPct, ctxMax) : "ok";
-    const reduce = useReducedMotion();
-    const tween = (props: string[]) =>
-        reduce ? undefined : props.map((p) => `${p} ${MOTION.durMacro}s ${easeFluidCss}`).join(", ");
+// RailStrip is the collapsed rail's expand control: the chevron and a badge for questions waiting on you. The context
+// window is not drawn here: the Chat's status bar shows it, and the strip's meters under it (railmeters.tsx) are the
+// machine's and the account's.
+function RailStrip({ needs }: { needs: number }) {
     return (
-        <>
-            <span className="relative block h-[18px] w-[18px]">
-                <span className="flex h-[18px] w-[18px] items-center justify-center">
-                    <ChevronLeft size={18} aria-hidden />
-                </span>
-                <AnimatePresence initial={false}>
-                    {needs > 0 ? (
-                        <motion.span
-                            key="needs"
-                            variants={popoverReveal}
-                            initial="initial"
-                            animate="animate"
-                            exit="exit"
-                            className="absolute -right-[8px] -top-[6px] flex h-[16px] min-w-[16px] items-center justify-center rounded-[8px] border-2 border-surface bg-warning px-[3px] text-[10.5px] font-bold tabular-nums leading-none text-on-warning"
-                        >
-                            {needs}
-                        </motion.span>
-                    ) : null}
-                </AnimatePresence>
+        <span className="relative block h-[18px] w-[18px]">
+            <span className="flex h-[18px] w-[18px] items-center justify-center">
+                <ChevronLeft size={18} aria-hidden />
             </span>
-            {ctxPct != null ? (
-                <>
-                    <span className="relative block h-[44px] w-[4px] overflow-hidden rounded-[2px] bg-border">
-                        <span
-                            className={cn("absolute inset-x-0 bottom-0", GAUGE_FILL[level])}
-                            style={{
-                                height: `${Math.min(100, Math.max(0, ctxPct))}%`,
-                                transition: tween(["height", "background-color"]),
-                            }}
-                        />
-                    </span>
-                    <span
-                        className={cn("text-[10.5px] font-semibold tabular-nums", GAUGE_TEXT[level])}
-                        style={{ transition: tween(["color"]) }}
+            <AnimatePresence initial={false}>
+                {needs > 0 ? (
+                    <motion.span
+                        key="needs"
+                        variants={popoverReveal}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                        className="absolute -right-[8px] -top-[6px] flex h-[16px] min-w-[16px] items-center justify-center rounded-[8px] border-2 border-surface bg-warning px-[3px] text-[10.5px] font-bold tabular-nums leading-none text-on-warning"
                     >
-                        {Math.round(ctxPct)}%
-                    </span>
-                </>
-            ) : null}
-        </>
+                        {needs}
+                    </motion.span>
+                ) : null}
+            </AnimatePresence>
+        </span>
     );
 }
 
@@ -1085,8 +1057,9 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     // Files keeps a dragged width of its own (780px by default, with the file beside the tree, or alone, or the empty
     // state: opening the first file never changes it); Council, Ask, Summary and Changes share one, Transcript keeps its
     // own, and so does Brainstorm (the question being answered, wider by default); each shows the resize grip
-    // (wideTabOf). Overview, Decided, Initiative and Study share one fixed width, so moving between them never resizes
-    // the panel
+    // (wideTabOf). Overview, Decided, Initiative and Study share one fixed width as their own. While the panel stays open
+    // on this agent a tab switch never makes it narrower: it shows the wider of the width it had and the new tab's own
+    // (holdRailWidth), and a drag of the grip moves both
     const wideTab: ResizableTab = wideTabOf(shown) ?? "wide";
     const fixedWidth = wideTabOf(shown) == null;
     const wide = useWideWidth(wideTab);
@@ -1108,6 +1081,9 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const openTab = activeFile(panel);
     const fileRef = openTab?.current ?? null;
     const railVisible = useAtomValue(railVisibleAtom);
+    // the width the panel shows: what the Files view, its tree and the grip read
+    const ownWidth = fixedWidth ? RAIL_OVERVIEW_PX : wide.width;
+    const railWidth = useHeldRailWidth(agent.id, shown, ownWidth, wide.max, railVisible);
     const showRail = () => globalStore.set(railVisibleAtom, true);
     // a subagent's interior and an ended session have no project of their own to read: nothing polls for them
     const polls = sub == null && ended == null;
@@ -2085,11 +2061,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         ...planned.slice(statusAt + 1),
     ];
 
-    const stripTitle = [
-        "Agent details",
-        ctxPct != null ? `context ${Math.round(ctxPct)}%` : "",
-        yours.length > 0 ? `${yours.length} waiting on you` : "",
-    ]
+    const stripTitle = ["Agent details", yours.length > 0 ? `${yours.length} waiting on you` : ""]
         .filter(Boolean)
         .join(" · ");
 
@@ -2100,7 +2072,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             topLine={barHeader}
             // the stage's own id is no session, so its rail is the stage alone
             sections={isFinalStageId(agent.id) ? finalSection : sections}
-            width={fixedWidth ? RAIL_OVERVIEW_PX : wide.width}
+            width={railWidth}
             // the counts drop to a row under the tabs when both cannot sit whole on one (up to seven tabs and the Verify
             // count at 300px)
             tabsWrap
@@ -2146,7 +2118,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         treeCwd={treeCwd}
                         cwd={railState?.cwd ?? null}
                         agentState={agent.state}
-                        width={wide.width}
+                        width={railWidth}
                     />
                 ) : shown === "changes" ? (
                     <div className="flex min-h-0 flex-1 flex-col">
@@ -2216,7 +2188,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                     <StudyRail model={model} />
                 ) : undefined
             }
-            edge={!fixedWidth ? <RailResizeGrip tab={wideTab} width={wide.width} max={wide.max} /> : undefined}
+            edge={!fixedWidth ? <RailResizeGrip tab={wideTab} width={railWidth} max={wide.max} /> : undefined}
             // the Overview tab's bottom corner: the Christmas pine, nothing off the theme
             footer={<RailTree />}
             stripTabs={[
@@ -2377,10 +2349,11 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                     : []),
             ]}
             foot={<RailJarvisSlot onScreen={surface === "agent"} />}
+            stripFoot={<RailMeters model={model} />}
             strip={{
                 content: (
                     <>
-                        <RailStrip needs={yours.length} ctxPct={sub ? undefined : ctxPct} ctxMax={usage?.contextmax} />
+                        <RailStrip needs={yours.length} />
                         <KeyTip id="agent:toggle-rail-alt" className="-right-[2px] -top-[2px]" />
                     </>
                 ),

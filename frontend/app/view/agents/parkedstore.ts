@@ -52,7 +52,6 @@ import {
     parkedChunk,
     parkedTitle,
     withoutParked,
-    withParked,
     withParkedAt,
     type MachineReading,
 } from "./parkedmodel";
@@ -76,49 +75,6 @@ async function writeParked(next: ParkedLaunch[]): Promise<void> {
 // put an entry back where it stood (an Undo)
 function restoreParked(p: ParkedLaunch, at: number): Promise<void> {
     return writeParked(withParkedAt(globalStore.get(parkedLaunchesAtom), p, Math.max(0, at)));
-}
-
-/** Hold what the dialog launched; the entry it was filled from (Edit in New…) is replaced where it stood. Rejects when
- *  the write fails, for the dialog's error line. */
-export async function parkLaunch(input: {
-    project: string;
-    projectPath: string;
-    runtime: Runtime;
-    command: string;
-    branch?: string;
-    // a resume: the spec New would launch it with (launcherresume.ts resumeLaunchSpec) and the session it picks up
-    args?: string[];
-    resumeOf?: string;
-    resumePath?: string;
-    resumeTitle?: string;
-    // the dialog's account pick (accountLaunchMeta's value), when it moved the launch off its usual account
-    account?: string;
-    task: string;
-    images: string[];
-    files: string[];
-    reason: string | null;
-}): Promise<ParkedLaunch> {
-    const entry: ParkedLaunch = {
-        id: globalStore.get(launcherParkedIdAtom) ?? crypto.randomUUID(),
-        project: input.project,
-        projectpath: input.projectPath,
-        runtime: input.runtime,
-        command: input.command,
-        ...(input.branch ? { branch: input.branch } : {}),
-        ...(input.args?.length ? { args: input.args } : {}),
-        ...(input.resumeOf ? { resumeof: input.resumeOf } : {}),
-        ...(input.resumePath ? { resumepath: input.resumePath } : {}),
-        ...(input.resumeTitle ? { resumetitle: input.resumeTitle } : {}),
-        ...(input.account ? { account: input.account } : {}),
-        task: input.task,
-        ...(input.images.length > 0 ? { images: input.images } : {}),
-        ...(input.files.length > 0 ? { files: input.files } : {}),
-        ts: Date.now(),
-        ...(input.reason ? { reason: input.reason } : {}),
-    };
-    await writeParked(withParked(globalStore.get(parkedLaunchesAtom), entry));
-    globalStore.set(launcherParkedIdAtom, null);
-    return entry;
 }
 
 /** Show a held agent in the Agent surface's centre, as picking an agent shows it. */

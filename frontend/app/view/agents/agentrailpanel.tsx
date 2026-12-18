@@ -37,12 +37,14 @@ import { railStatAction, type AgentRailStat, type AgentRailStatId } from "./agen
 import { closeRailSummary, railWideDragAtom, railWidthAtoms, selectRailTab } from "./agentrailstore";
 import {
     clampWideWidth,
+    holdRailWidth,
     nextTab,
     RAIL_WIDTHS,
     shownTab,
     TREE_STRIP_PX,
     visibleTabs,
     wideWidthMax,
+    type HeldRailWidth,
     type PanelState,
     type RailHas,
     type RailTab,
@@ -661,6 +663,15 @@ export function useWideWidth(tab: ResizableTab): { width: number; max: number } 
     const showLabels = useAtomValue(navRailLabelsAtom);
     const max = wideWidthMax(win, navRailNarrow(showLabels, win) ? 56 : 78, treeWidth);
     return { width: clampWideWidth(drag ?? stored, max, tab), max };
+}
+
+// the width the open panel shows: the shown tab's own width (`own`), held across a tab switch so the switch never makes the
+// panel narrower (holdRailWidth); `open` false or another `owner` lets the hold go
+export function useHeldRailWidth(owner: string, tab: RailTab, own: number, max: number, open: boolean): number {
+    const held = useRef<HeldRailWidth | null>(null);
+    // the same inputs give the same hold, so a render run twice reads what the first left
+    held.current = holdRailWidth(held.current, { owner, tab, own, max, open });
+    return held.current?.width ?? own;
 }
 
 // a separator on the panel's left edge: dragging left widens it; arrows step 16px (64 with Shift)

@@ -43,6 +43,8 @@ interface LauncherCardProps {
     tools?: ReactNode;
     // the muted words beside the button: what blocks the start, or what the launch will do
     blocker?: string;
+    // a busy machine's amber words beside the button ("CPU busy"), the reason and that Launch still starts in `full`
+    busy?: { short: string; full: string } | null;
     // the model label, agents only
     picker?: ReactNode;
     // the resume step's Back
@@ -83,6 +85,7 @@ export function LauncherCard({
     status,
     tools,
     blocker,
+    busy,
     picker,
     back,
     primary,
@@ -123,7 +126,18 @@ export function LauncherCard({
                 {tools != null ? <div className="flex shrink-0 items-center gap-0.5">{tools}</div> : null}
                 {/* the room between the tools and the buttons: the muted words sit at its right and are the first to
                     shrink, since this part's basis is nothing and the label and buttons keep theirs */}
-                <div className="flex min-w-0 flex-1 justify-end">
+                <div className="flex min-w-0 flex-1 items-center justify-end">
+                    {busy != null ? (
+                        <span
+                            role="status"
+                            data-launcher-busy
+                            title={busy.full}
+                            className="flex min-w-0 items-center gap-1 px-2 text-[12px] text-warning"
+                        >
+                            <TriangleAlert size={12} strokeWidth={1.9} aria-hidden className="shrink-0" />
+                            <span className="truncate">{busy.short}</span>
+                        </span>
+                    ) : null}
                     {blocker ? (
                         <span
                             data-launcher-footer="line"

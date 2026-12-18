@@ -268,7 +268,7 @@ import { focusIntentAtom, intentSettled, selectedRowId, switchFocus } from "./fo
 import { foldVariants, newlyOpened, rowProjects, shutVariants, type FoldCustom } from "./foldmotion";
 import { isDividerDrag, isTreeItemDrag, type TreeItemDrag } from "./griddrop";
 import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
-import { LandedClose } from "./landedclose";
+import { LandedClose, useRunTabIds } from "./landedclose";
 import { LandLine } from "./landprogressview";
 import { laterKey, laterSince, laterTitle, markedAgentIds } from "./latermodel";
 import { laterMarksAtom, setLater } from "./laterstore";
@@ -316,6 +316,7 @@ import { sameRosterShape, useLiveAgent } from "./rostershare";
 import { rowCols, type RamReading, type RowCell, type RowColKey } from "./rowcols";
 import { AGENT_TREE_PX } from "./rowfields";
 import { rowFieldsAtom } from "./rowfieldsstore";
+import { projectOnFirstLine } from "./rowprojectinline";
 import { RenameBox, startRowRename } from "./rowrename";
 import { renamingRowAtom } from "./rowrenameatom";
 import { cancellingRunIdsAtom, resumePausedRun, resumingRunIdsAtom } from "./runactions";
@@ -356,7 +357,13 @@ import { dagProgressLabel, finishedRunLabel, runComplete, runStatusView, splitPr
 import { openRunFromAgent } from "./runopen";
 import { brainstormRunSuperseded, finishedRun, hideableOriginRuns, originLinks, type OriginLink } from "./runorigin";
 import { originLitTargets } from "./runoriginlit";
-import { hoveredOriginAtom, originHoverProps, setOriginTargets, useOriginLit } from "./runoriginlitstore";
+import {
+    brainstormRunsAtom,
+    hoveredOriginAtom,
+    originHoverProps,
+    setOriginTargets,
+    useOriginLit,
+} from "./runoriginlitstore";
 import {
     hiddenRunIdsAtom,
     hideStartedRuns,
@@ -1965,6 +1972,7 @@ function ParentRow({
     inCouncil,
     checks,
     conductor,
+    brainstormRun,
     pair,
     where,
     moved,
@@ -1980,6 +1988,7 @@ function ParentRow({
     // a conductor's fold of the orchestrator runs nested under its row: it draws the compass, the runs chip and the
     // initiative's chunk count in place of the origin chip, model and branch
     conductor?: ConductorFold;
+    brainstormRun?: string; // the run its brainstorm's Approve started, whose rows sit under this one
     pair?: TreePair; // the pair it works in: its judges have no rows, so the ⚖ line under its name speaks for them
     branch?: string; // the git branch its session is on (liveBranches); absent until the scan has seen it
     tokens?: number; // its session's token total (livetokensstore); absent until read
@@ -2043,7 +2052,12 @@ function ParentRow({
     // which of its two lines a conductor's row draws, off the brainstorm still attached to its tab: a kickoff handed off
     // leaves its file there for the whole initiative and says nothing more, so the row reads its count again
     const conductorShows = conductor != null ? conductorLines(brainstormFile) : null;
-    const showBrainstormLine = brainstormFile != null && (conductorShows == null || conductorShows.brainstorm);
+    // nor while the run its Approve started sits under the row: that run's own rows say where it stands, so the row
+    // reads its model and branch again
+    const showBrainstormLine =
+        brainstormFile != null &&
+        (conductorShows == null || conductorShows.brainstorm) &&
+        (brainstormRun == null || brainstormFile.run !== brainstormRun);
     // its heavy command waiting its turn in the job queue, whose tag takes the working dot's place. Not on a lead's
     // row: its run's tag (RunSubline, runQueuedJobs) already counts the lead's jobs, and both drew the same "#1"
     const jobQueue = useAtomValue(jobQueueAtom);
@@ -2260,13 +2274,14 @@ function ParentRow({
 
     // the RAM, tokens and age that end its second line (rowcols.ts): always in place, so they line up with every other
     // row's, empty where there is no figure yet
+    const colCells = rowCols(fields, {
+        ram,
+        tokens,
+        age: agent.sleeping ? sleepingAge(agent, now) : formatAgeShort(displayAgeMs(agent, now)),
+    });
     const cols = (
         <RowCols
-            cells={rowCols(fields, {
-                ram,
-                tokens,
-                age: agent.sleeping ? sleepingAge(agent, now) : formatAgeShort(displayAgeMs(agent, now)),
-            })}
+            cells={colCells}
             ram={{
                 attrs: { "data-agent-ram": agent.id },
                 title: runTotal
@@ -2379,6 +2394,32 @@ function ParentRow({
     // None in a block made by hand, whose divider already shows the hand
     const movedMark = moved && !inHandBlock ? <MovedMark /> : null;
 
+    // a project that is all its second line would say goes to the right of its name, and the row takes one line
+    // (rowprojectinline.ts). A lead's and a conductor's second lines are their run's and initiative's, so they keep it
+    const badgeShown = !asking && startError == null;
+    const projectInline =
+        lead == null &&
+        conductor == null &&
+        projectOnFirstLine(where, {
+            moved: movedMark != null,
+            drafted,
+            ask: askNote != null,
+            compacting: compactNote != null,
+            waitsFor: !!waitsFor,
+            origin: originChip != null,
+            brainstorm: showBrainstormLine,
+            model: !!shownModel,
+            branch: !!shownBranch,
+            checks: checks != null,
+            subagents: subsChip != null,
+            tasks: tasksChip != null,
+            inCouncil: !!inCouncil,
+            review: review != null,
+            queued: badgeShown && queued != null,
+            done: badgeShown && !queued && !!done,
+            cols: colCells.length > 0,
+        });
+
     // The animating motion.div wrapper lives in AgentTree (direct AnimatePresence child, required for
     // popLayout to pop an exiting row out of flow). This is just the row body + subagent reveal.
     return (
@@ -2461,7 +2502,15 @@ function ParentRow({
                             >
                                 {agent.name}
                             </span>
-                            {agent.sleeping ? (
+                            {lead != null ? (
+                                // a run's lead: its × closes the whole run, the lead with it
+                                <RunCloseButton
+                                    model={model}
+                                    run={lead.run}
+                                    selected={selected}
+                                    className={laterAt != null ? "right-[4px]" : "right-0"}
+                                />
+                            ) : agent.sleeping ? (
                                 <SleepingCloseButton
                                     model={model}
                                     agent={agent}
@@ -2490,6 +2539,17 @@ function ParentRow({
                                 className="flex-none whitespace-nowrap text-[10.5px] font-semibold text-warning"
                             >
                                 {conductorView.word}
+                            </span>
+                        ) : null}
+                        {projectInline && where != null ? (
+                            <span
+                                data-tree-where-inline
+                                className={cn(
+                                    "flex min-w-0 max-w-[40%] flex-none text-[10.5px]",
+                                    dim ? "text-ink-faint" : "text-muted"
+                                )}
+                            >
+                                <WhereLabel model={model} agentId={agent.id} where={where} />
                             </span>
                         ) : null}
                         {unreadBadge}
@@ -2530,7 +2590,7 @@ function ParentRow({
                             }
                         />
                     </>
-                ) : (
+                ) : projectInline ? null : (
                     // under the name: the runs it started, its model, a branch other than the default, its subagents
                     // chip and its badges; while it brainstorms, the brainstorm's line in place of the model and the
                     // branch. @container: the subagents chip drops its word when this line is narrow. The project comes
@@ -2818,7 +2878,7 @@ function RunRow({
             data-tree-depth={level}
             title="No lead tab open: a click opens the worker that asks or works"
             style={depth != null ? { paddingLeft: levelPad(depth) } : undefined}
-            className="relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] transition-colors duration-[140ms] hover:bg-surface-hover"
+            className="group/agentrow relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] transition-colors duration-[140ms] hover:bg-surface-hover"
         >
             <Guides depth={level} />
             <div className="flex min-w-0 items-center gap-[6px]">
@@ -2828,7 +2888,10 @@ function RunRow({
                     aria-hidden
                     className={cn("flex-none", LEAD_MARK_CLASS[mark.tone], mark.pulse && PULSE)}
                 />
-                <span className="min-w-0 flex-1 truncate text-[13px] text-secondary">{run.title}</span>
+                <span data-agent-name-box className="relative flex min-w-0 flex-1">
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-secondary">{run.title}</span>
+                    <RunCloseButton model={model} run={run} selected={false} />
+                </span>
                 {project != null ? <RowProject project={project} /> : null}
                 {/* landed, with sessions still open under it: the ✓ a committed agent's row offers, closing them all */}
                 <LandedClose model={model} run={run} variant="chip" />
@@ -3455,8 +3518,38 @@ function SleepingCloseButton({
     );
 }
 
-// The × itself, a sleeping agent's, a plain terminal's and a board's: it needs a `relative` box to sit at the end of and a row that
-// is `group/agentrow`.
+// A run's ×, on its lead's row or its leadless run row while hovered: the row menu's Close run, which asks first and
+// closes every tab the run still holds (its lead, workers, reviewers). None once the run holds no tab.
+function RunCloseButton({
+    model,
+    run,
+    selected,
+    className = "right-0",
+}: {
+    model: AgentsViewModel;
+    run: RunInfo;
+    selected: boolean;
+    className?: string;
+}) {
+    const tabIds = useRunTabIds(model, run.runId);
+    if (tabIds.length === 0) {
+        return null;
+    }
+    const title = run.title || `Run ${run.runId.slice(0, 8)}`;
+    return (
+        <RowCloseButton
+            data-run-close={run.runId}
+            title="Close this run and its open sessions"
+            name={title}
+            selected={selected}
+            className={className}
+            onClose={() => confirmCloseRun(title, tabIds)}
+        />
+    );
+}
+
+// The × itself, a sleeping agent's, a run's, a plain terminal's and a board's: it needs a `relative` box to sit at the end
+// of and a row that is `group/agentrow`.
 function RowCloseButton({
     name,
     selected,
@@ -3470,6 +3563,7 @@ function RowCloseButton({
     className?: string;
     title: string;
     "data-agent-sleep-close"?: string;
+    "data-run-close"?: string;
     "data-terminal-close"?: string;
     "data-tree-board-close"?: string;
 }) {
@@ -5943,11 +6037,22 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const pairList = usePairs();
     const restingJudges = useRestingJudges();
     const startingJudges = useAtomValue(startingJudgesAtom);
-    const tree = buildAgentTree(agents, order, lineage, folds, focusId, waits, {
-        list: pairList,
-        resting: restingJudges,
-        starting: startingJudges,
-    });
+    // the run a brainstorm's Approve started nests under that agent's row
+    const brainstormRuns = useAtomValue(brainstormRunsAtom(model));
+    const tree = buildAgentTree(
+        agents,
+        order,
+        lineage,
+        folds,
+        focusId,
+        waits,
+        {
+            list: pairList,
+            resting: restingJudges,
+            starting: startingJudges,
+        },
+        brainstormRuns
+    );
     const projectGrids = useAtomValue(projectGridsAtom);
     const seeded = useAtomValue(rosterSeededAtom);
     const allTerminals = useAtomValue(model.terminalsAtom);
@@ -6697,6 +6802,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         waitsFor={r.waitsFor}
                         checks={r.checks}
                         conductor={r.conductor}
+                        brainstormRun={r.brainstormRun}
                         pair={r.pair}
                         picks={picksFor(r.agent.id)}
                         inCouncil={seated.has(r.agent.id)}

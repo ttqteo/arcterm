@@ -48,7 +48,7 @@ describe("a screen whose rules came back joined to the row after them", () => {
 // every screen here was captured off Claude Code 2.1.319 (tuiscreen.fixtures.json), not written by hand
 describe("tuiPromptUp", () => {
     it("sees the footer in every captured screen but the ones a dialog covers", () => {
-        const covered = ["bashDialog", "editDialog", "pausedDialog"];
+        const covered = ["bashDialog", "editDialog", "pausedDialog", "pausedDialog352"];
         for (const [name, lines] of Object.entries(fixtures) as [string, string[]][]) {
             expect([name, tuiPromptUp(lines)]).toEqual([name, !covered.includes(name)]);
             expect([name, tuiPromptUp(joinRules(lines))]).toEqual([name, !covered.includes(name)]);
@@ -235,6 +235,22 @@ describe("tuiDialog", () => {
             /^Opus 5\.5's safeguards flagged this session\. .* and has stronger safeguards .* learn more: https:\/\/support\.claude\.com\/en\/articles\/8106465$/
         );
         expect(dialog?.body[1]).toBe("Details: `[cyber]`");
+        expect(dialog?.options).toEqual([
+            { n: 1, label: "Switch to Opus 4.8" },
+            { n: 2, label: "Edit prompt and retry with Opus 5.5" },
+        ]);
+        expect(dialog?.cursor).toBe(1);
+    });
+    // fixtures.pausedDialog352: Claude Code 2.1.352's pause (128x55, 2026-12-18), read one row per screen row. It pads
+    // the "❯ 1." row to the screen's edge and runs on into "2.", so xterm marks the "2." row a wrap; joined, the two
+    // options read as one and no dialog showed while the agent read working
+    it("reads 2.1.352's pause off its rows as drawn, rows padded to the screen's edge included", () => {
+        const dialog = tuiDialog(fixtures.pausedDialog352);
+        expect(dialog?.title).toBe("Session paused");
+        expect(dialog?.body).toEqual([
+            expect.stringMatching(/^Opus 5\.5's safeguards flagged .* learn more$/),
+            "Details: `[cyber]`",
+        ]);
         expect(dialog?.options).toEqual([
             { n: 1, label: "Switch to Opus 4.8" },
             { n: 2, label: "Edit prompt and retry with Opus 5.5" },

@@ -33,8 +33,24 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- When the open files in the Agent panel's Files view no longer fit their row, a ⌄ at its end lists them all, each with
+  its folder under its name: a click shows one, its × closes one and keeps the list open.
+
 ### Changed
 
+- The Agent panel no longer narrows when you switch tabs while it stays open: Overview, Decided, Initiative and Study,
+  or a tab whose own width is smaller, keep the width the panel had, and a tab with a larger width still widens it.
+  Folding the panel or showing another agent lets the width go back to the tab's own.
+- The run a brainstorm's Approve starts now sits under that brainstorm's agent in the Agent tree, one level in, instead of
+  as a separate row elsewhere in the list. The agent's row then shows its model and branch again, since the run's own
+  rows say where it stands. The run moves back to the top level once the agent's tab is closed.
+- With the agent's details rail folded, its strip shows four small labelled meters: CPU and RAM, a rule, then the Claude
+  5-hour and weekly quota (5h, 7d). Each is grey until 80%, amber from 80% and red from 95%, and its tooltip has the rest
+  (RAM in GB, when the window resets); a click opens the usage panel. The app bar then leaves the Claude 5h figure to the
+  rail, the strip no longer draws the unlabelled context bar (Chat's status bar shows the context), and a short window
+  drops CPU and RAM first.
 - While an agent asks its design questions, the Brainstorm tab has a switch at its top, Question · Decided · Boards
   (keys `1` `2` `3`), and each view takes the whole tab. Decided so far lists each answer as one short row, the question
   on one line and your answer in bold under it, that opens to the other options and the reasoning; the answer you gave
@@ -47,10 +63,27 @@ and a picture given to a line that is not big.
   Land again, on the Needs you strip, the Brief, the pet, the Sidecar and the run sheet. It lands the run now and puts
   those edits back on top of the merged files; an edit that clashes with the run still holds it. On the command line:
   `wsh runs land <id> --force --carry <files>`.
+- A message's right-click menu in Chat is smaller: no icons, shorter rows, and the hint for Fork from here sits under it
+  instead of beside it, so the menu is about half as wide.
+- The left side is lighter. The icon rail has no border or divider lines, so beside the agent list it reads as one
+  panel. An agent whose second line held only its project now takes one line, with the project at the right of its
+  name; a row with a model, a branch, figures or anything else keeps its two lines.
+- In New agent, the Claude account has its own label before the model label, so switching account is one click. It
+  was hidden in the model menu.
+- In New agent, a busy machine no longer holds the agent: Launch agent always starts it now. Amber `CPU busy` (or
+  `RAM high`) words in the button row warn you, and their tooltip says why.
 
 ### Fixed
 
+- The safeguards' "Session paused" menu (Switch to Opus 4.8, or edit and retry) shows in Chat again as a card with a
+  button per choice. Claude Code now pads a menu's rows to the screen's edge, and Chat read the two choices as one
+  line, so it showed no card and only "Working" while the agent waited in its terminal. Other menus drawn that way, a
+  permission prompt's Yes / No among them, read right again too.
+- An agent whose reply Claude's safeguards stopped, and whose retry they flagged too, now reads asking under Needs you
+  while Claude Code's "Session paused" menu waits on you. Before, it read working for as long as the menu sat there.
 - Close run closes all of a run's agents at once, instead of one after another.
+- A run's row in the Agent sidebar shows a × when you hover it, which closes the run. Before, Close run was only in the
+  right-click menu.
 - Just after you answer a brainstorm question in the terminal, the Brainstorm tab no longer drops back to the timeline,
   and Chat no longer shows the answered question as a full card, until the agent writes the next one.
 - Decided so far in the Brainstorm tab lines up with the question above it instead of sitting 8 px to the right.

@@ -16,7 +16,12 @@
 //      its parent (parentTabId, the tab's agent:parenttab), so a worker sits under the starter one level in (28px) and
 //      that worker's own worker two levels in (45px), on one guide per level
 //      (docs/superpowers/specs/2026-12-05-kael-sync-agent-workers-design.md, "Where it shows")
+//   4. an orchestrator run a brainstorm's Approve started (no origin tab; the brainstorm's file names it) nests under the
+//      brainstorming agent one level in (28px, one guide), and that agent's row drops its brainstorm line, which said the
+//      run's state; with the agent's tab gone the run's lead is a top-level row again. The brainstorm is put straight into
+//      the page's brainstorm store (no file on disk, no poller), its run seeded like the quick runs
 //
+// After step 4 there is a shot of it for the person to look at (`run-nesting-4-brainstorm.png`).
 // DOM contract: the tree is [data-agent-tree], an agent's row [data-agent-row="<tab>"] with [data-tree-depth].
 // kit is scenarios.mjs's RT_KIT (polishWaitFor).
 
@@ -34,8 +39,22 @@ const IDS = {
     // step 3: workers an agent started (no run), each naming the tab that started it
     worker: "fx-nest-worker",
     workerOfWorker: "fx-nest-worker-worker",
+    // step 4: a brainstorming agent and the lead of the orchestrator run its Approve started
+    brainstormer: "fx-nest-brainstormer",
+    bsLead: "fx-nest-bs-lead",
 };
-const ORDER = [IDS.starter, IDS.run, IDS.grand, IDS.cockpit, IDS.orphan, IDS.worker, IDS.workerOfWorker];
+const ORDER = [
+    IDS.starter,
+    IDS.run,
+    IDS.grand,
+    IDS.cockpit,
+    IDS.orphan,
+    IDS.worker,
+    IDS.workerOfWorker,
+    IDS.brainstormer,
+    IDS.bsLead,
+];
+const BS_RUN = "fx-run-bs-approved";
 const runOf = (id) => `fx-run-${id.slice("fx-nest-".length)}`;
 
 // the roster in the order the tree must not simply copy: the nested runs come after the top-level rows they go under
@@ -77,6 +96,51 @@ const runs = (now) =>
         createdts: now,
         ...(origin ? { origintabid: origin } : {}),
     }));
+
+// step 4's roster: the run's lead first, so the tree must place it by the brainstorm rather than copy the roster
+const brainstormRoster = (now, without = []) =>
+    [
+        { id: IDS.bsLead, name: "Build Force land", task: "Build Force land", state: "working", activeMs: 40_000, runId: BS_RUN },
+        { id: IDS.brainstormer, name: "Force land button", task: "Force land button", state: "idle", idleSince: now - 60_000 },
+    ]
+        .filter((a) => !without.includes(a.id))
+        .map((a) => ({ agent: "claude", model: "sonnet 4.5", project: PROJECT, ...a }));
+
+// the orchestrator run Approve started: no origin tab, its one phase names its lead's tab (runRoleOf reads a lead off it)
+const brainstormRun = (now) => ({
+    otype: "run",
+    oid: BS_RUN,
+    version: 1,
+    goal: "Build Force land.",
+    mode: "orchestrator",
+    status: "running",
+    phases: [{ workerorefs: [`tab:${IDS.bsLead}`] }],
+    createdts: now,
+});
+
+// the brainstorming agent's brainstorm, its file naming the run, put in the page's store as the poller would
+const setBrainstorm = (h, on) =>
+    AC.agentPage(
+        h,
+        `const B = await mod("app/view/agents/brainstormstore.ts");
+        const all = { ...globalStore.get(B.brainstormsAtom) };
+        if (${on}) {
+            all[${JSON.stringify(IDS.brainstormer)}] = {
+                topic: "force-land", path: "C:/verify-run-nesting/.superpowers/brainstorm/force-land/brainstorm.json",
+                cwd: "C:/verify-run-nesting", mode: "terminal",
+                file: { v: 1, title: "Force land", spec: "", question: null, working: null, parts: [], history: [], done: true, check: null, run: ${JSON.stringify(BS_RUN)} },
+                error: null, failedReads: 0, removed: false, modifiedMs: null, lastViewedMs: Date.now(), board: null,
+                showDesign: false, designOpen: false, boards: [], base: null, sent: null, sentCheckAt: null,
+                review: { cursor: null, open: {} }, starting: null,
+            };
+        } else {
+            delete all[${JSON.stringify(IDS.brainstormer)}];
+        }
+        globalStore.set(B.brainstormsAtom, all);
+        return true;`
+    );
+
+const BS_LINE_ON = `document.querySelector('[data-agent-row="${IDS.brainstormer}"] [data-brainstorm-tree-line]') != null`;
 
 const seedRuns = (h, objs) =>
     AC.agentPage(
@@ -194,11 +258,36 @@ export default function (kit) {
                         at(workers, IDS.workerOfWorker)?.guides === 2,
                     { nested, rows: workers }
                 );
+
+                await seedRuns(h, [brainstormRun(ctx.now)]);
+                await setBrainstorm(h, true);
+                await AC.setRoster(h, brainstormRoster(ctx.now));
+                const wantBs = `${IDS.brainstormer}@0 ${IDS.bsLead}@1`;
+                const bsUp = await polishWaitFor(h, `${READ_ROWS}.map((r) => r.id + "@" + r.depth).join(" ") === ${JSON.stringify(wantBs)}`, WAIT_MS);
+                const bsRows = await h.ev(READ_ROWS);
+                const lineShown = await h.ev(BS_LINE_ON);
+                await h.shot(`cdp-shots/${NAME}-4-brainstorm.png`);
+                await AC.setRoster(h, brainstormRoster(ctx.now, [IDS.brainstormer]));
+                const wantTop = `${IDS.bsLead}@0`;
+                const bsTop = await polishWaitFor(h, `${READ_ROWS}.map((r) => r.id + "@" + r.depth).join(" ") === ${JSON.stringify(wantTop)}`, WAIT_MS);
+                const topRows = await h.ev(READ_ROWS);
+                rec(
+                    "4. the run a brainstorm's Approve started sits under the brainstorming agent one level in (28px, one guide) and that row draws no brainstorm line; with the agent's tab gone the run's lead is a top-level row on no guide",
+                    bsUp &&
+                        shape(bsRows) === wantBs &&
+                        at(bsRows, IDS.bsLead)?.pad === 28 &&
+                        at(bsRows, IDS.bsLead)?.guides === 1 &&
+                        lineShown === false &&
+                        bsTop &&
+                        at(topRows, IDS.bsLead)?.guides === 0,
+                    { bsUp, rows: bsRows, lineShown, bsTop, top: topRows }
+                );
                 return steps;
             },
 
             async teardown(h) {
-                // the seeded runs stay in the page's cache under ids nothing else names; the roster goes back
+                // the seeded runs stay in the page's cache under ids nothing else names; the brainstorm and the roster go back
+                await setBrainstorm(h, false).catch(() => null);
                 await AC.restoreRoster(h);
                 await h.goto("cockpit");
             },

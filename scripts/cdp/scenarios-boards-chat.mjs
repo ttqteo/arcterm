@@ -2399,7 +2399,7 @@ export default function (kit) {
                         inWindow: !!p && p.left >= 0 && p.top >= 0 && p.right <= innerWidth && p.bottom <= innerHeight,
                         items: [...document.querySelectorAll("[data-launcher-model-item]")].map((b) => b.getAttribute("data-launcher-model-item")),
                         efforts: [...document.querySelectorAll("[data-launcher-effort-item]")].map((b) => b.getAttribute("data-launcher-effort-item")),
-                        account: document.querySelector('[data-launcher-opens-sub="account"], [data-launcher-account-text]') != null,
+                        account: document.querySelector('[data-launcher-account]') != null,
                         hasDefault: /default/i.test(text),
                         text: text.slice(0, 200),
                     };`

@@ -63,7 +63,8 @@ export type AgentTreeRow =
     // in an active pair (pkg/agentpair), whose judges have no row of their own: its row draws the ⚖ line for them;
     // `bubbleOf`: the board it is a bubble of (agentsidebarmodel.ts markBubbles), drawn ` › <board>` beside its name;
     // `where`: flatlist.ts's, the No grouping list's line naming the project and that board; `conductor`: a conductor's
-    // fold of the orchestrator runs nested under its row (ConductorFold), left out on any other agent
+    // fold of the orchestrator runs nested under its row (ConductorFold), left out on any other agent; `brainstormRun`: the
+    // run its brainstorm's Approve started, whose rows follow its row, so its brainstorm line need not say where it stands
     | {
           kind: "parent";
           agent: AgentVM;
@@ -73,6 +74,7 @@ export type AgentTreeRow =
           waitsFor?: string;
           checks?: ChecksFold;
           conductor?: ConductorFold;
+          brainstormRun?: string;
           pair?: TreePair;
           bubbleOf?: { project: string; boardId: string; name: string };
           where?: RowWhere;
@@ -639,6 +641,7 @@ export function groupRunAgents(agents: readonly AgentVM[], lineage: Lineage): Ru
 }
 
 const NO_WAITS: ReadonlyMap<string, string> = new Map();
+const NO_BRAINSTORM_RUNS: ReadonlyMap<string, string> = new Map();
 
 /** Pure: roster + anchored order -> [group, ...rows] per project. Projects appear in the first-seen order
  *  of `order`; top-level rows within a group follow `order` (ids absent from `order` sort last). A run's
@@ -676,7 +679,12 @@ const NO_WAITS: ReadonlyMap<string, string> = new Map();
  *  worker, stage, final, done and queued rows one further, a task's extra tab one further still. A nested run sits in
  *  its conductor's folder, whatever its own project, and counts there folded or not; folded (`conductor.open` false)
  *  it has no rows. A run whose conductor has no such row on the roster (a closed tab, a second tab for the same
- *  initiative) stays a top-level row, as does one with no `conductorEffort`. */
+ *  initiative) stays a top-level row, as does one with no `conductorEffort`.
+ *
+ *  An orchestrator run a brainstorm's Approve started (`brainstormRuns`, run id -> the agent whose brainstorm names it)
+ *  nests under that agent's row the same way, with no fold: its rows follow the conductor's, one level deeper than the
+ *  row, which carries `brainstormRun`. It sits in the agent's folder and counts there. A conductor's run stays under its
+ *  conductor; a run whose agent has no plain row of its own stays a top-level row. */
 export function buildAgentTree(
     agents: AgentVM[],
     order: string[],
@@ -684,7 +692,8 @@ export function buildAgentTree(
     folds: TreeFolds = NO_FOLDS,
     focusId?: string,
     waits: ReadonlyMap<string, string> = NO_WAITS,
-    pairs: TreePairs = NO_PAIRS
+    pairs: TreePairs = NO_PAIRS,
+    brainstormRuns: ReadonlyMap<string, string> = NO_BRAINSTORM_RUNS
 ): AgentTreeRow[] {
     const rank = new Map(order.map((id, i) => [id, i] as const));
     const sorted = [...agents].sort(
@@ -804,6 +813,8 @@ export function buildAgentTree(
     }
     type RunItem = Extract<TopItem, { kind: "lead" | "run" }>;
     const conductorRuns = new Map<string, RunItem[]>(); // by the conductor's id, in the tree's order
+    // the run each brainstorming agent's Approve started, by that agent's id, while the agent has a plain row
+    const brainstormHeld = new Map<string, RunItem>();
 
     type Nested = { agent: AgentVM; stageRole: string; state: BuilderCheckRecord["state"] };
     const checks = new Map<string, Nested[]>(); // by the brainstorming agent's id
@@ -821,15 +832,20 @@ export function buildAgentTree(
         }
         items.push(item);
     };
-    // an orchestrator run is a top-level item, unless a conductor holds it: then it is laid out under that conductor's
-    // row (conductorRuns), not in a folder of its own
+    // an orchestrator run is a top-level item, unless a conductor holds it, or the brainstorm that started it: then it is
+    // laid out under that agent's row (conductorRuns, brainstormHeld), not in a folder of its own
     const pushRun = (item: RunItem) => {
         const conductor = item.run.conductorEffort ? conductorOf.get(item.run.conductorEffort) : undefined;
-        if (conductor == null) {
-            push(item);
+        if (conductor != null) {
+            conductorRuns.set(conductor.id, [...(conductorRuns.get(conductor.id) ?? []), item]);
             return;
         }
-        conductorRuns.set(conductor.id, [...(conductorRuns.get(conductor.id) ?? []), item]);
+        const owner = byTab.get(brainstormRuns.get(item.run.runId) ?? "");
+        if (ownRow(owner) && !brainstormHeld.has(owner.id)) {
+            brainstormHeld.set(owner.id, item);
+            return;
+        }
+        push(item);
     };
     const placedRuns = new Set<string>();
     for (const a of sorted) {
@@ -968,6 +984,29 @@ export function buildAgentTree(
             const live = ordered.some((i) => !runComplete(i.run));
             return { on: { conductor: { runs: ordered.length, open, attn: waiting, live } }, rows };
         };
+        // what an agent's row holds at `depth`: a conductor's runs (conductorBlock), then the run its brainstorm's Approve
+        // started, one level deeper, in this folder and counted here
+        const heldBlock = (
+            agent: AgentVM,
+            depth: number
+        ): { on: { conductor?: ConductorFold; brainstormRun?: string }; rows: AgentTreeRow[] } => {
+            const cond = conductorBlock(agent, depth);
+            const held = brainstormHeld.get(agent.id);
+            if (held == null) {
+                return cond;
+            }
+            const item: RunItem = { ...held, project: g.project };
+            const r = runRows(
+                item,
+                workers.get(item.run.runId) ?? new Map(),
+                stages.get(item.run.runId) ?? [],
+                folds,
+                focusId,
+                depth + 1
+            );
+            tallyRun(item, r);
+            return { on: { ...cond.on, brainstormRun: item.run.runId }, rows: [...cond.rows, ...r.rows] };
+        };
         // the runs an agent's session started, under its row at `depth`, each followed by the runs its own agent
         // started; each counts in this folder with its checks and its pair's judges
         const pushStarted = (originId: string, depth: number) => {
@@ -975,7 +1014,7 @@ export function buildAgentTree(
                 tally([agent, ...checksOf(agent.id), ...judgesOf(agent.id)]);
                 const target = waits.get(agent.id);
                 const waitsFor = target != null ? byId.get(target)?.name : undefined;
-                const cond = conductorBlock(agent, depth);
+                const cond = heldBlock(agent, depth);
                 body.push(
                     ...withChecks({
                         kind: "parent",
@@ -996,7 +1035,7 @@ export function buildAgentTree(
         // waiting on it in turn, one level further per link of the chain
         const pushWaiters = (targetId: string, depth: number) => {
             for (const agent of waiters.get(targetId) ?? []) {
-                const cond = conductorBlock(agent, depth);
+                const cond = heldBlock(agent, depth);
                 body.push(
                     ...withChecks({
                         kind: "parent",
@@ -1021,7 +1060,7 @@ export function buildAgentTree(
                 }
                 const target = waits.get(item.agent.id);
                 const waitsFor = target != null ? byId.get(target)?.name : undefined;
-                const cond = conductorBlock(item.agent, 0);
+                const cond = heldBlock(item.agent, 0);
                 body.push(
                     ...withChecks({
                         ...item,

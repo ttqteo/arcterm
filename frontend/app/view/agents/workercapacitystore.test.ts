@@ -8,7 +8,13 @@ vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
 import { globalStore } from "@/app/store/jotaiStore";
 import type { WorkerCapacity } from "./workercapacity";
-import { POLL_MS, acquireCapacityPoll, loadWorkerCapacity, workerCapacityAtom } from "./workercapacitystore";
+import {
+    FAST_POLL_MS,
+    POLL_MS,
+    acquireCapacityPoll,
+    loadWorkerCapacity,
+    workerCapacityAtom,
+} from "./workercapacitystore";
 
 const reading: WorkerCapacity = {
     totalbytes: 8,
@@ -65,6 +71,22 @@ describe("acquireCapacityPoll", () => {
         releaseB();
         vi.advanceTimersByTime(POLL_MS * 3);
         expect(load).toHaveBeenCalledTimes(3);
+    });
+
+    it("runs at the shortest interval asked for, and slows back when that user leaves", () => {
+        const load = vi.fn();
+        const slow = acquireCapacityPoll(load);
+        const fast = acquireCapacityPoll(load, FAST_POLL_MS);
+        expect(load).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(FAST_POLL_MS * 2);
+        expect(load).toHaveBeenCalledTimes(3);
+
+        fast();
+        vi.advanceTimersByTime(POLL_MS - 1);
+        expect(load).toHaveBeenCalledTimes(3);
+        vi.advanceTimersByTime(1);
+        expect(load).toHaveBeenCalledTimes(4);
+        slow();
     });
 
     it("starts again for a user after the last one left", () => {

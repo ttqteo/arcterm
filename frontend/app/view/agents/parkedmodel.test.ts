@@ -17,7 +17,6 @@ import {
     parkedTitle,
     suggestInitiative,
     withoutParked,
-    withParked,
     withParkedAt,
 } from "./parkedmodel";
 
@@ -97,16 +96,6 @@ describe("keepReadings", () => {
 });
 
 describe("the parked list", () => {
-    it("adds a new entry last", () => {
-        expect(withParked([pk("a")], pk("b")).map((p) => p.id)).toEqual(["a", "b"]);
-    });
-
-    it("replaces an entry parked again where it stood", () => {
-        const next = withParked([pk("a"), pk("b"), pk("c")], pk("b", { task: "edited" }));
-        expect(next.map((p) => p.id)).toEqual(["a", "b", "c"]);
-        expect(next[1].task).toBe("edited");
-    });
-
     it("removes by id, and leaves the list be for an unknown one", () => {
         expect(withoutParked([pk("a"), pk("b")], "a").map((p) => p.id)).toEqual(["b"]);
         expect(withoutParked([pk("a")], "zz").map((p) => p.id)).toEqual(["a"]);
@@ -137,16 +126,17 @@ describe("the row's words", () => {
         expect(parkedAge(pk("a", { ts: 0 }), 0)).toBe("<1m");
     });
 
-    it("tells the launcher that Launch agent holds it", () => {
+    it("warns the launcher that the machine is busy, and says Launch agent still starts it", () => {
         expect(busyLine("Memory pressure is high")).toEqual({
-            short: "RAM high · will be held",
-            full: "Memory pressure is high · held until you start it",
+            short: "RAM high",
+            full: "Memory pressure is high. Launch agent still starts it now; the machine may slow down.",
         });
-        expect(busyLine("Memory pressure is critical").short).toBe("RAM critical · will be held");
+        expect(busyLine("Memory pressure is critical").short).toBe("RAM critical");
         expect(busyLine("CPU is 92% busy")).toEqual({
-            short: "CPU busy · will be held",
-            full: "CPU is 92% busy · held until you start it",
+            short: "CPU busy",
+            full: "CPU is 92% busy. Launch agent still starts it now; the machine may slow down.",
         });
+        expect(busyLine("Load is odd").short).toBe("Machine busy");
     });
 });
 
