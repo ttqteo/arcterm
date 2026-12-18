@@ -40,6 +40,9 @@ and a picture given to a line that is not big.
   on one line and your answer in bold under it, that opens to the other options and the reasoning; the answer you gave
   last starts open, here and in the design's column. A new question that comes while you read puts a dot on Question
   instead of switching.
+- The agent's header is quieter: the state word, the model and the context are gone (the dot shows the state, its
+  tooltip says it, and the details rail has the rest), and so are the Verify chip and the Ship and Close buttons. Ship
+  and Close stay in the ⋯ menu and on `Alt+S` and `Alt+W`; Verify stays in the details rail.
 
 ### Fixed
 

@@ -2811,13 +2811,13 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             })
         ),
         {
-            // the header's ✓ Close, from inside the terminal too. Whether it is offered is read in run(), not
-            // when(): the offer follows the roster, unread counts and runs, none of which a when() reads, so the
-            // key is live on the surface and passes to the TUI when nothing is offered
+            // Close an agent whose work is done (donesuggest.ts), from inside the terminal too. Whether it is offered is
+            // read in run(), not when(): the offer follows the roster, unread counts and runs, none of which a when()
+            // reads, so the key is live on the surface and passes to the TUI when nothing is offered
             id: "agent:done-close",
             keys: "Alt:w",
             group: "Agent",
-            label: "Close the agent if its header shows Done (works inside the terminal)",
+            label: "Close the agent if its work is done (works inside the terminal)",
             when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen && centerAtRest(),
             run: () => {
                 const agent = doneAgent();
@@ -2828,12 +2828,12 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             },
         },
         {
-            // the header's Ship chip, from inside the terminal too; like Alt+W, whether it is offered is read in run(),
-            // so the key passes to the TUI when the header shows no Ship
+            // Ship an agent with git work left (shipmodel.ts), from inside the terminal too; like Alt+W, whether it is
+            // offered is read in run(), so the key passes to the TUI when there is nothing to ship
             id: "agent:ship",
             keys: "Alt:s",
             group: "Agent",
-            label: "Ship the agent's work if its header offers Ship: commit, pull and resolve, push (works inside the terminal)",
+            label: "Ship the agent's work if it has git work left: commit, pull and resolve, push (works inside the terminal)",
             when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen && centerAtRest(),
             run: () => {
                 const target = shipTarget();

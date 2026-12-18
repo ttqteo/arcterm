@@ -1,7 +1,7 @@
 // Chat in a medium or narrow window (2026-12-16), one scenario:
 //
 //   chat-narrow-window: below ~1358 CSS px the details rail folds by itself and keeps its own choice there
-//   (railstore.ts railVisibleAtom); the header's model and context show only while the rail does not (agentheader.tsx);
+//   (railstore.ts railVisibleAtom); the header never shows the model or context (agentheader.tsx);
 //   the usage-limit warning waits behind the context line's +1 (chatwarnings.ts, [data-chat-warnings-more]); the
 //   footer's branch shows in full or at 96px and more, never as a letter (chatfooter.tsx). The rail's fold and the
 //   limit row's reveal are sampled on every frame, so a change drawn in one frame fails.
@@ -147,12 +147,12 @@ export default function (kit) {
             await polishWaitFor(h, `!!${layer}?.querySelector("[data-chat-context-nudge]")`, WAIT_MS);
             await polishNap(900);
             const wide = await read();
-            rec("1. a wide window: the rail is open, and the header leaves the model and context to it", wide.rail === 300 && wide.model == null, wide);
+            rec("1. a wide window: the rail is open, and the header shows no model or context", wide.rail === 300 && wide.model == null, wide);
 
             const folding = await frames(railW, () => resize(NARROW_CSS));
             const narrow = await read();
             await h.shot("cdp-shots/chat-narrow-folded.png");
-            rec("2. a 1242 CSS px window folds the rail to its strip, and the header shows the model and 220k again", narrow.rail === 44 && /220k/.test(narrow.model ?? "") && narrow.chat >= 700, narrow);
+            rec("2. a 1242 CSS px window folds the rail to its strip, and the header still shows no model or context", narrow.rail === 44 && narrow.model == null && narrow.chat >= 700, narrow);
             rec("2b. Jarvis stands at the folded rail's foot, off Chat's Send button", narrow.send && narrow.jarvisInRail && !wide.jarvisInRail, narrow);
             rec("3. the rail slides shut, not in one frame", folding.length > 4 && folding.at(-1) === 44, folding);
 

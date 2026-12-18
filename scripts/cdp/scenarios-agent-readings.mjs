@@ -18,7 +18,7 @@
 // step with the records the step is about. A report that carries `agent: "claude"` and the same `transcriptpath` as the one
 // before it is what the carry needs, and each `ts` is newer than the last (staleAgentStatus drops an older one).
 //
-// What is read: the header's state word (data-agent-state-pill) and its context chip (data-header-model's title "context:…"),
+// What is read: the state the header's dot stands for (data-header-dot; the row has no state word or context),
 // the tree row's waiting mark (data-agent-waits, the asking-tint class and the row's "asking" note), and the details rail's
 // context line (data-rail-status: "· 450k in context"). The rail's breakdown Context part draws the same tokens from the
 // same usage, but only once the transcript's own usage has loaded and its toggle is open, which this agent's file has not.
@@ -146,18 +146,10 @@ export default function (kit) {
             const row = document.querySelector('[data-agent-row="${ctx.tabId}"]');
             const rail = document.querySelector('aside[aria-label="Agent details"] [data-rail-status]');
             const railText = flat(rail) || null;
-            // the header leaves its context to the rail while its Overview is open (agentheader.tsx), so it is read with
-            // the rail folded for a moment
-            const { railVisibleAtom } = await mod("app/view/agents/railstore.ts");
-            globalStore.set(railVisibleAtom, false);
-            await until(() => document.querySelector("[data-agent-header] [data-header-model]") != null, 600);
-            const headerContext = flat(document.querySelector('[data-agent-header] [data-header-model] [title^="context:"]')) || null;
-            globalStore.set(railVisibleAtom, true);
             return {
                 status: status(),
                 usage: usage(),
-                header: flat(header?.querySelector("[data-agent-state-pill]")) || null,
-                headerContext,
+                header: header?.querySelector("[data-header-dot]")?.getAttribute("data-header-dot") || null,
                 rowFound: row != null,
                 rowWaits: row?.hasAttribute("data-agent-waits") ?? null,
                 rowTint: row?.classList.contains("asking-tint") ?? null,
@@ -187,7 +179,7 @@ export default function (kit) {
                 if (
                     pane != null &&
                     !pane.classList.contains("hidden") &&
-                    document.querySelector("[data-agent-header] [data-agent-state-pill]") != null &&
+                    document.querySelector("[data-agent-header] [data-header-dot]") != null &&
                     document.querySelector('aside[aria-label="Agent details"]') != null
                 ) return true;
                 document.querySelector('[data-agent-row="${ctx.tabId}"]')?.click();
@@ -271,10 +263,10 @@ export default function (kit) {
                 }
             };
 
-            // the header's state and the row's waiting mark: one reading of what a Notification wait came to
+            // the state the header's dot stands for and the row's waiting mark: one reading of what a Notification wait came to
             const stateChecks = (c, s, { reads, waits }) => {
                 c.is("the agent's tree row is drawn", s.rowFound === true, s.rowFound);
-                c.eq("the header's state", s.header, reads);
+                c.eq("the state the header's dot stands for", s.header, reads);
                 c.eq("the row's waiting mark (data-agent-waits)", s.rowWaits, waits);
                 c.eq("the row's amber wash (asking-tint)", s.rowTint, waits);
                 c.eq("the row's asking note", s.rowNote, waits ? "asking" : null);
@@ -325,29 +317,27 @@ export default function (kit) {
                 rec(name, c, s);
             });
 
-            await run("4. a usage event of 45% of 1M, then a working status: the header and the rail read 450k", async (name) => {
+            await run("4. a usage event of 45% of 1M, then a working status: the rail reads 450k", async (name) => {
                 await publishUsage(h, ctx, 45);
                 const ts = await publish(h, ctx, { state: "working", hook: "UserPromptSubmit" });
                 const arrivedOk = await arrived(h, ctx, ts);
-                const s = await snapshotUntil(h, ctx, (v) => v.headerContext === "450k" && v.railTokens === "450k");
+                const s = await snapshotUntil(h, ctx, (v) => v.railTokens === "450k");
                 await shot("4-usage");
                 const c = checks();
                 c.is("the working status reached the page", arrivedOk === true, arrivedOk);
                 c.eq("the usage the page holds", s.usage, { contextpct: 45, contextmax: WINDOW });
-                c.eq("the header's context", s.headerContext, "450k");
                 c.eq("the rail's context line", s.railTokens, "450k");
                 rec(name, c, s);
             });
 
-            await run("5. a compaction (SessionStart idle, 14000 tokens): both read 14k, and still do after a stale usage event and an idle", async (name) => {
+            await run("5. a compaction (SessionStart idle, 14000 tokens): the rail reads 14k, and still does after a stale usage event and an idle", async (name) => {
                 const ts = await publish(h, ctx, { state: "idle", hook: "SessionStart", compacttokens: 14000 });
                 const arrivedOk = await arrived(h, ctx, ts);
-                const after = await snapshotUntil(h, ctx, (v) => v.headerContext === "14k" && v.railTokens === "14k");
+                const after = await snapshotUntil(h, ctx, (v) => v.railTokens === "14k");
                 await shot("5a-compacted");
                 const c = checks();
                 c.is("the SessionStart reached the page", arrivedOk === true, arrivedOk);
                 c.eq("the compaction's size on the status", after.status?.compacttokens, 14000);
-                c.eq("the header's context after the compaction", after.headerContext, "14k");
                 c.eq("the rail's context line after the compaction", after.railTokens, "14k");
                 // the mod's measure still holds the size from before the compaction, and can arrive after it: the same
                 // 45% again, then an idle_prompt Notification, which wavesrv carries the 14000 onto
@@ -360,12 +350,11 @@ export default function (kit) {
                 c.is("the idle Notification reached the page", arrived2 === true, arrived2);
                 c.eq("the usage the page holds is the stale measure", later.usage, { contextpct: 45, contextmax: WINDOW });
                 c.eq("the 14000 carried onto the idle Notification", later.status?.compacttokens, 14000);
-                c.eq("the header's context still", later.headerContext, "14k");
                 c.eq("the rail's context line still", later.railTokens, "14k");
                 rec(name, c, { after, later });
             });
 
-            await run("6. a tool call measures the context again: both read 450k", async (name) => {
+            await run("6. a tool call measures the context again: the rail reads 450k", async (name) => {
                 // a PreToolUse after the idle Notification would be dropped as reported after its turn ended: the next
                 // prompt opens the turn first, as it does in a real session, and it still carries the 14000
                 const prompt = await publish(h, ctx, { state: "working", hook: "UserPromptSubmit" });
@@ -374,15 +363,13 @@ export default function (kit) {
                 const open = await snapshot(h, ctx);
                 const ts = await publish(h, ctx, { state: "working", hook: "PreToolUse", detail: "Read notes.md" });
                 const arrivedOk = await arrived(h, ctx, ts);
-                const s = await snapshotUntil(h, ctx, (v) => v.headerContext === "450k" && v.railTokens === "450k");
+                const s = await snapshotUntil(h, ctx, (v) => v.railTokens === "450k");
                 await shot("6-tool-call");
                 const c = checks();
                 c.is("the prompt reached the page", promptArrived === true, promptArrived);
-                c.eq("the header's context after the prompt", open.headerContext, "14k");
                 c.eq("the rail's context line after the prompt", open.railTokens, "14k");
                 c.is("the PreToolUse reached the page (not dropped)", arrivedOk === true, arrivedOk);
                 c.eq("the compaction's size is gone from the status", s.status?.compacttokens, null);
-                c.eq("the header's context", s.headerContext, "450k");
                 c.eq("the rail's context line", s.railTokens, "450k");
                 rec(name, c, { open, after: s });
             });

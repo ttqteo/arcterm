@@ -1,4 +1,4 @@
-// The agent rail's Verify tile, the header's Verify chip and the strip's Verify count, in each state of the spec's table
+// The agent rail's Verify tile and the strip's Verify count, in each state of the spec's table (the header has no Verify chip)
 // (docs/superpowers/specs/2026-11-20-rail-verify-design.md; frontend/app/view/agents/railverify.tsx, verifymodel.ts), and the
 // two buttons a row carries: Ask the agent to rerun and Skip.
 // One fixture agent over a real tab (a terminal block with no controller, so nothing runs in it and nothing is typed into
@@ -18,18 +18,18 @@
 //
 // Steps (each with a shot):
 //   1. failed + no result + out of date: the head (each verdict part whole on one line, the count at the right), the open failed
-//      row, the warning line, the header chip and the red strip count
+//      row, the warning line, no header chip and the red strip count
 //   2. a row opens and closes on a click; the out-of-date row's note
-//   3. the chip and the strip count open the rail on Overview with the tile in view (from another tab; from a closed rail)
+//   3. the strip count opens the rail on Overview with the tile in view (from another tab)
 //   4. Ask the agent to rerun sends the failed row's line; a send that fails shows its error under the row's buttons
 //   5. a Skip the server refuses says so in the row, which stays as it was; Skip sets the no-result row aside (Skipped,
 //      Undo, the head drops it); Undo brings it back
-//   6. running: `1 of 2`, a pulsing dot, no chip
-//   7. a run whose process is gone with no end: No result, chip and strip amber
-//   8. out of date alone: chip `Verify: out of date`, strip `!`, shown when the agent's turn ends with no read by hand
+//   6. running: `1 of 2`, a pulsing dot
+//   7. a run whose process is gone with no end: No result, strip amber
+//   8. out of date alone: strip `!`, shown when the agent's turn ends with no read by hand
 //   9. everything passed: the tile folds to `Verify · 2 passed`; a click opens it
-//  10. not run: only the warning line, chip `Verify: not run`; Skip clears the chip, Undo brings it back
-//  11. nothing changed or run: no tile, no chip, no strip count; and a repo without `.arc/verify.json`: the same
+//  10. not run: only the warning line, strip `!`; Skip folds the tile, Undo brings the warning back
+//  11. nothing changed or run: no tile, no strip count; and a repo without `.arc/verify.json`: the same
 //  12. the screenshots link opens the Verify screenshots viewer on the row's scenario, the folder's other rows as tabs,
 //      the Steps drawer open on a failed one; Escape closes it
 
@@ -92,7 +92,7 @@ const TILE_IN_VIEW = `(() => {
     return a.height > 0 && a.bottom > b.top + 8 && a.top < b.bottom - 8;
 })()`;
 
-// everything the steps read of the tile, the chip and the strip count, in one evaluation
+// everything the steps read of the tile, the header (which must have no chip) and the strip count, in one evaluation
 const READ = `(() => {
     const flat = ${FLAT};
     const tile = ${TILE} ?? null;
@@ -188,7 +188,7 @@ export default function (kit) {
             id: ctx.tab.tabId,
             name: AGENT_NAME,
             blockId: ctx.tab.blockId,
-            // the checkout the header's chip reads Verify against while the rail has not resolved one
+            // the checkout Verify is read against while the rail has not resolved one
             cwd: ctx.repo,
         },
     ];
@@ -379,8 +379,6 @@ export default function (kit) {
             const clickTile = (sel) => click(TILE, sel);
             const toggleRow = (key) => clickTile(`[data-verify-row="${key}"] [data-verify-open]`);
             const prompts = () => h.ev(`JSON.parse(JSON.stringify(window.__rvPrompts ?? []))`);
-            const railOpen = () => page(`const R = await mod("app/view/agents/railstore.ts"); return globalStore.get(R.railVisibleAtom);`);
-            const setRail = (on) => page(`const R = await mod("app/view/agents/railstore.ts"); globalStore.set(R.railVisibleAtom, ${on}); return true;`);
             const selectTab = (tab) => click(ASIDE, `[data-rail-tab="${tab}"]`);
 
             // 1. a failed run, a run that stopped and a run that passed before a UI file changed
@@ -393,7 +391,7 @@ export default function (kit) {
                 await polishNap(120);
                 dirty(0);
                 await refresh();
-                const { ok } = await untilTile((t) => t.rows.length === 3 && row(t, OLD)?.state === "outofdate" && t.chip != null);
+                const { ok } = await untilTile((t) => t.rows.length === 3 && row(t, OLD)?.state === "outofdate" && t.strip?.tone === "red");
                 await polishNap(700);
                 const t = await readTile();
                 const failed = row(t, FAILED);
@@ -405,7 +403,7 @@ export default function (kit) {
                     picture = `the What's new picture failed: ${e?.message ?? e}`;
                 }
                 rec(
-                    `${name}: the head reads "1 failed · 1 no result · 1 out of date" over 3 scenarios, each verdict part whole on one line (a part that does not fit in the rail moves to the next line) and "3 scenarios" in view at the right; the failed row is open with steps 7, 8 and 9, "+ 6 passed" and "Open the 9 screenshots"; the warning line names x.tsx and ${OLD}; the header chip reads "Verify: 1 failed" (red) and the strip count is red`,
+                    `${name}: the head reads "1 failed · 1 no result · 1 out of date" over 3 scenarios, each verdict part whole on one line (a part that does not fit in the rail moves to the next line) and "3 scenarios" in view at the right; the failed row is open with steps 7, 8 and 9, "+ 6 passed" and "Open the 9 screenshots"; the warning line names x.tsx and ${OLD}; the header has no Verify chip and the strip count is red`,
                     ok &&
                         t.verdicts.join(" · ") === "1 failed · 1 no result · 1 out of date" &&
                         t.head.includes("3 scenarios") &&
@@ -426,9 +424,7 @@ export default function (kit) {
                         failed.shots === "Open the 9 screenshots" &&
                         t.warning?.kind === "outofdate" &&
                         t.warning.text === `x.tsx changed after ${OLD} last ran.` &&
-                        t.chip?.text === "Verify: 1 failed" &&
-                        t.chip.tone === "red" &&
-                        t.chip.title.includes(FAILED) &&
+                        t.chip == null &&
                         t.strip?.count === "1" &&
                         t.strip.tone === "red",
                     { ok, picture, ...t, rows: t.rows.map((r) => ({ key: r.key, state: r.state, expanded: r.expanded, result: r.result, steps: r.steps, more: r.more, shots: r.shots })) }
@@ -464,53 +460,24 @@ export default function (kit) {
                 );
             });
 
-            // 3. the chip and the strip count open the rail on Overview with the tile in view
-            await run("3. the chip and the strip count open the tile", async (name) => {
+            // 3. the strip count opens the rail on Overview with the tile in view
+            await run("3. the strip count opens the tile", async (name) => {
                 const tabs = await h.ev(`[...(${ASIDE}?.querySelectorAll('[role="tab"]') ?? [])].map((t) => t.dataset.railTab)`);
                 const other = tabs.includes("changes") ? "changes" : tabs.find((t) => t !== "overview");
                 if (other == null) throw new Error(`the rail has no tab but Overview: ${JSON.stringify(tabs)}`);
 
-                // the rail on another tab, and the chip brings Overview back with the tile
-                const sel1 = await selectTab(other);
-                const away1 = await polishWaitFor(h, `(${SELECTED_TAB}) === ${JSON.stringify(other)}`, WAIT_MS);
-                await shot("3-rail-on-other-tab");
-                const chip1 = await click(HEADER, "[data-verify-chip]");
-                const back1 = await polishWaitFor(h, `(${SELECTED_TAB}) === "overview" && ${TILE_IN_VIEW}`, WAIT_MS);
-                await polishNap(500);
-                await shot("3-chip-opened-overview");
-
-                // the rail closed: the chip opens it
-                await setRail(false);
-                await polishNap(400);
-                const closed2 = (await railOpen()) === false;
-                const chip2 = await click(HEADER, "[data-verify-chip]");
-                const open2 = await polishWaitFor(h, `(${SELECTED_TAB}) === "overview" && ${TILE_IN_VIEW}`, WAIT_MS);
-                const railNow = await railOpen();
-                await polishNap(400);
-                await shot("3-chip-opened-closed-rail");
-
                 // the strip count: from another tab it brings Overview and the tile back
                 const sel3 = await selectTab(other);
                 const away3 = await polishWaitFor(h, `(${SELECTED_TAB}) === ${JSON.stringify(other)}`, WAIT_MS);
+                await shot("3-rail-on-other-tab");
                 const strip3 = await click(ASIDE, '[data-rail-stat="verify"]');
                 const back3 = await polishWaitFor(h, `(${SELECTED_TAB}) === "overview" && ${TILE_IN_VIEW}`, WAIT_MS);
                 await polishNap(400);
                 await shot("3-strip-opened-overview");
                 rec(
-                    `${name}: with the rail on the ${other} tab a click on the header chip opens Overview with the tile in view; with the rail closed it opens the rail; a click on the strip count from the ${other} tab does the same`,
-                    sel1 === "clicked" &&
-                        away1 &&
-                        chip1 === "clicked" &&
-                        back1 &&
-                        closed2 &&
-                        chip2 === "clicked" &&
-                        open2 &&
-                        railNow === true &&
-                        sel3 === "clicked" &&
-                        away3 &&
-                        strip3 === "clicked" &&
-                        back3,
-                    { tabs, other, sel1, away1, chip1, back1, closed2, chip2, open2, railNow, sel3, away3, strip3, back3 }
+                    `${name}: a click on the strip count from the ${other} tab opens Overview with the tile in view`,
+                    sel3 === "clicked" && away3 && strip3 === "clicked" && back3,
+                    { tabs, other, sel3, away3, strip3, back3 }
                 );
             });
 
@@ -635,7 +602,7 @@ export default function (kit) {
                 const t = await readTile();
                 await shot("6-running");
                 rec(
-                    `${name}: a run with one of its two scenarios finished reads "1 of 2" on a pulsing dot, the head says "running", and the header has no chip`,
+                    `${name}: a run with one of its two scenarios finished reads "1 of 2" on a pulsing dot, the head says "running", and the header has no Verify chip`,
                     ok &&
                         t.rows.every((r) => r.result === "1 of 2" && r.pulse) &&
                         t.verdicts.join(" · ") === "running" &&
@@ -650,17 +617,16 @@ export default function (kit) {
             await run("7. a run that stopped", async (name) => {
                 await reset();
                 await stoppedRun();
-                const { ok } = await untilTile((t) => t.rows.length === 1 && t.rows[0].state === "noresult" && t.chip != null);
+                const { ok } = await untilTile((t) => t.rows.length === 1 && t.rows[0].state === "noresult" && t.strip?.tone === "amber");
                 await polishNap(500);
                 const t = await readTile();
                 await shot("7-noresult");
                 rec(
-                    `${name}: a run whose process is gone with no end reads "No result"; the chip reads "Verify: no result" (amber) and the strip count is 1, amber`,
+                    `${name}: a run whose process is gone with no end reads "No result", the header has no Verify chip, and the strip count is 1, amber`,
                     ok &&
                         t.rows[0].result === "No result" &&
                         t.verdicts.join(" · ") === "1 no result" &&
-                        t.chip?.text === "Verify: no result" &&
-                        t.chip.tone === "amber" &&
+                        t.chip == null &&
                         t.strip?.count === "1" &&
                         t.strip.tone === "amber",
                     { ok, verdicts: t.verdicts, chip: t.chip, strip: t.strip, row: t.rows[0] && { state: t.rows[0].state, result: t.rows[0].result } }
@@ -696,12 +662,12 @@ export default function (kit) {
                 const r2 = await reads();
                 await roster("idle");
                 const endRead = await landed(r1.started + 1);
-                const { ok } = await untilTile((t) => row(t, OLD)?.state === "outofdate" && t.chip != null);
+                const { ok } = await untilTile((t) => row(t, OLD)?.state === "outofdate" && t.strip?.count === "!");
                 await polishNap(500);
                 const t = await readTile();
                 await shot("8-outofdate");
                 rec(
-                    `${name}: a run that passed before x.tsx changed reads 12/12 as out of date once the agent's turn ends (still "1 passed" while it works, nothing reading in between, and no read by hand); the chip reads "Verify: out of date" (amber), the strip count "!" (amber) and the warning line names x.tsx`,
+                    `${name}: a run that passed before x.tsx changed reads 12/12 as out of date once the agent's turn ends (still "1 passed" while it works, nothing reading in between, and no read by hand); no header chip, the strip count "!" (amber) and the warning line names x.tsx`,
                     settled.ok &&
                         startRead &&
                         midTurn.verdicts.join(" · ") === "1 passed" &&
@@ -712,8 +678,7 @@ export default function (kit) {
                         t.verdicts.join(" · ") === "1 out of date" &&
                         t.warning?.kind === "outofdate" &&
                         t.warning.text === `x.tsx changed after ${OLD} last ran.` &&
-                        t.chip?.text === "Verify: out of date" &&
-                        t.chip.tone === "amber" &&
+                        t.chip == null &&
                         t.strip?.count === "!" &&
                         t.strip.tone === "amber",
                     { settled: settled.ok, unsettled, reads: { before: r0, turnStart: r1, midTurn: r2, startRead, endRead }, midTurn: { verdicts: midTurn.verdicts, chip: midTurn.chip }, ok, verdicts: t.verdicts, warning: t.warning, chip: t.chip, strip: t.strip }
@@ -736,7 +701,7 @@ export default function (kit) {
                 const close = await clickTile("[data-verify-head]");
                 const closed = await untilTile((t) => t.folded && t.rows.length === 0);
                 rec(
-                    `${name}: with both runs passed and nothing changed the tile is one line, "Verify · 2 passed", with no chip and a muted strip count 2; a click opens its 2 rows, the next folds it`,
+                    `${name}: with both runs passed and nothing changed the tile is one line, "Verify · 2 passed", with a muted strip count 2; a click opens its 2 rows, the next folds it`,
                     folded.ok &&
                         /^Verify\s*·\s*2 passed$/.test(f.head) &&
                         f.rows.length === 0 &&
@@ -757,29 +722,28 @@ export default function (kit) {
                 await reset();
                 dirty(0);
                 await refresh();
-                const up = await untilTile((t) => t.warning?.kind === "notrun" && t.chip != null);
+                const up = await untilTile((t) => t.warning?.kind === "notrun" && t.strip?.count === "!");
                 await polishNap(500);
                 const t = await readTile();
                 await shot("10-notrun");
                 const skipped = await clickTile('[data-verify-skip="notrun"]');
-                const cleared = await untilTile((t2) => t2.chip == null && t2.folded);
+                const cleared = await untilTile((t2) => t2.folded);
                 await polishNap(400);
                 await shot("10-skipped");
                 // the skipped tile is one line; its warning, with Undo, is inside it
                 await clickTile("[data-verify-head]");
                 const undoUp = await untilTile((t2) => t2.warning?.undo === true);
                 const undone = await clickTile('[data-verify-undo="notrun"]');
-                const back = await untilTile((t2) => t2.chip?.text === "Verify: not run");
+                const back = await untilTile((t2) => t2.warning?.kind === "notrun" && t2.warning.undo !== true && t2.verdicts.join(" · ") === "not run");
                 rec(
-                    `${name}: with x.tsx changed and no run, the tile is the warning line alone ("x.tsx changed, and no scenario has run in this session.", with Ask the agent to rerun and Skip) and no row; the chip reads "Verify: not run" (amber), the strip count "!"; Skip clears the chip and Undo brings it back`,
+                    `${name}: with x.tsx changed and no run, the tile is the warning line alone ("x.tsx changed, and no scenario has run in this session.", with Ask the agent to rerun and Skip) and no row, no header chip, the strip count "!"; Skip folds the tile and Undo brings the warning back`,
                     up.ok &&
                         t.rows.length === 0 &&
                         t.warning.text === "x.tsx changed, and no scenario has run in this session." &&
                         t.warning.rerun &&
                         t.warning.skip &&
                         t.verdicts.join(" · ") === "not run" &&
-                        t.chip?.text === "Verify: not run" &&
-                        t.chip.tone === "amber" &&
+                        t.chip == null &&
                         t.strip?.count === "!" &&
                         t.strip.tone === "amber" &&
                         skipped === "clicked" &&
@@ -791,7 +755,7 @@ export default function (kit) {
                 );
             });
 
-            // 11. nothing changed and nothing run, then a repo that did not opt in: no tile, no chip and no strip count
+            // 11. nothing changed and nothing run, then a repo that did not opt in: no tile and no strip count
             await run("11. nothing to show", async (name) => {
                 await reset();
                 const none = await untilTile((t) => !t.tile && t.chip == null && t.strip == null, 6000);
@@ -800,14 +764,14 @@ export default function (kit) {
                 await failedRun();
                 dirty(0);
                 await refresh();
-                const shows = await untilTile((t) => t.tile && t.chip != null && t.strip != null);
+                const shows = await untilTile((t) => t.tile && t.strip != null);
                 rmSync(join(ctx.repo, ".arc", "verify.json"), { force: true });
                 await refresh();
                 const gone = await untilTile((t) => !t.tile && t.chip == null && t.strip == null, 6000);
                 await polishNap(300);
                 await shot("11-no-config");
                 rec(
-                    `${name}: with .arc/verify.json present and nothing run or changed there is no tile, no chip and no strip count; with a run and a change they show, and once the repo has no .arc/verify.json they are gone again`,
+                    `${name}: with .arc/verify.json present and nothing run or changed there is no tile and no strip count; with a run and a change they show, and once the repo has no .arc/verify.json they are gone again`,
                     none.ok && shows.ok && gone.ok,
                     { none: none.ok && none.tile, shows: shows.ok, gone: gone.ok && gone.tile }
                 );
