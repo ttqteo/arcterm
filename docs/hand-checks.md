@@ -28,6 +28,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **Chat logs a jump nobody asked for** (`chatdriftwatch.ts`, a diagnostic; unit test and typecheck only).
+  Read a long Chat at its end and scroll by hand: `waveapp.log` gets no `[chat-drift]` line, and Chat scrolls as before.
+  When the view jumps up to an old turn on its own, a `[chat-drift]` line names the move. 2172f20c2
 - [ ] (arcterm) **A folder pill in Chat is a folder** (`useMentionIsDir` in `mentionlabel.tsx`, `openFolderInPanel`;
   typecheck only). Send a message with `@D:\…\some-folder` (no closing slash, as a drop or paste writes it): the pill in
   the box and in your bubble shows a folder icon. A click opens the rail's Files tree with that folder open and its row
