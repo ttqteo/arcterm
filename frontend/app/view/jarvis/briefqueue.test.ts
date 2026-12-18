@@ -4,7 +4,7 @@
 import { queuedRows } from "@/app/view/agents/runqueuemodel";
 import { describe, expect, it } from "vitest";
 import { ACTIVE_CAP } from "./briefingmodel";
-import { liveRunCount, queueSheetModel, withQueuedLines } from "./briefqueue";
+import { liveRunCount, queueSheetModel, withQueuedLines, type QueueSlots } from "./briefqueue";
 import type { BriefLine } from "./briefrows";
 
 const NOW = 1_700_000_000_000;
@@ -179,11 +179,11 @@ describe("withQueuedLines", () => {
 });
 
 describe("queueSheetModel", () => {
-    const slots = { maxActive: 3, active: 3 };
+    const slots: QueueSlots = { maxActive: 3, active: 3 };
 
     it("words an entry waiting on a run, with the run's stage", () => {
         const [row] = rowsOf([entry("q-a", { after: ["r1"] })], { r1: "Board" });
-        const m = queueSheetModel(row, { ...slots, afterStage: "working 2/5", now: NOW });
+        const m = queueSheetModel(row, { slots, afterStage: "working 2/5", now: NOW });
         expect(m.chip).toBe("Waiting on a run");
         expect(m.waits).toEqual({ text: "Board · working 2/5", runId: "r1" });
         expect(m.plan).toBe("/p/q-a.md");
@@ -194,7 +194,7 @@ describe("queueSheetModel", () => {
 
     it("words an entry waiting on another queued entry", () => {
         const rows = rowsOf([entry("q-a"), entry("q-b", { after: ["q-a"] })]);
-        const m = queueSheetModel(rows[1], { ...slots, now: NOW });
+        const m = queueSheetModel(rows[1], { slots, now: NOW });
         expect(m.chip).toBe("Waiting on a run");
         expect(m.waits).toEqual({ text: "Plan q-a", entryId: "q-a" });
         expect(m.runNext).toBe(true);
@@ -203,7 +203,7 @@ describe("queueSheetModel", () => {
     it("words an entry waiting on two runs: both titles, one link each, the stage on the first still going", () => {
         const titles = { r1: "run A", r2: "run B" };
         const [row] = rowsOf([entry("q-a", { after: ["r1", "r2"] })], titles);
-        const m = queueSheetModel(row, { ...slots, afterStage: "working 2/5", now: NOW });
+        const m = queueSheetModel(row, { slots, afterStage: "working 2/5", now: NOW });
         expect(m.chip).toBe("Waiting on a run");
         expect(m.waits.text).toBe("run A · working 2/5, run B");
         expect(m.waits.runId).toBe("r1");
@@ -213,7 +213,7 @@ describe("queueSheetModel", () => {
         ]);
         // r1 landed: the stage is r2's, and r2 is the link that stands for the entry
         const [landed] = rowsOf([entry("q-a", { after: ["r1", "r2"] })], titles, new Set(["r1"]));
-        const m2 = queueSheetModel(landed, { ...slots, afterStage: "working 1/3", now: NOW });
+        const m2 = queueSheetModel(landed, { slots, afterStage: "working 1/3", now: NOW });
         expect(m2.waits.text).toBe("run A, run B · working 1/3");
         expect(m2.waits.runId).toBe("r2");
         expect(m2.waits.list?.map((w) => w.runId)).toEqual(["r1", "r2"]);
@@ -221,7 +221,7 @@ describe("queueSheetModel", () => {
 
     it("words an entry waiting on a run and a queued entry, each linking to its own sheet or run", () => {
         const rows = rowsOf([entry("q-a"), entry("q-b", { after: ["r1", "q-a"] })], { r1: "run A" });
-        const m = queueSheetModel(rows[1], { ...slots, now: NOW });
+        const m = queueSheetModel(rows[1], { slots, now: NOW });
         expect(m.waits.text).toBe("run A, Plan q-a");
         expect(m.waits.list).toEqual([
             { text: "run A", runId: "r1" },
@@ -231,7 +231,7 @@ describe("queueSheetModel", () => {
 
     it("names the short ids of two runs whose titles are not known", () => {
         const [row] = rowsOf([entry("q-a", { after: ["4f2a9c1e-7b3d", "9c1d0b7e-5a4f"] })]);
-        expect(queueSheetModel(row, { ...slots, now: NOW }).waits.text).toBe("4f2a9c1e, 9c1d0b7e");
+        expect(queueSheetModel(row, { slots, now: NOW }).waits.text).toBe("4f2a9c1e, 9c1d0b7e");
     });
 
     it("gives a waiting entry its reason too, not only a blocked one's", () => {
@@ -240,22 +240,34 @@ describe("queueSheetModel", () => {
             reason: "Waiting for run B too: both edit pkg/orchestrate/land.go",
         });
         const [row] = rowsOf([waiting], { r1: "run A", r2: "run B" });
-        const m = queueSheetModel(row, { ...slots, now: NOW });
+        const m = queueSheetModel(row, { slots, now: NOW });
         expect(m.blocked).toBe(false);
         expect(m.reason).toBe("Waiting for run B too: both edit pkg/orchestrate/land.go");
-        expect(queueSheetModel(rowsOf([entry("q-b")])[0], { ...slots, now: NOW }).reason).toBeNull();
+        expect(queueSheetModel(rowsOf([entry("q-b")])[0], { slots, now: NOW }).reason).toBeNull();
     });
 
     it("words a room-only entry by the slots", () => {
         const [row] = rowsOf([entry("q-a")]);
-        expect(queueSheetModel(row, { ...slots, now: NOW }).waits).toEqual({ text: "a free slot (3 of 3 running)" });
-        expect(queueSheetModel(row, { maxActive: 0, active: 2, now: NOW }).waits).toEqual({ text: "a free slot" });
-        expect(queueSheetModel(row, { ...slots, now: NOW }).chip).toBe("Queued #1");
+        expect(queueSheetModel(row, { slots, now: NOW }).waits).toEqual({ text: "a free slot (3 of 3 running)" });
+        expect(queueSheetModel(row, { slots: { maxActive: 0, active: 2 }, now: NOW }).waits).toEqual({
+            text: "a free slot",
+        });
+        expect(queueSheetModel(row, { slots, now: NOW }).chip).toBe("Queued #1");
+    });
+
+    it("never passes a cap it could not read for a real one", () => {
+        const [row] = rowsOf([entry("q-a")]);
+        // read failed: says so, neither no cap nor a count
+        expect(queueSheetModel(row, { slots: "failed", now: NOW }).waits).toEqual({
+            text: "a free slot (couldn't read the cap)",
+        });
+        // not read yet: no count, until the read lands
+        expect(queueSheetModel(row, { slots: "reading", now: NOW }).waits).toEqual({ text: "a free slot" });
     });
 
     it("gives a blocked entry its whole reason", () => {
         const [row] = rowsOf([entry("q-d", { state: "blocked", reason: "the plan file is gone" })]);
-        const m = queueSheetModel(row, { ...slots, now: NOW });
+        const m = queueSheetModel(row, { slots, now: NOW });
         expect(m.chip).toBe("Blocked");
         expect(m.blocked).toBe(true);
         expect(m.reason).toBe("the plan file is gone");
@@ -264,13 +276,13 @@ describe("queueSheetModel", () => {
     it("names the session that queued it when that tab is known", () => {
         const data = { ...entry("q-a").data, origintabid: "tab-1" } as CommandCreateRunData;
         const [row] = rowsOf([entry("q-a", { data })]);
-        expect(queueSheetModel(row, { ...slots, originName: "arcterm · lead", now: NOW }).queuedBy).toEqual({
+        expect(queueSheetModel(row, { slots, originName: "arcterm · lead", now: NOW }).queuedBy).toEqual({
             tabId: "tab-1",
             name: "arcterm · lead",
         });
         // a tab no longer in the roster, or an entry queued from no session, names none
-        expect(queueSheetModel(row, { ...slots, originName: null, now: NOW }).queuedBy).toBeNull();
-        expect(queueSheetModel(rowsOf([entry("q-b")])[0], { ...slots, originName: "x", now: NOW }).queuedBy).toBeNull();
+        expect(queueSheetModel(row, { slots, originName: null, now: NOW }).queuedBy).toBeNull();
+        expect(queueSheetModel(rowsOf([entry("q-b")])[0], { slots, originName: "x", now: NOW }).queuedBy).toBeNull();
     });
 
     it("shows a quick run's goal where a plan would be", () => {
@@ -284,7 +296,7 @@ describe("queueSheetModel", () => {
                 } as CommandCreateRunData,
             }),
         ]);
-        const m = queueSheetModel(row, { ...slots, now: NOW });
+        const m = queueSheetModel(row, { slots, now: NOW });
         expect(m.plan).toBeNull();
         expect(m.goal).toBe("fix the tray");
     });

@@ -1,6 +1,15 @@
 // frontend/app/view/agents/syncstate.test.ts
 import { describe, expect, it } from "vitest";
-import { agentsWorkingIn, diverged, explainSyncFailure, syncToast, syncView, terminalProjectName } from "./syncstate";
+import {
+    COUNTS_ROOM_PX,
+    agentsWorkingIn,
+    barShowsCounts,
+    diverged,
+    explainSyncFailure,
+    syncToast,
+    syncView,
+    terminalProjectName,
+} from "./syncstate";
 
 const base = { branch: "main", upstream: "origin/main", ahead: 2, behind: 0, running: null, fetchedAgo: "" } as const;
 
@@ -46,6 +55,22 @@ describe("syncView", () => {
         expect(v.pull.title).toBe("Pull (fast-forward only)");
         expect(v.push.title).toBe("Push to origin/main");
         expect(syncView({ ...base, fetchedAgo: "3m" }).fetch.title).toBe("Fetch origin · fetched 3m ago");
+    });
+});
+
+describe("barShowsCounts", () => {
+    const publish = syncView({ ...base, upstream: "" });
+    it("drops no upstream beside Publish in a panel too narrow to keep the source name", () => {
+        expect(barShowsCounts(publish, 280)).toBe(false);
+        expect(barShowsCounts(publish, COUNTS_ROOM_PX - 1)).toBe(false);
+    });
+    it("keeps no upstream once the panel has the room", () => {
+        expect(barShowsCounts(publish, COUNTS_ROOM_PX)).toBe(true);
+        expect(barShowsCounts(publish, 340)).toBe(true);
+    });
+    it("always keeps the counts against an upstream, and detached", () => {
+        expect(barShowsCounts(syncView(base), 280)).toBe(true);
+        expect(barShowsCounts(syncView({ ...base, branch: "HEAD" }), 280)).toBe(true);
     });
 });
 

@@ -60,6 +60,8 @@ var (
 	runQueueMaxActive = func() int {
 		return runqueue.ClampMaxActive(wconfig.GetWatcher().GetFullConfig().Settings.RunsMaxActive)
 	}
+	// runQueueNow is the clock an entry's time (RunQueueEntry.At) is read against, on the machine's own zone.
+	runQueueNow     = time.Now
 	runQueuePublish = func(data wshrpc.RunQueueChangedData) {
 		wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_RunQueueChanged, Data: data})
 	}
@@ -216,8 +218,16 @@ func readQueuedStart(ctx context.Context) (entry wshrpc.RunQueueEntry, ok, stale
 		log.Printf("runqueue: reading the runs: %v", err)
 		return wshrpc.RunQueueEntry{}, false, false
 	}
-	start, block, unblock := runqueue.Next(entries, runs, runQueueMaxActive())
+	start, block, unblock, due := runqueue.Next(entries, runs, runQueueMaxActive(), runQueueNow())
 	changed := false
+	// a time that has come is dropped, so an entry that waits on for room or its After is never read as missed
+	if len(due) > 0 {
+		if err := runqueue.ClearAt(due...); err != nil {
+			log.Printf("runqueue: clearing the time of %v: %v", due, err)
+		} else {
+			changed = true
+		}
+	}
 	for id, b := range block {
 		switch err := runqueue.SetBlocked(id, b.Reason, b.On); {
 		case err == nil:
@@ -480,6 +490,10 @@ func (ws *WshServer) RunQueueAddCommand(ctx context.Context, data wshrpc.Command
 	if d.PlanPath == "" && d.Goal == "" {
 		return nil, errors.New("a goal or a planpath is required")
 	}
+	// a time already past is not refused here (`wsh runs start --at` refuses it): the loop starts it, or holds it as missed
+	if data.At < 0 {
+		return nil, fmt.Errorf("at must be a unix time in ms, not %d", data.At)
+	}
 	ch, err := wstore.DBMustGet[*waveobj.Channel](ctx, d.ChannelId)
 	if err != nil {
 		return nil, fmt.Errorf("loading channel: %w", err)
@@ -510,7 +524,7 @@ func (ws *WshServer) RunQueueAddCommand(ctx context.Context, data wshrpc.Command
 			after = append(after, id)
 		}
 	}
-	entry, err := runqueue.Add(wshrpc.RunQueueEntry{Data: d, Title: title, ProjectPath: ch.ProjectPath, After: after, Brainstorm: data.Brainstorm})
+	entry, err := runqueue.Add(wshrpc.RunQueueEntry{Data: d, Title: title, ProjectPath: ch.ProjectPath, After: after, At: data.At, Brainstorm: data.Brainstorm})
 	if err != nil {
 		return nil, fmt.Errorf("queueing: %w", err)
 	}
@@ -576,8 +590,8 @@ func (ws *WshServer) RunQueueListCommand(ctx context.Context) (*wshrpc.CommandRu
 	return &wshrpc.CommandRunQueueListRtnData{Entries: entries, MaxActive: runQueueMaxActive(), Active: runqueue.Active(all)}, nil
 }
 
-// RunQueueStartNowCommand starts the entry past the cap and past its After. If the start fails the entry is blocked
-// with the error, as the loop would have it, and the error is returned to the caller.
+// RunQueueStartNowCommand starts the entry past the cap, past its After and before its time. If the start fails the
+// entry is blocked with the error, as the loop would have it, and the error is returned to the caller.
 func (ws *WshServer) RunQueueStartNowCommand(ctx context.Context, data wshrpc.CommandRunQueueIdData) error {
 	e, err := runqueue.Resolve(data.Id)
 	if err != nil {
@@ -597,8 +611,9 @@ func (ws *WshServer) RunQueueStartNowCommand(ctx context.Context, data wshrpc.Co
 	return startQueuedEntry(ctx, e)
 }
 
-// RunQueueRunNextCommand moves the entry to the head of the queue, where it still waits for room and for its After.
-// A blocked entry waits again: moving it is the person saying to try it.
+// RunQueueRunNextCommand moves the entry to the head of the queue, where it still waits for room, for its After and for
+// a time still ahead. A blocked entry waits again: moving it is the person saying to try it. A time already past is
+// cleared: a missed entry keeps its time, which would block it as missed again on the next evaluation.
 func (ws *WshServer) RunQueueRunNextCommand(ctx context.Context, data wshrpc.CommandRunQueueIdData) error {
 	e, err := runqueue.Resolve(data.Id)
 	if err != nil {
@@ -609,6 +624,11 @@ func (ws *WshServer) RunQueueRunNextCommand(ctx context.Context, data wshrpc.Com
 	}
 	if e.State == wshrpc.RunQueueState_Blocked {
 		if err := runqueue.SetWaiting(e.Id); err != nil {
+			return err
+		}
+	}
+	if e.At != 0 && e.At <= runQueueNow().UnixMilli() {
+		if err := runqueue.ClearAt(e.Id); err != nil {
 			return err
 		}
 	}

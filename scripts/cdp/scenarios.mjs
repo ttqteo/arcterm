@@ -122,6 +122,7 @@ import brainstormRailScenarios from "./scenarios-brainstorm-rail.mjs";
 import brainstormRunScenarios from "./scenarios-brainstorm-run.mjs";
 import runStartChoiceScenarios from "./scenarios-run-start-choice.mjs";
 import runQueueRecheckScenarios from "./scenarios-run-queue-recheck.mjs";
+import runStartAtScenarios from "./scenarios-run-start-at.mjs";
 import bugReportBoxScenarios from "./scenarios-bug-report-box.mjs";
 import bugReportJarvisScenarios from "./scenarios-bug-report-jarvis.mjs";
 import briefActScenarios from "./scenarios-brief-act.mjs";
@@ -6630,13 +6631,19 @@ const gitHistory = {
         await h.ev(`(() => { const el = document.querySelector('[data-history-scroll]'); el.scrollTop = 900; })()`);
         await sleep(400);
         const scrollBeforeRange = await h.ev(`document.querySelector('[data-history-scroll]').scrollTop`);
-        await h.ev(`document.querySelector('[data-compare-button]').click()`);
-        await sleep(1800);
+        await h.ev(`document.querySelector('[data-compare-button]')?.click()`);
+        // the bar waits on the branch list and its counts on the two sides' read: a busy machine took past the 1.8 s this
+        // step used to sleep (round 1 of run 5f45f226), so it waits for them as a person would
+        await polishWaitFor(
+            h,
+            `!!document.querySelector('[data-compare-column]') && (document.querySelector('[data-compare-bar]')?.textContent || '').includes('ahead')`,
+            10000
+        );
         const barCompare = await text("[data-compare-bar]");
         const comparingNow = await present("[data-compare-column]");
-        await h.ev(`document.querySelector('[data-compare-bar] [aria-label="Leave compare"]').click()`);
-        await sleep(1800);
-        const barGone = !(await present("[data-compare-bar]"));
+        await h.ev(`document.querySelector('[data-compare-bar] [aria-label="Leave compare"]')?.click()`);
+        const barGone = await polishWaitFor(h, `!document.querySelector('[data-compare-bar]')`, 5000);
+        await sleep(600);
         const scrollAfterRange = await h.ev(`document.querySelector('[data-history-scroll]').scrollTop`);
         rec(
             "8. Compare… opens the compare bar and column, leaving returns to the log, and the reader keeps their place",
@@ -6695,8 +6702,14 @@ const gitHistory = {
                 /* leave a stale registry entry rather than failing teardown */
             }
         }
+        // the change poll can still hold a git process in the repo it last showed (EPERM on Windows in round 1 of run
+        // 5f45f226): a few retries, and a dir that stays is logged rather than failing the scenario's steps
         for (const dir of ctx.dirs) {
-            rmSync(dir, { recursive: true, force: true });
+            try {
+                rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 });
+            } catch (e) {
+                console.error(`git-history teardown: remove ${dir} failed: ${e?.message ?? e}`);
+            }
         }
     },
 };
@@ -7844,6 +7857,7 @@ const diffSync = {
         const ctx = { cwd: base, remote: join(base, "remote.git"), a: join(base, "a"), b: join(base, "b") };
         try {
             ctx.prevFolded = await h.ev(`localStorage.getItem(${JSON.stringify(PANEL_FOLD_KEY)})`);
+            ctx.prevWidth = await h.ev(`localStorage.getItem(${JSON.stringify(PANEL_WIDTH_KEY)})`);
             git(base, "init", "-q", "--bare", "--initial-branch=main", ctx.remote);
             const identify = (dir) => {
                 git(dir, "config", "user.name", "verify");
@@ -7870,7 +7884,7 @@ const diffSync = {
     },
     async assert(h, ctx) {
         const steps = [];
-        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const rec = (step, ok, detail, list) => steps.push({ step, ok, detail, ...(list ? { checks: list } : {}) });
         if (ctx.arrangeError != null) {
             return [{ step: "0. the bare remote, its two clones, and the project", ok: false, detail: ctx.arrangeError }];
         }
@@ -8029,6 +8043,163 @@ const diffSync = {
             folded5 && counts5 === "↑0 ↓0" && title5 === "Against origin/feature" && buttons5 === 0 && open5,
             JSON.stringify({ folded5, counts5, title5, buttons5, open5 })
         );
+
+        // Steps 6-7: the sync corners no step had run (chunk 12 of initiative dcaa6f03): the bar at the panel's narrowest,
+        // and the failure's Open a terminal here clicked.
+        const drag = async (selector, dx) => {
+            const c = await ev(
+                `(() => { const r = ${q(selector)}?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`
+            );
+            if (c == null) return false;
+            const mouse = (type, x, buttons) =>
+                h.cdp("Input.dispatchMouseEvent", { type, x, y: c.y, button: "left", buttons, clickCount: 1 });
+            await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: c.x, y: c.y });
+            await mouse("mousePressed", c.x, 1);
+            for (let i = 1; i <= 5; i++) await mouse("mouseMoved", c.x + (dx * i) / 5, 1);
+            await mouse("mouseReleased", c.x + dx, 0);
+            await nap(400);
+            return true;
+        };
+        const panelWidth = () => ev(`Math.round(${q('[data-diff-panel="open"]')}?.getBoundingClientRect().width ?? 0)`);
+        // the top bar's controls, left to right: each box against the panel's, and whether its text is cut
+        const topBar = () =>
+            ev(`(() => {
+                const panelEl = ${q('[data-diff-panel="open"]')};
+                const panel = panelEl?.getBoundingClientRect();
+                const trigger = panelEl?.querySelector("[data-source-picker-trigger]");
+                const parts = [
+                    ["source", trigger],
+                    ["counts", panelEl?.querySelector("[data-sync-counts]")],
+                    ...["fetch", "pull", "push"].map((k) => [k, panelEl?.querySelector('[data-sync="' + k + '"]')]),
+                ];
+                const name = trigger?.querySelector("span");
+                return {
+                    panel: panel ? { left: Math.round(panel.left), right: Math.round(panel.right) } : null,
+                    parts: parts.map(([k, el]) => {
+                        const r = el?.getBoundingClientRect();
+                        return r == null
+                            ? { k, missing: true }
+                            : { k, left: Math.round(r.left), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2),
+                                cut: el.scrollWidth > el.clientWidth + 1, text: (el.textContent || "").trim(), title: el.title || "" };
+                    }),
+                    name: name?.textContent ?? null,
+                    nameW: name ? Math.round(name.getBoundingClientRect().width) : 0,
+                };
+            })()`);
+        // keys: the controls the bar should draw, left to right
+        const barChecks = (c, at, bar, keys) => {
+            const parts = bar?.parts ?? [];
+            c.eq(`${at}: the controls drawn`, parts.filter((p) => !p.missing).map((p) => p.k), keys);
+            c.eq(
+                `${at}: inside the panel`,
+                parts.filter((p) => !p.missing && (p.left < bar.panel.left || p.right > bar.panel.right)).map((p) => p.k),
+                []
+            );
+            const shown = parts.filter((p) => !p.missing);
+            c.eq(`${at}: left to right`, [...shown].sort((a, b) => a.left - b.left).map((p) => p.k), shown.map((p) => p.k));
+            c.eq(`${at}: none overlaps the next`, shown.slice(1).filter((p, i) => p.left < shown[i].right).map((p) => p.k), []);
+            c.is(`${at}: one row`, shown.every((p) => Math.abs(p.mid - shown[0].mid) <= 3), shown.map((p) => p.mid));
+            c.eq(`${at}: no text cut`, shown.filter((p) => p.k !== "source" && p.cut).map((p) => p.k), []);
+            // the source button may truncate, but it still names the source: at least three characters show
+            c.is(`${at}: the source name still reads`, bar?.nameW >= 24, bar?.nameW);
+        };
+
+        // 6. at the panel's narrowest (280px) the top bar keeps the source name and the sync buttons inside the panel, in
+        //    one row, none over another, on a branch with an upstream (its counts beside them) and on one without: there
+        //    Publish is the widest, and "no upstream" gives way so the source name keeps its room (syncstate.ts
+        //    barShowsCounts); Publish's title says it instead
+        const w0 = await panelWidth();
+        const dragged6 = await drag("[data-panel-resize]", 280 - w0 - 60);
+        const w6 = await panelWidth();
+        const up6 = await topBar();
+        await h.shot("cdp-shots/diff-sync-280.png");
+        git(ctx.a, "checkout", "-q", "-b", "publish-at-280");
+        await reread();
+        // the counts give way here, so the push button is what says the branch has no upstream
+        const none6 = await wait(`(${q('[data-diff-panel="open"] [data-sync="push"]')}?.textContent || "").trim() === "Publish"`, 12000);
+        const pub6 = await topBar();
+        await h.shot("cdp-shots/diff-sync-280-publish.png");
+        git(ctx.a, "checkout", "-q", "feature");
+        await reread();
+        await countsAre("↑0 ↓0");
+        await drag("[data-panel-resize]", w0 - (await panelWidth()));
+        const back6 = await panelWidth();
+        const c6 = checks();
+        c6.is("the handle drags", dragged6);
+        c6.eq("the panel at its narrowest", w6, 280);
+        barChecks(c6, "on feature", up6, ["source", "counts", "fetch", "pull", "push"]);
+        c6.is("a new branch offers Publish", none6);
+        const publish6 = pub6?.parts?.find((p) => p.k === "push");
+        c6.eq("its push button", publish6?.text, "Publish");
+        c6.has("Publish's title names the upstream it sets", publish6?.title, "as upstream");
+        barChecks(c6, "with Publish", pub6, ["source", "fetch", "pull", "push"]);
+        c6.eq("the width dragged back", back6, w0);
+        rec(
+            "6. at 280px the top bar keeps the source name and the sync buttons inside the panel, in one row and uncut: with an upstream its counts too, with Publish the source name over no upstream",
+            c6.ok,
+            JSON.stringify({ w0, w6, up6, none6, pub6, back6 }),
+            c6.list
+        );
+
+        // 7. a refused push offers Open a terminal here: it opens a terminal in the repository, in its project, on the
+        //    Agent surface with the keyboard in it; back on Diff the notice is still there until Dismiss
+        git(ctx.b, "fetch", "-q");
+        git(ctx.b, "checkout", "-q", "-b", "feature", "origin/feature");
+        commit(ctx.b, "b3.txt", "b three\n", "add b3");
+        git(ctx.b, "push", "-q");
+        commit(ctx.a, "a3.txt", "a three\n", "add a3");
+        await reread();
+        await click('[data-sync="push"]');
+        const failed7 = await wait(q("[data-sync-failure]"), 20000);
+        const kind7 = await ev(`${q("[data-sync-failure]")}?.dataset.syncFailureKind ?? null`);
+        const { workspaceId, tabIds: before7 } = await caTabIds(h);
+        ctx.workspaceId = workspaceId;
+        const clicked7 = await click("[data-sync-open-terminal]");
+        let added7 = [];
+        for (let waited = 0; waited < 10000 && added7.length === 0; waited += 250) {
+            added7 = (await caTabIds(h)).tabIds.filter((t) => !before7.includes(t));
+            if (added7.length === 0) await nap(250);
+        }
+        // teardown closes it, even when a later read throws
+        ctx.terminalTabs = added7;
+        let surface7 = await h.activeSurfaceLabel();
+        for (let waited = 0; waited < 5000 && surface7 !== SURFACE_LABEL.agent; waited += 250) {
+            await nap(250);
+            surface7 = await h.activeSurfaceLabel();
+        }
+        const tab7 = added7.length === 1 ? await waveService(h, "object", "GetObject", [`tab:${added7[0]}`]) : null;
+        const block7 = tab7?.blockids?.[0] ? await waveService(h, "object", "GetObject", [`block:${tab7.blockids[0]}`]) : null;
+        const typing7 =
+            added7.length === 1 &&
+            (await polishWaitFor(
+                h,
+                `document.activeElement?.closest('[data-agent-terminal]')?.dataset.agentTerminal === ${JSON.stringify(added7[0])}`,
+                8000
+            ));
+        await h.shot("cdp-shots/diff-sync-open-terminal.png");
+        await h.goto("files");
+        const kept7 = await wait(q("[data-sync-failure]"), 8000);
+        await click('[data-sync-failure] [aria-label="Dismiss"]');
+        const gone7 = await wait(`!${q("[data-sync-failure]")}`, 3000);
+        const norm = (s) => (s || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+        const c7 = checks();
+        c7.is("the push is refused in a notice", failed7);
+        c7.eq("the notice's kind", kind7, "push");
+        c7.is("Open a terminal here is there to click", clicked7);
+        c7.eq("new tabs", added7.length, 1);
+        c7.eq("the tab's project", tab7?.meta?.["session:project"] ?? null, DSY_PROJECT);
+        c7.eq("its block", block7?.meta?.view ?? null, "term");
+        c7.eq("the terminal's folder", norm(block7?.meta?.["cmd:cwd"]), norm(ctx.a));
+        c7.eq("the surface", surface7, SURFACE_LABEL.agent);
+        c7.is("the terminal has the keyboard", typing7);
+        c7.is("back on Diff the notice is still there", kept7);
+        c7.is("Dismiss removes it", gone7);
+        rec(
+            "7. a refused push's Open a terminal here opens one terminal in the repository's folder and project, on Agent with the keyboard; back on Diff the notice stays until Dismiss",
+            c7.ok,
+            JSON.stringify({ failed7, kind7, clicked7, added7, project7: tab7?.meta?.["session:project"], cwd7: block7?.meta?.["cmd:cwd"], surface7, typing7, kept7, gone7 }),
+            c7.list
+        );
     },
     async teardown(h, ctx) {
         const step = async (what, fn) => {
@@ -8039,6 +8210,12 @@ const diffSync = {
             }
         };
         await step("clear the DEV agents override", () => h.ev(`(delete window.__syncWorkingAgents, true)`));
+        // step 7's terminal holds a shell in clone A: it goes before the temp dirs
+        for (const tabId of ctx.terminalTabs ?? []) {
+            await step(`close the terminal tab ${tabId}`, () =>
+                waveService(h, "workspace", "CloseTab", [ctx.workspaceId, tabId, false])
+            );
+        }
         if (ctx.project) {
             // deleteproject leaves the channel createproject made, so that goes too
             await step("remove the project", async () => {
@@ -8051,7 +8228,11 @@ const diffSync = {
             });
         }
         await step("restore the panel's fold", () => restorePanelFold(h, ctx.prevFolded));
-        await step("remove the temp dirs", () => rmSync(ctx.cwd, { recursive: true, force: true }));
+        await step("restore the panel's width", () => restoreStored(h, PANEL_WIDTH_KEY, ctx.prevWidth));
+        // a closed terminal's shell can take a moment to let go of its folder
+        await step("remove the temp dirs", () =>
+            rmSync(ctx.cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+        );
     },
 };
 
@@ -8501,7 +8682,7 @@ const diffCommitTab = {
     },
     async assert(h, ctx) {
         const steps = [];
-        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const rec = (step, ok, detail, list) => steps.push({ step, ok, detail, ...(list ? { checks: list } : {}) });
         if (ctx.arrangeError != null) {
             return [{ step: "0. the repo with its nested repository, and its project", ok: false, detail: ctx.arrangeError }];
         }
@@ -8747,6 +8928,146 @@ const diffCommitTab = {
             empty7 && text7.includes("No uncommitted changes") && text7.includes("The working tree matches HEAD.") &&
                 text7.includes("Open the Log (Shift+H)"),
             JSON.stringify({ empty7, text7 })
+        );
+
+        // Steps 8-10: the Commit tab's corners no step had run (chunk 12 of initiative dcaa6f03). Two tracked files change
+        // again, a.txt long enough that b.txt starts below Review's fold and b.txt long enough that Review can scroll it to
+        // the top, and an untracked c.txt stays under the folded Unversioned group, so the list draws a.txt then b.txt.
+        // HEAD ("everything else") holds four files, so a count of 2 is the Commit tab's list, not the Log's.
+        put("a.txt", Array.from({ length: 70 }, (_, i) => `a line ${i + 1}\n`).join(""));
+        put("b.txt", Array.from({ length: 90 }, (_, i) => `b line ${i + 1}\n`).join(""));
+        put("c.txt", "c one\n");
+        await refresh();
+        const listed8 = await wait(`${q(attr("data-commit-row", "a.txt"))} && ${q(attr("data-commit-row", "b.txt"))}`, 8000);
+        const selectedRow = (path) => `${q(attr("data-commit-row", path))}?.hasAttribute("data-selected")`;
+        const headerHas = (text) => `(${q("[data-diff-header]")}?.textContent || "").includes(${JSON.stringify(text)})`;
+        // the Log's selected history row, read on the Log tab
+        const logSelection = async () => {
+            await click('[data-panel-tab="log"]');
+            await wait(q('[data-panel-tab="log"][aria-selected="true"]'), 3000);
+            const picked = `[...document.querySelectorAll("[data-history-row]")].find((r) => r.querySelector("button")?.className.includes("bg-surface-selected"))`;
+            await wait(picked, 8000);
+            const id = await ev(`${picked}?.dataset.historyRow ?? null`);
+            await click('[data-panel-tab="commit"]');
+            await wait(q(attr("data-commit-row", "a.txt")), 8000);
+            return id;
+        };
+
+        // 8. j/k with the focus outside the list walk the Commit tab's list, as ↓/↑ in it do, with the diff following;
+        //    they used to move the Log's history selection out of sight (run 97212838's note)
+        const logBefore8 = await logSelection();
+        await click(attr("data-commit-row", "a.txt"));
+        const onA8 = await wait(selectedRow("a.txt"), 3000);
+        await ev(`document.activeElement?.blur?.()`);
+        const outside8 = await ev(`!document.activeElement?.closest?.("[data-commit-list], [data-file-list]")`);
+        await press("j", "KeyJ", 74);
+        const j8 = await wait(selectedRow("b.txt"), 3000);
+        const headJ8 = await wait(headerHas("b.txt"), 5000);
+        await press("k", "KeyK", 75);
+        const k8 = await wait(selectedRow("a.txt"), 3000);
+        const headK8 = await wait(headerHas("a.txt"), 5000);
+        await press("ArrowDown", "ArrowDown", 40);
+        const down8 = await wait(selectedRow("b.txt"), 3000);
+        const tab8 = await tab();
+        const logAfter8 = await logSelection();
+        const c8 = checks();
+        c8.is("a.txt and b.txt listed", listed8);
+        c8.is("a.txt picked by a click", onA8);
+        c8.is("the focus is outside the list", outside8 === true);
+        c8.is("j picks b.txt", j8);
+        c8.is("the diff shows b.txt", headJ8);
+        c8.is("k picks a.txt again", k8);
+        c8.is("the diff shows a.txt", headK8);
+        c8.is("↓ outside the list picks b.txt", down8);
+        c8.eq("the tab", tab8, "commit");
+        c8.eq("the Log's selection is where it was", logAfter8, logBefore8);
+        rec(
+            "8. with the focus outside the list, j / k (and ↓) step the Commit tab's files with the diff following, and the Log's selected commit stays put",
+            c8.ok,
+            JSON.stringify({ listed8, onA8, outside8, j8, headJ8, k8, headK8, down8, tab8, logBefore8, logAfter8 }),
+            c8.list
+        );
+
+        // 9. folded away, the header's ‹ file i of n › steps the Commit tab's list (2 files), clamped at its ends, and the
+        //    panel comes back on Commit with the stepped-to file picked
+        const stepLabel = () => ev(`(${q("[data-file-step]")}?.textContent || "").trim()`);
+        const stepTo = (label) => ev(`${q(`[data-file-step] [aria-label="${label}"]`)}?.click()`);
+        await ev(`document.activeElement?.blur?.()`);
+        await press("B", "KeyB", 66, SHIFT);
+        const folded9 = await wait(q('[data-diff-panel="folded"]'), 3000);
+        const label9a = await stepLabel();
+        await stepTo("Previous file");
+        const prev9 = await wait(headerHas("a.txt"), 5000);
+        const label9b = await stepLabel();
+        await stepTo("Previous file");
+        await nap(400);
+        const label9c = await stepLabel();
+        await stepTo("Next file");
+        const next9 = await wait(headerHas("b.txt"), 5000);
+        const label9d = await stepLabel();
+        await h.shot("cdp-shots/diff-commit-folded-stepper.png");
+        await press("B", "KeyB", 66, SHIFT);
+        const open9 = await wait(q('[data-diff-panel="open"]'), 3000);
+        const tab9 = await tab();
+        const sel9 = await wait(selectedRow("b.txt"), 3000);
+        const c9 = checks();
+        c9.is("Shift+B folds the panel", folded9);
+        c9.eq("the stepper on b.txt", label9a, "file 2 of 2");
+        c9.is("‹ opens a.txt", prev9);
+        c9.eq("the stepper on a.txt", label9b, "file 1 of 2");
+        c9.eq("‹ at the top stays", label9c, "file 1 of 2");
+        c9.is("› opens b.txt", next9);
+        c9.eq("the stepper back on b.txt", label9d, "file 2 of 2");
+        c9.is("Shift+B brings the panel back", open9);
+        c9.eq("the tab", tab9, "commit");
+        c9.is("b.txt is the list's pick", sel9);
+        rec(
+            "9. folded, ‹ file i of n › steps the Commit tab's two files (not the Log's four), stops at the top, and the panel comes back on Commit with b.txt picked",
+            c9.ok,
+            JSON.stringify({ folded9, label9a, prev9, label9b, label9c, next9, label9d, open9, tab9, sel9 }),
+            c9.list
+        );
+
+        // 10. File | Review on the Commit tab: Review lists every uncommitted change, a click on a row of the list scrolls
+        //     Review to that file, and File brings back the picked file's diff, still on Commit
+        const mode10 = () => ev(`${q("[data-diff-mode]")}?.dataset.diffMode ?? null`);
+        await click(attr("data-commit-row", "a.txt"));
+        await wait(selectedRow("a.txt"), 3000);
+        const control10 = await wait(q("[data-diff-mode]"), 5000);
+        await click('[data-diff-mode-option="review"]');
+        const review10 = await wait(`${q("[data-diff-mode]")}?.dataset.diffMode === "review"`, 3000);
+        const listed10 = await wait(`${q(attr("data-review-file", "a.txt"))} && ${q(attr("data-review-file", "b.txt"))}`, 15000);
+        const files10 = await ev(`[...document.querySelectorAll("[data-review-file]")].map((e) => e.dataset.reviewFile)`);
+        const head10 = await header();
+        const sectionTop = (path) =>
+            `(() => { const l = ${q("[data-review-list]")}; const s = ${q(attr("data-review-file", path))}?.parentElement;
+                return l && s ? Math.round(s.getBoundingClientRect().top - l.getBoundingClientRect().top) : null; })()`;
+        const bBefore10 = await ev(sectionTop("b.txt"));
+        await click(attr("data-commit-row", "b.txt"));
+        const scrolled10 = await wait(`Math.abs(${sectionTop("b.txt")} ?? 9999) <= 4`, 3000);
+        const bAfter10 = await ev(sectionTop("b.txt"));
+        await h.shot("cdp-shots/diff-commit-review.png");
+        await click('[data-diff-mode-option="file"]');
+        const file10 = await wait(`${q("[data-diff-mode]")}?.dataset.diffMode === "file"`, 3000);
+        const monaco10 = await wait(q("[data-diff-pane] .monaco-diff-editor"), 15000);
+        const headB10 = await wait(headerHas("b.txt"), 5000);
+        const tab10 = await tab();
+        const c10 = checks();
+        c10.is("File | Review shows on the Commit tab", control10);
+        c10.is("Review is on", review10);
+        c10.hasAll("Review lists", files10, ["a.txt", "b.txt"]);
+        c10.has("the header", head10, "Every uncommitted change");
+        c10.is("b.txt starts below the top before the click", (bBefore10 ?? 0) > 4, bBefore10);
+        c10.is("a click on b.txt's row scrolls Review to it", scrolled10, bAfter10);
+        c10.is("File is on again", file10 && (await mode10()) === "file");
+        c10.is("the diff is drawn", monaco10);
+        c10.is("the diff shows b.txt", headB10);
+        c10.eq("the tab", tab10, "commit");
+        rec(
+            "10. on the Commit tab Review lists every uncommitted change, a click on b.txt's row scrolls Review to it, and File shows b.txt's diff, still on Commit",
+            c10.ok,
+            JSON.stringify({ control10, review10, listed10, files10, head10, bBefore10, bAfter10, file10, monaco10, headB10, tab10 }),
+            c10.list
         );
     },
     async teardown(h, ctx) {
@@ -24409,10 +24730,12 @@ const recordBandDetachRestore = {
     },
 };
 
-// --- agent-rail-file-link: a file clicked in the agent rail is the file the Diff surface opens on ----------
+// --- agent-rail-file-link: a file clicked in the agent rail is the file that opens --------------------------
 // Issue 8 (2026-08-03): the rail's file link switched to the Diff surface and landed on the scope's first changed
-// file. A fixture agent whose transcript names a temp repo with three modified files; the third is clicked, so
-// landing on the first reads as the defect. The link is claimed once: a later visit keeps the row picked there.
+// file. The row now opens the file in a File tab of the agent's panel, and that tab's ⋯ Open in Diff is the way to
+// the Diff surface; each must show the file clicked. A fixture agent whose transcript names a temp repo with three
+// modified files; the third is clicked, so landing on the first reads as the defect. The link is claimed once: a later
+// visit keeps the row picked there.
 const RAIL_LINK_AGENT = "rail-link agent";
 const RAIL_LINK_FILES = ["alpha.txt", "bravo.txt", "charlie.txt"];
 const RAIL_LINK_RAIL = `document.querySelector('aside[aria-label="Agent details"]')`;
@@ -24517,22 +24840,48 @@ const agentRailFileLink = {
         );
         await h.shot("cdp-shots/agent-rail-file-link-rail.png");
 
-        const landed = await h.ev(`(async () => {
+        // 1. the row no longer leaves for the Diff surface (chunk 10 of initiative dcaa6f03): it opens the file in a File tab
+        //    of the agent's panel, beside the terminal (filetab.tsx, data-rail-file on its body). The file shown must be
+        //    the file clicked, not the first changed file, which was issue 8's defect on the old route.
+        const opened = await h.ev(`(async () => {
             ${RAIL_LINK_LIB}
             const link = railFile(${JSON.stringify(third)});
             link?.click();
-            // a changed file opens on the File tab beside the terminal; its Open in Diff is the way to the Diff surface
-            // (a row of the header's ⋯ menu, fileheader.tsx)
-            const header = !!link && (await until(() => ${RAIL_LINK_RAIL}?.querySelector("[data-file-menu]")));
-            const open = !!header && (await ${fileMenuJs(RAIL_LINK_RAIL, "[data-file-open-diff]", "click")}) === true;
+            const shown = () =>
+                [...(${RAIL_LINK_RAIL}?.querySelectorAll("[data-rail-file]") ?? [])].map((e) =>
+                    (e.getAttribute("data-rail-file") || "").replace(/\\\\/g, "/").split("/").pop()
+                );
+            await until(() => shown().length > 0);
+            // a late pick of the first file would replace the tab: read after a beat
+            await new Promise((r) => setTimeout(r, 1500));
+            return { clicked: !!link, shown: shown(), header: !!${RAIL_LINK_RAIL}?.querySelector("[data-file-menu]") };
+        })()`);
+        const surface1 = await h.activeSurfaceLabel();
+        await h.shot("cdp-shots/agent-rail-file-link-file.png");
+        const c1 = checks();
+        c1.is("the third file's row was there to click", opened.clicked === true);
+        c1.eq("the File tab shows", opened.shown, [third]);
+        c1.is("the tab has its header and ⋯ menu", opened.header === true);
+        c1.eq("the surface", surface1, SURFACE_LABEL.agent);
+        steps.push({
+            step: "1. clicking the third file opens it in a File tab of the agent's panel, on that file, not the first, and stays on Agent",
+            ok: c1.ok,
+            detail: JSON.stringify({ ...opened, surface1 }),
+            checks: c1.list,
+        });
+
+        // 1b. the tab's ⋯ Open in Diff is the way to the Diff surface now, and it lands on the same file
+        const landed = await h.ev(`(async () => {
+            ${RAIL_LINK_LIB}
+            const open = (await ${fileMenuJs(RAIL_LINK_RAIL, "[data-file-open-diff]", "click")}) === true;
             const ok = open && (await until(() => selectedRows().length > 0));
             // the surface settles on the first file before a late claim could move it, so read after a beat
             await new Promise((r) => setTimeout(r, 1500));
-            return { ok, clicked: !!link, selected: selectedRows(), rows: document.querySelectorAll("[data-changed-file-row]").length };
+            return { ok, open, selected: selectedRows(), rows: document.querySelectorAll("[data-changed-file-row]").length };
         })()`);
         await h.shot("cdp-shots/agent-rail-file-link-diff.png");
         rec(
-            "1. clicking the third file opens the Diff surface on that file, not the first",
+            "1b. that tab's ⋯ Open in Diff opens the Diff surface on the same file, not the first",
             landed.ok === true && landed.rows === RAIL_LINK_FILES.length && landed.selected.join() === third,
             JSON.stringify(landed)
         );
@@ -74974,6 +75323,11 @@ const BQ_QUEUED_N = `(() => {
 })()`;
 // the fill run's live card in Activity: it carries no run id, so it is found by its goal
 const BQ_FILL_CARD = `[...document.querySelectorAll('[data-jarvis-brief-region="activity"] [data-jarvis-activity-card="run"]')].find((r) => (r.innerText ?? "").includes(${JSON.stringify(BQ_FILL_GOAL)}))`;
+// the live card of the run E became once Start now started it, found by its goal the same way
+const BQ_E_CARD = `[...document.querySelectorAll('[data-jarvis-brief-region="activity"] [data-jarvis-activity-card="run"]')].find((r) => (r.innerText ?? "").includes(${JSON.stringify(BQ_GOALS.e)}))`;
+// how long after the sheet follows a started entry into its run that run's card may take to reach Activity. The queue's
+// start makes no re-read of the ~14 s snapshot: the card is drawn from the live run (startedRunRows, briefingmodel.ts)
+const BQ_ROW_LAG_MS = 2000;
 // the open queue sheet's place in the queue, as its step reads it (`n / N`); null when the queue holds one plan
 const BQ_SHEET_STEP = `(() => {
     const m = /(\\d+)\\s*\\/\\s*(\\d+)/.exec(document.querySelector('[data-jarvis-brief-sheet="queued"] [data-queue-sheet-step]')?.textContent ?? "");
@@ -75444,7 +75798,9 @@ const briefRunQueueScenario = {
                 JSON.stringify({ open8b, nextClicked, first, placed, f8b, step8b })
             );
 
-            // 9. Start now on E: the sheet follows it into its run, which remembers what it was queued after
+            // 9. Start now on E: the sheet follows it into its run, which remembers what it was queued after; the run's card
+            // reaches Activity within BQ_ROW_LAG_MS of that (it is drawn from the live run, not from a snapshot re-read),
+            // shows once the sheet is closed, and opens E's run sheet, which step 10 closes
             const open9 = await openQueued(e, "e");
             const startClicked = await bqClick(h, '[data-queue-sheet-act="start"]');
             const queuedAfter = await bqPoll(
@@ -75455,14 +75811,29 @@ const briefRunQueueScenario = {
                 })()`,
                 15000
             );
+            // the card is in the page under the sheet's scrim: timed from the moment the sheet followed E into its run
+            const followedAt = Date.now();
+            const eRow = (await bqPoll(h, `${BQ_E_CARD} != null`, 15000)) === true;
+            const rowLagMs = eRow ? Date.now() - followedAt : null;
             ctx.eRunId = await h.ev(BQ_SHEET_RUN);
             const queuedSheet9 = await h.ev(`document.querySelector('[data-jarvis-brief-sheet="queued"]') != null`);
             await h.shot("cdp-shots/brief-run-queue-9-started.png");
             const afterClicked = queuedAfter != null && (await bqClick(h, "[data-run-queued-after]"));
             const backOnFill = await polishWaitFor(h, `${BQ_SHEET_RUN} === ${JSON.stringify(ctx.fillId)} && document.querySelector("[data-run-queued-after]") == null`, 15000);
             await h.shot("cdp-shots/brief-run-queue-9-after.png");
+            // the sheet closed (by its button: step 10 is the Escape check), E's card is on screen, and a click on it opens
+            // E's run sheet, as the fill run's card does in step 4
+            const closed9 = await bqCloseSheet(h);
+            await h.ev(`${BQ_E_CARD}?.scrollIntoView({ block: "center" })`);
+            const eRowShown = await h.ev(`(() => {
+                const r = ${BQ_E_CARD}?.getBoundingClientRect();
+                return r != null && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight;
+            })()`);
+            await h.shot("cdp-shots/brief-run-queue-9-row.png");
+            const eRowClicked = eRow && (await bqClickExpr(h, BQ_E_CARD));
+            const eSheetUp = eRowClicked && ctx.eRunId != null && (await runSheetUp(ctx.eRunId, 15000));
             rec(
-                "9. Start now on E turns its sheet into its run's sheet, which reads queued after the fill run (its id and goal); a click on that opens the fill run's sheet",
+                `9. Start now on E turns its sheet into its run's sheet, which reads queued after the fill run (its id and goal), and a click on that opens the fill run's sheet; E's run has its own card in Activity within ${BQ_ROW_LAG_MS} ms of the sheet following it, on screen once the sheet closes, and that card opens E's run sheet`,
                 open9 &&
                     startClicked &&
                     queuedAfter?.id === ctx.fillId &&
@@ -75471,8 +75842,13 @@ const briefRunQueueScenario = {
                     ctx.eRunId !== ctx.fillId &&
                     !queuedSheet9 &&
                     afterClicked &&
-                    backOnFill,
-                JSON.stringify({ open9, startClicked, queuedAfter, eRunId: ctx.eRunId, queuedSheet9, afterClicked, backOnFill })
+                    backOnFill &&
+                    eRow &&
+                    rowLagMs <= BQ_ROW_LAG_MS &&
+                    closed9 &&
+                    eRowShown &&
+                    eSheetUp,
+                JSON.stringify({ open9, startClicked, queuedAfter, eRunId: ctx.eRunId, queuedSheet9, afterClicked, backOnFill, eRow, rowLagMs, closed9, eRowShown, eRowClicked, eSheetUp })
             );
 
             // 10. Escape closes the sheet; E is gone from the queue, and the Queued line counts it no more
@@ -78408,20 +78784,28 @@ const LQ_TREE_READ = `(() => {
     }
     return out;
 })()`;
-// the sheet's reading, its status strip (the verb and what follows it) and the dock's land lines
+// the sheet's reading, its status strip (the verb and what follows it) and the dock's land lines. A done run draws its
+// report or evidence where Tasks would draw the next line, so the dock draws it, right under the land line it follows (a
+// held land's reason, or its conflicts when it lists them)
 const LQ_SHEET_READ = `(() => {
     const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
     const sheet = document.querySelector("[data-run-sheet]");
     if (!sheet) return null;
     const verb = sheet.querySelector("[data-run-sheet-verb]");
     const line = sheet.querySelector("[data-run-sheet-land-line]");
+    const held = sheet.querySelector("[data-run-sheet-land-held]");
+    const conflicts = sheet.querySelector("[data-run-sheet-land-conflicts]");
+    const next = sheet.querySelector("[data-run-sheet-dock] [data-run-sheet-land-next]");
+    const above = line ?? conflicts ?? held;
     return {
         verb: flat(verb),
         sub: flat(verb?.nextElementSibling),
         line: line ? flat(line) : null,
         lineKind: line?.getAttribute("data-run-sheet-land-line") ?? null,
-        held: flat(sheet.querySelector("[data-run-sheet-land-held]")) || null,
-        conflicts: flat(sheet.querySelector("[data-run-sheet-land-conflicts]")) || null,
+        held: flat(held) || null,
+        conflicts: flat(conflicts) || null,
+        next: next ? flat(next) : null,
+        nextUnderLine: next != null && above != null && next.previousElementSibling === above,
         landAgain: sheet.querySelector("[data-run-sheet-land-again]") != null,
     };
 })()`;
@@ -78549,9 +78933,11 @@ const landQueueScenario = {
             const queued = await h.ev(LQ_SHEET_READ);
             await h.shot("cdp-shots/land-queue-2-queued-sheet.png");
             rec(
-                "2. the queued run's sheet reads In line to land: #2, and its strip says Landing, in line",
+                "2. the queued run's sheet reads In line to land: #2, with next: lands by itself when its turn comes under it, and its strip says Landing, in line",
                 ctx.queuedOpened?.ok === true &&
                     (queued?.line ?? "").startsWith("In line to land: #2") &&
+                    queued?.next === "next: lands by itself when its turn comes" &&
+                    queued?.nextUnderLine === true &&
                     queued?.verb === "Landing" &&
                     (queued?.sub ?? "").includes(`#2 in line to merge wave/${byKey.queued.id}`),
                 { opened: ctx.queuedOpened, ...queued }
@@ -78563,10 +78949,12 @@ const landQueueScenario = {
             const resolving = await h.ev(LQ_SHEET_READ);
             await h.shot("cdp-shots/land-queue-3-resolving-sheet.png");
             rec(
-                "3. the resolving run's sheet reads A resolver is merging … CHANGELOG.md, and its strip says Landing",
+                "3. the resolving run's sheet reads A resolver is merging … CHANGELOG.md, with next: lands by itself once the resolver has merged under it, and its strip says Landing",
                 ctx.resolvingOpened?.ok === true &&
                     (resolving?.line ?? "").includes("A resolver is merging") &&
                     (resolving?.line ?? "").includes("CHANGELOG.md") &&
+                    resolving?.next === "next: lands by itself once the resolver has merged" &&
+                    resolving?.nextUnderLine === true &&
                     resolving?.verb === "Landing" &&
                     (resolving?.sub ?? "").includes(`wave/${byKey.resolving.id}`),
                 { opened: ctx.resolvingOpened, ...resolving }
@@ -78578,10 +78966,12 @@ const landQueueScenario = {
             const held = await h.ev(LQ_SHEET_READ);
             await h.shot("cdp-shots/land-queue-4-held-sheet.png");
             rec(
-                "4. the held run's sheet lists docs/open-issues.md as its conflicts, under the reason, with Land again",
+                "4. the held run's sheet lists docs/open-issues.md as its conflicts, under the reason, then next: Land again once the reason is cleared, with Land again",
                 ctx.heldOpened?.ok === true &&
                     (held?.conflicts ?? "").includes("docs/open-issues.md") &&
                     (held?.held ?? "").includes("Not merged back") &&
+                    held?.next === "next: Land again once the reason is cleared" &&
+                    held?.nextUnderLine === true &&
                     held?.landAgain === true,
                 { opened: ctx.heldOpened, ...held }
             );
@@ -85768,6 +86158,7 @@ export const SCENARIOS = [
     ...brainstormRunScenarios(BS_KIT),
     ...runStartChoiceScenarios(RUN_START_KIT),
     ...runQueueRecheckScenarios(RUN_START_KIT),
+    ...runStartAtScenarios(RUN_START_KIT),
     ...bugReportBoxScenarios(RUN_START_KIT),
     ...bugReportJarvisScenarios(RUN_START_KIT),
     canvasTabsScenario,

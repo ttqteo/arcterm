@@ -35,6 +35,55 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   commit row's View diff in the rail: the Diff surface opens on the Log tab with that commit selected and its first
   file open. Switch the source back to the project through the dropdown: the commit you picked there is selected
   again, with the file you left open.
+- [ ] (arcterm) **A Codex run worker on Windows asks through a questions file** (`codexAskTool` in
+  `pkg/jarvis/leadprompt.go`, `wsh ask --questions-file`; the PowerShell 5.1 hop is covered by
+  `TestCodexAskWorksThroughWindowsPowerShell`, but no live codex worker ran the new text). On Windows without
+  PowerShell 7, start a run with one task on `**Model:** codex` whose text leaves a choice open, say which of two names
+  to use. The worker writes a JSON file in the temp folder with its edit tool and runs
+  `wsh ask --wait --questions-file <file>`; the question reaches the lead, or the run sheet, with its quotes and any
+  Vietnamese intact, and the answer comes back to the worker.
+- [ ] (arcterm) **Open a terminal here starts its shell in the repository** (`SyncFailure` in `syncbar.tsx`,
+  `quickTerminal`; `diff-sync` step 7 reads the new block's `cmd:cwd`, and the shot was taken before the prompt drew).
+  On the Diff surface, make a Push fail (the branch's upstream moved on) and click Open a terminal here in the red
+  notice: a terminal opens on Agent under the project, and its prompt shows the repository's folder. 8da972657
+- [ ] (arcterm) **A finished run in line to land says it lands by itself** (`dockNext`, `dockShowsResult` in
+  `runsheetmodel.ts`; unit tests and typecheck only, the run had no CDP). Run `task verify:ui -- land-queue`: steps
+  2–4 pass, and `land-queue-2-queued-sheet.png` and `land-queue-3-resolving-sheet.png` show "next: lands by itself …"
+  in the dock right under the land line. By hand: press Land again on a held run while another run of the project is
+  landing, so it goes in line: once the sheet reads in line, the dock shows its land line and next line and no green
+  "In line to land. It lands by itself…" under them; once it lands, that green line does not come back.
+- [ ] (arcterm) **The first subagent after a wavesrv restart is priced from the saved costs** (`keepCosts` and
+  `lastFinishedCosts` in `pkg/usagestats/burn.go`; unit tests only). Let an agent spawn one subagent, restart arcterm,
+  then have an agent start one Agent call at once: the Token burn note or card says "going by the cost of N finished …
+  subagents", not "about 1.5M tokens (rough)"; its line in `~/.arc/tokengate/estimates.jsonl` has no `fallback`, and
+  `waveapp.log` has `no session burn read has finished since the start: N cost rows saved … ago`.
+  `subagent-costs.json` sits in the data dir. The read past the spawn's budget should finish in about 5 s
+  (`a session burn read past its spawn's budget finished in …`), not about a minute.
+- [ ] (arcterm) **A heavy command short of RAM waits for another agent's work** (`jobqueue.plan` with
+  `JobQueueOutside`; unit tests only, never run against a live queue). With little RAM free, no heavy job running, and
+  an agent of another run working, have an agent run a heavy command whose figure does not fit (a docker-driven e2e,
+  4 GB): the Jobs popover lists it with "needs … free; waits up to 5 min for other agents' work to end". It starts
+  when that agent goes idle or after 5 minutes, and at once when only its own run's agents are working. In
+  `jobpeaks.json`, a run of a script that called `docker` or `kind` is kept at 2 GB or more.
+- [ ] (arcterm) **A run started from the queue reaches Brief's Activity at once** (`startedRunRows` in
+  `briefingmodel.ts`, `queueStartedRunsAtom`; unit tests and typecheck only, the run had no CDP). Run
+  `task verify:ui -- brief-run-queue`: step 9 passes, its `rowLagMs` is under 2000, and `brief-run-queue-9-row.png`
+  shows E's run card in Activity. By hand: queue a goal behind a busy run, Start now from its sheet, close the sheet:
+  its run's card is already in Activity, with no Refresh.
+- [ ] (arcterm) **The Brief's read tries again and re-reads on reconnect** (`startBriefingFeed` in `briefingstore.ts`;
+  unit tests and typecheck only). With the Brief open, restart wavesrv (or break its link): once the link comes back the
+  Brief reads again on its own, and `[briefing] snapshot not read` lines in the console show a failed read tried again
+  15 s, then 30 s, … later, never two reads at once. The Refresh button still reads at once.
+- [ ] (arcterm) **A queued plan's sheet says when it couldn't read the cap** (`QueueSlots` in `briefqueue.ts`; unit test
+  only). Hard to force by hand: a failed `RunQueueList` read leaves `a free slot (couldn't read the cap)` on a room-only
+  plan's sheet, and a `[runqueue] the cap was not read` console line; a good read still reads `(1 of 1 running)`.
+- [ ] (arcterm) **A run queued for a set time** (`wsh runs start --at`; unit tests and typecheck only, the CDP scenario
+  `run-start-at` was written but not run: this run's agent runs no CDP). `wsh runs start --plan <plan.md> --at +5m`
+  prints `queued q-… — starts at <day> <time>, when fewer than N runs are active`; its row on the Agent tree reads
+  `Queued · at <time>`, and `wsh runs list` marks it `at <time>`. At the time it starts once there is room. Queue one
+  with `--at +2m`, quit arcterm for 20 minutes, open it again: the row reads `Blocked · Missed <time>` in the warning
+  tone and a Needs you row says `Did not start: Missed <time>`; Run next clears it to `Queued #N`. Then
+  `task verify:ui -- run-start-at`.
 
 ## 2026-12-18
 - [ ] (arcterm) **Chat logs a jump nobody asked for** (`chatdriftwatch.ts`, a diagnostic; unit test and typecheck only).

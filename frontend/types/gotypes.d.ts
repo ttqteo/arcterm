@@ -3416,6 +3416,7 @@ declare global {
     type CommandRunQueueAddData = {
         data: CommandCreateRunData;
         after?: string[];
+        at?: number;
         brainstorm?: RunQueueBrainstorm;
     };
 
@@ -6578,6 +6579,7 @@ declare global {
         title: string;
         projectpath: string;
         after?: string[];
+        at?: number;
         queuedts: number;
         state: string;
         reason?: string;

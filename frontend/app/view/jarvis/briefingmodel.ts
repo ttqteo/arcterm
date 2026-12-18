@@ -53,6 +53,9 @@ export interface BriefingModelInput {
     actualCursor: number;
     queryStartedAt: number;
     sevenDaysAgo: number;
+    // the runs started from the queue, as the app holds them now (startedRunRows): Activity draws each before the next
+    // snapshot lists it
+    startedRuns?: readonly Run[];
 }
 
 export interface RunRow {
@@ -753,6 +756,31 @@ function sortBy<T>(rows: T[], score: (r: T) => number, tsOf: (r: T) => number, i
     });
 }
 
+// a run in one of these has ended, and the snapshot lists it under Shipped or Ended, never among the active ones
+// (runTerminalStatuses, pkg/jarvisstate/jarvisstate.go)
+const RUN_ENDED = new Set(["done", "cancelled"]);
+
+/** Pure: the started runs the snapshot does not list yet, as the rows it will give them at its next read. A run started
+ *  from the queue makes no re-read of the snapshot (a ~14 s read), so without these its row waited for the next visit or
+ *  Refresh. A run the snapshot lists already, or one that has ended, adds nothing; a worker tab the run has spawned
+ *  rides on its row, as the server's row carries it (workerORefsFor). */
+export function startedRunRows(listed: readonly RunRow[], started: readonly Run[]): RunRow[] {
+    const have = new Set(listed.map((r) => r.oid));
+    return started
+        .filter((r) => !have.has(r.id) && !RUN_ENDED.has(r.status))
+        .map((r) => ({
+            oref: "run:" + r.id,
+            oid: r.id,
+            goal: r.goal,
+            project: r.projectpath,
+            status: r.status,
+            workerOrefs: [...new Set((r.phases ?? []).flatMap((p) => p.workerorefs ?? []))].filter(Boolean).sort(),
+            mode: r.mode ?? "",
+            ts: r.createdts,
+            statusTs: r.statusts || r.createdts,
+        }));
+}
+
 export function projectBriefing(input: BriefingModelInput): BriefingModel {
     const { state, agents, actualCursor, queryStartedAt } = input;
     const projects = state.projects ?? [];
@@ -763,21 +791,20 @@ export function projectBriefing(input: BriefingModelInput): BriefingModel {
 
     // active runs + blocked records
     const runItems = projects.flatMap((p) => p.active ?? []).filter((a) => a.kind === "run");
+    const listedRuns: RunRow[] = runItems.map((a) => ({
+        oref: a.navtarget ?? "run:",
+        oid: (a.navtarget ?? "").replace(/^run:/, ""),
+        goal: a.title,
+        project: a.project,
+        status:
+            a.detail != null && a.detail.startsWith("status: ") ? a.detail.slice("status: ".length) : (a.detail ?? ""),
+        workerOrefs: a.workerorefs ?? [],
+        mode: a.mode ?? "",
+        ts: a.ts,
+        statusTs: a.statusts || a.ts,
+    }));
     const activeRuns: RunRow[] = sortBy(
-        runItems.map((a) => ({
-            oref: a.navtarget ?? "run:",
-            oid: (a.navtarget ?? "").replace(/^run:/, ""),
-            goal: a.title,
-            project: a.project,
-            status:
-                a.detail != null && a.detail.startsWith("status: ")
-                    ? a.detail.slice("status: ".length)
-                    : (a.detail ?? ""),
-            workerOrefs: a.workerorefs ?? [],
-            mode: a.mode ?? "",
-            ts: a.ts,
-            statusTs: a.statusts || a.ts,
-        })),
+        [...listedRuns, ...startedRunRows(listedRuns, input.startedRuns ?? [])],
         (r) => (r.status === "blocked" ? 0 : 1),
         (r) => r.ts,
         (r) => r.oref

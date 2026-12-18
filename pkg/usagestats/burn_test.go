@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -126,9 +127,7 @@ func TestSessionBurnWithNoPathCountsOnlyTheWindows(t *testing.T) {
 // a read past its spawn's budget answers at once with the last finished read's cost rows and no window counts, and goes
 // on: on 2026-11-29 a stale parse cache took a read from 0.7 s to past wsh's 5 s, and the spawn fell to the flat price
 func TestSessionBurnPastItsBudgetPricesFromTheLastFinishedRead(t *testing.T) {
-	prevScan, prevCosts := sessionBurnScan, lastCosts
-	t.Cleanup(func() { sessionBurnScan, lastCosts = prevScan, prevCosts })
-	lastCosts = nil
+	freshBurnState(t, filepath.Join(t.TempDir(), "subagent-costs.json"))
 	now := time.Now()
 	path := filepath.Join("proj", "s1.jsonl")
 	costs := []SubagentCost{{Type: SubagentTypeAll, Samples: 9, Mean: 400}}
@@ -162,5 +161,109 @@ func TestSessionBurnPastItsBudgetPricesFromTheLastFinishedRead(t *testing.T) {
 	sessionBurnScan = func(string, time.Time, time.Time, time.Time) Burn { return Burn{Session: "s1", WindowFiveHour: 9} }
 	if b = SessionBurn(context.Background(), path, time.Time{}, time.Time{}, now); b.Late || b.WindowFiveHour != 9 {
 		t.Fatalf("in time = %+v, want the read itself", b)
+	}
+}
+
+// freshBurnState is a wavesrv that has just started, with its saved cost rows at savedPath, and leaves the package's
+// burn state as it found it
+func freshBurnState(t *testing.T, savedPath string) {
+	t.Helper()
+	prevScan, prevPath := sessionBurnScan, savedCostsPath
+	lastCostsMu.Lock()
+	prevCosts, prevLoaded := lastCosts, lastCostsLoaded
+	lastCosts, lastCostsLoaded = nil, false
+	lastCostsMu.Unlock()
+	savedCostsPath = func() string { return savedPath }
+	t.Cleanup(func() {
+		sessionBurnScan, savedCostsPath = prevScan, prevPath
+		lastCostsMu.Lock()
+		lastCosts, lastCostsLoaded = prevCosts, prevLoaded
+		lastCostsMu.Unlock()
+	})
+}
+
+// the first spawn after a wavesrv restart came before the cold read (55 s on 2026-11-29) and fell to the flat price:
+// a finished read's cost rows are saved, and a restarted wavesrv's late answer prices from them
+func TestSessionBurnAfterARestartPricesFromTheSavedRows(t *testing.T) {
+	saved := filepath.Join(t.TempDir(), "subagent-costs.json")
+	freshBurnState(t, saved)
+	now := time.Now()
+	path := filepath.Join("proj", "s1.jsonl")
+	costs := []SubagentCost{{Type: "general-purpose", Samples: 12, Mean: 300, P25: 100, P50: 250, P90: 900}, {Type: SubagentTypeAll, Samples: 12, Mean: 300, P25: 100, P50: 250, P90: 900}}
+	sessionBurnScan = func(string, time.Time, time.Time, time.Time) Burn { return Burn{Session: "s1", Costs: costs} }
+	if b := SessionBurn(context.Background(), path, time.Time{}, time.Time{}, now); b.Late {
+		t.Fatalf("in time = %+v, want the read itself", b)
+	}
+
+	// restart: nothing in memory, and the read is cold
+	freshBurnState(t, saved)
+	sessionBurnScan = func(string, time.Time, time.Time, time.Time) Burn { select {} }
+	late, cancel := context.WithCancel(context.Background())
+	cancel()
+	b := SessionBurn(late, path, time.Time{}, time.Time{}, now)
+	if !b.Late || b.Session != "s1" || !slices.Equal(b.Costs, costs) {
+		t.Fatalf("late after a restart = %+v, want Late with the saved rows %+v", b, costs)
+	}
+
+	// no saved rows (a first start, or a file that does not read): the late answer has nothing to price from
+	for _, data := range []string{"", "not json"} {
+		missing := filepath.Join(t.TempDir(), "subagent-costs.json")
+		if data != "" {
+			if err := os.WriteFile(missing, []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		freshBurnState(t, missing)
+		sessionBurnScan = func(string, time.Time, time.Time, time.Time) Burn { select {} }
+		if b := SessionBurn(late, path, time.Time{}, time.Time{}, now); !b.Late || b.Costs != nil {
+			t.Fatalf("late with saved file %q = %+v, want Late and no costs", data, b)
+		}
+	}
+}
+
+// the read walked every main transcript of the last 30 days, though only subagent files price a spawn that far back
+// and the windows reach back a week: main transcripts last written before the week are not read
+func TestSessionBurnReadsMainTranscriptsOnlyBackToTheWeek(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	week := now.Add(-7 * 24 * time.Hour)
+	proj := filepath.Join(root, "proj")
+	old := now.Add(-20 * 24 * time.Hour)
+	written := func(path string, at time.Time, lines ...string) string {
+		writeJSONL(t, path, lines...)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	oldMain := written(filepath.Join(proj, "s-old.jsonl"), old, asstLine("o1", old, testOpus, "/w", 100, 0, 0, 0, 0))
+	oldSub := written(filepath.Join(proj, "s-old", "subagents", "agent-o.jsonl"), old,
+		asstLine("o2", old, testSonnet, "/w", 700, 0, 0, 0, 0))
+	recent := written(filepath.Join(proj, "s1.jsonl"), now, asstLine("a1", now.Add(-time.Hour), testOpus, "/w", 50, 0, 0, 0, 0))
+
+	var mu sync.Mutex
+	parsed := map[string]bool{}
+	prevRead := readFileParse
+	readFileParse = func(f scanFile) fileParse {
+		mu.Lock()
+		parsed[f.path] = true
+		mu.Unlock()
+		return prevRead(f)
+	}
+	t.Cleanup(func() { readFileParse = prevRead })
+
+	b := sessionBurn(root, recent, time.Time{}, week, now)
+	if parsed[oldMain] {
+		t.Errorf("read %s, a main transcript last written before the week", oldMain)
+	}
+	if !parsed[oldSub] || !parsed[recent] {
+		t.Errorf("parsed %v, want the 20-day-old subagent file and the recent transcript", parsed)
+	}
+	// the old subagent still prices; the windows are what they were
+	if len(b.Costs) != 2 || b.Costs[1].Type != SubagentTypeAll || b.Costs[1].Samples != 1 || b.Costs[1].Mean != 700 {
+		t.Errorf("costs %+v, want the old subagent's one sample", b.Costs)
+	}
+	if b.WindowFiveHour != 50 || b.WindowWeek != 50 || b.SessionWeek != 50 {
+		t.Errorf("window 5h/week %d/%d session week %d, want 50/50/50", b.WindowFiveHour, b.WindowWeek, b.SessionWeek)
 	}
 }

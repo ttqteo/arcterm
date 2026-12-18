@@ -93,10 +93,23 @@ func recordJobPeak(d jobmeter.Done) {
 	if !ok {
 		return
 	}
-	if job, _ := memgate.Classify(d.Command); known && !jobpeaks.Ran(d.Peak, job.Bytes) {
+	job, _ := memgate.Classify(d.Command)
+	if known && !jobpeaks.Ran(d.Peak, job.Bytes) {
 		return
 	}
-	jobpeaks.Default.Record(pattern, jobProject(context.Background(), d.BlockId), known, d.Peak)
+	jobpeaks.Default.Record(pattern, jobProject(context.Background(), d.BlockId), known, recordedPeak(d, job))
+}
+
+// recordedPeak is the peak a run is kept at: the measured one, except for a run that drove Docker, whose containers
+// took their RAM in the daemon, outside the tree the meter summed. That run is kept at no less than a Docker job's
+// figure, or job's (the table's) when that is higher, so its next run is admitted on more than the clients' share,
+// and a script that drives Docker is learned heavy. In run 40bd8364's project the e2e scripts kept 1.2-1.3 GB peaks
+// against the table's 4 GB, and its kind-e2e.sh, which loads images into kind, was stopped for low memory (2026-11-28).
+func recordedPeak(d jobmeter.Done, job memgate.Job) uint64 {
+	if !d.Docker {
+		return d.Peak
+	}
+	return max(d.Peak, memgate.DockerBytes, job.Bytes)
 }
 
 // JobPeaksForgetCommand drops the largest kept peak of a command in the project holding data.Cwd (every one with All),

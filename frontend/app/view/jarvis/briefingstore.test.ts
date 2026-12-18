@@ -1,10 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/store/wshclientapi", () => ({ RpcApi: { JarvisStateCommand: vi.fn() } }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
+vi.mock("@/app/store/ws", () => ({ onWSReconnect: () => () => {} }));
 
 const lsMock = vi.hoisted(() => {
     const store = new Map<string, string>();
@@ -31,10 +32,15 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { SEVEN_DAYS_MS } from "./briefingmodel";
 import {
     ackBriefingVisit,
+    BRIEFING_RETRY_MS,
     briefingAckAtom,
     briefingCursorAtom,
     briefingStateAtom,
+    fetchedBriefingStateAtom,
+    loadBriefing,
     loadBriefingAsync,
+    refreshBriefing,
+    startBriefingFeed,
 } from "./briefingstore";
 
 const T0 = 1_800_000_000_000;
@@ -168,6 +174,104 @@ describe("briefing cursor", () => {
         await loadBriefingAsync();
         ackBriefingVisit();
         expect(globalStore.get(briefingCursorAtom)).toBe(T0 + 10_000);
+    });
+});
+
+describe("the open Brief's feed", () => {
+    const rpc = () => RpcApi.JarvisStateCommand as ReturnType<typeof vi.fn>;
+    let reconnect: (() => void) | undefined;
+    const offReconnect = vi.fn();
+    const onReconnect = (h: () => void) => {
+        reconnect = h;
+        return offReconnect;
+    };
+    let stop: (() => void) | undefined;
+
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        vi.useFakeTimers({ now: T0 });
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        rpc().mockReset();
+        offReconnect.mockReset();
+        reconnect = undefined;
+        globalStore.set(fetchedBriefingStateAtom, { snapshot: null, loading: false, error: null });
+    });
+    afterEach(() => {
+        stop?.();
+        stop = undefined;
+        vi.useRealTimers();
+    });
+
+    it("waits about one read before trying a failed boot read again, then lands it", async () => {
+        expect(BRIEFING_RETRY_MS[0]).toBeGreaterThanOrEqual(14_000);
+        rpc().mockRejectedValueOnce(new Error("no route")).mockResolvedValue({ state: completeState() });
+        stop = startBriefingFeed(onReconnect);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(rpc()).toHaveBeenCalledTimes(1);
+        expect(globalStore.get(briefingStateAtom).error).toBe("no route");
+        expect(console.warn).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(BRIEFING_RETRY_MS[0] - 1);
+        expect(rpc()).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(rpc()).toHaveBeenCalledTimes(2);
+        const st = globalStore.get(briefingStateAtom);
+        expect(st.error).toBeNull();
+        expect(st.snapshot?.complete).toBe(true);
+    });
+
+    it("reads again at once when the link comes back, in place of the pending retry", async () => {
+        rpc().mockRejectedValueOnce(new Error("link lost")).mockResolvedValue({ state: completeState() });
+        stop = startBriefingFeed(onReconnect);
+        await vi.advanceTimersByTimeAsync(0);
+        reconnect!();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(rpc()).toHaveBeenCalledTimes(2);
+        expect(globalStore.get(briefingStateAtom).snapshot).not.toBeNull();
+        // the retry the failure had set is dropped: no third read
+        await vi.advanceTimersByTimeAsync(BRIEFING_RETRY_MS[0] * 2);
+        expect(rpc()).toHaveBeenCalledTimes(2);
+    });
+
+    it("re-reads a good snapshot when the link comes back, since an event sent while it was down never arrives", async () => {
+        rpc().mockResolvedValue({ state: completeState() });
+        stop = startBriefingFeed(onReconnect);
+        await vi.advanceTimersByTimeAsync(0);
+        reconnect!();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(rpc()).toHaveBeenCalledTimes(2);
+    });
+
+    it("takes a Refresh or an event's re-read in place of a pending retry, not beside it", async () => {
+        rpc()
+            .mockRejectedValueOnce(new Error("no route"))
+            .mockRejectedValueOnce(new Error("still not up"))
+            .mockResolvedValue({ state: completeState() });
+        stop = startBriefingFeed(onReconnect);
+        await vi.advanceTimersByTimeAsync(0);
+        refreshBriefing();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(rpc()).toHaveBeenCalledTimes(2);
+        // the Refresh failed too: it is tried again on the backoff, from its start
+        await vi.advanceTimersByTimeAsync(BRIEFING_RETRY_MS[0]);
+        expect(rpc()).toHaveBeenCalledTimes(3);
+        expect(globalStore.get(briefingStateAtom).snapshot).not.toBeNull();
+        await vi.advanceTimersByTimeAsync(BRIEFING_RETRY_MS[1] * 2);
+        expect(rpc()).toHaveBeenCalledTimes(3);
+    });
+
+    it("stops with the Brief: no retry, no reconnect read, and loadBriefing reads on its own again", async () => {
+        rpc().mockRejectedValueOnce(new Error("no route")).mockResolvedValue({ state: completeState() });
+        stop = startBriefingFeed(onReconnect);
+        await vi.advanceTimersByTimeAsync(0);
+        stop();
+        stop = undefined;
+        expect(offReconnect).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(BRIEFING_RETRY_MS[0] * 2);
+        expect(rpc()).toHaveBeenCalledTimes(1);
+        loadBriefing();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(rpc()).toHaveBeenCalledTimes(2);
+        expect(globalStore.get(briefingStateAtom).snapshot).not.toBeNull();
     });
 });
 

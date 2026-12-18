@@ -157,7 +157,7 @@ func List() ([]wshrpc.RunQueueEntry, error) {
 }
 
 // Add appends e as the last entry, waiting. It mints the id and the time; the caller's Id, QueuedTs, State and Reason
-// are not kept.
+// are not kept (its At, the time it may start from, is).
 func Add(e wshrpc.RunQueueEntry) (wshrpc.RunQueueEntry, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -220,6 +220,29 @@ func SetWaiting(id string) error {
 		entries[i].BlockedOn = ""
 		return entries
 	})
+}
+
+// ClearAt drops the time of each entry named that still has one, in one write: its time has come (the loop), or it was
+// missed and the person moved it (Run next). An id the queue no longer holds is skipped: it started or went meanwhile.
+// Nothing is written when none had a time.
+func ClearAt(ids ...string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	entries, err := load()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, id := range ids {
+		if i := indexOf(entries, id); i >= 0 && entries[i].At != 0 {
+			entries[i].At = 0
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return save(entries)
 }
 
 // Retarget replaces fromId with toId inside the After list of every entry that holds it, in one write: the way
