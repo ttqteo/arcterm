@@ -72,6 +72,7 @@ import {
     historyFailureAtom,
     historyRowsAtom,
     loadHistory,
+    noteSubject,
     noteSurfaceLeft,
     refreshHistoryIfMoved,
     resetHistory,
@@ -220,6 +221,16 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
     // guard token. Both the change-list load and the history load are keyed off this, so a deep link
     // built for one of them is claimable by the other.
     const loadScope = scope ? scopeKey(scope) : undefined;
+
+    // The reader's own move to another subject is noted when the key changes, ahead of the load effects below and with
+    // or without a change list: the history load waits for one, so a second switch made while the first subject's list
+    // was still loading would reach the store only at its late read, after a click made in between (githistorystore.ts
+    // noteSubject). A subject a caller named (openDiff) is already noted, and this is then a no-op.
+    useEffect(() => {
+        if (loadScope) {
+            noteSubject(loadScope);
+        }
+    }, [loadScope]);
 
     useEffect(() => {
         if (scope == null) {

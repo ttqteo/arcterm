@@ -5,9 +5,9 @@
 // Commit-history state for the Diff surface. Mirrors filesstore.ts: module-level atoms written by
 // async loaders via globalStore, with a guard token so a stale load cannot clobber a newer one.
 // Module scope is deliberate — the surface unmounts on nav switch, so anything held in component
-// state would be lost; the selected commit, the open file, the filters and the scroll offset all
-// survive here. Derivation is pure and lives elsewhere: rows in historyrows.ts, the query and its
-// labels in historyquery.ts.
+// state would be lost; the selected commit, the open file, the filters, the scroll offset and the
+// spot each subject was left on all survive here. Derivation is pure and lives elsewhere: rows in
+// historyrows.ts, the query and its labels in historyquery.ts.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -30,7 +30,7 @@ import {
     toHistoryQuery,
     type HistoryFilters,
 } from "./historyquery";
-import { WORKING_TREE, buildRows, keepSelection, type HistoryRow } from "./historyrows";
+import { WORKING_TREE, buildRows, keepSelection, keptRowNeedsRead, type HistoryRow } from "./historyrows";
 
 // Raw commits, accumulated across loaded pages. null = nothing read yet (the pane shows a skeleton).
 export const historyCommitsAtom = atom<HistoryCommit[] | null>(null) as PrimitiveAtom<HistoryCommit[] | null>;
@@ -128,9 +128,19 @@ export const shownChangesAtom = atom<GitChanges | null>((get) =>
 // cwd: the repository the rows on screen were read from, which a row click reads its commit from. The change list's
 // cwd is null while a range change re-reads it, and the rows stay on screen and clickable through that read.
 const current = { token: "", cwd: "" };
-// The scope key the selection was last settled for. A load for a different one is a new subject (a run link opened
-// over a project), so the remembered row gives way to the default; "" = none yet.
-const settled = { scope: "" };
+
+// A subject is what the surface is scoped to, named by scopeKey(scope) (diffscope.ts): a project, a worktree, a run, an
+// agent with its range. The store keeps one selection, and a spot per subject: the commit and file the reader was on when
+// they moved to another one. In memory only, one small entry per subject visited; resetHistory forgets them all.
+interface Spot {
+    commit: string;
+    file: string | null;
+}
+const spots = new Map<string, Spot>();
+// The subject the selection belongs to ("" = none noted since the last reset), and whether it is still opening: noted,
+// but no read of it has chosen its row yet. `named` is a subject a caller named (openDiff): it opens as new, on its
+// default row, whatever its spot says. A subject still opening has no spot of its own, so leaving it remembers nothing.
+const subject: { scope: string; opening: { named: boolean } | null } = { scope: "", opening: null };
 let filterTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Owned by diffscope.ts, where it is derived from the range; re-exported for the pane's convenience.
@@ -150,7 +160,9 @@ export function setHistoryOpts(opts: LoadHistoryOpts): void {
 export function resetHistory(): void {
     current.token = "";
     current.cwd = "";
-    settled.scope = "";
+    subject.scope = "";
+    subject.opening = null;
+    spots.clear();
     if (filterTimer != null) {
         clearTimeout(filterTimer);
         filterTimer = null;
@@ -168,6 +180,61 @@ export function resetHistory(): void {
     globalStore.set(commitChangesAtom, null);
     globalStore.set(commitChangesStatusAtom, "ready");
     globalStore.set(historyLoadStartedAtom, null);
+}
+
+// The subject being left takes its place in memory: the commit and file the reader is on. Only a settled subject has one;
+// one still opening has not chosen a row, and the selection on screen is still the one before it.
+function leaveSubject(): void {
+    if (!subject.scope || subject.opening != null) {
+        return;
+    }
+    const commit = globalStore.get(selectedCommitAtom);
+    if (commit != null) {
+        spots.set(subject.scope, { commit, file: globalStore.get(selectedFileAtom) });
+    }
+}
+
+function enterSubject(scope: string, named: boolean): void {
+    if (!scope) {
+        return;
+    }
+    if (named) {
+        // opens as new: whatever the subject remembered is gone, and its list starts at the top
+        spots.delete(scope);
+        globalStore.set(historyScrollAtom, 0);
+    }
+    if (scope === subject.scope) {
+        if (!named) {
+            return;
+        }
+        // the subject already shown opens on its default row at once when its rows are loaded, rather than waiting for a
+        // read that may not come (no scope change, so no reload)
+        subject.opening = { named: true };
+        if (globalStore.get(historyCommitsAtom) != null && current.cwd) {
+            settleSelection(current.cwd, scope);
+        }
+        return;
+    }
+    // the first subject after a reset takes the selection as it is; any other opens on its spot, or its default row
+    const first = !subject.scope;
+    leaveSubject();
+    subject.scope = scope;
+    subject.opening = first && !named ? null : { named };
+}
+
+// The reader's own move to another subject (the source dropdown, the range switch, a comparison, focus moving the surface
+// to another agent): the surface calls it when its scope key changes, before any load, and loadHistory calls it for a scope
+// it is given. Idempotent for one key. The outgoing subject's spot is taken here, not when the first read of the new one
+// lands, so a click made while that read is in flight is the new subject's own.
+export function noteSubject(scope: string): void {
+    enterSubject(scope, false);
+}
+
+// A caller elsewhere in the cockpit (openDiff) naming what to see: that subject forgets its spot and opens on its default
+// row at the top of its list, unless the caller links a file (requestFileLink, which wins) or then shows a commit
+// (showInLog, which wins as any selection made while a subject opens does). Called before the surface mounts.
+export function nameSubject(scope: string): void {
+    enterSubject(scope, true);
 }
 
 // Deliberately excludes the anchor: git answers by cwd, filters and the ref it walks from, so two loads that differ
@@ -205,6 +272,10 @@ export async function loadHistory(
     if (!cwd) {
         resetHistory();
         return;
+    }
+    // the surface notes a switch when its scope key changes; a caller that did not (and the first read) is noted here
+    if (scope) {
+        noteSubject(scope);
     }
     const filters = globalStore.get(historyFiltersAtom);
     const token = loadToken(cwd, filters, opts);
@@ -280,6 +351,11 @@ export async function loadHistory(
 // re-select this replaced is what threw the selection back to row zero (and reopened its first file)
 // every time you came back to the Diff surface.
 function settleSelection(cwd: string, scope?: string): void {
+    // A read for a subject the store has since left decides nothing, and must not claim that subject's file link. A read
+    // that names none (Retry, the poll's refresh) is for the subject the store is on.
+    if (scope && scope !== subject.scope) {
+        return;
+    }
     const rows = globalStore.get(historyRowsAtom) ?? [];
     // A deep link names one change, so it outranks both the default pick and the remembered row. It
     // resolves against the scope's own change set — the synthetic top row, whose file list is the run
@@ -288,37 +364,41 @@ function settleSelection(cwd: string, scope?: string): void {
     const files = globalStore.get(filesStateAtom)?.changes?.files ?? [];
     const linked = scope ? consumeFileLink(scope, files.map((f) => f.path)) : undefined;
     if (linked) {
-        if (scope) {
-            settled.scope = scope;
-        }
+        subject.opening = null;
         globalStore.set(selectedCommitAtom, WORKING_TREE);
         selectCommitFile(WORKING_TREE, linked);
         return;
     }
-    const moved = !!scope && !!settled.scope && settled.scope !== scope;
-    // The remount read lands while the new scope's change list is still loading: its synthetic row is missing only
-    // because the count is unknown, so choosing now would park on the tip. The read that follows the change list decides.
-    if (moved && globalStore.get(filesStateAtom) == null) {
+    // No row is chosen without a change list. beginLoad nulls it at the start of every load, and the read the surface
+    // fires at a mount lands then: the rows built from it lack the scope's own row (its count is unknown), so a default
+    // taken now parks on the tip, and a row kept now would be moved off the uncommitted one. The read that follows the
+    // change list decides.
+    if (globalStore.get(filesStateAtom) == null) {
         return;
     }
-    if (scope) {
-        settled.scope = scope;
-    }
-    const prev = moved ? null : globalStore.get(selectedCommitAtom);
-    // A source switch nulls the change list (beginLoad) while this read may still be in flight. The
-    // uncommitted row is then missing only because its count is unknown; moving off it would land on the
-    // tip, and keepSelection keeps the tip once the list is back.
-    if (prev === WORKING_TREE && globalStore.get(filesStateAtom) == null) {
-        return;
-    }
+    const opening = subject.opening;
+    // An opening subject takes the spot it was left on if that row is still listed, else its default row; a named one
+    // always its default. Otherwise the reader is already on it, and keeps the row they are on.
+    const spot = opening && !opening.named ? spots.get(subject.scope) : undefined;
+    const prev = opening ? (spot?.commit ?? null) : globalStore.get(selectedCommitAtom);
     const pick = keepSelection(rows, prev);
     if (pick == null) {
         return;
     }
-    // Re-read only when the selection actually moved, or when there is nothing loaded to show for it
+    if (opening) {
+        subject.opening = null;
+        // read even when it is the hash already on screen: that list is the outgoing subject's, and a project in a
+        // subfolder lists a commit's files relative to its own folder
+        void pickCommit(cwd, pick, pick === spot?.commit ? (spot.file ?? undefined) : undefined);
+        return;
+    }
+    // Re-read when the selection actually moved, or when there is nothing to show for it and no read of it is under way
     // (first load, or a scope whose panes were cleared).
-    if (pick !== prev || globalStore.get(selectedFileAtom) == null) {
-        void selectCommit(cwd, pick);
+    if (
+        pick !== prev ||
+        keptRowNeedsRead(pick, globalStore.get(selectedFileAtom), globalStore.get(commitChangesStatusAtom))
+    ) {
+        void pickCommit(cwd, pick);
     }
 }
 
@@ -459,6 +539,8 @@ export function clearHistoryFilters(): void {
 // The restore banner's way out: the defaults the surface would have opened with. Selection goes
 // null first so the reload's settleSelection picks row zero instead of keeping the remembered row.
 export function startFromTop(): void {
+    // a subject still opening would otherwise take its spot instead of row zero
+    subject.opening = null;
     globalStore.set(selectedCommitAtom, null);
     globalStore.set(selectedFileAtom, null);
     dismissRestoreNotice();
@@ -478,14 +560,24 @@ export async function selectHistoryRow(hash: string): Promise<void> {
     await selectCommit(current.cwd, hash);
 }
 
-export async function selectCommit(cwd: string, hash: string): Promise<void> {
+// A selection made by the reader or a caller: a row click, list navigation, showInLog, Retry. It ends a subject's opening
+// (the row it chose is the one the reader is on), so the read that settles the subject keeps it rather than replacing
+// it. `file` is the one to open when the commit's list holds it, else its first shown file.
+export async function selectCommit(cwd: string, hash: string, file?: string): Promise<void> {
+    subject.opening = null;
+    await pickCommit(cwd, hash, file);
+}
+
+// The selection itself, which settleSelection also makes for its own pick without ending the opening it is settling.
+async function pickCommit(cwd: string, hash: string, file?: string): Promise<void> {
     globalStore.set(selectedCommitAtom, hash);
     globalStore.set(selectedFileAtom, null);
     if (hash === WORKING_TREE) {
         // the working tree's file list is already loaded by filesstore for the active scope; just pick
         // its first file so pane 3 is never blank
         const working = globalStore.get(filesStateAtom)?.changes;
-        const first = working ? firstShownPath(working.files) : undefined;
+        const open = file && working?.files.some((f) => f.path === file) ? file : undefined;
+        const first = open ?? (working ? firstShownPath(working.files) : undefined);
         if (first) {
             globalStore.set(selectedFileAtom, first);
             selectFile(first);
@@ -507,7 +599,8 @@ export async function selectCommit(cwd: string, hash: string): Promise<void> {
         const changes = parseGitChanges(ch.statusz, ch.numstat);
         globalStore.set(commitChangesAtom, changes);
         globalStore.set(commitChangesStatusAtom, "ready");
-        const first = firstShownPath(changes.files);
+        const open = file && changes.files.some((f) => f.path === file) ? file : undefined;
+        const first = open ?? firstShownPath(changes.files);
         if (first) {
             selectCommitFile(hash, first);
         }
