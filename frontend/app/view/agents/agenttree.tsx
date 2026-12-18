@@ -3416,15 +3416,12 @@ export function RuntimeGlyph({ runtime, state, error }: { runtime: string; state
     );
 }
 
-// a sleeping agent's moon takes its runtime glyph's place, the slot that carries a row's state, so a parked agent reads
-// apart from an idle one down the glyph column
+// a sleeping agent's glyph slot stays empty: neither its runtime nor a moon (the person cares about neither there), so
+// only the rows doing something carry a mark. The slot keeps its width so titles still line up, and data-agent-sleeping
+// stays on it: the CDP scenarios find a sleeping row by it
 export function SleepGlyph({ id, runtime }: { id: string; runtime: string }) {
     const label = `${runtimeMeta(runtime).label} · sleeping`;
-    return (
-        <span title={label} className="flex min-w-[12px] flex-none justify-center text-muted">
-            <Moon size={11} strokeWidth={2} aria-label={label} data-agent-sleeping={id} />
-        </span>
-    );
+    return <span title={label} aria-label={label} data-agent-sleeping={id} className="min-w-[12px] flex-none" />;
 }
 
 const GLYPH_COLOR: Record<ShownState, string> = {

@@ -76,7 +76,7 @@ once, When) are rows under the card; Tool puts the tool list in the card, at its
 scrolls inside its column, and the card's button row is never cut off. The keys of the agent chips and the routes are in
 their tooltips.
 
-Resume… (or `Alt`+`R`) turns the dialog into the **resume step**, for an agent that has past sessions in the picked
+Resume… (or `Alt`+`R`, or `↑` in the empty text box) turns the dialog into the **resume step**, for an agent that has past sessions in the picked
 project: the session list takes the project list's place at the right, New session first, and with Claude Code the picked
 session's last 5 messages read above the card, which holds Back and Resume agent; scrolling to the top of them reads 10
 older ones at a time, back to the session's start. The agent and the project sit in the title row; `Alt`+`←` from anywhere
@@ -97,6 +97,7 @@ never closes the menu, runs this launch only, and adds `--model` or `--effort` o
 | `←` / `→` | With Tool picked, `←` from the project list steps over to the tool list at the card's left, and `→` there comes back. In the session list `←` goes back to the project list; otherwise they do nothing in the projects |
 | `Alt`+`←` | In the resume step, from anywhere (the text too): Back to the project list |
 | `Alt`+`R` | With a session of this agent in this project: open the resume step on the latest |
+| `↑` in the empty text box | The same as `Alt`+`R`: the resume step on the latest session. So resuming here is `Mod`+`N`, `↑`, `Enter`. With text in the box, `↑` moves the cursor |
 | `Alt`+`M` | With Claude Code picked, the resume step included: step the model label through its menu's rows from the checked one, wrapping (the row of its own first when `settings.json` names a model outside the four, or "Claude Code decides", then the four). The pick runs this launch only; a `--model` typed in the Command field wins on a new launch |
 | letters | In the project or session list, start typing the task (or a run's goal): focus moves to that box with the letter in it. A pick with no such box (a terminal, a tool, a council, a run from a plan file) filters the project list by name instead; `Backspace` shortens the filter |
 | `/` | In the project list, or the session list of Claude Code or Pi: open the list's search box in place of its header (the magnifier at the header's right, and the "N more" row, do the same). The project box filters by name; the session box filters by title at once, then adds the sessions whose conversation holds the words under "Matched by content", each with its snippet. The digits number across both groups |
