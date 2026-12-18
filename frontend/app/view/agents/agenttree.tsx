@@ -4769,7 +4769,7 @@ function QueuedEntryRow({ model, row }: { model: AgentsViewModel; row: QueuedRow
     const { entry } = row;
     const now = useAtomValue(model.nowAtom);
     const blocked = isBlockedEntry(entry);
-    const meta = queuedMeta(row);
+    const meta = queuedMeta(row, now);
     const start = () => fireAndForget(() => startQueuedNow(entry));
     const onContextMenu = (e: React.MouseEvent) => {
         const items: ContextMenuItem[] = [
