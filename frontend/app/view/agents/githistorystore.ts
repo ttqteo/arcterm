@@ -482,10 +482,18 @@ export async function loadMoreHistory(): Promise<void> {
 // differ and both matter to someone mid-read: the scroll offset is left alone (loadHistory keeps it
 // whenever the token is unchanged, which it is here), and the read asks for every commit already
 // loaded rather than one page, so a reader who has paged down does not watch rows disappear.
+//
+// No change list means a switch is loading one (beginLoad nulls it), not that there is no repository: a list for a plain
+// directory is there, with an empty cwd, and loadHistory starts over for that. Without a list there is nothing to read,
+// and loadHistory(null) would reset the store and forget every subject's spot. The read the surface fires once the list
+// lands decides, and takes the filters from historyFiltersAtom.
 function reloadInPlace(): void {
-    const cwd = globalStore.get(filesStateAtom)?.cwd ?? null;
+    const files = globalStore.get(filesStateAtom);
+    if (files == null) {
+        return;
+    }
     const loaded = globalStore.get(historyCommitsAtom)?.length ?? 0;
-    void loadHistory(cwd, globalStore.get(historyOptsAtom), undefined, Math.max(loaded, HISTORY_PAGE_SIZE));
+    void loadHistory(files.cwd, globalStore.get(historyOptsAtom), undefined, Math.max(loaded, HISTORY_PAGE_SIZE));
 }
 
 // Pressing r. A decision rather than a tick: it re-reads whether or not HEAD moved, because the
@@ -509,10 +517,14 @@ export function refreshHistoryIfMoved(head: string): void {
     reloadInPlace();
 }
 
+// Same guard as reloadInPlace: while a switch loads the change list, a filter or a Retry reads nothing and resets nothing.
 function reloadFirstPage(): void {
-    const cwd = globalStore.get(filesStateAtom)?.cwd ?? null;
+    const files = globalStore.get(filesStateAtom);
     globalStore.set(historyScrollAtom, 0);
-    void loadHistory(cwd, globalStore.get(historyOptsAtom));
+    if (files == null) {
+        return;
+    }
+    void loadHistory(files.cwd, globalStore.get(historyOptsAtom));
 }
 
 // Debounced: one git invocation per settled keystroke, not per keystroke.
