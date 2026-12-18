@@ -28,6 +28,7 @@ import { projectLabelsAtom, projectsAtom } from "./projectsstore";
 import { agentsKept, boardsKept, effortTitleMap, foldBlocks } from "./railblocks";
 import { dockedTerminalAtom } from "./railstore";
 import { treeFoldsAtom } from "./runlineagestore";
+import { brainstormRunsAtom } from "./runoriginlitstore";
 import { treeServiceInput } from "./servicesmodel";
 import { hiddenServicesAtom, servicesAtom } from "./servicesstore";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
@@ -53,7 +54,9 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
         focusId,
         waitMap(agents, globalStore.get(backgroundTasksByIdAtom)),
         // the pairs and resting judges the tree reads, so a judge that has no row takes no digit
-        { list: globalStore.get(pairListAtom), resting: globalStore.get(restingJudgesAtom) }
+        { list: globalStore.get(pairListAtom), resting: globalStore.get(restingJudgesAtom) },
+        // the run a brainstorm's Approve started sits under that agent's row, so it steps there
+        globalStore.get(brainstormRunsAtom(model))
     );
     const roots = new Map<string, string>();
     for (const [name, project] of Object.entries(globalStore.get(projectsAtom))) {
