@@ -48875,7 +48875,7 @@ const agentSleep = {
             })()`);
             const up = await polishWaitFor(h, `!!${CA_MENU_PANEL}`, 3000);
             const labels = up
-                ? await h.ev(`[...${CA_MENU_PANEL}.querySelectorAll("span.flex-1")].map((s) => s.textContent.trim())`)
+                ? await h.ev(`[...${CA_MENU_PANEL}.querySelectorAll("[data-menu-item]")].map((r) => r.getAttribute("data-menu-item"))`)
                 : [];
             return { up, labels };
         };
@@ -62000,8 +62000,8 @@ const caDialogHead = (scope) => `(() => {
 const CA_MENU_PANEL = `document.querySelector('[class*="z-[1000]"][tabindex="-1"]')`;
 const caMenuRow = (label) => `(() => {
     const panel = ${CA_MENU_PANEL};
-    const span = panel && [...panel.querySelectorAll("span.flex-1")].find((s) => s.textContent.trim() === ${JSON.stringify(label)});
-    return span?.parentElement ?? null;
+    // by the row's data-menu-item (its label), not its text: a row with a note under the label reads both
+    return panel ? [...panel.querySelectorAll("[data-menu-item]")].find((r) => r.getAttribute("data-menu-item") === ${JSON.stringify(label)}) ?? null : null;
 })()`;
 const caMenuHas = (label) => `!!${caMenuRow(label)}`;
 const caMenuClick = (label) => `(() => {
@@ -84241,7 +84241,7 @@ const projectOverviewHistory = {
 
             // 7. a row opens its view: a session, a council, a run (its sheet, on the Jarvis surface), and Older opens Conversation History
             // a Claude session row's right-click menu offers Fork, after Resume and Open asleep (projecthistory.tsx sessionMenu)
-            const menuLabels7 = `[...(document.querySelector('[class*="z-[1000]"][tabindex="-1"]')?.querySelectorAll("span.flex-1") ?? [])].map((s) => s.textContent.trim())`;
+            const menuLabels7 = `[...(document.querySelector('[class*="z-[1000]"][tabindex="-1"]')?.querySelectorAll("[data-menu-item]") ?? [])].map((r) => r.getAttribute("data-menu-item"))`;
             await h.ev(`(() => {
                 const el = document.querySelector('[data-history-kind="session"]');
                 const r = el.getBoundingClientRect();
