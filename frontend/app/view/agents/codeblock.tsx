@@ -46,6 +46,7 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
         return (
             <div
                 data-code-compact=""
+                data-code-lang={lang || undefined}
                 className="my-1.5 flex w-fit max-w-full items-start gap-2 rounded-[8px] border border-border bg-surface-code py-[7px] pr-[8px] pl-[12px]"
             >
                 <span
@@ -102,7 +103,11 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
     // band slides. overflow-clip, not -hidden: it rounds the corners without making the block a scroller, which would
     // pin the head to the block itself.
     return (
-        <div className="my-1.5 overflow-clip rounded-[10px] border border-border bg-surface-code">
+        // data-code-lang: Copy as markdown writes the block's fence with it (selectionmarkdown.ts)
+        <div
+            data-code-lang={lang || undefined}
+            className="my-1.5 overflow-clip rounded-[10px] border border-border bg-surface-code"
+        >
             <div
                 data-code-head
                 className="sticky z-[5] flex select-none items-center gap-2 border-b border-edge-faint bg-surface px-[11px] py-[7px]"

@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- Chat's right-click menu on selected text has Copy as markdown (m): it copies the passage with its bold, lists,
+  headings, links, code blocks and formulas as markdown, where Copy gives the plain text.
+
 ### Changed
 
 - In Chat, a card or Show more you open at the bottom grows down from where you clicked. The view used to follow the
