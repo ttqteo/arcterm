@@ -11,7 +11,15 @@ vi.mock("@/app/store/wshclientapi", () => ({ RpcApi: { WriteTempFileCommand: moc
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: mocks.client }));
 
 import { MAX_UPLOAD_BYTES, UploadError } from "@/app/view/agents/uploadfile";
-import { createTempFileFromBlob, createTempFileFromFile, ctrlCCopies, extractDataTransferItems } from "./termutil";
+import type * as TermTypes from "@xterm/xterm";
+import {
+    bufferLinesToText,
+    bufferRowsToText,
+    createTempFileFromBlob,
+    createTempFileFromFile,
+    ctrlCCopies,
+    extractDataTransferItems,
+} from "./termutil";
 
 // the tests run in node, which has no FileReader; this one reads a Blob the way the real one hands bytes back
 class FakeFileReader {
@@ -118,5 +126,39 @@ describe("ctrlCCopies", () => {
     it("always interrupts on a Mac, where ⌘C copies", () => {
         expect(ctrlCCopies(true, true)).toBe(false);
         expect(ctrlCCopies(true, false)).toBe(false);
+    });
+});
+
+describe("bufferRowsToText", () => {
+    // Claude Code 2.1.352's pause: the "❯ 1." row padded to the edge (128 columns), "2." run on into the next row, so
+    // xterm marks that row a wrap of the one above
+    const option1 = "  ❯ 1. Switch to Opus 4.8".padEnd(128, " ");
+    const rows: [string, boolean][] = [
+        ["  Details: `[cyber]`", false],
+        ["", false],
+        [option1, false],
+        ["    2. Edit prompt and retry with Opus 5.5", true],
+        ["".padEnd(128, " "), false],
+        ["  enter to confirm · esc to cancel", true],
+        ["", false],
+        ["", false],
+    ];
+    const buffer = {
+        length: rows.length,
+        getLine: (i: number) => {
+            const row = rows[i];
+            return row == null ? undefined : { isWrapped: row[1], translateToString: () => row[0] };
+        },
+    } as unknown as TermTypes.IBuffer;
+    it("gives one row per screen row, a row xterm marks as wrapped included", () => {
+        expect(bufferRowsToText(buffer, 0, rows.length)).toEqual(rows.slice(0, 6).map(([text]) => text));
+    });
+    it("is what bufferLinesToText is not: there the two options are one line", () => {
+        expect(bufferLinesToText(buffer, 0, rows.length)).toContain(
+            option1 + "    2. Edit prompt and retry with Opus 5.5"
+        );
+    });
+    it("keeps blank rows inside a range that ends above the buffer's end", () => {
+        expect(bufferRowsToText(buffer, 0, 2)).toEqual(["  Details: `[cyber]`", ""]);
     });
 });

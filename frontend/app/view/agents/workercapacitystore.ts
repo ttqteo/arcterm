@@ -34,32 +34,53 @@ export async function loadWorkerCapacity(
     }
 }
 
-let users = 0;
-let timer: ReturnType<typeof setInterval> | null = null;
+// the compact rail's CPU and RAM meters (railmeters.tsx): a live gauge, so faster than the chip's poll. The read is
+// cheap: one OS memory call and the CPU wavesrv already samples every second (pkg/machinestats)
+export const FAST_POLL_MS = 2_000;
 
-/** Joins the shared poll; the first user starts it (loading at once), the returned release leaves it, and the
- * last release stops it. Releasing twice counts once. */
-export function acquireCapacityPoll(load: () => void = () => void loadWorkerCapacity()): () => void {
-    users++;
-    if (timer == null) {
-        load();
-        timer = setInterval(load, POLL_MS);
+// each user's interval; the poll runs at the shortest of them
+const users: number[] = [];
+let timer: ReturnType<typeof setInterval> | null = null;
+let timerMs = 0;
+
+function retime(load: () => void): void {
+    const ms = users.length > 0 ? Math.min(...users) : 0;
+    if (ms === timerMs) {
+        return;
     }
+    if (timer != null) {
+        clearInterval(timer);
+        timer = null;
+    }
+    timerMs = ms;
+    if (ms > 0) {
+        timer = setInterval(load, ms);
+    }
+}
+
+/** Joins the shared poll at `ms`; the first user starts it (loading at once), the returned release leaves it, and the
+ * last release stops it. The poll runs at the shortest interval any user asked for. Releasing twice counts once. */
+export function acquireCapacityPoll(
+    load: () => void = () => void loadWorkerCapacity(),
+    ms: number = POLL_MS
+): () => void {
+    if (users.length === 0) {
+        load();
+    }
+    users.push(ms);
+    retime(load);
     let released = false;
     return () => {
         if (released) {
             return;
         }
         released = true;
-        users--;
-        if (users === 0 && timer != null) {
-            clearInterval(timer);
-            timer = null;
-        }
+        users.splice(users.indexOf(ms), 1);
+        retime(load);
     };
 }
 
-export function useWorkerCapacity(): WorkerCapacity | null {
-    useEffect(() => acquireCapacityPoll(), []);
+export function useWorkerCapacity(ms: number = POLL_MS): WorkerCapacity | null {
+    useEffect(() => acquireCapacityPoll(undefined, ms), [ms]);
     return useAtomValue(workerCapacityAtom);
 }

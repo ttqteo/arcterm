@@ -125,6 +125,7 @@ export function submenuTop(top: number, height: number, hostTop: number, windowH
 }
 
 type ShowContextMenuOpts = {
+    compact?: boolean; // ContextMenuState.compact
     onSelect?: (item: ContextMenuItem) => void;
     onCancel?: () => void;
     onClose?: (item: ContextMenuItem | null) => void;
@@ -142,10 +143,10 @@ class ContextMenuModel {
         return ContextMenuModel.instance;
     }
 
-    showContextMenu(menu: ContextMenuItem[], ev: React.MouseEvent<any>, _opts?: ShowContextMenuOpts): void {
+    showContextMenu(menu: ContextMenuItem[], ev: React.MouseEvent<any>, opts?: ShowContextMenuOpts): void {
         ev?.preventDefault?.();
         ev?.stopPropagation?.();
-        globalStore.set(contextMenuAtom, { items: menu, x: ev.clientX, y: ev.clientY });
+        globalStore.set(contextMenuAtom, { items: menu, x: ev.clientX, y: ev.clientY, compact: opts?.compact });
     }
 }
 

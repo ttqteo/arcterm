@@ -25,6 +25,21 @@ type AgentPermCommands interface {
 	AgentPermissionPendingCommand(ctx context.Context, oref string) (baseds.AgentPermissionData, error)
 }
 
+// ScreenDialogCommands carries what the cockpit reads off an agent's screen that no hook reports.
+type ScreenDialogCommands interface {
+	// AgentScreenDialogCommand says the cockpit read a dialog on the screen of a Claude agent whose last report is a
+	// Notification wavesrv rewrote to working over a safeguards retry: the retry was flagged too and Claude Code shows
+	// its "Session paused" menu. wavesrv then reports the agent waiting, until a key that answers the menu reports it
+	// working again (wshserver_promptanswer.go). Any other last report is left as it is.
+	AgentScreenDialogCommand(ctx context.Context, data CommandAgentScreenDialogData) error
+}
+
+type CommandAgentScreenDialogData struct {
+	ORef string `json:"oref"`
+	// Title is the dialog's first row ("Session paused"), the waiting report's Detail
+	Title string `json:"title,omitempty"`
+}
+
 type CommandAgentPermissionRaiseData struct {
 	ORef      string          `json:"oref"`
 	ToolName  string          `json:"toolname"`

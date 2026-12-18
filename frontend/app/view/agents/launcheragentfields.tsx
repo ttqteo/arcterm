@@ -4,7 +4,7 @@
 // The New launcher's card for an agent (docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md, section 3). From
 // top to bottom, inside LauncherCard (launchercard.tsx): the task's text, the chips (attachments, long pastes, flags), the
 // branch row with Worktree on, the command strip with Command on, the status line, and the button row (Attach, Flags,
-// Worktree, Command; then the model label; then Launch). A terminal has no task: the card says what it opens and holds the
+// Worktree, Command; then a busy machine's words, the account and the model label; then Launch). A terminal has no task: the card says what it opens and holds the
 // command strip, shown at once. The flag list and the branch list are popovers (CardPopover); whether either is open lives
 // in launcherstore, so the dialog's one key handler closes the open one on Escape wherever focus is, and the dialog stays.
 // The command shows only while Command is open, which is this component's state, so every opening of the dialog starts
@@ -145,7 +145,8 @@ interface AgentFieldsProps {
     // the card's own slots, as launchercard.tsx names them
     status: StatusLine | null;
     blocker?: string;
-    // the model label (a claude launch), and the resume step's Back
+    busy?: { short: string; full: string } | null;
+    // the account and model labels (a claude launch), and the resume step's Back
     picker?: ReactNode;
     back?: ReactNode;
     primary: ReactNode;
@@ -163,6 +164,7 @@ export function AgentFields({
     taskRef,
     status,
     blocker,
+    busy,
     picker,
     back,
     primary,
@@ -319,6 +321,7 @@ export function AgentFields({
                 status={status}
                 tools={tools}
                 blocker={blocker}
+                busy={busy}
                 picker={picker}
                 back={back}
                 primary={primary}

@@ -244,7 +244,14 @@ function MenuRow({
             onClick={() => (hasSub ? undefined : runClick(item))}
         >
             {hasLead ? <Leading item={item} highlighted={highlighted} danger={danger} /> : null}
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.note ? (
+                <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate">{item.label}</span>
+                    <span className="truncate text-[11px] leading-[1.3] text-muted">{item.note}</span>
+                </span>
+            ) : (
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            )}
             {hasSub ? (
                 <ChevronRight size={13} className="ml-auto text-muted" />
             ) : item.accel ? (

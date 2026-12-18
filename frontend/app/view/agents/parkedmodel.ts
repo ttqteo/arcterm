@@ -41,12 +41,6 @@ export function keepReadings(readings: readonly MachineReading[], next: MachineR
     return [...readings, next].slice(-2);
 }
 
-/** Pure: the list with `entry` in it: one with the same id (a parked launch opened and parked again) is replaced where
- *  it stood, so it keeps its place; a new one goes last. */
-export function withParked(list: readonly ParkedLaunch[], entry: ParkedLaunch): ParkedLaunch[] {
-    return list.some((p) => p.id === entry.id) ? list.map((p) => (p.id === entry.id ? entry : p)) : [...list, entry];
-}
-
 /** Pure: the list with `entry` put back at `index` (an Undo of its removal, so it returns where it stood); clamped to
  *  the list, and the list as it is when the entry is already in it. */
 export function withParkedAt(list: readonly ParkedLaunch[], entry: ParkedLaunch, index: number): ParkedLaunch[] {
@@ -153,12 +147,12 @@ export function parkedChunk(p: ParkedLaunch): { label: string; note: string | nu
     return { label, note: parts.join("\n\n") };
 }
 
-/** Pure: the launcher's footer words while the machine is busy, beside Launch agent, which holds the agent: `short`
- *  is drawn ("RAM high · will be held"), `full` is its tooltip, the reason in full. */
+/** Pure: the launcher's warning while the machine is busy, beside Launch agent, which still starts the agent at once:
+ *  `short` is drawn ("CPU busy"), `full` is its tooltip, the reason in full and that the launch still runs. */
 export function busyLine(reason: string): { short: string; full: string } {
     const level = /^Memory pressure is (\w+)/.exec(reason)?.[1];
     const what = level != null ? `RAM ${level}` : reason.startsWith("CPU") ? "CPU busy" : "Machine busy";
-    return { short: `${what} · will be held`, full: `${reason} · held until you start it` };
+    return { short: what, full: `${reason}. Launch agent still starts it now; the machine may slow down.` };
 }
 
 // words too common to say which initiative a task belongs to

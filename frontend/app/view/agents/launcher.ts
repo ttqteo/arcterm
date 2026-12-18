@@ -167,27 +167,19 @@ export function footerLine(input: FooterInput): FooterLine {
 }
 
 // The line above the card's button row (spec section 5): the one thing the launch has to say, since the button row has
-// no room beside the model label. `kind` names which, for the scenarios and for the card's `data-launcher-footer`.
+// no room beside the model label. `kind` names which, for the scenarios and for the card's `data-launcher-footer`. A busy
+// machine is not here: its short words stand in the button row, beside the button (launchercard.tsx).
 export interface StatusLine {
     tone: "error" | "warning";
-    kind: "error" | "held" | "ram";
+    kind: "error" | "ram";
     text: string;
-    // the full words behind a short one (a held launch's reason)
     title?: string;
 }
 
-// The first of: an error; "RAM high · will be held" for a launch the busy machine holds; the low-memory line of a launch
-// that is not held. null when there is none, so the card draws no line.
-export function statusLine(input: {
-    error: string | null;
-    held: { short: string; full: string } | null;
-    ram: string | null;
-}): StatusLine | null {
+// The first of: an error; the low-memory line. null when there is none, so the card draws no line.
+export function statusLine(input: { error: string | null; ram: string | null }): StatusLine | null {
     if (input.error) {
         return { tone: "error", kind: "error", text: input.error };
-    }
-    if (input.held != null) {
-        return { tone: "warning", kind: "held", text: input.held.short, title: input.held.full };
     }
     if (input.ram) {
         return { tone: "warning", kind: "ram", text: input.ram };

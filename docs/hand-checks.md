@@ -21,6 +21,8 @@ list (its number is not reused).
 Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) ·
 [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) ·
 [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
+[part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) ·
+[part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
 [part 9](hand-checks-9.md) · [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) ·
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
@@ -36,6 +38,35 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   holds again, names the file "(does not merge cleanly)", and the file is untouched. Then check the pet's peek and the
   Sidecar on a dirty hold: each shows Land anyway on it, with the same confirm naming the files (no scenario draws
   either; their model tests are the only check). Commit: the one adding `--carry` to `wsh runs land`.
+- [ ] (arcterm) **A tab switch no longer narrows the open Agent panel** (`holdRailWidth` in `agentrailtabs.ts`,
+  `useHeldRailWidth` in `agentrailpanel.tsx`; unit tests and typecheck; the `rail-ask`, `agent-rail-tabs` and
+  `rail-brainstorm-initiative` scenarios updated for Final, not run here). Open a file on Files (about 800px), then click
+  Ask, Overview, Decided: the panel keeps its width each time, no snap. From Overview click a tab wider than it is now:
+  it widens. On Ask held wider than its own width, drag the grip: the panel follows from where it is, narrower too.
+  Fold the panel (`d`) and open it on Overview, or select another agent: Overview is 300px again. Commit: the one
+  adding `holdRailWidth`.
+- [ ] (arcterm) **A brainstorm's run sits under its agent** (`brainstormHeld` / `heldBlock` in `agenttreemodel.ts`,
+  `brainstormRunsAtom` in `runoriginlitstore.ts`; unit tests, typecheck and step 4 of the `run-nesting` scenario passed,
+  on a seeded brainstorm and a lead with no workers). Approve a real brainstorm and start the run: the run's
+  rows (lead, workers, progress) sit right under the brainstorm agent's row, one level in on a guide, not as a separate
+  row elsewhere. The agent's row shows its model and branch, not `building 0/4 · run …`. j/k step from the agent into
+  the run's rows. Close the agent's tab: the run goes back to the top level. Commit: the one adding `brainstormHeld`.
+- [ ] (arcterm) **Chat reads Claude Code's screen one row per screen row** (`bufferRowsToText` in `termutil.ts`, the
+  handle's `lines` in `termwrap.ts`; unit tests on the 2.1.352 pause replayed from its PTY bytes, not tried in the app).
+  When Opus 5.5's safeguards pause an agent of yours ("Session paused"), Chat shows the card with its text, "1. Switch
+  to Opus 4.8" and "2. Edit prompt and retry with Opus 5.5"; a permission prompt's card still shows Yes / No, and Chat's
+  footer still sees the prompt is up (the effort and the send hold behave as before).
+- [ ] (arcterm) **A flagged safeguards retry reads asking** (`safeguardpausewatch.ts`, `AgentScreenDialogCommand` in
+  `wshserver_safeguards.go`; Go and unit tests, not tried in the app). When the safeguards stop a reply of one of your
+  agents and the "Session paused" menu shows, within about 2 s the agent moves under Needs you, its row reads asking
+  with "Session paused", and waveapp.log has `[safeguard-pause]`. Pick Switch to Opus 4.8 in Chat: it reads working.
+- [ ] (arcterm) **The folded agent rail's meters** (`railmeters.tsx`, `railmetersmodel.ts`, `stripFoot` in
+  `collapsiblerail.tsx`; unit tests, typecheck and the `agent-rail-meters` scenario written for Final, not run here). Fold
+  the details rail (`d`) on a Claude agent: under the icons, CPU and RAM, a rule, then 5h and 7d, each a label over a
+  number with no %, grey below 80, amber from 80, red from 95. Hover each: "CPU 34%", "RAM 61% · 9.8 of 16 GB", "5-hour
+  9% · resets at 14:30", "Weekly 98% · resets Sun 20:00". CPU and RAM move about every 2 s. The app bar has no Claude 5h
+  figure while the strip shows it, and has it back when the rail opens or on another surface. Make the window short:
+  CPU and RAM go first, 5h and 7d stay. The strip has no context bar any more. Commit: the one adding `railmeters.tsx`.
 - [ ] (arcterm) **Close run closes a run's agents in one go** (`closeTabsLogged` → `WorkspaceService.CloseTabs`; unit
   tests only). On a finished orchestrator run with several open sessions, press Close run on its row. Every session
   leaves at once, waveapp.log has one `[close]` line per tab then the `CloseTab:` lines a few ms apart (not 0.3 s

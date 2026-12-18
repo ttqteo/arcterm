@@ -34,6 +34,7 @@ import {
     windowUsedTokens,
 } from "./cockpitrailmodel";
 import { toggleConsumers } from "./consumersstore";
+import { railMetersShownAtom } from "./railmetersmodel";
 import {
     activeClaudeKeyAtom,
     claudeIdentityAtom,
@@ -108,7 +109,12 @@ const BAR_USAGE =
 /** The app bar's usage button, beside New. `wide` is a wide window's (widewindow.ts): every plan window as a bar, with the
  *  5-hour one's countdown; else each provider's 5h figure alone. */
 export function HeaderUsage({ model, wide }: { model: AgentsViewModel; wide: boolean }) {
-    return wide ? <PlanUsage model={model} /> : <FiveHourUsage model={model} />;
+    // while the folded agent rail on screen draws Claude's 5h and 7d (railmeters.tsx), the bar leaves Claude to it, so the
+    // same number is not shown twice; another provider's windows stay
+    const railShown = useAtomValue(railMetersShownAtom);
+    const onAgent = useAtomValue(model.surfaceAtom) === "agent";
+    const omit = railShown && onAgent ? "claude" : undefined;
+    return wide ? <PlanUsage model={model} omit={omit} /> : <FiveHourUsage model={model} omit={omit} />;
 }
 
 /** The footer's RAM and CPU, from a wide window on (footerstatus.tsx), as plain text ("11.3 GB free · 11% CPU"): no box. A
@@ -133,8 +139,8 @@ export function FooterCapacity() {
     );
 }
 
-function PlanUsage({ model }: { model: AgentsViewModel }) {
-    const items = useMeterItems(model);
+function PlanUsage({ model, omit }: { model: AgentsViewModel; omit?: string }) {
+    const items = useMeterItems(model).filter((m) => m.provider !== omit);
     // nothing until there is a reading
     if (items.length === 0) {
         return null;
@@ -190,10 +196,10 @@ function PlanUsage({ model }: { model: AgentsViewModel }) {
     );
 }
 
-function FiveHourUsage({ model }: { model: AgentsViewModel }) {
+function FiveHourUsage({ model, omit }: { model: AgentsViewModel; omit?: string }) {
     // no refresh button here: the poll keeps the reading current and an account switch asks at once
     // (claudequota.ts); the Usage surface keeps the manual one
-    const items = useMeterItems(model);
+    const items = useMeterItems(model).filter((m) => m.provider !== omit);
     const fiveHour = items.filter((m) => m.short === "5h");
     // nothing until a provider has a 5-hour reading
     if (fiveHour.length === 0) {

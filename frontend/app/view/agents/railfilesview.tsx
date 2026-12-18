@@ -11,6 +11,7 @@
 // should give it the same frame.
 
 import { FileIcon } from "@/app/element/fileicon";
+import { PopoverReveal } from "@/app/element/popoverreveal";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { buildRailFilesBindings } from "@/app/store/keybindings/bindings";
 import { useKeybindings } from "@/app/store/keybindings/store";
@@ -19,14 +20,27 @@ import { HEAD_ICON_BTN, HEAD_ROW_PX } from "@/app/view/code/fileheader";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
+import {
+    autoUpdate,
+    flip,
+    FloatingFocusManager,
+    FloatingPortal,
+    offset,
+    shift,
+    useClick,
+    useDismiss,
+    useFloating,
+    useInteractions,
+} from "@floating-ui/react";
 import { useAtomValue } from "jotai";
-import { Folder, PanelRight, X } from "lucide-react";
-import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { ChevronDown, Folder, PanelRight, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useSideScroll } from "./agentrailpanel";
 import { closeRailFile, keepRailFile, railFilesTreeAtom, selectRailFile, toggleRailFilesTree } from "./agentrailstore";
 import {
     activeFile,
     fileRel,
+    fileTabFolder,
     fileTabLabel,
     nextTab,
     RAIL_FILES_TREE_PX,
@@ -157,13 +171,36 @@ function TreeToggle({ toggle }: { toggle: FilesTreeToggle }) {
 const TAB_ON = "bg-surface-selected text-primary";
 const TAB_OFF = "text-muted hover:bg-surface-hover hover:text-secondary";
 
+type OpenEntry = { tab: OpenTab; file: FileRef };
+
 // The open files as tabs, one row full width above the file's header. Overflow scrolls sideways under the fade
 // (useSideScroll), and the file on show stays in sight. ←/→/Home/End move between the files while the row has focus.
+// While the tabs do not all fit, a ⌄ at the row's end lists every open file (OpenFilesMenu), as the Ask tab's side chats
+// do (railasktabs.tsx).
 function OpenFilesRow({ owner, panel }: { owner: string; panel: PanelState }) {
     const ref = useRef<HTMLDivElement>(null);
     const fade = useSideScroll(ref);
-    const tabs = panel.files.flatMap((tab) => (tab.current == null ? [] : [{ tab, file: tab.current }]));
+    const tabs: OpenEntry[] = panel.files.flatMap((tab) => (tab.current == null ? [] : [{ tab, file: tab.current }]));
     const current = panel.files[panel.active]?.id;
+    // whether the tabs are wider than the row: after each render (a tab opened, closed or renamed) and when the row is
+    // resized. The ⌄ takes its room from the row, so a row that fits without it never gets it.
+    const [overflows, setOverflows] = useState(false);
+    const measure = () => {
+        const el = ref.current;
+        if (el != null) {
+            setOverflows(el.scrollWidth > el.clientWidth + 1);
+        }
+    };
+    useLayoutEffect(measure);
+    useEffect(() => {
+        const el = ref.current;
+        if (el == null) {
+            return;
+        }
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
     // Only the row scrolls: scrollIntoView would also scroll the panel's clipping boxes while it slides open.
     useEffect(() => {
         const row = ref.current;
@@ -199,20 +236,188 @@ function OpenFilesRow({ owner, panel }: { owner: string; panel: PanelState }) {
         );
     };
     return (
-        <div
-            ref={ref}
-            role="tablist"
-            aria-label="Open files"
-            // data-owns-keys: the row's arrows reach it before the surface's (dispatcher.ts ownsKeys)
-            data-owns-keys
-            onKeyDown={onKeyDown}
-            style={fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined}
-            className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border px-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-            {tabs.map(({ tab, file }) => (
-                <OpenFileTab key={tab.id} owner={owner} tab={tab} file={file} on={tab.id === current} />
-            ))}
+        <div data-rail-files-row className="flex h-9 shrink-0 items-center border-b border-border">
+            <div
+                ref={ref}
+                role="tablist"
+                aria-label="Open files"
+                // data-owns-keys: the row's arrows reach it before the surface's (dispatcher.ts ownsKeys)
+                data-owns-keys
+                onKeyDown={onKeyDown}
+                style={fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined}
+                className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+                {tabs.map(({ tab, file }) => (
+                    <OpenFileTab key={tab.id} owner={owner} tab={tab} file={file} on={tab.id === current} />
+                ))}
+            </div>
+            {overflows ? <OpenFilesMenu owner={owner} tabs={tabs} current={current} /> : null}
         </div>
+    );
+}
+
+// the menu's panel and rows, as the app's context menu draws them (contextmenu.tsx PANEL and ITEM)
+const MENU_PANEL =
+    "min-w-[220px] max-w-[min(360px,calc(100vw-16px))] rounded-[8px] border border-edge-strong frost p-1 shadow-popover-md";
+const MENU_ROW = "group flex items-center gap-1 rounded-md pr-1 text-[12.5px]";
+const MENU_ROW_SEL = '[data-rail-files-menu-row] > [role="menuitemradio"]';
+
+// The ⌄ at the open files' row's end, there while the tabs do not all fit, and the list it opens: every open file in the
+// row's order, its icon, its name (in italics while it is the preview tab) and its folder under it, the one on show
+// marked. A click shows a file and closes the list; the × (or a middle click, or Delete on the focused row) closes the
+// file and keeps the list open, so several can go in a row. ↑/↓/Home/End move between the rows; Esc closes the list and
+// gives the focus back to the ⌄.
+function OpenFilesMenu({ owner, tabs, current }: { owner: string; tabs: OpenEntry[]; current: number | undefined }) {
+    const [open, setOpen] = useState(false);
+    const { refs, floatingStyles, context, placement } = useFloating({
+        open,
+        onOpenChange: setOpen,
+        placement: "bottom-end",
+        middleware: [offset(4), flip(), shift({ padding: 8 })],
+        whileElementsMounted: autoUpdate,
+    });
+    const { getReferenceProps, getFloatingProps } = useInteractions([useClick(context), useDismiss(context)]);
+    const onRow = useRef<HTMLButtonElement>(null);
+    const rows = () => Array.from(refs.floating.current?.querySelectorAll<HTMLElement>(MENU_ROW_SEL) ?? []);
+    const close = (id: number) => {
+        // the focus moves to the row that takes this one's place before it unmounts, else it would fall to <body>
+        const all = rows();
+        const at = all.findIndex((r) => r.parentElement?.getAttribute("data-rail-files-menu-row") === String(id));
+        const had = at >= 0 && all[at].parentElement?.contains(document.activeElement);
+        closeRailFile(owner, id);
+        if (had) {
+            requestAnimationFrame(() => {
+                const left = rows();
+                left[Math.min(at, left.length - 1)]?.focus();
+            });
+        }
+    };
+    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+        const all = rows();
+        const at = all.findIndex((r) => r.parentElement?.contains(document.activeElement));
+        if (e.key === "Delete" && at >= 0) {
+            e.preventDefault();
+            close(tabs[at].tab.id);
+            return;
+        }
+        const to =
+            e.key === "ArrowDown"
+                ? (at + 1) % all.length
+                : e.key === "ArrowUp"
+                  ? (at - 1 + all.length) % all.length
+                  : e.key === "Home"
+                    ? 0
+                    : e.key === "End"
+                      ? all.length - 1
+                      : -1;
+        if (to >= 0 && all.length > 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            all[to].focus();
+        }
+    };
+    return (
+        <>
+            <button
+                type="button"
+                ref={refs.setReference}
+                data-rail-files-all
+                title="All open files"
+                aria-label="All open files"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                {...getReferenceProps()}
+                className={cn(
+                    "mr-1.5 flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
+                    open ? TAB_ON : TAB_OFF
+                )}
+            >
+                <ChevronDown size={15} strokeWidth={1.8} aria-hidden />
+            </button>
+            {open ? (
+                <FloatingPortal>
+                    <FloatingFocusManager context={context} initialFocus={onRow} modal={false}>
+                        <div
+                            ref={refs.setFloating}
+                            role="menu"
+                            aria-label="Open files"
+                            data-rail-files-menu
+                            // its arrows and Delete are its own, not the surface's (dispatcher.ts ownsKeys)
+                            data-owns-keys
+                            style={floatingStyles}
+                            className="z-[1000] outline-none"
+                            {...getFloatingProps({ onKeyDown })}
+                        >
+                            <PopoverReveal
+                                open
+                                origin={placement.startsWith("top") ? "bottom right" : "top right"}
+                                className={MENU_PANEL}
+                            >
+                                {tabs.map(({ tab, file }) => {
+                                    const on = tab.id === current;
+                                    const label = fileTabLabel(file);
+                                    const folder = fileTabFolder(file);
+                                    return (
+                                        <div
+                                            key={tab.id}
+                                            data-rail-files-menu-row={tab.id}
+                                            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+                                            onAuxClick={(e) => {
+                                                if (e.button === 1) {
+                                                    e.preventDefault();
+                                                    close(tab.id);
+                                                }
+                                            }}
+                                            className={cn(
+                                                MENU_ROW,
+                                                on
+                                                    ? "bg-surface-selected text-primary"
+                                                    : "text-secondary hover:bg-surface-hover hover:text-primary"
+                                            )}
+                                        >
+                                            <button
+                                                type="button"
+                                                role="menuitemradio"
+                                                aria-checked={on}
+                                                ref={on ? onRow : undefined}
+                                                title={file.abs}
+                                                onClick={() => {
+                                                    selectRailFile(owner, tab.id);
+                                                    setOpen(false);
+                                                }}
+                                                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent py-1.5 pl-2.5 text-left text-inherit outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                                            >
+                                                <FileIcon path={file.abs} size={15} />
+                                                <span className="flex min-w-0 flex-col">
+                                                    <span className={cn("truncate", tab.preview && "italic")}>
+                                                        {label}
+                                                    </span>
+                                                    {folder != null ? (
+                                                        <span className="truncate text-[11px] leading-[1.3] text-muted">
+                                                            {folder}
+                                                        </span>
+                                                    ) : null}
+                                                </span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                aria-label={`Close ${label}`}
+                                                data-rail-files-menu-close={label}
+                                                tabIndex={-1}
+                                                onClick={() => close(tab.id)}
+                                                className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent text-muted outline-none hover:bg-pill hover:text-primary"
+                                            >
+                                                <X size={12} strokeWidth={2} aria-hidden />
+                                            </button>
+                                        </div>
+                                    );
+                                })}
+                            </PopoverReveal>
+                        </div>
+                    </FloatingFocusManager>
+                </FloatingPortal>
+            ) : null}
+        </>
     );
 }
 
