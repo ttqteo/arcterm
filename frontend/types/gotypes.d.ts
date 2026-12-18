@@ -313,6 +313,7 @@ declare global {
         queueid?: string;
         why?: string;
         cites?: string[];
+        overlap?: string[];
     };
 
     // wshrpc.BackgroundAgentData
@@ -2931,6 +2932,7 @@ declare global {
         channelid: string;
         runid: string;
         force?: boolean;
+        carry?: string[];
     };
 
     // wshrpc.CommandLearnAcceptedRtnData
@@ -6518,6 +6520,7 @@ declare global {
         dismissed?: boolean;
         dirty?: boolean;
         force?: boolean;
+        overlap?: string[];
         queuedts?: number;
         resolver?: string;
         resolverts?: number;

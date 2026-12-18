@@ -487,8 +487,15 @@ type RunLand struct {
 	// Dirty is a hold made only by another session's or the human's work in the checkout (uncommitted changes, or a
 	// merge, rebase or cherry-pick stopped in the middle): the engine lands the run by itself once it is gone.
 	Dirty bool `json:"dirty,omitempty"`
-	// Force is a held land that was asked to go past a failed final stage, so the engine's retry of it does too.
+	// Force is a held land that was asked to go past a failed final stage, so the engine's retry of it does too. It
+	// says nothing about carrying edits: a carry is one press's own list (CommandLandRunData.Carry) and is never
+	// saved here, so a retry never carries.
 	Force bool `json:"force,omitempty"`
+	// Overlap is the files whose unsaved edits in the checkout hold the land: unstaged edits to files the run also
+	// changes. Set only on a hold made by those edits (the checkout's precheck, a clash under a carrying press, and
+	// the re-read guard that finds a file changed while the land carried it); empty on every other hold. The UI
+	// shows Land anyway exactly when it is non-empty, and the confirm names these files.
+	Overlap []string `json:"overlap,omitempty"`
 	// QueuedTs is when a queued land asked for its project's turn; the line is in this order. A land that goes back
 	// in line (its turn found the checkout claimed, or its resolver finished) keeps its first QueuedTs.
 	QueuedTs int64 `json:"queuedts,omitempty"`

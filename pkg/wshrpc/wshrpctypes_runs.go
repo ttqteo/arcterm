@@ -147,6 +147,10 @@ type CommandLandRunData struct {
 	ChannelId string `json:"channelid"`
 	RunId     string `json:"runid"`
 	Force     bool   `json:"force,omitempty"` // land even though the final stage failed; the human's call only
+	// Carry is the files a Land anyway press carries across the land: their unsaved edits in the checkout are set
+	// aside, the merge runs, and the edits are put back on top. Only with Force (the server refuses it otherwise);
+	// never saved on the run, so it belongs to this one press.
+	Carry []string `json:"carry,omitempty"`
 }
 
 type CommandAckRunData struct {

@@ -181,6 +181,10 @@ type AttentionItem struct {
 	// and a second control inside it is the affordance defect invariant 4 names. They share the item's
 	// WaitingSince (one phase produced them all), so they carry no per-citation timestamp.
 	Cites []string `json:"cites,omitempty"`
+	// Overlap is the files whose unsaved edits in the checkout hold a land: RunLand.Overlap, copied onto the
+	// run-land-held item. Set only on that kind of item and only when the hold is made by those edits; it is what
+	// the UI reads to show Land anyway and to name the files in its confirm, so it never matches Reason's text.
+	Overlap []string `json:"overlap,omitempty"`
 }
 
 type CommandGetAttentionRtnData struct {
