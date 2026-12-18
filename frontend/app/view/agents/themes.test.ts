@@ -142,7 +142,7 @@ describe("--color-panel — the panel alpha keeps muted text at 4.5:1 over the b
     // Measured at plan review; a different number means the rule was read differently, not that the number moved.
     const EXPECTED: Record<string, number> = {
         graphite: 0.66,
-        claude: 0.66,
+        claude: 0.6,
         midnight: 0.82,
         slate: 0.7,
         carbon: 0.72,
@@ -285,12 +285,12 @@ describe("helpers", () => {
         expect(THEMES).toHaveLength(11);
         expect(THEMES[0].id).toBe(DEFAULT_THEME_PRESET);
     });
-    it("Spider is Claude's palette with the suit's blue accent, a pinker error and the suit's blue", () => {
-        const claude = activePalette("claude");
+    // the Claude theme moved to the Claude app's neutral greys in 2026-12; Spider keeps the warm ones it had
+    it("Spider keeps Claude's old warm greys, with the suit's blue accent, a pinker error and the suit's blue", () => {
         const spider = activePalette("spider");
-        const { accent, error, claudeMark, ansiBlue, ...rest } = spider;
-        const { accent: _a, error: _e, claudeMark: _m, ansiBlue: _b, ...claudeRest } = claude;
-        expect(rest).toEqual(claudeRest);
+        const { accent, error, claudeMark, ansiBlue } = spider;
+        const greys = [spider.bg, spider.surface, spider.text, spider.muted];
+        expect(greys).toEqual(["#1f1e1d", "#262624", "#ece9e0", "#a3a198"]);
         expect(accent).toBe("#7a9ce6");
         expect(error).toBe("#ff6b9a");
         expect(ansiBlue).toBe("#5b8cf0");
