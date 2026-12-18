@@ -46,6 +46,8 @@ const PROJECT = "verify-rail-verify";
 const WAIT_MS = 15_000;
 const RPC = { timeout: 30_000 };
 const X_REL = "frontend/x.tsx";
+// x.tsx as the arrange commits it: the seed write and reset() both write this text, so what reset() restores is what git holds
+const X_SEED = "export const x = 0;\n";
 const CONFIG = { watch: ["frontend/**/*.tsx", "frontend/**/*.css"], rerun: "task verify:ui -- <name>" };
 const KEYS = ["agent.rail.visible", "agent.rail.tab", "cockpit.rail.sections", "agent.chatmode"];
 // a block id no block has: the server refuses a prompt to it ("no longer exists: nothing was sent")
@@ -208,7 +210,9 @@ export default function (kit) {
                 at = "making the repo";
                 mkdirSync(join(ctx.repo, "frontend"), { recursive: true });
                 mkdirSync(join(ctx.repo, ".arc"), { recursive: true });
-                // a failed git names its own reason (an index.lock held by wavesrv's read, say), which execFileSync's message omits
+                // a failed git names its own reason, which execFileSync's message omits. Git runs only here, before the tab exists
+                // and so before wavesrv reads the repo for Verify: no step runs git, because that read's `git status` takes
+                // .git/index.lock while it refreshes the index (and leaves it behind when it is killed at its deadline)
                 ctx.git = (...args) => {
                     try {
                         return execFileSync("git", ["-C", ctx.repo, "-c", "user.email=v@v", "-c", "user.name=v", ...args], { stdio: "pipe" });
@@ -219,7 +223,7 @@ export default function (kit) {
                 ctx.git("init", "-q", "--initial-branch=main");
                 writeFileSync(join(ctx.repo, "README.md"), "# verify fixture\n");
                 writeFileSync(join(ctx.repo, ".arc", "verify.json"), JSON.stringify(CONFIG));
-                writeFileSync(join(ctx.repo, ...X_REL.split("/")), "export const x = 0;\n");
+                writeFileSync(join(ctx.repo, ...X_REL.split("/")), X_SEED);
                 ctx.git("add", ".");
                 ctx.git("commit", "-qm", "seed");
 
@@ -336,10 +340,12 @@ export default function (kit) {
                 const t = new Date(Date.now() + offsetMs);
                 utimesSync(file, t, t);
             };
-            // no run, no skip, no change: a block that never ran a scenario
+            // no run, no skip, no change: a block that never ran a scenario. x.tsx gets its committed text back by a write, not
+            // `git checkout`: git reads a file equal to its index entry as unchanged whatever its mtime, and a checkout needs
+            // .git/index.lock, which wavesrv's Verify read holds (or a killed read left behind) while the page reads the repo
             const reset = async () => {
                 rmSync(ctx.blockFile, { force: true, maxRetries: 10, retryDelay: 100 });
-                ctx.git("checkout", "--", X_REL);
+                writeFileSync(join(ctx.repo, ...X_REL.split("/")), X_SEED);
                 await refresh();
             };
             // one run as the harness reports it: start, a progress for each scenario that finished, and an end. A scenario
