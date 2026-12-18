@@ -52,6 +52,8 @@ and a picture given to a line that is not big.
   "Could not read the dropped files' paths", and a file dropped beside a box opened in place of arcterm.
 - A file pill from outside the project keeps its folder (`~\Downloads\…`) when the file name is long; the name is cut
   instead of running past the pill.
+- A folded project folder or block in the Agent tree keeps an agent whose turn ended but whose background command still
+  runs. Its row reads working, and the fold used to hide it.
 
 ## 1.19.12 — 2026-12-18
 

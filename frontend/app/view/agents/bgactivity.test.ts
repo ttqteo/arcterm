@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { backgroundActivity, launchedServers, shownState } from "./bgactivity";
+import { backgroundActivity, busyInBackground, launchedServers, shownState } from "./bgactivity";
 import type { BackgroundTask } from "./transcriptprojection";
 
 describe("backgroundActivity", () => {
@@ -81,5 +81,33 @@ describe("shownState", () => {
         expect(shownState("idle", "waiting")).toBe("waiting");
         expect(shownState("working", "waiting")).toBe("working");
         expect(shownState("asking", "working")).toBe("asking");
+    });
+});
+
+describe("busyInBackground", () => {
+    const task = (command: string, extra: Partial<BackgroundTask> = {}): BackgroundTask => ({
+        toolUseId: command,
+        label: command,
+        command,
+        status: "running",
+        ...extra,
+    });
+    const build = task("docker ps -a; docker rm x");
+    const monitor = task("tail -f x.log", { monitor: true });
+    const idle = (id: string, extra: { startError?: string; runId?: string } = {}) => ({
+        id,
+        state: "idle" as const,
+        ...extra,
+    });
+
+    it("names the idle agents whose row reads working from a background command", () => {
+        const agents = [idle("build"), idle("watch"), idle("none"), { id: "turn", state: "working" as const }];
+        const tasks = { build: [build], watch: [monitor], turn: [build] };
+        expect(busyInBackground(agents, tasks, null)).toEqual(["build"]);
+    });
+    it("leaves out a paused run's agent, one that failed to start, and a task done", () => {
+        const agents = [idle("paused", { runId: "r" }), idle("failed", { startError: "no key" }), idle("done")];
+        const tasks = { paused: [build], failed: [build], done: [{ ...build, status: "completed" as const }] };
+        expect(busyInBackground(agents, tasks, null, (a) => a.runId === "r")).toEqual([]);
     });
 });
