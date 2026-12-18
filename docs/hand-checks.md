@@ -34,6 +34,13 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   in the dock right under the land line. By hand: press Land again on a held run while another run of the project is
   landing, so it goes in line: once the sheet reads in line, the dock shows its land line and next line and no green
   "In line to land. It lands by itself…" under them; once it lands, that green line does not come back.
+- [ ] (arcterm) **The first subagent after a wavesrv restart is priced from the saved costs** (`keepCosts` and
+  `lastFinishedCosts` in `pkg/usagestats/burn.go`; unit tests only). Let an agent spawn one subagent, restart arcterm,
+  then have an agent start one Agent call at once: the Token burn note or card says "going by the cost of N finished …
+  subagents", not "about 1.5M tokens (rough)"; its line in `~/.arc/tokengate/estimates.jsonl` has no `fallback`, and
+  `waveapp.log` has `no session burn read has finished since the start: N cost rows saved … ago`.
+  `subagent-costs.json` sits in the data dir. The read past the spawn's budget should finish in about 5 s
+  (`a session burn read past its spawn's budget finished in …`), not about a minute.
 - [ ] (arcterm) **A heavy command short of RAM waits for another agent's work** (`jobqueue.plan` with
   `JobQueueOutside`; unit tests only, never run against a live queue). With little RAM free, no heavy job running, and
   an agent of another run working, have an agent run a heavy command whose figure does not fit (a docker-driven e2e,
