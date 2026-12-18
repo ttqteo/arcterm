@@ -42666,8 +42666,11 @@ const agentRailTabs = {
         // 6. the grip: drag left widens, keys reach both ends
         await railTabsClickLink(h, `(p) => p !== "a.txt" && p.endsWith("a.txt")`);
         const grip = await h.ev(`(() => { const g = ${RAIL_TABS_ASIDE}?.querySelector('[role="separator"][aria-label="Resize panel"]'); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+        // the panel's width lands on a drawn frame (motion applies a duration-0 change in its requestAnimationFrame loop),
+        // not when the drag or the key ends, and the off-screen Final window can draw none for 900 ms: wait for it
         let w6drag = null;
         let want6 = null;
+        let drawn6Drag = null;
         if (grip) {
             const start = await h.ev(railTabsWidth);
             want6 = await h.ev(`Math.min(${start} + 100, ${railTabsMax})`);
@@ -42676,18 +42679,23 @@ const agentRailTabs = {
             await railTabsMouse(h, "mouseMoved", grip.x - 100, grip.y, { buttons: 1 });
             await railTabsMouse(h, "mouseReleased", grip.x - 100, grip.y);
             await railTabsNap(300);
+            drawn6Drag = await waitDrawn(h, RAIL_TABS_ASIDE, railTabsWidth);
             w6drag = await h.ev(railTabsWidth);
             await h.ev(`${RAIL_TABS_ASIDE}.querySelector('[role="separator"][aria-label="Resize panel"]').focus()`);
         }
+        // whether the grip holds the focus as Home is pressed: tells a key that went elsewhere from a width that never changed
+        const focused6 = await h.ev(`(() => { const g = ${RAIL_TABS_ASIDE}?.querySelector('[role="separator"][aria-label="Resize panel"]'); return !!g && document.activeElement === g; })()`);
         await railTabsKey(h, "Home", "Home", 36);
+        const drawn6Min = await waitDrawn(h, RAIL_TABS_ASIDE, railTabsWidth);
         const w6min = await h.ev(railTabsWidth);
         await railTabsKey(h, "End", "End", 35);
+        const drawn6Max = await waitDrawn(h, RAIL_TABS_ASIDE, railTabsWidth);
         const w6max = await h.ev(railTabsWidth);
         const max6 = await h.ev(railTabsMax);
         rec(
             "6. on Files, dragging the grip 100px left widens the panel by 100 (to the max), Home narrows it to 360 and End widens it to the max",
             grip != null && Math.abs(w6drag - want6) <= 2 && Math.abs(w6min - 360) <= 2 && Math.abs(w6max - max6) <= 2,
-            JSON.stringify({ grip, w6drag, want6, w6min, w6max, max6 })
+            JSON.stringify({ grip, w6drag, want6, w6min, w6max, max6, drawn6: { drag: drawn6Drag, min: drawn6Min, max: drawn6Max }, focused6 })
         );
 
         // 7. the collapsed strip
@@ -42721,10 +42729,11 @@ const agentRailTabs = {
             JSON.stringify({ w7, strip7, tabs7t, w7t, wide7, tabs7, w7f, w6max })
         );
 
-        // 7b. the panel's width moves: a switch between Overview and a wide tab snaps (each frame of a slide made a Chat
-        // beside it wrap its whole conversation again, railslide.ts), opening and collapsing slide, and under reduced
-        // motion those happen at once too. The width is read on every frame while a change runs: a snap goes from one
-        // width to the other with none between
+        // 7b. the panel's width moves: Files to Overview keeps the width (the open panel holds it across a tab switch,
+        // holdRailWidth), a double-click on the held Overview's edge gives it its own 300px back in one frame and Files
+        // widens it again in one frame (each frame of a slide made a Chat beside it wrap its whole conversation again,
+        // railslide.ts), opening and collapsing slide, and under reduced motion those happen at once too. The width is
+        // read on every frame while a change runs: a snap goes from one width to the other with none between
         const widthPath7b = (act) =>
             h.ev(`(async () => {
                 const w = () => Math.round(${RAIL_TABS_ASIDE}?.getBoundingClientRect().width ?? 0);
@@ -42745,7 +42754,10 @@ const agentRailTabs = {
         const collapse7b = `${RAIL_TABS_ASIDE}?.querySelector('button[aria-label="Collapse panel"]')?.click()`;
         // the folded panel's Files icon (a `button`; the open panel's Files tab is a `role=tab`, and is gone while folded)
         const openFile7b = `${RAIL_TABS_ASIDE}?.querySelector('button[aria-label="Files"]')?.click()`;
+        // the held Overview's edge (RailHoldEdge): a double-click on it lets the held width go; no edge, nothing happens
+        const release7b = `${RAIL_TABS_ASIDE}?.querySelector('[title^="Double-click for this tab"]')?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`;
         const toOverview7b = await widthPath7b(tab7b("Overview"));
+        const released7b = await widthPath7b(release7b);
         const toFile7b = await widthPath7b(tab7b("Files"));
         const collapsed7b = await widthPath7b(collapse7b);
         const opened7b = await widthPath7b(openFile7b);
@@ -42762,16 +42774,18 @@ const agentRailTabs = {
         }
         const near7b = (a, b) => typeof a === "number" && Math.abs(a - b) <= 2;
         const snap7b = (path, to) => Array.isArray(path) && path.length === 2 && near7b(path[1], to);
+        const held7b = (path, to) => Array.isArray(path) && path.length === 1 && near7b(path[0], to);
         const slide7b = (path, to) => Array.isArray(path) && path.length > 2 && near7b(path.at(-1), to);
         rec(
-            "7b. Overview to Files and back change the panel's width in one frame; collapsing and opening slide; under reduced motion collapsing and opening change it in one frame too",
-            snap7b(toOverview7b, 300) &&
+            "7b. Files to Overview keeps the panel's width, a double-click on Overview's edge gives it its 300px back in one frame and Files widens it again in one frame; collapsing and opening slide; under reduced motion collapsing and opening change it in one frame too",
+            held7b(toOverview7b, w7f) &&
+                snap7b(released7b, 300) &&
                 snap7b(toFile7b, w7f) &&
                 slide7b(collapsed7b, 44) &&
                 slide7b(opened7b, w7f) &&
                 snap7b(reducedCollapsed7b, 44) &&
                 snap7b(reducedOpened7b, w7f),
-            JSON.stringify({ toOverview7b, toFile7b, collapsed7b, opened7b, reducedCollapsed7b, reducedOpened7b, w7f })
+            JSON.stringify({ toOverview7b, released7b, toFile7b, collapsed7b, opened7b, reducedCollapsed7b, reducedOpened7b, w7f })
         );
 
         // 8. the palette: a file of the focused agent's repo opens in its panel. On the Agent surface the palette
