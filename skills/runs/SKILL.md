@@ -18,8 +18,8 @@ does not see this conversation.
 
 - `wsh runs start "<goal>"` or `wsh runs start --plan <plan.md>`: a plan implies an orchestrator run.
   `--effort <id> --chunk <label|n>` attaches it to an initiative chunk (ids from `wsh effort list`). The reasoning
-  level of the run's claude agent is `--reasoning low|medium|high|xhigh|max` (an orchestrator's lead defaults to
-  xhigh, a quick run's agent to the person's own default). It is the only way to set it: `wsh agents send` refuses a
+  level of the run's claude agent is `--reasoning low|medium|high|xhigh|max` (without it, an orchestrator's lead and
+  a quick run's agent run at the person's own default). It is the only way to set it: `wsh agents send` refuses a
   message that opens with a command (`/effort max`), and a worktree's `effortLevel` loses to the person's per-model
   setting.
 - `wsh runs start --plan <plan.md> --queue [--after <id>]` queues the start instead of making it: arcterm starts the

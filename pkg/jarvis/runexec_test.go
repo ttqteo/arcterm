@@ -703,6 +703,7 @@ func TestRunWorkerSpecForCodexBaseArgs(t *testing.T) {
 func TestRunWorkerSpecWithOptionsStartupTrim(t *testing.T) {
 	judge := RunWorkerOptions{StrictMCP: true, NoSlashCommands: true}
 	worker := RunWorkerOptions{StrictMCP: true}
+	leadWithReasoning := RunAgentOptions(&waveobj.Run{Mode: RunMode_Orchestrator, Reasoning: "xhigh"}, RunWorkerOptions{})
 	tests := []struct {
 		name     string
 		runtime  string
@@ -712,10 +713,10 @@ func TestRunWorkerSpecWithOptionsStartupTrim(t *testing.T) {
 		{"claude judge", "claude", judge, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--strict-mcp-config", "--disable-slash-commands"}},
 		{"claude worker", "claude", worker, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--strict-mcp-config"}},
 		{"claude plain", "claude", RunWorkerOptions{}, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings}},
-		{"claude lead", "claude", LeadOptions(RunWorkerOptions{}), []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--effort", LeadEffort}},
+		{"claude lead with a reasoning", "claude", leadWithReasoning, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--effort", "xhigh"}},
 		{"pi judge", "pi", judge, []string{}},
-		{"pi lead", "pi", LeadOptions(RunWorkerOptions{}), []string{}},
-		{"codex lead", "codex", LeadOptions(RunWorkerOptions{}), []string{"--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust"}},
+		{"pi lead with a reasoning", "pi", leadWithReasoning, []string{}},
+		{"codex lead with a reasoning", "codex", leadWithReasoning, []string{"--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust"}},
 		{"pi worker", "pi", worker, []string{}},
 		{"agy judge", "agy", judge, []string{"--dangerously-skip-permissions"}},
 		{"codex judge", "codex", judge, []string{"--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust"}},
@@ -794,9 +795,10 @@ func TestEnsureWorkersLeavesALeadsStartupContextUntrimmed(t *testing.T) {
 	}
 }
 
-// an orchestrator's lead writes the spec and plan every worker follows, so it thinks at LeadEffort; a quick run's
-// one agent keeps the person's default
-func TestEnsureWorkersGivesOnlyAnOrchestratorLeadTheLeadEffort(t *testing.T) {
+// a run's own agent, an orchestrator's lead as a quick run's, launches at the person's default effort when the run
+// names none: a lead at xhigh (2026-12-11 to 12-18) cost about twice the tokens and cut no fix rounds or Verify
+// failures (docs/open-issues.md, "(arcterm) An orchestrator lead at xhigh")
+func TestEnsureWorkersLaunchesARunsAgentAtThePersonsDefaultEffort(t *testing.T) {
 	old := SpawnRunWorker
 	defer func() { SpawnRunWorker = old }()
 	var got []RunWorkerOptions
@@ -816,7 +818,7 @@ func TestEnsureWorkersGivesOnlyAnOrchestratorLeadTheLeadEffort(t *testing.T) {
 	if _, err := EnsureWorkers(context.Background(), &quick, cap, "project", ""); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Effort != LeadEffort || got[1].Effort != "" {
+	if len(got) != 2 || got[0].Effort != "" || got[1].Effort != "" {
 		t.Fatalf("worker options = %+v", got)
 	}
 }
@@ -920,14 +922,14 @@ func TestSpawnRunWorkerSetsTheShortCacheOnlyWhenAsked(t *testing.T) {
 	}
 }
 
-// a run's Reasoning is its own agent's effort: over LeadEffort for a lead, over the person's default for a quick run
+// a run's Reasoning is its own agent's effort, over the person's default, for a lead as for a quick run's agent
 func TestRunAgentOptions(t *testing.T) {
 	tests := []struct {
 		name string
 		run  waveobj.Run
 		want string
 	}{
-		{"a lead with none", waveobj.Run{Mode: RunMode_Orchestrator}, LeadEffort},
+		{"a lead with none", waveobj.Run{Mode: RunMode_Orchestrator}, ""},
 		{"a lead with one", waveobj.Run{Mode: RunMode_Orchestrator, Reasoning: "max"}, "max"},
 		{"a quick run with none", waveobj.Run{Mode: RunMode_Quick}, ""},
 		{"a quick run with one", waveobj.Run{Mode: RunMode_Quick, Reasoning: "max"}, "max"},

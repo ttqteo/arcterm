@@ -259,7 +259,8 @@ func TestResumeInNewTabKeepsALeadsTabOnExitOnly(t *testing.T) {
 		engine bool
 		effort string
 	}{
-		{"an orchestrator lead", f.ownerID, nil, true, false, jarvis.LeadEffort},
+		{"an orchestrator lead", f.ownerID, nil, true, false, ""},
+		{"a lead whose run names an effort", f.ownerID, func(r *waveobj.Run) { r.Reasoning = "xhigh" }, true, false, "xhigh"},
 		{"a quick run's worker", f.workers["t-0"], nil, false, false, ""},
 		{"a dag task's worker", f.workers["t-0"], func(r *waveobj.Run) { r.TaskId = "t-0" }, false, true, ""},
 		{"a judging session", f.workers["t-0"], func(r *waveobj.Run) { r.StageRole = "verifier" }, false, true, ""},
@@ -269,7 +270,7 @@ func TestResumeInNewTabKeepsALeadsTabOnExitOnly(t *testing.T) {
 			closed := "tab:" + uuid.NewString()
 			if err := wstore.UpdateRun(f.ctx, f.channel, c.runID, func(r *waveobj.Run) error {
 				r.Phases[0].WorkerOrefs = []string{closed}
-				r.TaskId, r.StageRole = "", ""
+				r.TaskId, r.StageRole, r.Reasoning = "", "", ""
 				if c.mark != nil {
 					c.mark(r)
 				}
