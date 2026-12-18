@@ -6,7 +6,9 @@ package remotemode
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -238,18 +240,29 @@ func TestTunnelStopKillsChildAndRestarts(t *testing.T) {
 		t.Fatalf("%d runs, want 1", len(runs))
 	}
 	beat := filepath.Join(dir, fmt.Sprintf("beat-%d", runs[0].Pid))
+	// 0 before the first beat; any other Stat error fails, so a misread cannot pass for a size change
 	beatSize := func() int64 {
 		fi, err := os.Stat(beat)
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			return 0
+		}
+		if err != nil {
+			t.Fatal(err)
 		}
 		return fi.Size()
 	}
-	// the heartbeat must be seen growing first, or a stalled helper would pass the check below
+	// the heartbeat must be seen growing first, or a stalled helper would pass the check below. How soon
+	// the helper beats after its Up line is the scheduler's call, so wait for the growth, not a set time.
 	before := beatSize()
-	time.Sleep(10 * tunnelTestBeat)
-	if beatSize() == before {
-		t.Fatal("the fake cloudflared is not beating")
+	tick := time.NewTicker(tunnelTestBeat)
+	defer tick.Stop()
+	noBeat := time.After(tunnelTestWait)
+	for beatSize() == before {
+		select {
+		case <-tick.C:
+		case <-noBeat:
+			t.Fatalf("the fake cloudflared is not beating: no heartbeat within %v", tunnelTestWait)
+		}
 	}
 
 	tun.Stop()
