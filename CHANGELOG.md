@@ -36,6 +36,8 @@ and a picture given to a line that is not big.
 ### Changed
 
 - A sleeping agent's name in the Agent list starts where its icon would be, with no empty gap on the left.
+- The Claude theme takes the Claude app's new neutral greys: a darker #191919 canvas, a #1f1f1f sidebar and plain grey
+  text, in place of the warm brown greys. Its clay accent stays.
 
 ## 1.19.13 — 2026-12-18
 

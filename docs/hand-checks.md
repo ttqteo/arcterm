@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **The Claude theme looks like the Claude app** (`themes.ts` claude palette; unit tests only). With
+  Settings → Appearance → Theme on Claude, put the Claude desktop app beside arcterm: the centre is the app's #191919,
+  the agent list and rail its #1f1f1f sidebar, a selected row its #404040, and the text a plain grey with no brown in
+  it. The clay accent is unchanged, and Spider still has the warm greys. Commit: feat(themes) Claude takes the app's
+  neutral greys.
 - [ ] (arcterm) **A sleeping row's name has no empty slot before it** (`SleepGlyph` `collapsed`, `SLEEP_NAME_PULL` in
   `agenttree.tsx`; typecheck only). In the Agent list, a sleeping agent's name starts where an awake row's ✳ stands,
   not 18px to its right. Press Ctrl+click on a row to enter select mode: the sleeping rows get their slot back, and the

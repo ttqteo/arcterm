@@ -88,32 +88,32 @@ export const THEMES: ThemeDef[] = [
     {
         id: "claude",
         name: "Claude",
-        // Claude's own dark palette: the claude.ai warm greys (#1f1e1d sidebar, #262624 canvas, #30302e input),
-        // Anthropic's #141413 for code, the clay #d97757 accent, and Claude Code's dark-theme status colors. text
-        // is the brand ivory #faf9f5 dimmed; the steps between are interpolated to the DESIGN.md contrast floor.
-        // The terminal keeps a real blue (Anthropic's #6a9bcc), and the Claude mark is drawn in the ivory text, as
-        // the Codex and Pi marks are, so the clay stays the accent.
+        // Claude's own dark palette, as the Claude desktop app draws it since late 2026: neutral greys (#191919 canvas,
+        // #1f1f1f sidebar, #252525 cards and input, #303030 dividers, #404040 the selected row), #efefef text and
+        // #9c9c9c meta, the clay #d97757 accent, and Claude Code's dark-theme status colors. The steps between are
+        // interpolated to the DESIGN.md contrast floor. The terminal keeps a real blue (Anthropic's #6a9bcc), and
+        // the Claude mark is drawn in the text color, as the Codex and Pi marks are, so the clay stays the accent.
         palette: {
-            bg: "#1f1e1d",
-            surface: "#262624",
-            surfaceRaised: "#30302e",
-            surfaceHover: "#363532",
-            surfaceSelected: "#3d3c38",
-            code: "#141413",
-            border: "#2e2d2b",
-            edgeMid: "#383734",
-            edgeStrong: "#4a4945",
-            edgeFaint: "#282725",
-            text: "#ece9e0",
-            secondary: "#c2c0b6",
-            muted: "#a3a198",
-            inkFaint: "#7b7972",
+            bg: "#191919",
+            surface: "#1f1f1f",
+            surfaceRaised: "#252525",
+            surfaceHover: "#2e2e2e",
+            surfaceSelected: "#404040",
+            code: "#141414",
+            border: "#2a2a2a",
+            edgeMid: "#303030",
+            edgeStrong: "#474747",
+            edgeFaint: "#222222",
+            text: "#efefef",
+            secondary: "#c4c4c4",
+            muted: "#9c9c9c",
+            inkFaint: "#7a7a7a",
             accent: "#d97757",
             success: "#4eba65",
             warning: "#ffc107",
             error: "#ff6b80",
             ansiBlue: "#6a9bcc",
-            claudeMark: "#ece9e0",
+            claudeMark: "#efefef",
         },
     },
     {
@@ -265,7 +265,8 @@ export const THEMES: ThemeDef[] = [
     {
         id: "spider",
         name: "Spider",
-        // Claude's palette with Spider-Man's blue as the accent: the suit's (--color-spidey-blue #1f4aa8, 2.06:1 on bg)
+        // Claude's warm greys of before 2026-12 (the claude.ai #1f1e1d sidebar, #262624 canvas; the Claude theme moved to
+        // the app's neutral greys) with Spider-Man's blue as the accent: the suit's (--color-spidey-blue #1f4aa8, 2.06:1 on bg)
         // lifted to read as link text (6.12:1). A red accent (#f05252) glared across the whole UI, so the suit's red
         // stays in the decor only (the app-bar spider logo, the small spiders' bodies, the pet). The error stays pink so a failure never reads as
         // the red decor. No claudeMark: the accent is not Claude's clay, so the Claude mark keeps the brand clay as in
