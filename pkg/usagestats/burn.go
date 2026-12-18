@@ -6,6 +6,8 @@ package usagestats
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/util/fileutil"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
@@ -192,30 +195,101 @@ var sessionBurnScan = func(path string, fiveHourCutoff, weekCutoff, now time.Tim
 
 // lastCosts is the last finished read's cost rows, which a read past its budget prices from: the rows move a
 // subagent at a time, while a read can take from under a second (warm parse cache) to a minute (cold, or stale after
-// hours of agents writing, since a grown transcript is re-read whole: 0.7 s warm and 55 s cold on 2026-11-29)
+// hours of agents writing, since a grown transcript is re-read whole: 0.7 s warm and 55 s cold on 2026-11-29; cold
+// 49-58 s before main transcripts were read only back to the week, 2.5-6.2 s after, on 2026-12-19). Each change is
+// saved, so a restarted wavesrv, whose first read is cold, prices from the rows the last one finished.
 var (
 	lastCostsMu sync.Mutex
 	lastCosts   []SubagentCost
+	// the saved rows were looked for (found or not): once, by the first answer that needs them or the first read
+	lastCostsLoaded bool
+	// one save at a time: they share AtomicWriteFile's temp file
+	saveCostsMu sync.Mutex
 )
 
+// savedCostsPath is where the last finished read's cost rows are kept across restarts; "" keeps none
+var savedCostsPath = func() string {
+	if wavebase.GetWaveDataDir() == "" {
+		return ""
+	}
+	return filepath.Join(wavebase.GetWaveDataDir(), "subagent-costs.json")
+}
+
+// savedCosts is the saved file: the rows and when they were saved (unix ms)
+type savedCosts struct {
+	SavedAt int64          `json:"savedat"`
+	Costs   []SubagentCost `json:"costs"`
+}
+
+// lastFinishedCosts is the last finished read's cost rows; before any read in this process, the rows the last
+// wavesrv saved (none when it saved none)
 func lastFinishedCosts() []SubagentCost {
 	lastCostsMu.Lock()
 	defer lastCostsMu.Unlock()
+	if !lastCostsLoaded {
+		lastCostsLoaded = true
+		lastCosts = loadSavedCosts()
+	}
 	return lastCosts
+}
+
+// loadSavedCosts reads the saved rows; a missing file is none, a file that does not read is none and logged
+func loadSavedCosts() []SubagentCost {
+	path := savedCostsPath()
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	var saved savedCosts
+	if err == nil {
+		err = json.Unmarshal(data, &saved)
+	}
+	if err != nil {
+		log.Printf("usagestats: reading the saved subagent cost rows: %v", err)
+		return nil
+	}
+	log.Printf("usagestats: no session burn read has finished since the start: %d cost rows saved %s ago", len(saved.Costs),
+		time.Since(time.UnixMilli(saved.SavedAt)).Round(time.Second))
+	return saved.Costs
+}
+
+// keepCosts makes a finished read's rows the last ones, and saves them when they changed
+func keepCosts(costs []SubagentCost) {
+	lastCostsMu.Lock()
+	changed := !lastCostsLoaded || !slices.Equal(lastCosts, costs)
+	lastCosts, lastCostsLoaded = costs, true
+	lastCostsMu.Unlock()
+	if !changed {
+		return
+	}
+	path := savedCostsPath()
+	if path == "" {
+		return
+	}
+	data, err := json.Marshal(savedCosts{SavedAt: time.Now().UnixMilli(), Costs: costs})
+	if err == nil {
+		saveCostsMu.Lock()
+		err = fileutil.AtomicWriteFile(path, data, 0o644)
+		saveCostsMu.Unlock()
+	}
+	if err != nil {
+		log.Printf("usagestats: saving the subagent cost rows: %v", err)
+	}
 }
 
 // SessionBurn reads the Claude transcripts once for a spawn. path is the session's transcript or one of its
 // subagents' ("" leaves the session fields 0); a zero cutoff is the trailing window. When ctx ends first it answers at
-// once, Late: the session's id and the last finished read's costs (none before the first), no window counts. The read
-// goes on, and its costs serve the next spawn.
+// once, Late: the session's id and the last finished read's costs (before the first in this process, the rows the
+// last wavesrv saved), no window counts. The read goes on, and its costs serve the next spawn.
 func SessionBurn(ctx context.Context, path string, fiveHourCutoff, weekCutoff, now time.Time) Burn {
 	done := make(chan Burn, 1)
 	go func() {
 		start := time.Now()
 		b := sessionBurnScan(path, fiveHourCutoff, weekCutoff, now)
-		lastCostsMu.Lock()
-		lastCosts = b.Costs
-		lastCostsMu.Unlock()
+		keepCosts(b.Costs)
 		if ctx.Err() != nil {
 			log.Printf("usagestats: a session burn read past its spawn's budget finished in %s", time.Since(start).Round(time.Millisecond))
 		}
@@ -241,15 +315,21 @@ func sessionBurn(root, path string, fiveHourCutoff, weekCutoff, now time.Time) B
 	if weekCutoff.IsZero() {
 		weekCutoff = now.Add(-7 * 24 * time.Hour)
 	}
-	earliest := now.AddDate(0, 0, -subagentCostDays)
-	if weekCutoff.Before(earliest) {
-		earliest = weekCutoff
+	// subagent files price a spawn from the last 30 days; the windows, all a main transcript counts in, reach back a
+	// week at most (a day's slack on each, as SubagentCosts walks)
+	windowsFrom := fiveHourCutoff
+	if weekCutoff.Before(windowsFrom) {
+		windowsFrom = weekCutoff
+	}
+	subagentsFrom := now.AddDate(0, 0, -subagentCostDays)
+	if windowsFrom.Before(subagentsFrom) {
+		subagentsFrom = windowsFrom
 	}
 	var b Burn
 	if path != "" {
 		b.Session, _ = claudeSessionOf(path)
 	}
-	files := walkClaudeFiles(root, earliest.AddDate(0, 0, -1))
+	files := walkClaudeFilesSince(root, windowsFrom.AddDate(0, 0, -1), subagentsFrom.AddDate(0, 0, -1))
 	perFile := parseEach(files)
 	var all []Record
 	for _, recs := range perFile {
