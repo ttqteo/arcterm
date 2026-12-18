@@ -421,6 +421,55 @@ describe("briefing projection", () => {
     });
 });
 
+describe("a run started from the queue after the snapshot was read", () => {
+    const started = (over: Partial<Run>): Run =>
+        ({
+            oid: "r-new",
+            id: "r-new",
+            otype: "run",
+            version: 1,
+            goal: "goal E, after the run",
+            projectpath: "/p/one",
+            status: "planning",
+            mode: "quick",
+            phases: [],
+            createdts: T0 + 5_000,
+            ...over,
+        }) as Run;
+
+    it("gets the row the next snapshot will give it, at once", () => {
+        const state = workState([{ project: "/p/one", active: [runItem({})], shipped: [], events: [], delta: [] }]);
+        const run = started({ phases: [{ kind: "work", state: "running", workerorefs: ["tab:w", "tab:w"] }] });
+        const m = projectBriefing({ ...input(state, [agent({ id: "w", name: "its worker" })]), startedRuns: [run] });
+        expect(m.activeRuns.map((r) => r.oid)).toEqual(["r-new", "r-1"]);
+        expect(m.activeRuns[0]).toEqual({
+            oref: "run:r-new",
+            oid: "r-new",
+            goal: "goal E, after the run",
+            project: "/p/one",
+            status: "planning",
+            workerOrefs: ["tab:w"],
+            mode: "quick",
+            ts: T0 + 5_000,
+            statusTs: T0 + 5_000,
+        });
+        // its worker's tab rides on the run's row, as the snapshot's row would carry it
+        expect(m.directAgents).toEqual([]);
+        expect(m.counts.runs).toBe(2);
+    });
+
+    it("adds nothing for a run the snapshot lists already or one that has ended", () => {
+        const state = workState([
+            { project: "/p/one", active: [runItem({ navtarget: "run:r-new" })], shipped: [], events: [], delta: [] },
+        ]);
+        const listed = started({});
+        const done = started({ id: "r-done", oid: "r-done", status: "done" });
+        const cancelled = started({ id: "r-gone", oid: "r-gone", status: "cancelled" });
+        const m = projectBriefing({ ...input(state), startedRuns: [listed, done, cancelled] });
+        expect(m.activeRuns.map((r) => [r.oid, r.goal])).toEqual([["r-new", "ship ledger"]]);
+    });
+});
+
 describe("unified active work", () => {
     const run = (over: Partial<RunRow> = {}): RunRow => ({
         oref: "run:r1",
