@@ -182,8 +182,10 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   "Closing this agent's tab…", a toast says it closed itself with Ctrl+Shift+T, and the tab goes; Ctrl+Shift+T brings it
   back asleep. Tell another to end the conversation with EndConversation: same, the toast saying it ended its conversation.
 - [ ] (arcterm) **A drop from Explorer goes in by its own path** (`droppaths.ts`, `src-tauri/src/droppaths.rs`; needs a
-  Rust build, never tried in the app). Drag a PDF over 3.5 MB from Explorer onto New agent's Task box: a chip with its
-  name appears at once with no size and no error, and the launched agent's prompt lists the original `D:\…` path (no
+  Rust build). 2026-12-18: it never worked (the request went as an object, which wry's handler failed on, so the host's
+  handler never ran); now a string, tried only with a CDP drag of files, where posting folder handles came back empty:
+  check a real Explorer drag, and whether a dropped folder gets its chip. Drag a PDF over 3.5 MB from Explorer onto New
+  agent's Task box: a chip with its name appears at once with no size and no error, and the launched agent's prompt lists the original `D:\…` path (no
   `~/.arc/attachments` copy). Drop a folder: a chip for it, its path ending in `\`. Drop a file and a folder on an agent's
   terminal: `@"D:/…/a b.pdf" @D:/…/folder/` is typed at the prompt. A WebView2 runtime too old for handles drops the
   files and leaves the folder out; any failure is an error toast, never a copy.

@@ -44,6 +44,13 @@ and a picture given to a line that is not big.
 - The suggestion card under Chat's last reply is more compact: the pick, where it comes from and Read the code and pick
   share one row, and the reason sits under it.
 
+### Fixed
+
+- A file dragged from Explorer onto New agent's or Chat's box now attaches by its own path. It used to fail with
+  "Could not read the dropped files' paths", and a file dropped beside a box opened in place of arcterm.
+- A file pill from outside the project keeps its folder (`~\Downloads\…`) when the file name is long; the name is cut
+  instead of running past the pill.
+
 ## 1.19.12 — 2026-12-18
 
 ### Added
