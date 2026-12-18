@@ -33,6 +33,13 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- On the Diff surface's Commit tab, `j` / `k` (and `↓` / `↑` outside the list) step through the files to commit, with
+  each one's diff shown. They used to move the Log tab's selected commit out of sight and change nothing on screen.
+- The Diff panel's top bar keeps the source's name at its narrowest width when the branch has no upstream yet. The words
+  "no upstream" give way to it there (Publish says the same); the name used to shrink to nothing beside them.
+
 ## 1.19.15 — 2026-12-18
 
 ### Added
