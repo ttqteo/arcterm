@@ -59,6 +59,12 @@ export const railTreeStateAtom = atomFamily(
     (_owner: string) => atom<RailTreeState>(EMPTY_RAIL_TREE) as PrimitiveAtom<RailTreeState>
 );
 
+// by the panel's owner: a folder a path link asked the tree to show (absolute), until the tree pane takes it and opens
+// it, its row under the cursor (agentrailstore.ts openFolderInPanel)
+export const railTreeRevealAtom = atomFamily(
+    (_owner: string) => atom<string | null>(null) as PrimitiveAtom<string | null>
+);
+
 // The opened ignored directories the listing still leads to: one of its own entries ending in "/", or an entry of such a
 // directory that is itself one. A reload that no longer ignores a directory whole retires what was listed under it.
 export function reachableListed(ignored: readonly string[], listed: Listed): Record<string, string[]> {

@@ -22,7 +22,7 @@ import {
 } from "lexical";
 import type { JSX } from "react";
 import { mentionText } from "./chateditormodel";
-import { useMentionLabel } from "./mentionlabel";
+import { useMentionIsDir, useMentionLabel } from "./mentionlabel";
 import { PathLabel } from "./pathlabel";
 
 export type SerializedFileMentionNode = Spread<{ path: string }, SerializedLexicalNode>;
@@ -30,7 +30,7 @@ export type SerializedFileMentionNode = Spread<{ path: string }, SerializedLexic
 function FileMentionPill({ nodeKey, path }: { nodeKey: NodeKey; path: string }) {
     const [editor] = useLexicalComposerContext();
     const [selected] = useLexicalNodeSelection(nodeKey);
-    const dir = /[\\/]$/.test(path);
+    const dir = useMentionIsDir(path);
     const label = useMentionLabel(path);
     // a click selects the pill alone, so Backspace or Delete takes it away whole
     const select = () => {
