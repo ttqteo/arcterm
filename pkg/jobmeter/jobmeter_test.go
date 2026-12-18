@@ -156,6 +156,38 @@ func TestMeterReportsATreesLargestSumOnceAfterItLeaves(t *testing.T) {
 	wantDone(t, w.poll()) // reported once
 }
 
+// kind-e2e.sh (run 40bd8364) loaded images into kind, whose nodes are Docker containers: the tree the meter sums held
+// the clients alone. A command whose tree ran a Docker client, by any path or case, is reported as Docker-driven, even
+// when the client came and went between the polls that read the rest.
+func TestMeterMarksACommandWhoseTreeRanADockerClient(t *testing.T) {
+	for _, client := range [][]string{
+		{`C:\Program Files\Docker\Docker\resources\bin\docker.exe`, "load", "-i", "x.tar"},
+		{"/usr/local/bin/kind", "load", "docker-image", "x"},
+		{"DOCKER-COMPOSE.EXE", "up", "-d"},
+	} {
+		w := shellWorld()
+		w.spawn(20, 10, bashTool("sh k8s/test/kind-e2e.sh")...)
+		w.spawn(21, 20, "sh", "k8s/test/kind-e2e.sh")
+		w.hold(map[int32]uint64{20: mb, 21: mb})
+		wantDone(t, w.poll())
+		w.spawn(22, 21, client...)
+		w.hold(map[int32]uint64{20: mb, 21: mb, 22: 40 * mb})
+		wantDone(t, w.poll())
+		w.kill(22)
+		wantDone(t, w.poll())
+		w.kill(20, 21)
+		wantDone(t, w.poll(), Done{BlockId: "blk", Command: "sh k8s/test/kind-e2e.sh", Peak: 42 * mb, Docker: true})
+	}
+	// a program that is only named like one is not a client
+	w := shellWorld()
+	w.spawn(20, 10, bashTool("make build")...)
+	w.spawn(21, 20, "/opt/bin/dockerize", "-wait", "tcp://db:5432")
+	w.hold(map[int32]uint64{20: mb, 21: mb})
+	wantDone(t, w.poll())
+	w.kill(20, 21)
+	wantDone(t, w.poll(), Done{BlockId: "blk", Command: "make build", Peak: 2 * mb})
+}
+
 func TestMeterMatchesALoginShellLikeBash(t *testing.T) {
 	for _, argv := range [][]string{
 		{`C:\Program Files\Git\bin\bash.exe`, "-c", evalScript("gradle build")},
