@@ -4,7 +4,7 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getProcExitAtom } from "./agentcontrollerstore";
-import { railBrainstormFocusAtom, railPanelsAtom } from "./agentrailstore";
+import { railBrainstormFocusAtom, railPanelsAtom, railTalkTabAtom } from "./agentrailstore";
 import type { BrainstormFile } from "./brainstormmodel";
 import {
     brainstormTalks,
@@ -17,6 +17,7 @@ import {
 } from "./brainstormroute";
 import { attachBrainstorm, detachBrainstorm, getBrainstorm, updateBrainstorm } from "./brainstormstore";
 import { railVisibleAtom, terminalFullscreenAtom } from "./railstore";
+import { pickTalkTab, TALK_TAB_START, talkTabDot, talkTabView } from "./railtalktab";
 
 const agent = { id: "a1", blockId: "b1" };
 
@@ -47,6 +48,7 @@ describe("the brainstorm door", () => {
         globalStore.set(railOpenedPathsAtom, new Set());
         globalStore.set(designFocusAtom("a1"), null);
         globalStore.set(terminalFullscreenAtom, false);
+        globalStore.set(railTalkTabAtom("a1"), TALK_TAB_START);
     });
 
     afterEach(() => {
@@ -93,6 +95,18 @@ describe("the brainstorm door", () => {
             expect(globalStore.get(railVisibleAtom)).toBe(true);
             expect(globalStore.get(railPanelsAtom)["a1"]?.tab).toBe("brainstorm");
             expect(globalStore.get(railBrainstormFocusAtom)).toBe("a1");
+        });
+
+        it("during a question shows the tab's Question view, clearing its dot, whichever view it was left on", () => {
+            withFile(asking);
+            const path = getBrainstorm("a1")!.path;
+            // left on Boards with question 1 open, and question 2 came: the dot is up
+            globalStore.set(railTalkTabAtom("a1"), pickTalkTab(TALK_TAB_START, path, "boards", 1));
+            expect(talkTabDot(globalStore.get(railTalkTabAtom("a1")), path, 2)).toBe(true);
+            showBrainstorm(agent);
+            const st = globalStore.get(railTalkTabAtom("a1"));
+            expect(talkTabView(st, path)).toBe("question");
+            expect(talkTabDot(st, path, 2)).toBe(false);
         });
 
         it("with the design done puts the brainstorm in the center", () => {
@@ -222,6 +236,14 @@ describe("the brainstorm door", () => {
         it("does nothing for an agent with no brainstorm", () => {
             detachBrainstorm("a1");
             expect(maybeOpenRailFirst(agent, true)).toBe(false);
+        });
+
+        it("shows the Question view of a tab left on Decided", () => {
+            withFile(asking);
+            const path = getBrainstorm("a1")!.path;
+            globalStore.set(railTalkTabAtom("a1"), pickTalkTab(TALK_TAB_START, path, "decided", 1));
+            expect(maybeOpenRailFirst(agent, true)).toBe(true);
+            expect(talkTabView(globalStore.get(railTalkTabAtom("a1")), path)).toBe("question");
         });
 
         it("never takes the screen from the person: terminal fullscreen stays as it was", () => {

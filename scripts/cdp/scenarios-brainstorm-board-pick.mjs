@@ -7,7 +7,7 @@
 // version Task 7 of docs/superpowers/plans/2026-11-06-kael-sync-surfaces.md asks for.
 //
 // The question is the rail's Brainstorm tab's while the brainstorm talks (docs/superpowers/specs/2026-12-14-brainstorm-in-right-
-// rail-design.md P1, P8, P10), so the scenario starts there: the tab holds the question and, in its Boards fold, a chip per
+// rail-design.md P1, P8, P10), so the scenario starts there: the tab holds the question and, in its Boards view, a chip per
 // board. A board opens large only in the design's own dialog, over the center, so the tab's link opens the design first; its
 // column (Boards and Decided, in the center, no [data-brainstorm-rail-slot]) holds the live tile board A is opened from, and
 // board B is opened from the tab's Boards chip with the design still open (openTabBoard asks the design to open it).
@@ -20,10 +20,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const NAME = "brainstorm-board-pick";
-// the rail's talk view and its Boards fold
+// the rail's talk view, and the switch's Boards view (docs/superpowers/specs/2026-12-17-decided-in-rail-design.md)
 const TALK = `document.querySelector("[data-brainstorm-talk]")`;
-const FOLD = `document.querySelector('[data-rail-brainstorm-fold="boards"]')`;
-const FOLD_TOGGLE = `${FOLD}?.querySelector("button[aria-expanded]")`;
+const VIEW_TAB = (name) => `document.querySelector('[data-rail-brainstorm] [data-rail-talk-tab="${name}"]')`;
+const BOARDS_VIEW = `document.querySelector('[data-rail-brainstorm] [data-rail-talk-view="boards"]')`;
 // the shell's prompt ends its last row: pwsh and cmd end in >, bash and zsh in $, # or %
 const PROMPT = /[>$#%]$/;
 const PROMPT_WAIT_MS = 20000;
@@ -82,8 +82,8 @@ export default function (kit) {
     const LETTERS = ["A", "B"];
     const tile = (name) => `document.querySelector('[data-brainstorm-board-rail] [data-brainstorm-rail-board="${name}"]')`;
     const tileButton = (name) => `${tile(name)}?.querySelector("button")`;
-    // the tab's chip for a board, in its Boards fold
-    const chip = (name) => `${FOLD}?.querySelector('[data-rail-board="${name}"]')`;
+    // the tab's chip for a board, in its Boards view
+    const chip = (name) => `${BOARDS_VIEW}?.querySelector('[data-rail-board="${name}"]')`;
     // the board's dialog is the design's, over the center (inside the pane), whether a column tile or a tab chip opened it
     const DIALOG = `document.querySelector("[data-brainstorm-board-dialog]")`;
     const PICK = `${DIALOG}?.querySelector("[data-brainstorm-board-pick]")`;
@@ -104,12 +104,12 @@ export default function (kit) {
         await bsPublishStatus(h, ctx);
         return polishWaitFor(h, `!!${TALK} && !${TALK}.querySelector("[data-brainstorm-working]")`, 7000);
     };
-    // the Boards fold open (it starts closed), and the boards its chips name
-    const openFold = async (h) => {
-        await h.ev(`(() => { const t = ${FOLD_TOGGLE}; if (t && t.getAttribute("aria-expanded") !== "true") t.click(); return true; })()`);
-        return polishWaitFor(h, `${FOLD_TOGGLE}?.getAttribute("aria-expanded") === "true"`, 3000);
+    // picks a view on the tab's switch (it starts on Question); true once that view shows
+    const showView = async (h, name) => {
+        await h.ev(`${VIEW_TAB(name)}?.click()`);
+        return polishWaitFor(h, `${VIEW_TAB(name)}?.getAttribute("aria-selected") === "true"`, 3000);
     };
-    const foldBoards = (h) => h.ev(`[...(${FOLD}?.querySelectorAll("[data-rail-board]") ?? [])].map((c) => c.getAttribute("data-rail-board"))`);
+    const viewBoards = (h) => h.ev(`[...(${BOARDS_VIEW}?.querySelectorAll("[data-rail-board]") ?? [])].map((c) => c.getAttribute("data-rail-board"))`);
 
     // everything a step judges: the rail's tiles, the board dialog, the board it shows, and the pick row under that board
     const READ = `(() => {
@@ -202,17 +202,19 @@ export default function (kit) {
             if (!PROMPT.test(prompt) || !held) return steps;
             await h.ev(TYPED_INSTALL);
 
-            // 1. the question in the rail's tab with the part's two boards in its Boards fold; its link opens the design, whose
+            // 1. the question in the rail's tab with the part's two boards in its Boards view; its link opens the design, whose
             // column holds a board tile per answer; no board open
             const asked = await bsUntil(h, ctx, (s) => s.question.includes(QUESTION.text) && s.options.length === 2);
-            const folded = await openFold(h);
-            const chips = await foldBoards(h);
+            const folded = await showView(h, "boards");
+            const chips = await viewBoards(h);
             await h.shot("cdp-shots/brainstorm-board-pick-1-question.png");
+            // the design's link is the question's: back to it first
+            await showView(h, "question");
             const designUp = await bsOpenDesignFromTab(h);
             const rail = await until(h, (r) => r.tiles.length === 2 && r.tiles.every((t) => t.frame));
             const slot = await h.ev(`!!document.querySelector("[data-brainstorm-rail-slot]")`);
             rec(
-                "1. the layout question is up in the rail's Brainstorm tab with its two answers and the two boards as chips in its Boards fold; the tab's link opens the design in the center, whose column holds a live board tile for each, with no rail slot; no board is open and no pick is offered yet",
+                "1. the layout question is up in the rail's Brainstorm tab with its two answers and the two boards as chips in its Boards view; the tab's link opens the design in the center, whose column holds a live board tile for each, with no rail slot; no board is open and no pick is offered yet",
                 asked.ok &&
                     asked.talk &&
                     folded &&
@@ -260,10 +262,12 @@ export default function (kit) {
 
             // 4. board B, from the tab's Boards chip with the design still open: its own answer's pick, with no agent's-pick tag
             // since B is not the agent's pick
-            await openFold(h);
+            await showView(h, "boards");
             const openedB = await bsMouseClick(h, chip(BS_BOARDS[1]));
             const b = await until(h, (r) => r.dialog && r.board === BS_BOARDS[1] && r.pick !== "");
             await h.shot("cdp-shots/brainstorm-board-pick-3-board-b.png");
+            // the tab back on the question, where step 5 reads the agent writing up the pick
+            await showView(h, "question");
             const lineB = QUESTION.options[1].label;
             const wantB = `Pick ${LETTERS[1]} · ${lineB}`;
             rec(

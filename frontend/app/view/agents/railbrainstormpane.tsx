@@ -3,10 +3,11 @@
 //
 // The Agent panel's Brainstorm tab, a wide tab with a width of its own (docs/superpowers/specs/2026-12-14-brainstorm-in-right-
 // rail-design.md P5, P8-P11, canvas board A). It draws one of three bodies (railBrainstormBody, railbrainstorm.ts):
-//  - talk, while the agent asks its design questions: the question, the judge's wait or the agent writing, on top and
-//    scrolling on its own (the center's own views in their narrow form, brainstormui.tsx), with Decided so far and Boards
-//    folded under it, capped at 45% of the tab. Its links open the design in the center over Chat (openDesignAt); a board
-//    chip opens the board large (openTabBoard);
+//  - talk, while the agent asks its design questions (docs/superpowers/specs/2026-12-17-decided-in-rail-design.md): a
+//    switch on top, Question · Decided N · Boards N (railtalktab.ts, kept per agent in railTalkTabAtom), and the view it
+//    picks at the tab's full height: the question, the judge's wait or the agent writing (the center's own views in their
+//    narrow form, brainstormui.tsx), Decided so far as short rows (DecidedRail), or the board cards. Its links open the
+//    design in the center over Chat (openDesignAt); a board chip opens the board large (openTabBoard);
 //  - review, once the design is done and the center is not on it: a Review the design button over the timeline, with the
 //    decisions the review waits on (the agent's guesses, the changed ones) listed under it, each a link to its row in the
 //    review (openDesignAt). It stays the review while the agent writes up a press in it;
@@ -20,25 +21,26 @@
 //    seen. What is drawn comes from railbrainstorm.ts over brainstormband.ts.
 //
 // The root is data-owns-keys, so the dispatcher counts focus in it as editable and the single-key bindings stand down; its
-// handler answers instead (P11): a-d focus that answer of the question (as many as talkOptions counts), `b` picks B when B is
-// an answer and otherwise opens the center (the design over Chat in the talk phase, the review after it), [ and ] open the
-// last and the first board of the Boards fold in its dialog, Esc closes a board open in the design's dialog, then leaves
+// handler answers instead (P11): 1, 2, 3 pick the talk phase's Question, Decided and Boards; a-d focus that answer of the
+// question while Question shows (as many as talkOptions counts), `b` picks B when B is an answer there and otherwise opens
+// the center (the design over Chat in the talk phase, the review after it), [ and ] open the last and the first board of
+// the Boards view in its dialog from any view, Esc closes a board open in the design's dialog, then leaves
 // the design when it is open over Chat and gives the keyboard back to Chat's box (railEscStep). The keys stand down while a field has the focus, Esc excepted. The tab takes the focus when a
 // door asks for it (railBrainstormFocusAtom), so the letters work at once.
 
 import { KeyCap } from "@/app/element/keycap";
 import { foldReveal, MOTION, viewFade } from "@/app/element/motiontokens";
+import { Segmented } from "@/app/element/segmented";
 import { useDimensionsWithCallbackRef } from "@/app/hook/useDimensions";
 import { globalStore } from "@/app/store/jotaiStore";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
-import { atom, useAtomValue, useSetAtom, type PrimitiveAtom } from "jotai";
-import { atomFamily } from "jotai/utils";
-import { ChevronDown, LayoutTemplate, PanelsTopLeft } from "lucide-react";
+import { useAtom, useAtomValue } from "jotai";
+import { LayoutTemplate, PanelsTopLeft } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { getProcExitAtom } from "./agentcontrollerstore";
-import { railBrainstormFocusAtom } from "./agentrailstore";
+import { railBrainstormFocusAtom, railTalkTabAtom } from "./agentrailstore";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { backgroundActivity, shownState } from "./bgactivity";
@@ -81,24 +83,11 @@ import {
     type RailBrainstormBody,
     type RailWaitingRow,
 } from "./railbrainstorm";
+import { pickTalkTab, TALK_TAB_KEYS, talkTabDot, talkTabView, type TalkTab } from "./railtalktab";
 import { backgroundTasksAtomFor } from "./subagentsstore";
 import { SWAP_PRIMARY_BTN } from "./swapbar";
 
 const boardsText = (n: number) => `${n} ${n === 1 ? "board" : "boards"}`;
-
-type FoldId = "decided" | "boards";
-// Decided so far keeps two flags: one over Chat, one while the design is open in the center (decidedOverDesign)
-type FoldKey = FoldId | "decidedOverDesign";
-
-// which folds of the talk view are open, per agent: Decided so far open, but closed while the design is open in the
-// center, whose column lists it already; Boards closed until the person opens it. Kept in an atom, so a tab switch (the
-// pane unmounts) or the question changing leaves them as they were
-const railBrainstormFoldsAtom = atomFamily(
-    (_agentId: string) =>
-        atom<Record<FoldKey, boolean>>({ decided: true, decidedOverDesign: false, boards: false }) as PrimitiveAtom<
-            Record<FoldKey, boolean>
-        >
-);
 
 // whether a key came from a field the person types in: the letters are theirs then
 function typing(target: EventTarget | null): boolean {
@@ -140,6 +129,8 @@ export function RailBrainstormPane({ agent }: { model: AgentsViewModel; agent: A
     const state = brainstormPaneState(s != null, bs, s?.error ?? null);
     const view = bs != null ? railBrainstormRows(bs) : null;
     const fold = bs != null ? railBoardsFold(bs, f) : null;
+    const [talkTab, setTalkTab] = useAtom(railTalkTabAtom(agent.id));
+    const talkView = s != null ? talkTabView(talkTab, s.path) : "question";
 
     const rootRef = useRef<HTMLDivElement>(null);
     // Opened from a door (the `b` key, the header, the tree's chip, Chat's pointer line): the tab takes the keyboard once it
@@ -186,8 +177,21 @@ export function RailBrainstormPane({ agent }: { model: AgentsViewModel; agent: A
         if (typing(e.target)) {
             return;
         }
+        // 1, 2, 3 pick Question, Decided and Boards
+        const pickView = TALK_TAB_KEYS[e.key];
+        if (talk && s != null && pickView != null) {
+            handled();
+            setTalkTab((cur) => pickTalkTab(cur, s.path, pickView, f?.question?.n ?? null));
+            return;
+        }
+        // the letters answer only while the question shows
         const at = (OPTION_KEYS as readonly string[]).indexOf(e.key);
-        if (talk && at >= 0 && at < talkOptions(f, { removed: s?.removed === true, sent: s?.sent })) {
+        if (
+            talk &&
+            talkView === "question" &&
+            at >= 0 &&
+            at < talkOptions(f, { removed: s?.removed === true, sent: s?.sent })
+        ) {
             const row = rootRef.current?.querySelector<HTMLElement>(
                 `[data-brainstorm-talk] [data-brainstorm-option="${at}"]`
             );
@@ -288,8 +292,11 @@ export function RailBrainstormPane({ agent }: { model: AgentsViewModel; agent: A
     );
 }
 
-// The talk phase: the question on top (the center's own view, narrow), the folds pinned under it. `main` is what the
-// design's main area holds with no design over it: the question, the judge's wait or the agent writing
+// The talk phase (docs/superpowers/specs/2026-12-17-decided-in-rail-design.md): a switch on top (Question · Decided N ·
+// Boards N), and under it the view it picks at the tab's full height. Question is the center's own view, narrow: the
+// question, the judge's wait or the agent writing (`main`, what the design's main area holds with no design over it). It
+// stays mounted while another view shows, hidden, so a half-typed answer and ticked options survive. A new question never
+// switches the view; it dots Question until the person opens it
 function TalkView({
     agent,
     s,
@@ -305,22 +312,65 @@ function TalkView({
 }) {
     const seen = useAtomValue(brainstormSeenAtom)[s.path] ?? null;
     const unseen = unseenSince(f, seen);
-    // every question answered, newest first: the fold's rows and its count
+    // every question answered, newest first: the Decided view's rows and its count
     const history = historyRows(f, unseen).reverse();
     const decided = history.filter((r) => r.kind === "question" && !r.dropped).length;
-    const folds = useAtomValue(railBrainstormFoldsAtom(agent.id));
-    const setFolds = useSetAtom(railBrainstormFoldsAtom(agent.id));
-    const toggle = (id: FoldKey) => setFolds((cur) => ({ ...cur, [id]: !cur[id] }));
-    // with the design open in the center, its own column already lists Decided so far: the fold here starts closed then,
-    // on a flag of its own, so opening the design never undoes how the person left the fold over Chat
-    const decidedKey: FoldKey = s.mode === "brainstorm" ? "decidedOverDesign" : "decided";
+    const [tab, setTab] = useAtom(railTalkTabAtom(agent.id));
+    const view = talkTabView(tab, s.path);
+    const questionN = f.question?.n ?? null;
+    const dot = talkTabDot(tab, s.path, questionN);
+    const pick = (v: TalkTab) => setTab((cur) => pickTalkTab(cur, s.path, v, questionN));
     const boards = bs != null ? railBoardsFold(bs, f) : { boards: [] as BandBoard[], scoped: false };
     // a link to a part, and the design itself, open the design in the center over Chat
     const goTo = (id: string) => openDesignAt(agent.id, [id]);
     const openDesign = () => openDesignAt(agent.id, []);
     return (
         <>
-            <div data-brainstorm-talk className="flex min-h-0 flex-1 flex-col">
+            <div data-rail-talk-switch className="flex-none px-[12px] pb-[6px] pt-[10px]">
+                <Segmented<TalkTab>
+                    role="tablist"
+                    ariaLabel="Brainstorm views"
+                    stretch
+                    value={view}
+                    onChange={pick}
+                    options={[
+                        {
+                            key: "question",
+                            title: `Question (${formatChordString("1")})`,
+                            label: (
+                                <>
+                                    Question
+                                    {dot ? (
+                                        <span
+                                            data-rail-talk-dot
+                                            aria-label="A new question is waiting"
+                                            className="h-[6px] w-[6px] flex-none rounded-full bg-accent"
+                                        />
+                                    ) : null}
+                                </>
+                            ),
+                            dataAttrs: { "data-rail-talk-tab": "question" },
+                        },
+                        {
+                            key: "decided",
+                            title: `Decided so far (${formatChordString("2")})`,
+                            label: `Decided · ${decided}`,
+                            dataAttrs: { "data-rail-talk-tab": "decided" },
+                        },
+                        {
+                            key: "boards",
+                            title: `Boards (${formatChordString("3")})`,
+                            label: `Boards · ${boards.boards.length}`,
+                            dataAttrs: { "data-rail-talk-tab": "boards" },
+                        },
+                    ]}
+                />
+            </div>
+            <div
+                data-brainstorm-talk
+                data-rail-talk-view="question"
+                className={cn("min-h-0 flex-1 flex-col", view === "question" ? "flex" : "hidden")}
+            >
                 <StaleBanner s={s} />
                 {/* keyed so a new question, or the judge's wait giving way to its options, fades in and the answer box
                     starts empty, as the center's does */}
@@ -352,105 +402,46 @@ function TalkView({
                     )}
                 </motion.div>
             </div>
-            {/* at most 45% of the tab, scrolling inside, so the question keeps the rest */}
-            <div
-                data-rail-brainstorm-folds
-                className="flex max-h-[45%] flex-none flex-col overflow-y-auto border-t border-edge-mid"
-            >
-                <Fold
-                    id="decided"
-                    label={`Decided so far · ${decided}`}
-                    open={folds[decidedKey]}
-                    onToggle={() => toggle(decidedKey)}
+            {/* the other views mount only while shown: the question is the one with state to keep */}
+            {view === "decided" ? (
+                <div
+                    data-rail-talk-view="decided"
+                    className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]"
                 >
                     <DecidedRail
                         rows={history}
                         decided={decided}
-                        working={f.working != null}
                         goTo={goTo}
                         heading={false}
+                        path={s.path}
+                        inset="rail"
                     />
-                </Fold>
-                <Fold
-                    id="boards"
-                    label={`Boards · ${boards.boards.length}`}
-                    hint={boards.scoped ? "for this question" : undefined}
-                    open={folds.boards}
-                    onToggle={() => toggle("boards")}
+                </div>
+            ) : null}
+            {view === "boards" ? (
+                <div
+                    data-rail-talk-view="boards"
+                    className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]"
                 >
                     {boards.boards.length > 0 ? (
                         <div className="flex min-w-0 flex-col items-stretch gap-[8px] px-[16px] pb-[14px] pt-[4px]">
+                            {boards.scoped ? (
+                                <span data-rail-talk-boards-hint className="text-[11.5px] text-muted">
+                                    For this question
+                                </span>
+                            ) : null}
                             {boards.boards.map((b) => (
                                 <BoardChip key={b.name} agent={agent} board={b} />
                             ))}
                         </div>
                     ) : (
-                        <p className="m-0 px-[16px] pb-[14px] pt-[2px] text-[12px] leading-[1.5] text-muted">
+                        <p className="m-0 px-[16px] pb-[14px] pt-[8px] text-[12px] leading-[1.5] text-muted">
                             No board drawn yet. Boards the agent draws list here.
                         </p>
                     )}
-                </Fold>
-            </div>
+                </div>
+            ) : null}
         </>
-    );
-}
-
-// One fold: its head is the toggle (the label, a hint, a chevron that turns), its body opens and closes with the fold's own
-// motion. The head comes first in the fold, so the first aria-expanded in it is the toggle's.
-// Both heads stick in the folds' scroll: the fold is display:contents, so a head's sticky box is that whole scroll and not
-// its own fold. Decided so far's head holds the top; the Boards head holds the bottom while a long Decided list scrolls
-// above it (else it fell out of view and the person missed it), and the top once its own boards scroll past
-function Fold({
-    id,
-    label,
-    hint,
-    open,
-    onToggle,
-    children,
-}: {
-    id: FoldId;
-    label: string;
-    hint?: string;
-    open: boolean;
-    onToggle: () => void;
-    children: ReactNode;
-}) {
-    return (
-        <div data-rail-brainstorm-fold={id} data-open={open ? "" : undefined} className="contents">
-            <button
-                type="button"
-                data-rail-brainstorm-fold-toggle
-                aria-expanded={open}
-                onClick={onToggle}
-                className={cn(
-                    "sticky z-[2] flex w-full flex-none cursor-pointer items-center gap-[8px] bg-surface px-[16px] py-[9px] text-left text-[12.5px] font-semibold text-secondary outline-none hover:text-ink-hi focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
-                    // the line between the two folds rides on the Boards head, so it stays with it at the bottom
-                    id === "boards"
-                        ? "bottom-0 top-0 border-x-0 border-b-0 border-t border-solid border-edge-faint"
-                        : "top-0 border-0"
-                )}
-            >
-                <span className="min-w-0 truncate">{label}</span>
-                {hint != null ? <span className="flex-none text-[11.5px] font-normal text-muted">{hint}</span> : null}
-                <span className="flex-1" />
-                <motion.span
-                    aria-hidden
-                    initial={false}
-                    animate={{ rotate: open ? 0 : -90 }}
-                    transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
-                    className="flex flex-none text-muted"
-                >
-                    <ChevronDown size={14} strokeWidth={1.9} />
-                </motion.span>
-            </button>
-            <AnimatePresence initial={false}>
-                {open ? (
-                    <motion.div key="body" variants={foldReveal} initial="initial" animate="animate" exit="exit">
-                        {children}
-                    </motion.div>
-                ) : null}
-            </AnimatePresence>
-        </div>
     );
 }
 

@@ -23,6 +23,8 @@ import {
 } from "./brainstormband";
 import {
     brainstormFilePath,
+    gapFile,
+    inTalkGap,
     seenMark,
     shownFile,
     withStartingRun,
@@ -75,6 +77,9 @@ export type BrainstormState = {
     // the initiative's chunk that keeps this design for later (Save for later), written by saveddesignstore.ts
     // syncSavedBrainstorms from the chunks and the file's time; null or absent reads not saved
     saved?: SavedMark | null;
+    // the agent was at work at the last poll (settleBrainstorm): with the file in the gap after an answer (inTalkGap),
+    // shownBrainstormFile reads it as the agent writing. Absent reads false
+    gap?: boolean;
 };
 
 // what every view draws: the file, with a pending sent line read as the agent writing, the run Arc started or queued
@@ -84,7 +89,13 @@ export function shownBrainstormFile(s: BrainstormState | null | undefined): Brai
     if (s?.file == null) {
         return null;
     }
-    const f = withStartingRun(shownFile(s.file, s.sent), s.starting ?? null, s.queued === true);
+    // the gap after an answer with the agent at work (inTalkGap) reads as the agent writing; never under a run starting
+    // or queued, nor a design kept for later, which wait on nobody's answer
+    const gap =
+        s.gap === true && s.starting == null && s.queued !== true && s.saved == null && inTalkGap(s.file)
+            ? gapFile(s.file)
+            : s.file;
+    const f = withStartingRun(shownFile(gap, s.sent), s.starting ?? null, s.queued === true);
     const k =
         s.handedOff === true && f.kickoff != null && f.handedOff !== true ? { ...f, handedOff: true as const } : f;
     return s.saved != null && k.run == null && k.starting !== true && k.queued !== true && k.kickoff == null

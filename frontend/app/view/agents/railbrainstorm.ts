@@ -73,8 +73,8 @@ export function railEscStep(
     return step === "board" || step === "leave" ? step : "box";
 }
 
-/** The boards the tab's Boards fold lists: the open question's part's, in the part's own order, when it has some the model
- *  lists; else every board. `scoped` says which, so the fold can say so. Pure. */
+/** The boards the tab's Boards view lists: the open question's part's, in the part's own order, when it has some the model
+ *  lists; else every board. `scoped` says which, so the view can say so. Pure. */
 export function railBoardsFold(
     m: BrainstormBandModel,
     f: BrainstormFile | null

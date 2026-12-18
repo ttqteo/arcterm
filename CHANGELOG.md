@@ -33,6 +33,20 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- While an agent asks its design questions, the Brainstorm tab has a switch at its top, Question · Decided · Boards
+  (keys `1` `2` `3`), and each view takes the whole tab. Decided so far lists each answer as one short row, the question
+  on one line and your answer in bold under it, that opens to the other options and the reasoning; the answer you gave
+  last starts open, here and in the design's column. A new question that comes while you read puts a dot on Question
+  instead of switching.
+
+### Fixed
+
+- Just after you answer a brainstorm question in the terminal, the Brainstorm tab no longer drops back to the timeline,
+  and Chat no longer shows the answered question as a full card, until the agent writes the next one.
+- Decided so far in the Brainstorm tab lines up with the question above it instead of sitting 8 px to the right.
+
 ## 1.19.11 — 2026-12-18
 
 ### Added
