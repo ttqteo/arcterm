@@ -173,10 +173,15 @@ export function boardsKept(stage: string | null | undefined, unread: Readonly<Re
     return new Set([...(stage != null ? [stage] : []), ...Object.keys(unread)]);
 }
 
-/** Pure: the agents a fold keeps drawn by id, besides those asking you and those working: the one open (`focusId`) and
- *  those with a finished turn you have not read (unreadAgentsAtom's keys). */
-export function agentsKept(focusId: string | null | undefined, unread: ReadonlyMap<string, number>): Set<string> {
-    return new Set([...(focusId != null ? [focusId] : []), ...unread.keys()]);
+/** Pure: the agents a fold keeps drawn by id, besides those asking you and those working: the one open (`focusId`),
+ *  those with a finished turn you have not read (unreadAgentsAtom's keys), and the idle ones whose row reads working
+ *  from a background command (`busy`, bgactivity.ts busyInBackground). */
+export function agentsKept(
+    focusId: string | null | undefined,
+    unread: ReadonlyMap<string, number>,
+    busy: Iterable<string> = []
+): Set<string> {
+    return new Set([...(focusId != null ? [focusId] : []), ...unread.keys(), ...busy]);
 }
 
 // whether a row heads an item, the answer treeorder.ts treeItemKey gives: an agent's row at the top level, a lead or a
@@ -192,7 +197,8 @@ function sleeps(r: FoldRow): boolean {
 }
 
 // an agent a fold never hides: one waiting on you (askingjump.ts waitsOnYou: asking, put to sleep on its question, or idle
-// on a question its last message wrote), one working, and one of `kept` (agentsKept: the one open, the unread ones)
+// on a question its last message wrote), one working, and one of `kept` (agentsKept: the one open, the unread ones, the
+// idle ones a background command keeps at work)
 function keepsOpen(r: FoldRow, kept: ReadonlySet<string> | undefined): boolean {
     const a = r.agent;
     return (

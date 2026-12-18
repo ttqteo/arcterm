@@ -17,9 +17,11 @@ import type { AgentsViewModel } from "./agents";
 import { treeBoards, treeNavIds, type ProjectTreeRow } from "./agentsidebarmodel";
 import { buildAgentTree } from "./agenttreemodel";
 import { waitMap } from "./agentwaits";
+import { busyInBackground } from "./bgactivity";
 import { sidebarRows } from "./flatlist";
 import { projectGridsAtom, treeSplits } from "./gridstore";
 import { rosterSeededAtom } from "./liveagents";
+import { machineServersReadingAtom } from "./machineserversstore";
 import { pairListAtom, restingJudgesAtom } from "./pairstore";
 import { pinnedAgentIds } from "./pinmodel";
 import { pinMarksAtom } from "./pinstore";
@@ -27,6 +29,7 @@ import { collapsedBlocksAtom, collapsedProjectsAtom } from "./projectfoldstore";
 import { projectLabelsAtom, projectsAtom } from "./projectsstore";
 import { agentsKept, boardsKept, effortTitleMap, foldBlocks } from "./railblocks";
 import { dockedTerminalAtom } from "./railstore";
+import { runPausedFor } from "./runlineage";
 import { treeFoldsAtom } from "./runlineagestore";
 import { brainstormRunsAtom } from "./runoriginlitstore";
 import { treeServiceInput } from "./servicesmodel";
@@ -68,7 +71,18 @@ export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolea
     // on the tree's minute clock, so the blocks are cut as the tree cuts them
     const now = Math.floor(globalStore.get(model.structuralNowAtom) / 60_000) * 60_000;
     const mode = globalStore.get(treeModeAtom);
-    const keptAgents = agentsKept(focusId, globalStore.get(unreadAgentsAtom));
+    const lineage = globalStore.get(model.lineageAtom);
+    const keptAgents = agentsKept(
+        focusId,
+        globalStore.get(unreadAgentsAtom),
+        // an idle agent whose row reads working from a background command stays under a fold, as the tree keeps it
+        busyInBackground(
+            agents,
+            globalStore.get(backgroundTasksByIdAtom),
+            globalStore.get(machineServersReadingAtom).servers,
+            (a) => runPausedFor(lineage, a)
+        )
+    );
     const rows = sidebarRows(
         {
             tree,

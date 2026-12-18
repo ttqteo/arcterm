@@ -222,7 +222,7 @@ import { sameWaits, waitMap } from "./agentwaits";
 import { jumpLabel, offscreenWaits, waitsOnYou, type WaitRect } from "./askingjump";
 import { attentionAtom, splitAttention } from "./attentionstore";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
-import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
+import { backgroundActivity, busyInBackground, launchedServers, shownState, type ShownState } from "./bgactivity";
 import { treeLine, treeLineAsks, waitsOnUser, type BrainstormFile, type BuilderCheckRecord } from "./brainstormmodel";
 import { showBrainstorm } from "./brainstormroute";
 import { BrainstormRowLine } from "./brainstormrowline";
@@ -6225,9 +6225,29 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const groupingUnavailable = useAtomValue(groupingUnavailableAtom);
     const autoSort = useAtomValue(autoSortAtom);
     const unreadAgents = useAtomValue(unreadAgentsAtom);
-    // the agents a fold keeps drawn besides those asking you and working: the one open, the unread ones (a folded By
-    // project folder, foldedFolderRows; a folded block, foldMarks)
-    const keptAgents = useMemo(() => agentsKept(focusId, unreadAgents), [focusId, unreadAgents]);
+    // the idle agents whose row reads working from a background command, read as one key so the tree redraws only
+    // when that set changes (an equal string does not notify), not at every refresh of the background tasks
+    const busyKey = useAtomValue(
+        useMemo(
+            () =>
+                atom((get) => {
+                    const lineage = get(model.lineageAtom);
+                    return busyInBackground(
+                        get(model.agentsAtom),
+                        get(backgroundTasksByIdAtom),
+                        get(machineServersReadingAtom).servers,
+                        (a) => runPausedFor(lineage, a)
+                    ).join("\n");
+                }),
+            [model]
+        )
+    );
+    // the agents a fold keeps drawn besides those asking you and working: the one open, the unread ones, the ones a
+    // background command keeps at work (a folded By project folder, foldedFolderRows; a folded block, foldMarks)
+    const keptAgents = useMemo(
+        () => agentsKept(focusId, unreadAgents, busyKey === "" ? [] : busyKey.split("\n")),
+        [focusId, unreadAgents, busyKey]
+    );
     const renamingRow = useAtomValue(renamingRowAtom);
     // the agent whose menu opened the name box of a new block, drawn above its row while `renamingRow` is that box's id
     const newBlockAt = useAtomValue(newBlockAtAtom);

@@ -55,3 +55,24 @@ export function backgroundActivity(
 export function shownState(state: AgentState, activity: "working" | "waiting" | null): ShownState {
     return state === "idle" && activity != null ? activity : state;
 }
+
+/** Pure: the ids of the idle agents whose row reads working only from a background command at work, by the row's own
+ *  rule (agenttree.tsx): a paused run's agent (`paused`) and one that failed to start count no background work. A fold
+ *  keeps these drawn as it keeps a working agent (railblocks.ts agentsKept). A task that only watches does not count. */
+export function busyInBackground<A extends { id: string; state: AgentState; startError?: unknown }>(
+    agents: readonly A[],
+    tasksById: Readonly<Record<string, BackgroundTask[] | undefined>>,
+    servers: { launchercmdline?: string }[] | null,
+    paused?: (agent: A) => boolean
+): string[] {
+    return agents
+        .filter(
+            (a) =>
+                a.state === "idle" &&
+                a.startError == null &&
+                tasksById[a.id] != null &&
+                paused?.(a) !== true &&
+                backgroundActivity(tasksById[a.id], servers) === "working"
+        )
+        .map((a) => a.id);
+}

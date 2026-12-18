@@ -580,6 +580,14 @@ describe("foldMarks keeps the agent open, the ones asking, working or unread", (
         expect(drawn(undefined, new Map([["plain", 1]]))).toEqual(["label:A", "plain", ...base.slice(1)]);
         expect(drawn(undefined, new Map([["o-asleep", 2]]))).toEqual([...base, "o-asleep"]);
     });
+    it("leaves drawn an idle agent a background command keeps at work", () => {
+        const kept = agentsKept(undefined, new Map(), ["plain"]);
+        expect(foldBlocks(rows, ["label:A", OTHER_BLOCK], kept).map((r) => r.id ?? r.block?.key)).toEqual([
+            "label:A",
+            "plain",
+            ...base.slice(1),
+        ]);
+    });
     it("shuts a working agent put to sleep, and an idle one with nothing unread", () => {
         const slept = [
             { kind: "divider", block: { key: "label:C" } },
@@ -1224,6 +1232,16 @@ describe("foldedFolderRows", () => {
             "live-lead",
             "worker",
             "unread",
+        ]);
+    });
+    it("keeps an idle agent a background command keeps at work, as its row reads working", () => {
+        expect(ids(foldedFolderRows(rows, agentsKept(undefined, new Map(), ["quiet"]), undefined))).toEqual([
+            "quiet",
+            "quiet-nest",
+            "head",
+            "nest-busy",
+            "live-lead",
+            "worker",
         ]);
     });
     it("keeps a paused run only for an agent of it waiting on you or the one open", () => {

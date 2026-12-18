@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **A fold keeps an agent whose background command still runs** (`busyInBackground` in `bgactivity.ts`,
+  `agentsKept`; unit tests only, a live background shell cannot be staged over CDP). Have an agent start a long
+  background command (`sleep 600` with `run_in_background`) and end its turn: its row reads working with the task row
+  under it. Fold its project folder (and, in By work, its block): the agent and its task row stay drawn under the
+  fold. Once the command ends, a fold hides it. Commit: fix(agents) fold keeps an agent busy in the background.
 - [ ] (arcterm) **↑ in New agent's empty task box opens Resume** (`launcherKey` in `launcher.ts`, `taskEmpty`; unit
   tests only, the dev app was not run). In a project with past Claude sessions, press `Ctrl`+`N`, then `↑`: the resume
   step opens on the latest session, and `Enter` resumes it. Type a word first and `↑` only moves the cursor.
