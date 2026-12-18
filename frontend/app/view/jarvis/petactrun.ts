@@ -156,10 +156,11 @@ function settleInPlace(act: PetAct): Promise<void> | null {
 }
 
 // A land retry settles its row in place too. A held answer is the act's error, carrying the reason, so the row
-// says why it is still there instead of quietly staying. Land anyway asks first and runs on the confirm.
+// says why it is still there instead of quietly staying. Land anyway asks first and runs on the confirm; on a hold made by
+// unsaved edits the confirm names the act's carry files, and the land sends the same list.
 async function land(act: Extract<PetAct, { verb: "land" }>): Promise<void> {
     if (act.force) {
-        confirmForceLand(act.what ?? "", () => fireAndForget(() => settleLand(act)));
+        confirmForceLand(act.what ?? "", act.carry, () => fireAndForget(() => settleLand(act)));
         return;
     }
     await settleLand(act);
@@ -168,7 +169,7 @@ async function land(act: Extract<PetAct, { verb: "land" }>): Promise<void> {
 async function settleLand(act: Extract<PetAct, { verb: "land" }>): Promise<void> {
     setActState(act.id, { status: "running" });
     try {
-        const outcome = await landAgain(act.channelId, act.runId, act.force === true);
+        const outcome = await landAgain(act.channelId, act.runId, act.force === true, act.carry);
         setActState(act.id, { status: outcome.failed ? "error" : "done", text: outcome.text });
     } catch (e) {
         setActState(act.id, { status: "error", text: errText(e) });

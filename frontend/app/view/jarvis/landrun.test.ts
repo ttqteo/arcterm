@@ -1,8 +1,118 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
-import { landOutcome } from "./landrun";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const landRun = vi.fn();
+const pushModal = vi.fn();
+const loadAttention = vi.fn();
+
+vi.mock("@/app/store/wshclientapi", () => ({
+    RpcApi: { LandRunCommand: (...a: any[]) => landRun(...a) },
+}));
+vi.mock("@/app/store/modalmodel", () => ({
+    modalsModel: { pushModal: (...a: any[]) => pushModal(...a) },
+}));
+vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
+vi.mock("@/app/view/agents/attentionstore", () => ({ loadAttention: (...a: any[]) => loadAttention(...a) }));
+
+import { confirmForceLand, landAgain, landOutcome } from "./landrun";
+
+afterEach(() => vi.resetAllMocks());
+
+describe("landAgain", () => {
+    const sent = () => landRun.mock.calls[0][1];
+
+    it("sends a plain retry with neither force nor carry, and reloads the attention list", async () => {
+        landRun.mockResolvedValue({ state: "landed" });
+        await expect(landAgain("ch1", "r1")).resolves.toEqual({ failed: false, text: "Landed." });
+        expect(sent()).toEqual({ channelid: "ch1", runid: "r1" });
+        expect(landRun.mock.calls[0][2]).toEqual({ timeout: expect.any(Number) });
+        expect(loadAttention).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends force alone on a failed final stage", async () => {
+        landRun.mockResolvedValue({ state: "landed" });
+        await landAgain("ch1", "r1", true);
+        expect(sent()).toEqual({ channelid: "ch1", runid: "r1", force: true });
+    });
+
+    // Land anyway on an overlap hold: the press names the files whose unsaved edits it keeps (decision 13)
+    it("sends the files a Land anyway press carries, with force", async () => {
+        landRun.mockResolvedValue({ state: "landed" });
+        await landAgain("ch1", "r1", true, ["src/app.ts", "src/util.ts"]);
+        expect(sent()).toEqual({
+            channelid: "ch1",
+            runid: "r1",
+            force: true,
+            carry: ["src/app.ts", "src/util.ts"],
+        });
+    });
+
+    // the server refuses a carry without force, so a plain retry never sends one
+    it("never sends a carry without force, nor an empty one", async () => {
+        landRun.mockResolvedValue({ state: "landed" });
+        await landAgain("ch1", "r1", false, ["src/app.ts"]);
+        expect(sent()).toEqual({ channelid: "ch1", runid: "r1" });
+        landRun.mockClear();
+        await landAgain("ch1", "r1", true, []);
+        expect(sent()).toEqual({ channelid: "ch1", runid: "r1", force: true });
+        landRun.mockClear();
+        await landAgain("ch1", "r1", true, undefined);
+        expect(sent()).toEqual({ channelid: "ch1", runid: "r1", force: true });
+    });
+});
+
+describe("confirmForceLand", () => {
+    const shown = () => {
+        expect(pushModal).toHaveBeenCalledTimes(1);
+        const [name, props] = pushModal.mock.calls[0];
+        expect(name).toBe("ConfirmModal");
+        return props;
+    };
+
+    it("asks as it always did on a failed final stage: the check did not pass, and it is destructive", () => {
+        const onConfirm = vi.fn();
+        confirmForceLand("ship it", undefined, onConfirm);
+        expect(shown()).toEqual({
+            title: "Land anyway",
+            message:
+                'The final stage failed on "ship it". Land its branch into the base as it is, without that check passing?',
+            confirmLabel: "Land anyway",
+            destructive: true,
+            onConfirm,
+        });
+    });
+
+    it("reads as today for an empty overlap, and names an unnamed run as this run", () => {
+        confirmForceLand("", [], vi.fn());
+        expect(shown().message).toBe(
+            "The final stage failed on this run. Land its branch into the base as it is, without that check passing?"
+        );
+        expect(shown().destructive).toBe(true);
+    });
+
+    it("on an overlap hold names the files and says the edits are put back on top of the merged files", () => {
+        const onConfirm = vi.fn();
+        confirmForceLand("ship it", ["src/app.ts"], onConfirm);
+        expect(shown()).toEqual({
+            title: "Land anyway",
+            message:
+                'Lands "ship it" now. The unsaved edits to src/app.ts are kept and put back on top of the merged files. An edit that clashes stops the land.',
+            confirmLabel: "Land anyway",
+            // the carry keeps every edit, so nothing here is thrown away
+            destructive: false,
+            onConfirm,
+        });
+    });
+
+    it("lists several files, and names an unnamed run as this run", () => {
+        confirmForceLand("", ["src/app.ts", "docs/a.md"], vi.fn());
+        expect(shown().message).toBe(
+            "Lands this run now. The unsaved edits to src/app.ts, docs/a.md are kept and put back on top of the merged files. An edit that clashes stops the land."
+        );
+    });
+});
 
 describe("landOutcome", () => {
     it("reads a landed run as done, with its merge commit", () => {

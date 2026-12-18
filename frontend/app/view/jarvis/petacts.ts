@@ -34,8 +34,19 @@ export type PetAct =
     | { id: string; verb: "open"; label: string; target: PetTarget }
     // land: true dismisses the run's held land instead of acknowledging its unverified outcome
     | { id: string; verb: "ack"; label: string; channelId: string; runId: string; land?: boolean }
-    // force: Land anyway, past a failed final stage; it asks first (petactrun.ts), naming the run by what
-    | { id: string; verb: "land"; label: string; channelId: string; runId: string; force?: boolean; what?: string }
+    // force: Land anyway, past a failed final stage or a hold made by unsaved edits; it asks first (petactrun.ts), naming
+    // the run by what. carry: on the second, the overlapping files whose unsaved edits the press keeps on top, named in the
+    // confirm and sent with the land; the peek and the Sidecar both run this act
+    | {
+          id: string;
+          verb: "land";
+          label: string;
+          channelId: string;
+          runId: string;
+          force?: boolean;
+          what?: string;
+          carry?: string[];
+      }
     | { id: string; verb: "approve-task"; label: string; channelId: string; runId: string; taskId: string }
     | { id: string; verb: "retry-task"; label: string; channelId: string; runId: string; taskId: string }
     // a blocked queue entry (pkg/runqueue), started past the cap and its After; it names no run, so it has no escort
@@ -74,7 +85,7 @@ export interface PetActState {
 // The button a click settles, the same one the Brief's queue offers (attentionact.ts), followed by the Open
 // escort for reading the run first: Approve a dag gate, Retry a failed task, Acknowledge an unverified run.
 // A held land gets Land again (a branch merged by hand lands at once), or Land anyway when the final stage
-// failed, and Dismiss beside it, the way out for a branch that will never land. Everything else needs a written answer, a picked option or a judgment, so
+// failed or unsaved edits to the run's files hold it, and Dismiss beside it, the way out for a branch that will never land. Everything else needs a written answer, a picked option or a judgment, so
 // the escort covers it here; a question one key can answer also gets its options in the peek (petpeekmodel.ts).
 export function actsForAttention(item: AttentionItem, agents: ReadonlyArray<AgentVM> = []): PetAct[] {
     // a plan to review has no run either: Review opens the agent that proposed it while one is open, else its initiative
@@ -233,6 +244,7 @@ export function actsForAttention(item: AttentionItem, agents: ReadonlyArray<Agen
         retry: item.retry === true,
         queueId,
         reason: item.reason,
+        overlap: item.overlap,
     });
     switch (act.kind) {
         case "approve-dag":
@@ -256,7 +268,13 @@ export function actsForAttention(item: AttentionItem, agents: ReadonlyArray<Agen
                     label: act.label,
                     channelId,
                     runId,
-                    ...(act.kind === "force-land" ? { force: true, what: item.source || item.text } : {}),
+                    ...(act.kind === "force-land"
+                        ? {
+                              force: true,
+                              what: item.source || item.text,
+                              ...((item.overlap?.length ?? 0) > 0 ? { carry: item.overlap } : {}),
+                          }
+                        : {}),
                 },
                 { id: `${item.key}:dismiss`, verb: "ack", label: "Dismiss", land: true, channelId, runId },
                 escort,

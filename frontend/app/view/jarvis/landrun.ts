@@ -5,7 +5,9 @@
 // instead of merging back. The peek, the Brief's queue and the run sheet all offer it, and all read its
 // outcome through landOutcome, so the three cannot disagree about what a held retry says. A land held because
 // the final stage failed is the one a retry can never clear (it reads the same failed stage), so there the
-// button is Land anyway, the form of `wsh runs land <run-id> --force`, behind a confirm.
+// button is Land anyway, the form of `wsh runs land <run-id> --force`, behind a confirm. A land held by another
+// agent's unsaved edits to files the run changes gets Land anyway too, with the files as the press's carry
+// (`--force --carry <files>`): it lands now and puts those edits back on top.
 
 import { modalsModel } from "@/app/store/modalmodel";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -48,25 +50,43 @@ export function landOutcome(land: RunLand | null | undefined): LandOutcome {
 }
 
 // Retries the land, then reloads the attention list so a landed run's row leaves now rather than on the next poll.
-// force lands past a failed final stage: only ever on the person's click through confirmForceLand.
-export async function landAgain(channelId: string, runId: string, force = false): Promise<LandOutcome> {
+// force lands past a failed final stage: only ever on the person's click through confirmForceLand. carry is the files
+// a Land anyway press on an overlap hold keeps (their unsaved edits are put back on top); the server refuses it
+// without force, so it rides only with force, and an empty list is no carry.
+export async function landAgain(
+    channelId: string,
+    runId: string,
+    force = false,
+    carry?: string[]
+): Promise<LandOutcome> {
     const land = await RpcApi.LandRunCommand(
         TabRpcClient,
-        { channelid: channelId, runid: runId, ...(force ? { force: true } : {}) },
+        {
+            channelid: channelId,
+            runid: runId,
+            ...(force ? { force: true } : {}),
+            ...(force && carry != null && carry.length > 0 ? { carry } : {}),
+        },
         { timeout: LAND_RPC_TIMEOUT_MS }
     );
     await loadAttention();
     return landOutcome(land);
 }
 
-// Land anyway merges work whose final check failed into the base, so it asks first, as Remove from queue does.
-export function confirmForceLand(what: string, onConfirm: () => void): void {
+// Land anyway asks first, as Remove from queue does. On a failed final stage it merges work whose check failed into the
+// base as it is (destructive). On a hold made by unsaved edits (`overlap` names the files) it lands now and every edit is
+// kept, put back on top of the merged files, so it is not destructive and the text names the files.
+export function confirmForceLand(what: string, overlap: string[] | undefined, onConfirm: () => void): void {
     const run = what ? `"${what}"` : "this run";
+    const files = (overlap ?? []).join(", ");
     modalsModel.pushModal("ConfirmModal", {
         title: "Land anyway",
-        message: `The final stage failed on ${run}. Land its branch into the base as it is, without that check passing?`,
+        message:
+            files !== ""
+                ? `Lands ${run} now. The unsaved edits to ${files} are kept and put back on top of the merged files. An edit that clashes stops the land.`
+                : `The final stage failed on ${run}. Land its branch into the base as it is, without that check passing?`,
         confirmLabel: "Land anyway",
-        destructive: true,
+        destructive: files === "",
         onConfirm,
     });
 }

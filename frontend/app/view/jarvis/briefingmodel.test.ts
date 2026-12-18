@@ -579,6 +579,40 @@ describe("buildAttentionQueue", () => {
         expect(q.map((r) => r.tone)).toEqual(["error", "asking"]);
     });
 
+    // the Waiting row's button is attentionAct's: a held land reads its reason and its overlap off the item, so a hold made
+    // by unsaved edits to the run's files offers Land anyway, and the row carries the files its press keeps
+    it("carries a held land's reason and overlap, so the row offers Land anyway on unsaved edits", () => {
+        const held = (over: Partial<AttentionItem>) =>
+            buildAttentionQueue({
+                attention: [item({ kind: "run-land-held", key: "run-land-held:r1", ...over })],
+                efforts: [],
+            })[0]!;
+        const reason = "the checkout has unstaged edits to files the run changes: src/app.ts";
+        const overlap = buildAttentionQueue({
+            attention: [item({ kind: "run-land-held", key: "run-land-held:r1", reason, overlap: ["src/app.ts"] })],
+            efforts: [],
+        })[0]!;
+        expect(overlap.reason).toBe(reason);
+        expect(overlap.overlap).toEqual(["src/app.ts"]);
+        expect(queueAction(overlap)).toEqual({ label: "Land anyway", kind: "force-land" });
+        // staged changes and a failed final stage keep what they had
+        const staged = held({ reason: "the checkout has staged changes: src/app.ts" });
+        expect(staged.overlap).toBeUndefined();
+        expect(queueAction(staged)).toEqual({ label: "Land again", kind: "land-run" });
+        expect(queueAction(held({ reason: "the final stage failed" }))).toEqual({
+            label: "Land anyway",
+            kind: "force-land",
+        });
+        // only a held land's row reads these two off the item
+        const other = buildAttentionQueue({
+            attention: [item({ kind: "run-unverified", key: "u1", reason: "x", overlap: ["src/app.ts"] })],
+            efforts: [],
+        })[0]!;
+        expect(other.reason).toBeUndefined();
+        expect(other.overlap).toBeUndefined();
+        expect(queueAction(other).kind).toBe("ack-run");
+    });
+
     it("drops the action and nav on a standalone item with no channel to land on", () => {
         const q = buildAttentionQueue({
             attention: [item({ channelid: "", channelname: "", runid: "" })],
