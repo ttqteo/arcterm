@@ -33,8 +33,8 @@ const WAIT_MS = 8_000;
 // window px: wide enough for the header's words. The header is in the app bar now (agentheader.tsx), where its row has the bar
 // less the sidebar (nav rail and Agent list, 358px at most), the 20px before it and the bar's right end (New, Sidecar and the
 // window's buttons), and no panel beside it changes that; 2200px (about 2000 CSS px) leaves it over 1300px, which holds the
-// Paired button's words, the state, the model and context and the switch with the name. On 2026-12-16 four steps failed with
-// the labels on icons
+// Paired button's words, + and the switch with the name (the state, the model and the context left the row in d6496d16b).
+// On 2026-12-16 four steps failed with the labels on icons
 const WINDOW_W = 2200;
 const q = JSON.stringify;
 const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
@@ -241,10 +241,24 @@ const pairOnStart = (h, view) =>
         return true;`
     );
 
-// the header given a fixed width, which its ResizeObserver reads as a 2x2 cell's (null puts it back). In the bar it is a flex
+// the header given a fixed width, which its ResizeObserver reads as a narrow cell's (null puts it back). In the bar it is a flex
 // child that fills its slot, so a width is taken as it stands: not flexible
 const narrowTo = (h, px) =>
     h.ev(`(() => { const hd = ${HEADER}; if (!hd) return false; hd.style.flex = ${px == null ? '""' : '"0 0 auto"'}; hd.style.width = ${px == null ? '""' : q(px + "px")}; return true; })()`);
+// the header's row as its fit reads it (headermodel.nextHeaderFit): its width, what its items take side by side (the title,
+// the gap and the side; read on the full-width header, that is what the row needs with its words), what it runs past its
+// edge and the steps it took
+const readRow = `(() => {
+    const hd = ${HEADER};
+    if (!hd) return null;
+    const w = (s) => hd.querySelector(s)?.getBoundingClientRect().width ?? 0;
+    return {
+        px: Math.round(hd.getBoundingClientRect().width),
+        items: Math.round(w("[data-header-title]") + (parseFloat(getComputedStyle(hd).columnGap) || 0) + w("[data-header-side]")),
+        rowCut: Math.max(0, hd.scrollWidth - hd.clientWidth),
+        step: Number(hd.getAttribute("data-header-step")),
+    };
+})()`;
 
 // The menu's frames while it opens: every animation frame's opacity and width of the panel that popoverReveal moves (the
 // menu's parent), null for a frame with no menu. A change drawn in one frame has no frame between (a snap).
@@ -845,20 +859,30 @@ export default function (kit) {
                 });
 
                 await run("narrow-header", async () => {
-                    // a header as narrow as a 2x2 cell's: the words give way to the icon and the count, the label stays its aria-label
-                    await narrowTo(h, 560);
+                    // a header too narrow for its row's words, as a narrow cell's: the words give way to the icon and the count, the
+                    // label stays its aria-label. The header steps to icons only when its row runs out of room (spec
+                    // 2026-12-17-agent-header-compact-design.md, section 3, step 2), so the width is below what the row needs with
+                    // its words. Until d6496d16b the row held the state, the model and the context too, and 560px (a 2x2 cell's) was
+                    // short of room; since, it is not. Measured on main at beedfd836, in this step's own shot at 560px (page zoom
+                    // 1.1): the row with its words takes about 380px (dot, name and ⋯ 195, the gap 10, then Pair 1, + and the switch
+                    // 175), so 560px left it 180px to spare and the words stayed, as they should; with its icon Pair is 29px
+                    // narrower, so the row takes about 351px. 360px is short of the words by about 20px and holds the icons and
+                    // the whole name. `row` records the same reads on each run: `wide.items` is what the row needs with its words
+                    const wide = await h.ev(readRow);
+                    await narrowTo(h, 360);
                     await polishWaitFor(h, `${HEADER}?.getAttribute("data-header-labels") === "icons"`, WAIT_MS);
                     await polishNap(300);
                     const header = await h.ev(readHeader);
+                    const narrow = await h.ev(readRow);
                     await shot(h, "narrow-header");
                     await narrowTo(h, null);
                     rec(
-                        "narrow-header: at 560px the paired button is its icon and the count of new messages (1), its aria-label still the whole label, and the + icon has no words",
+                        "narrow-header: at 360px, short of the room the row's words take, the paired button is its icon and the count of new messages (1), its aria-label still the whole label, and the + icon has no words",
                         header?.labels === "icons" &&
                             header.open?.text === "1" &&
                             header.open.label === "Paired with 2 judges · 1 new" &&
                             header.add?.text === "",
-                        header
+                        { ...header, row: { wide, narrow } }
                     );
                 });
 
