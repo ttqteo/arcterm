@@ -609,3 +609,14 @@ export function quotePath(ref: FileRef, cwd: string | null): string {
 export function fileTabLabel(ref: FileRef): string {
     return ref.title || fileLabel(ref).name;
 }
+
+// The folder the open files' ⌄ menu writes under a file's name: its directory as the header gives it, with no trailing
+// slash. None for a file at the root, and none for one opened under a title (a background task's output, whose folder is
+// a temp directory that says nothing).
+export function fileTabFolder(ref: FileRef): string | null {
+    if (ref.title) {
+        return null;
+    }
+    const dir = fileLabel(ref).dir.replace(/\/$/, "");
+    return dir === "" ? null : dir;
+}

@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- When the open files in the Agent panel's Files view no longer fit their row, a ⌄ at its end lists them all, each with
+  its folder under its name: a click shows one, its × closes one and keeps the list open.
+
 ### Changed
 
 - With the agent's details rail folded, its strip shows four small labelled meters: CPU and RAM, a rule, then the Claude
