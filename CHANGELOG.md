@@ -53,6 +53,7 @@ and a picture given to a line that is not big.
   and a click on it opens that folder in the Files tree. It used to show a file icon and say "File not found".
 - A double-click on the agent panel's left edge brings Overview back to its normal width after a wider tab. Overview
   used to keep the wider width with no edge to reset it.
+- In Chat, the suggestion card under a reply sits a little lower, so the reply's hover buttons no longer touch it.
 
 ## 1.19.14 — 2026-12-18
 
