@@ -153,14 +153,26 @@ function waitFor(id: string, text: string): SheetWait {
     return id.startsWith("q-") ? { text, entryId: id } : { text, runId: id };
 }
 
+/** The cap a room-only entry waits under: runs:maxactive (0 is no cap) and the active runs, from RunQueueList; "reading"
+ *  until that read lands and "failed" when it did not, so neither passes for a real count. */
+export type QueueSlots = { maxActive: number; active: number } | "reading" | "failed";
+
+function freeSlotText(slots: QueueSlots): string {
+    if (slots === "failed") {
+        return "a free slot (couldn't read the cap)";
+    }
+    return slots !== "reading" && slots.maxActive > 0
+        ? `a free slot (${slots.active} of ${slots.maxActive} running)`
+        : "a free slot";
+}
+
 /** Pure: the queue sheet's lines. `afterStage` is the stage of the first run it waits on that has not landed, when that
- *  run is loaded; maxActive and active are runs:maxactive (0 is no cap) and the active runs, from RunQueueList;
- *  originName is the roster's name for the entry's origintabid (useOriginName), null when that tab is not known. The
- *  reason is the entry's own, whether it is blocked or waits on: a waiting entry has one only when the re-check added a
- *  run to its After. */
+ *  run is loaded; `slots` is the cap a room-only entry waits under; originName is the roster's name for the entry's
+ *  origintabid (useOriginName), null when that tab is not known. The reason is the entry's own, whether it is blocked or
+ *  waits on: a waiting entry has one only when the re-check added a run to its After. */
 export function queueSheetModel(
     row: QueuedRow,
-    i: { maxActive: number; active: number; afterStage?: string; originName?: string | null; now: number }
+    i: { slots: QueueSlots; afterStage?: string; originName?: string | null; now: number }
 ): QueueSheetModel {
     const { entry } = row;
     const blocked = isBlockedEntry(entry);
@@ -171,7 +183,7 @@ export function queueSheetModel(
     const list = row.afters.length > 1 ? row.afters.map((a) => waitFor(a.id, named(a))) : undefined;
     let waits: QueueSheetModel["waits"];
     if (parent == null) {
-        waits = { text: i.maxActive > 0 ? `a free slot (${i.active} of ${i.maxActive} running)` : "a free slot" };
+        waits = { text: freeSlotText(i.slots) };
     } else if (list != null) {
         waits = { ...waitFor(parent, list.map((w) => w.text).join(", ")), list };
     } else {

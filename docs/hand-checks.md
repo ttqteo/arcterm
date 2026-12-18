@@ -27,6 +27,20 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-19
+- [ ] (arcterm) **A run started from the queue reaches Brief's Activity at once** (`startedRunRows` in
+  `briefingmodel.ts`, `queueStartedRunsAtom`; unit tests and typecheck only, the run had no CDP). Run
+  `task verify:ui -- brief-run-queue`: step 9 passes, its `rowLagMs` is under 2000, and `brief-run-queue-9-row.png`
+  shows E's run card in Activity. By hand: queue a goal behind a busy run, Start now from its sheet, close the sheet:
+  its run's card is already in Activity, with no Refresh.
+- [ ] (arcterm) **The Brief's read tries again and re-reads on reconnect** (`startBriefingFeed` in `briefingstore.ts`;
+  unit tests and typecheck only). With the Brief open, restart wavesrv (or break its link): once the link comes back the
+  Brief reads again on its own, and `[briefing] snapshot not read` lines in the console show a failed read tried again
+  15 s, then 30 s, … later, never two reads at once. The Refresh button still reads at once.
+- [ ] (arcterm) **A queued plan's sheet says when it couldn't read the cap** (`QueueSlots` in `briefqueue.ts`; unit test
+  only). Hard to force by hand: a failed `RunQueueList` read leaves `a free slot (couldn't read the cap)` on a room-only
+  plan's sheet, and a `[runqueue] the cap was not read` console line; a good read still reads `(1 of 1 running)`.
+
 ## 2026-12-18
 - [ ] (arcterm) **Chat logs a jump nobody asked for** (`chatdriftwatch.ts`, a diagnostic; unit test and typecheck only).
   Read a long Chat at its end and scroll by hand: `waveapp.log` gets no `[chat-drift]` line, and Chat scrolls as before.
