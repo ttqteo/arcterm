@@ -40,6 +40,13 @@ and a picture given to a line that is not big.
 - The Brief tries its read again when it fails, and reads again when the app's link to its server comes back. A failed
   first read used to leave the error banner and old runs in Activity until you pressed Refresh.
 - A queued plan's sheet says when it couldn't read the cap. It used to show the plan waiting with no cap at all.
+### Added
+
+- `wsh runs start --at 22:00` queues a run to start at a clock time (also `sat 22:00`, `2026-12-20T22:00`, `+2h`),
+  so a heavy run can wait for the evening. Its row on the Agent tree reads `Queued · at 22:00` until then. With `--at`
+  an orchestrator run answers its own questions unless you pass `--autonomous=false`. If arcterm was closed or the PC
+  asleep at that time, the run does not start late: its row reads `Blocked · Missed 22:00` until you press Start now or
+  Remove.
 
 ## 1.19.15 — 2026-12-18
 

@@ -92,19 +92,47 @@ export function queuedRows(
     });
 }
 
-/** Pure: the row's second line. `Blocked · <reason>`, `Queued · after <title>` (`after run A, run B` for an entry that
- *  waits on two) while what it waits on has not all landed, else `Queued #<place>` (an After that has landed leaves only
- *  room to wait for). An After whose title is not known yet reads as the first 8 characters of its id. A waiting row
- *  leads with `Queued`, so the word survives the truncation of a long title. */
-export function queuedMeta(row: QueuedRow): string {
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// the local calendar day a time falls on, as a day count, so two days subtract to the days between them
+function dayNumber(d: Date): number {
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
+}
+
+/** Pure: an entry's start time (`wsh runs start --at`) for a line read at `now`, on the local clock: `22:00` on now's
+ *  day, `Sat 22:00` within six days of it, `Sat Jan 2 22:00` past that. The same rule as pkg/runqueue AtLabel, which
+ *  words a missed entry's reason (`Missed 22:00`) and `wsh runs list`. */
+export function atLabel(at: number, now: number): string {
+    const t = new Date(at);
+    const clock = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+    const days = dayNumber(t) - dayNumber(new Date(now));
+    if (days === 0) {
+        return clock;
+    }
+    const day = WEEKDAYS[t.getDay()];
+    return Math.abs(days) <= 6 ? `${day} ${clock}` : `${day} ${MONTHS[t.getMonth()]} ${t.getDate()} ${clock}`;
+}
+
+/** Pure: the row's second line. `Blocked · <reason>` (a missed time reads `Blocked · Missed 22:00`); for a waiting
+ *  entry what it still waits for: `Queued · at 22:00` while its time is ahead of `now`, `Queued · after <title>`
+ *  (`after run A, run B` for an entry that waits on two) while what it waits on has not all landed, both joined by ` · `;
+ *  else `Queued #<place>` (a time that has come, or an After that has landed, leaves only room to wait for). An After
+ *  whose title is not known yet reads as the first 8 characters of its id. A waiting row leads with `Queued`, so the
+ *  word survives the truncation of a long title. */
+export function queuedMeta(row: QueuedRow, now: number): string {
     const { entry } = row;
     if (isBlockedEntry(entry)) {
         return entry.reason ? `Blocked · ${entry.reason}` : "Blocked";
     }
-    if (row.afters.length > 0 && !row.afterMet) {
-        return `Queued · after ${row.afterTitle ?? row.afters.map(afterName).join(", ")}`;
+    const waits: string[] = [];
+    if (entry.at && entry.at > now) {
+        waits.push(`at ${atLabel(entry.at, now)}`);
     }
-    return `Queued #${row.place}`;
+    if (row.afters.length > 0 && !row.afterMet) {
+        waits.push(`after ${row.afterTitle ?? row.afters.map(afterName).join(", ")}`);
+    }
+    return waits.length > 0 ? `Queued · ${waits.join(" · ")}` : `Queued #${row.place}`;
 }
 
 function routeParts(entry: RunQueueEntry): { lead: string; workers: string } {

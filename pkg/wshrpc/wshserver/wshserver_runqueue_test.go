@@ -670,6 +670,151 @@ func TestRunQueueRunNextMovesAnEntryFirstAndMakesItWaiting(t *testing.T) {
 	}
 }
 
+// useQueueClock sets the clock the loop reads an entry's time against, and returns a way to move it.
+func useQueueClock(t *testing.T, start time.Time) func(time.Duration) {
+	t.Helper()
+	var mu sync.Mutex
+	now := start
+	swap(t, &runQueueNow, func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	})
+	return func(d time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		now = now.Add(d)
+	}
+}
+
+// timedEntry queues a plan that may start at the time given.
+func timedEntry(t *testing.T, title string, at time.Time) wshrpc.RunQueueEntry {
+	t.Helper()
+	e, err := runqueue.Add(wshrpc.RunQueueEntry{
+		Title: title, ProjectPath: "/proj", At: at.UnixMilli(),
+		Data: wshrpc.CommandCreateRunData{ChannelId: "ch-queue", WorkspaceId: "ws", Goal: title, Mode: jarvis.RunMode_Orchestrator, OriginTabId: "tab-1"},
+	})
+	if err != nil {
+		t.Fatalf("Add(%s): %v", title, err)
+	}
+	return e
+}
+
+func entryById(t *testing.T, id string) *wshrpc.RunQueueEntry {
+	t.Helper()
+	for _, e := range queueEntries(t) {
+		if e.Id == id {
+			return &e
+		}
+	}
+	return nil
+}
+
+var queueClockStart = time.Date(2026, 12, 18, 21, 0, 0, 0, time.Local)
+
+func TestRunQueueTimedEntryStartsAtItsTimeAndNotBefore(t *testing.T) {
+	w := useQueueWorld(t)
+	move := useQueueClock(t, queueClockStart)
+	night := timedEntry(t, "Night", queueClockStart.Add(time.Hour))
+	queueEntry(t, "Now", "")
+	evaluateRunQueue(context.Background())
+	if got := w.createdGoals(); !sameStrings(got, "Now") {
+		t.Fatalf("created %v: before its time the entry waits, and the one behind it starts", got)
+	}
+	if e := entryById(t, night.Id); e == nil || e.State != wshrpc.RunQueueState_Waiting || e.At != night.At {
+		t.Fatalf("before its time the entry waits with its time: %+v", e)
+	}
+	move(time.Hour)
+	evaluateRunQueue(context.Background())
+	if got := w.createdGoals(); !sameStrings(got, "Now", "Night") {
+		t.Fatalf("created %v: at its time the entry starts", got)
+	}
+}
+
+func TestRunQueueTimedEntryLateForAFullCapIsNotMissed(t *testing.T) {
+	w := useQueueWorld(t)
+	move := useQueueClock(t, queueClockStart)
+	w.maxActive = 1
+	w.setRun(&waveobj.Run{ID: w.prefix + "live", Status: jarvis.RunStatus_Executing})
+	night := timedEntry(t, "Night", queueClockStart.Add(time.Minute))
+	move(time.Minute)
+	evaluateRunQueue(context.Background())
+	if e := entryById(t, night.Id); e == nil || e.At != 0 || e.State != wshrpc.RunQueueState_Waiting {
+		t.Fatalf("its time came with the cap full: the time is cleared and it waits, got %+v", e)
+	}
+	move(time.Hour)
+	evaluateRunQueue(context.Background())
+	if e := entryById(t, night.Id); e == nil || e.State != wshrpc.RunQueueState_Waiting {
+		t.Fatalf("an hour later, still waiting for room, it is not missed: %+v", e)
+	}
+	w.setRun(&waveobj.Run{ID: w.prefix + "live", Status: jarvis.RunStatus_Done})
+	evaluateRunQueue(context.Background())
+	if got := w.createdGoals(); !sameStrings(got, "Night") {
+		t.Fatalf("created %v: once there is room it starts", got)
+	}
+}
+
+func TestRunQueueTimedEntryFirstSeenLongAfterItsTimeIsMissedUntilRunNext(t *testing.T) {
+	w := useQueueWorld(t)
+	move := useQueueClock(t, queueClockStart)
+	night := timedEntry(t, "Night", queueClockStart.Add(time.Hour))
+	// arcterm was closed from before the time until long after it
+	move(time.Hour + runqueue.MissedAfter + time.Minute)
+	evaluateRunQueue(context.Background())
+	if len(w.created) != 0 {
+		t.Fatalf("created %v: a missed entry does not start when arcterm comes back", w.createdGoals())
+	}
+	e := entryById(t, night.Id)
+	want := "Missed " + runqueue.AtLabel(night.At, runQueueNow())
+	if e == nil || e.State != wshrpc.RunQueueState_Blocked || e.Reason != want || e.BlockedOn != "" || e.At != night.At {
+		t.Fatalf("missed entry = %+v, want blocked %q with its time kept", e, want)
+	}
+	if !strings.HasPrefix(e.Reason, "Missed 22:00") {
+		t.Fatalf("reason = %q, want it to name the time", e.Reason)
+	}
+	evaluateRunQueue(context.Background())
+	if e := entryById(t, night.Id); e == nil || e.State != wshrpc.RunQueueState_Blocked || len(w.created) != 0 {
+		t.Fatalf("a missed entry stays held: %+v, created %v", e, w.createdGoals())
+	}
+
+	if err := (&WshServer{}).RunQueueRunNextCommand(context.Background(), wshrpc.CommandRunQueueIdData{Id: night.Id}); err != nil {
+		t.Fatalf("RunNext: %v", err)
+	}
+	if e := entryById(t, night.Id); e == nil || e.State != wshrpc.RunQueueState_Waiting || e.At != 0 {
+		t.Fatalf("Run next on a missed entry clears its time and has it wait: %+v", e)
+	}
+	evaluateRunQueue(context.Background())
+	if got := w.createdGoals(); !sameStrings(got, "Night") {
+		t.Fatalf("created %v: with its time cleared it starts like any entry", got)
+	}
+}
+
+func TestRunQueueRunNextKeepsATimeStillAhead(t *testing.T) {
+	useQueueWorld(t)
+	useQueueClock(t, queueClockStart)
+	queueEntry(t, "Alpha", "")
+	night := timedEntry(t, "Night", queueClockStart.Add(time.Hour))
+	if err := (&WshServer{}).RunQueueRunNextCommand(context.Background(), wshrpc.CommandRunQueueIdData{Id: night.Id}); err != nil {
+		t.Fatalf("RunNext: %v", err)
+	}
+	entries := queueEntries(t)
+	if entries[0].Id != night.Id || entries[0].At != night.At {
+		t.Fatalf("Run next moves the entry first and it still waits for its time: %+v", entries[0])
+	}
+}
+
+func TestRunQueueStartNowStartsATimedEntryBeforeItsTime(t *testing.T) {
+	w := useQueueWorld(t)
+	useQueueClock(t, queueClockStart)
+	night := timedEntry(t, "Night", queueClockStart.Add(time.Hour))
+	if err := (&WshServer{}).RunQueueStartNowCommand(context.Background(), wshrpc.CommandRunQueueIdData{Id: night.Id}); err != nil {
+		t.Fatalf("StartNow: %v", err)
+	}
+	if got := w.createdGoals(); !sameStrings(got, "Night") {
+		t.Fatalf("created %v: Start now ignores the time", got)
+	}
+}
+
 func TestRunQueueRemoveDropsTheEntryAndBlocksWhatWaitedOnIt(t *testing.T) {
 	w := useQueueWorld(t)
 	alpha := queueEntry(t, "Alpha", "")
@@ -1059,6 +1204,23 @@ func TestRunQueueAdd(t *testing.T) {
 		data.ChannelId, data.WorkspaceId = ch.OID, "ws"
 		return (&WshServer{}).RunQueueAddCommand(ctx, wshrpc.CommandRunQueueAddData{Data: data, After: after})
 	}
+
+	t.Run("keeps the time it may start from, and refuses a negative one", func(t *testing.T) {
+		useQueueWorld(t)
+		ch := newChannel(t)
+		data := wshrpc.CommandCreateRunData{Mode: jarvis.RunMode_Quick, Goal: "night run", ChannelId: ch.OID, WorkspaceId: "ws"}
+		at := time.Now().Add(time.Hour).UnixMilli()
+		e, err := (&WshServer{}).RunQueueAddCommand(ctx, wshrpc.CommandRunQueueAddData{Data: data, At: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.At != at {
+			t.Fatalf("entry time = %d, want %d", e.At, at)
+		}
+		if _, err := (&WshServer{}).RunQueueAddCommand(ctx, wshrpc.CommandRunQueueAddData{Data: data, At: -1}); err == nil {
+			t.Fatal("a negative time was queued")
+		}
+	})
 
 	t.Run("queues a plan, named and placed by it, and publishes the list", func(t *testing.T) {
 		w := useQueueWorld(t)
