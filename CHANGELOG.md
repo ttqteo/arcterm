@@ -35,6 +35,10 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent's heavy test run no longer starts into memory the machine does not have just because no other heavy job
+  is running: while another agent's work could still free some, it waits up to 5 minutes (the Jobs popover says so),
+  so Claude Code stops fewer background test runs for low memory. Scripts run by name and commands that drive Docker
+  now count as heavy once they are seen to be.
 - A run started from the queue (Start now, or the queue starting it on its own) shows in the Brief's Activity at once.
   It used to wait for the next visit to the Brief or a Refresh.
 - The Brief tries its read again when it fails, and reads again when the app's link to its server comes back. A failed

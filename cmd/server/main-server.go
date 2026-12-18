@@ -417,6 +417,7 @@ func startJobQueue() {
 		OnChange: func(s jobqueue.Snapshot) {
 			wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_JobQueue, Data: wshserver.JobQueueData(s)})
 		},
+		Outside: wshserver.JobQueueOutside,
 	})
 	go func() {
 		defer func() {
