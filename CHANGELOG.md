@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- In New agent, `↑` in the empty task box opens Resume on the latest session, like `Alt`+`R`: resuming is `Ctrl`+`N`,
+  `↑`, `Enter`.
+
 ### Changed
 
 - A sleeping agent's row shows no mark in front of its name, in place of the moon.

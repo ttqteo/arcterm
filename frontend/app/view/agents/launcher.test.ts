@@ -560,6 +560,16 @@ describe("launcherKey", () => {
         expect(launcherKey({ ...offered, zone: "input" }, altR)).toEqual({ kind: "none" });
         expect(launcherKey({ ...offered, stepShown: true }, altR)).toEqual({ kind: "none" });
     });
+    it("↑ in an empty Task box opens the resume step, and not with text in it or with Shift", () => {
+        const offered: LauncherKeyCtx = { ...at("task"), resumeOffered: true, taskEmpty: true };
+        expect(launcherKey(offered, key("ArrowUp"))).toEqual({ kind: "resume-step" });
+        expect(launcherKey({ ...offered, taskEmpty: false }, key("ArrowUp"))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...offered, resumeOffered: false }, key("ArrowUp"))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...offered, stepShown: true }, key("ArrowUp"))).toEqual({ kind: "none" });
+        expect(launcherKey(offered, key("ArrowUp", { shift: true }))).toEqual({ kind: "none" });
+        expect(launcherKey(offered, key("ArrowUp", { mod: true }))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...offered, zone: "textarea" }, key("ArrowUp"))).toEqual({ kind: "none" });
+    });
     it("Alt+M cycles a claude launch's model, in the resume step too, and not over a field", () => {
         const altM = { ...key("µ", { mod: true }), altM: true };
         const offered: LauncherKeyCtx = { ...at("task"), modelOffered: true };

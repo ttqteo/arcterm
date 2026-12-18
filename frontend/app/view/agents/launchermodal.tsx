@@ -5,7 +5,8 @@
 // (docs/superpowers/specs/2026-10-08-new-launcher-design.md). It replaced the New agent dialog and the New run window.
 // The projects are a list at the right (launcherprojects.tsx), the task a card at the left with Launch, the model and the
 // effort inside it (launchercard.tsx, launcheragentfields.tsx; docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md).
-// Under the card are the agent chips and, under them, Resume… (Alt+R, the resume step on the latest session) and the other
+// Under the card are the agent chips and, under them, Resume… (Alt+R, or ↑ in the empty Task box: the resume step on the
+// latest session) and the other
 // ways to start: Quick run, Orchestrate, Tool and Council, each on its Alt digit (launcherroutes.tsx). The card's text (an
 // agent's Task, or a run's Goal) has focus when the dialog opens, so an agent in the project you are in is type and Enter
 // (docs/superpowers/specs/2026-10-30-new-agent-next-design.md); Shift+Enter is its newline. Digits pick a project while the
@@ -1144,6 +1145,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 stepShown,
                 projectSearchOpen: projectSearch,
                 resumeOffered,
+                taskEmpty: e.target === textField && textField.value === "",
                 textField: textField != null,
             },
             {
