@@ -48,10 +48,11 @@ import {
     selectHistoryRow,
     selectedCommitAtom,
     selectedFileAtom,
+    setHistoryFilter,
     setHistoryOpts,
     startFromTop,
 } from "./githistorystore";
-import { NO_FILTERS } from "./historyquery";
+import { FILTER_DEBOUNCE_MS, NO_FILTERS } from "./historyquery";
 import { WORKING_TREE } from "./historyrows";
 
 const CWD = "C:/repo";
@@ -1133,6 +1134,73 @@ describe("each subject keeps its own spot", () => {
             noteSubject(A); // the first subject after a reset takes the selection as it is: none
             await visit(P);
             expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+        });
+    });
+
+    // D8: beginLoad nulls the change list for every switch, and `r`, a finished commit or sync, and a filter's debounce
+    // all read the cwd from it. With no list they have no repository to read, so they read nothing and reset nothing.
+    describe("a refresh or a filter change while the change list loads (D8)", () => {
+        // the project settled on commit B, and the reader has moved to the agent, whose list is loading
+        const switchedAway = async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            noteSubject(A);
+            globalStore.set(filesStateAtom, null);
+            gitHistory.mockClear();
+        };
+        // the agent's list lands and its read follows, then the reader goes back to the project
+        const landAgentThenBack = async () => {
+            globalStore.set(filesStateAtom, FILES);
+            await loadHistory(CWD, A_OPTS, A);
+            await settle();
+            await visit(P);
+        };
+
+        it("r reads nothing, leaves the rows on screen, and the project is still on its commit when the reader returns", async () => {
+            await switchedAway();
+            refreshHistory();
+            await settle();
+            expect(gitHistory).not.toHaveBeenCalled();
+            expect(globalStore.get(historyCommitsAtom)).not.toBeNull();
+            expect(globalStore.get(selectedCommitAtom)).toBe("bbb2222");
+            await landAgentThenBack();
+            expect(selected()).toEqual(["bbb2222", "x.ts"]);
+        });
+
+        it("a filter typed reads nothing and keeps the filter for the read that follows the list, and the project's spot survives", async () => {
+            await switchedAway();
+            // the debounce is the only timer that matters here; the store's own settle() waits need the real one back
+            vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+            try {
+                setHistoryFilter({ author: "dana" });
+                vi.advanceTimersByTime(FILTER_DEBOUNCE_MS + 1);
+            } finally {
+                vi.useRealTimers();
+            }
+            expect(gitHistory).not.toHaveBeenCalled();
+            expect(globalStore.get(historyFiltersAtom)).toEqual({ ...NO_FILTERS, author: "dana" });
+            globalStore.set(filesStateAtom, FILES);
+            await loadHistory(CWD, A_OPTS, A);
+            await settle();
+            expect(gitHistory).toHaveBeenCalledTimes(1);
+            expect(gitHistory).toHaveBeenCalledWith(
+                {},
+                expect.objectContaining({ cwd: CWD, author: "dana" }),
+                expect.anything()
+            );
+            await visit(P);
+            expect(selected()).toEqual(["bbb2222", "x.ts"]);
+        });
+
+        // the guard is on "no list", not on "no cwd": a list for a plain directory has an empty cwd and still starts over
+        it("a loaded list for a non-repository still resets everything on r", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            globalStore.set(filesStateAtom, { ...FILES, cwd: "", isRepo: false });
+            refreshHistory();
+            expect(globalStore.get(historyCommitsAtom)).toBeNull();
+            expect(globalStore.get(selectedCommitAtom)).toBeNull();
+            expect(gitHistory).toHaveBeenCalledTimes(1); // the visit's own read; r added none
         });
     });
 
