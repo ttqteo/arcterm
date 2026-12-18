@@ -547,6 +547,33 @@ describe("sheetStatus", () => {
         expect(s.next).toBe("Land again once the reason is cleared");
         // a failed final stage is a reason no fix clears, so the line points at the forced land instead
         expect(held({ state: "held", reason: "the final stage failed" }).next).toMatch(/^Land anyway/);
+        expect(held({ state: "held", reason: "the final stage failed" }).next).toBe(
+            "Land anyway lands it as it is, or Open shows what failed"
+        );
+    });
+
+    // a hold made only by another agent's unsaved edits to the run's files: Land anyway lands it now and keeps them, and
+    // the engine lands it by itself once they are committed
+    it("says what Land anyway does on a hold made by unsaved edits to the run's files", () => {
+        const held = (land: RunLand) => sheetStatus(read({ run: run({ status: "done", land }) }));
+        const s = held({
+            state: "held",
+            dirty: true,
+            reason: "the checkout has unstaged edits to files the run changes: src/app.ts",
+            overlap: ["src/app.ts"],
+        });
+        expect(s.verb).toBe("Waiting on you");
+        expect(s.sub).toBe("Not merged back: the checkout has unstaged edits to files the run changes: src/app.ts");
+        expect(s.next).toBe(
+            "Land anyway lands it now and keeps those edits on top; it also lands by itself once they are committed"
+        );
+        // staged changes, any other hold and an empty overlap keep the line they had
+        expect(held({ state: "held", reason: "the checkout has staged changes: src/app.ts" }).next).toBe(
+            "Land again once the reason is cleared"
+        );
+        expect(held({ state: "held", reason: "x", dirty: true, overlap: [] }).next).toBe(
+            "Land again once the reason is cleared"
+        );
     });
 
     it("counts a cancelled run's survivors in the subtitle, so the count and the card cannot drift", () => {

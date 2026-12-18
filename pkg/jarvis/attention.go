@@ -10,6 +10,7 @@ package jarvis
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -28,6 +29,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/learn"
 	"github.com/wavetermdev/waveterm/pkg/runqueue"
 	"github.com/wavetermdev/waveterm/pkg/sessionideas"
+	"github.com/wavetermdev/waveterm/pkg/util/shellutil"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
@@ -882,7 +884,9 @@ const landHeldFinalFailed = "the final stage failed"
 
 // landHeldItem is a done run whose branch the engine did not merge back, with the reason. The run's work is
 // finished and waits only on the human clearing the reason, or dismissing the item. A failed final stage is a
-// reason no fix clears, so that row names what failed and the forced land instead.
+// reason no fix clears, so that row names what failed and the forced land instead. A hold made by another
+// session's unsaved edits to files the run changes lands by itself once they are committed, and carries them
+// (Overlap) so the UI offers Land anyway, which lands now and keeps them on top.
 func landHeldItem(ch AttentionChannel, run *waveobj.Run, dags []*waveobj.TaskGroup) (wshrpc.AttentionItem, bool) {
 	// mirrors orchestrate.LandState_Held
 	if run.Land == nil || run.Land.State != "held" || run.Land.Dismissed {
@@ -896,6 +900,8 @@ func landHeldItem(ch AttentionChannel, run *waveobj.Run, dags []*waveobj.TaskGro
 			text = "The final stage failed" + failed
 		}
 		why = fmt.Sprintf("The work is on wave/%s. Landing again reads the same failed stage, and a fix on the branch does not clear it: Land anyway (`wsh runs land %s --force`) lands it as it is, or Open shows what failed.", run.ID, run.ID)
+	} else if len(run.Land.Overlap) > 0 {
+		why = fmt.Sprintf("The work is on wave/%s. It lands by itself once those edits are committed; Land anyway (`wsh runs land %s --force --carry %s`) lands it now and keeps them on top.", run.ID, run.ID, CarryArg(run.Land.Overlap))
 	} else if run.Land.Dirty {
 		why = fmt.Sprintf("The work is on wave/%s. It lands by itself once the checkout is clear (changes committed, stashed or moved aside, a merge, rebase or cherry-pick finished or aborted); `wsh runs land %s` tries now.", run.ID, run.ID)
 	}
@@ -913,7 +919,25 @@ func landHeldItem(ch AttentionChannel, run *waveobj.Run, dags []*waveobj.TaskGro
 		EffortOID:    effortOID,
 		ChunkLabel:   chunkLabel,
 		Why:          why,
+		Overlap:      run.Land.Overlap,
 	}, true
+}
+
+// CarryArg is the value of `wsh runs land --force --carry <value>` for a list of files, as it is printed to paste
+// into a shell. It is the one place that writes a carry list on a command line. The flag is a string slice, which
+// reads each value as one CSV record, so the files are written as a CSV record (a name holding a comma or a double
+// quote is CSV-quoted and comes back whole); that record is one shell word, so it is POSIX-quoted (a name holding a
+// space stays together). Ordinary names stay bare: `src/app.ts,src/b.ts` prints as it reads.
+func CarryArg(files []string) string {
+	if len(files) == 0 {
+		return ""
+	}
+	var record strings.Builder
+	w := csv.NewWriter(&record)
+	// a write to a strings.Builder does not fail
+	_ = w.Write(files)
+	w.Flush()
+	return shellutil.HardQuote(strings.TrimSuffix(record.String(), "\n"))
 }
 
 func dagOfRun(dags []*waveobj.TaskGroup, runID string) *waveobj.TaskGroup {

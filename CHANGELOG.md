@@ -59,6 +59,10 @@ and a picture given to a line that is not big.
 - The agent's header is quieter: the state word, the model and the context are gone (the dot shows the state, its
   tooltip says it, and the details rail has the rest), and so are the Verify chip and the Ship and Close buttons. Ship
   and Close stay in the ⋯ menu and on `Alt+S` and `Alt+W`; Verify stays in the details rail.
+- A run held only because another agent has unsaved edits in files the run also changes now offers Land anyway, not
+  Land again, on the Needs you strip, the Brief, the pet, the Sidecar and the run sheet. It lands the run now and puts
+  those edits back on top of the merged files; an edit that clashes with the run still holds it. On the command line:
+  `wsh runs land <id> --force --carry <files>`.
 - A message's right-click menu in Chat is smaller: no icons, shorter rows, and the hint for Fork from here sits under it
   instead of beside it, so the menu is about half as wide.
 - The left side is lighter. The icon rail has no border or divider lines, so beside the agent list it reads as one

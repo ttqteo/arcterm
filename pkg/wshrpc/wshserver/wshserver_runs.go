@@ -1416,9 +1416,19 @@ func (ws *WshServer) LandRunCommand(ctx context.Context, data wshrpc.CommandLand
 	if data.ChannelId == "" || data.RunId == "" {
 		return nil, fmt.Errorf("channelid and runid are required")
 	}
+	// the list is read only by a forced land: without force it would be dropped without a word
+	if len(data.Carry) > 0 && !data.Force {
+		return nil, fmt.Errorf("carry names the files Land anyway keeps, so it needs force")
+	}
 	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), orchestrate.LandTimeout)
 	defer cancel()
-	land, err := orchestrate.LandRun(lctx, data.ChannelId, data.RunId, data.Force)
+	var land *waveobj.RunLand
+	var err error
+	if len(data.Carry) > 0 {
+		land, err = orchestrate.LandRunCarrying(lctx, data.ChannelId, data.RunId, data.Carry)
+	} else {
+		land, err = orchestrate.LandRun(lctx, data.ChannelId, data.RunId, data.Force)
+	}
 	if err != nil {
 		return nil, err
 	}

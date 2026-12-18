@@ -145,6 +145,37 @@ describe("buildNeedsYouRows — the row", () => {
         expect(act({ kind: "run-land-held", taskid: "" })).toEqual({ label: "Land again", kind: "land-run" });
     });
 
+    // the strip's Land anyway: a hold made by unsaved edits to the run's files, the files its press keeps on its run
+    it("offers Land anyway on a land held by unsaved edits, and hands the runner the files to carry", () => {
+        const reason = "the checkout has unstaged edits to files the run changes: src/app.ts";
+        const [row] = buildNeedsYouRows({
+            ...base,
+            attention: [item({ kind: "run-land-held", taskid: "", reason, overlap: ["src/app.ts"] })],
+        });
+        expect(row.act).toEqual({ label: "Land anyway", kind: "force-land" });
+        expect(row.run.reason).toBe(reason);
+        expect(row.run.overlap).toEqual(["src/app.ts"]);
+    });
+
+    it("keeps Land again on staged changes and Land anyway, with no files, on a failed final stage", () => {
+        const act = (over: Partial<AttentionItem>) =>
+            buildNeedsYouRows({ ...base, attention: [item({ kind: "run-land-held", taskid: "", ...over })] })[0];
+        expect(act({ reason: "the checkout has staged changes: src/app.ts" }).act).toEqual({
+            label: "Land again",
+            kind: "land-run",
+        });
+        expect(act({ reason: "the checkout has staged changes: src/app.ts" }).run.overlap).toBeUndefined();
+        expect(act({ reason: "the final stage failed" }).act).toEqual({ label: "Land anyway", kind: "force-land" });
+        expect(act({ reason: "the final stage failed" }).run.overlap).toBeUndefined();
+        // an overlap on any other kind is not read
+        const [other] = buildNeedsYouRows({
+            ...base,
+            attention: [item({ kind: "run-unverified", taskid: "", overlap: ["src/app.ts"] })],
+        });
+        expect(other.run.overlap).toBeUndefined();
+        expect(other.act.kind).toBe("ack-run");
+    });
+
     it("only opens what needs a judgment rather than a button", () => {
         const act = (over: Partial<AttentionItem>) => buildNeedsYouRows({ ...base, attention: [item(over)] })[0].act;
         expect(act({ kind: "dag-gate", taskid: "" }).kind).toBe("open");

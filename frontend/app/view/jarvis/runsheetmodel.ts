@@ -196,10 +196,15 @@ function doneStatus(read: SheetRead): SheetStatus {
             pulse: true,
             meter: read.dag?.group != null ? STRIP : null,
             meta: [],
-            // a failed final stage is a reason no fix clears: only Land anyway (the forced land) moves it
-            next: landNeedsForce(run.land.reason)
-                ? "Land anyway lands it as it is, or Open shows what failed"
-                : "Land again once the reason is cleared",
+            // a failed final stage is a reason no fix clears: only Land anyway (the forced land) moves it. Unsaved edits to
+            // the run's files clear when their agent commits, and the engine lands the run by itself then; Land anyway lands
+            // it now and keeps them
+            next:
+                (run.land.overlap?.length ?? 0) > 0
+                    ? "Land anyway lands it now and keeps those edits on top; it also lands by itself once they are committed"
+                    : landNeedsForce(run.land)
+                      ? "Land anyway lands it as it is, or Open shows what failed"
+                      : "Land again once the reason is cleared",
             retry: false,
         };
     }

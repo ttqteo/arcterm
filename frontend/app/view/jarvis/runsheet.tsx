@@ -303,7 +303,7 @@ function RunSheetFrame({ ctx, dag }: { ctx: SheetCtx; dag: SheetDagRead | null }
             {/* the settings face's selector is kept on the dock: checks read it as "a run face is showing". The
                 configuration moved up into the reading; the composer sits under the dock (design L571-587). */}
             <footer data-jarvis-brief-sheet-face="settings" className="flex-none border-t border-edge-faint bg-surface">
-                <Dock ctx={ctx} group={group} finalEntry={finalEntry} onOpenShots={setShotsAt} />
+                <Dock ctx={ctx} group={group} finalEntry={finalEntry} next={status.next} onOpenShots={setShotsAt} />
                 <RunComposer model={ctx.model} channel={channel} run={run} onClose={ctx.onClose} />
             </footer>
             {group != null && shotsAt != null ? (
@@ -1107,11 +1107,15 @@ function Dock({
     ctx,
     group,
     finalEntry,
+    next,
     onOpenShots,
 }: {
     ctx: SheetCtx;
     group: TaskGroup | null;
     finalEntry: FinalCheckEntry | null;
+    // the sheet's next line (sheetStatus): a done run draws its report or evidence where Tasks would draw it, so a held
+    // land's line is drawn here, under the reason it explains
+    next: string | null;
     onOpenShots: OpenShots;
 }) {
     const { model, channel, run, agents } = ctx;
@@ -1127,8 +1131,10 @@ function Dock({
     const worker = run.mode !== "orchestrator" && !isTerminal(run.status) ? leadWorker(run, agents) : undefined;
     // a held land leads the dock: the run is done and waits only on the human clearing the reason and retrying
     const held = run.land?.state === "held";
-    // a failed final stage is a hold Land again only re-reads: the button is the forced land, behind a confirm
-    const force = held && landNeedsForce(run.land?.reason);
+    // a failed final stage is a hold Land again only re-reads, and unsaved edits to the run's files hold it until their
+    // agent commits: the button is the forced land, behind a confirm. On the second the press carries those files
+    const force = held && landNeedsForce(run.land);
+    const carry = force ? run.land?.overlap : undefined;
     const landLine = landDock(run, ctx.landPlace);
     const [landing, setLanding] = useState(false);
     // a blocked run's stopped worker, restarted in its own session (the palette's run:resume)
@@ -1155,7 +1161,7 @@ function Dock({
         setResult(null);
         fireAndForget(async () => {
             try {
-                setResult(await landAgain(channel.oid, run.id, force));
+                setResult(await landAgain(channel.oid, run.id, force, carry));
             } catch (e) {
                 setResult({ failed: true, text: `The land failed: ${e instanceof Error ? e.message : String(e)}` });
             } finally {
@@ -1163,7 +1169,7 @@ function Dock({
             }
         });
     };
-    const land = () => (force ? confirmForceLand(runTitle(run, undefined), settleLand) : settleLand());
+    const land = () => (force ? confirmForceLand(runTitle(run, undefined), carry, settleLand) : settleLand());
     return (
         <div data-run-sheet-dock className="flex flex-col gap-1.5 border-t border-edge-faint px-4 py-[11px]">
             {landLine?.kind === "held" ? (
@@ -1181,6 +1187,14 @@ function Dock({
                             className="text-[11px] leading-[1.45] text-muted [overflow-wrap:anywhere]"
                         >
                             Conflicts: {landLine.conflicts}
+                        </span>
+                    ) : null}
+                    {next != null ? (
+                        <span
+                            data-run-sheet-land-next
+                            className="text-[11px] leading-[1.45] text-muted [overflow-wrap:anywhere]"
+                        >
+                            next: {next}
                         </span>
                     ) : null}
                 </>

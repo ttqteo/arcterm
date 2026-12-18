@@ -57,6 +57,39 @@ func projectClaimed(project string) bool {
 	return landings.byProject[landProjectKey(project)] != nil
 }
 
+// pressCarry is the files a Land anyway press named, kept for a press whose land queued, until the land driver gives
+// that land its turn. In process memory only, keyed by run id, and never on the RunLand: the list is one press's own,
+// and the paths that reuse the land's Force (the engine's dirty-hold retry, the land line, the resolver, a lead's
+// complete) must never find one. Each press writes its entry (a press with no list clears it), and landRunLocked
+// drops it as soon as the land is no longer queued. A restart drops them all: the land then holds on the overlap and
+// needs a second press, which loses no edit.
+var pressCarry = struct {
+	sync.Mutex
+	byRun map[string][]string
+}{byRun: make(map[string][]string)}
+
+func rememberPressCarry(runID string, carry []string) {
+	pressCarry.Lock()
+	defer pressCarry.Unlock()
+	if len(carry) == 0 {
+		delete(pressCarry.byRun, runID)
+		return
+	}
+	pressCarry.byRun[runID] = slices.Clone(carry)
+}
+
+func queuedPressCarry(runID string) []string {
+	pressCarry.Lock()
+	defer pressCarry.Unlock()
+	return slices.Clone(pressCarry.byRun[runID])
+}
+
+func dropPressCarry(runID string) {
+	pressCarry.Lock()
+	defer pressCarry.Unlock()
+	delete(pressCarry.byRun, runID)
+}
+
 // asksBefore says whether the land asked for at aTs by run aID comes before bTs by bID: the line's order.
 func asksBefore(aTs int64, aID string, bTs int64, bID string) bool {
 	if aTs != bTs {
@@ -263,7 +296,7 @@ func driveLandLinePass(ctx context.Context) {
 func landInTurn(ctx context.Context, run *waveobj.Run) {
 	// a merge cut off halfway would leave the checkout mid-merge
 	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LandTimeout)
-	land, err := landRunLocked(lctx, run.ChannelOID, run.ID, false, true)
+	land, err := landRunLocked(lctx, run.ChannelOID, run.ID, false, nil, true)
 	cancel()
 	landLocks.Unlock(run.ID)
 	releaseTurn(run.ProjectPath, run.ID)

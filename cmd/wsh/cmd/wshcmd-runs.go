@@ -214,7 +214,14 @@ var runsLandCmd = &cobra.Command{
 	Long: `Merge a finished run's wave/<run-id> branch back into the branch the run started from, in the
 project checkout, then remove its landing tree and branch. The engine does this itself when the run
 completes; this retries a held land once its reason is cleared. It can take minutes when it re-runs
-Check and Verify. --force lands a run whose final stage failed.
+Check and Verify.
+
+--force lands a run whose final stage failed. With --carry <files> it also lands a run held by another
+session's unsaved edits to files the run changes: those files' edits are set aside, the run merges, and
+the edits are put back on top, unsaved. An edit that clashes with the run, or that changed while the land
+ran, holds the land again and nothing in the checkout is lost. A held land that has such edits prints the
+command with the files. Without --carry the land still waits until those edits are committed, and then
+lands by itself.
 
 Lands of one project go one at a time. A land that is not next in line prints "queued" with its place and
 lands by itself in its turn; one whose branch conflicts with the base prints "resolving" while a resolver
@@ -277,7 +284,8 @@ func init() {
 	runsListCmd.Flags().Bool("json", false, "JSON output")
 	runsShowCmd.Flags().Bool("json", false, "JSON output")
 	runsCancelCmd.Flags().Bool("yes", false, "cancel even though workers are live")
-	runsLandCmd.Flags().Bool("force", false, "land even though the final stage failed")
+	runsLandCmd.Flags().Bool("force", false, "land even though the final stage failed; with --carry, also keep those files' unsaved edits on top")
+	runsLandCmd.Flags().StringSlice("carry", nil, "with --force: the files whose unsaved edits in the checkout are kept and put back on top of the merged files; comma list or repeat the flag")
 	runsAckCmd.Flags().Bool("land", false, "dismiss the run's held land instead, as the cockpit's Dismiss does: the branch stays")
 	runsAttentionCmd.Flags().Bool("json", false, "JSON output")
 	runsCmd.AddCommand(runsStartCmd, runsStartNowCmd, runsRunNextCmd, runsDequeueCmd, runsListCmd, runsShowCmd, runsAnswerCmd, runsCancelCmd, runsPauseCmd, runsResumeCmd, runsEndFinalCmd, runsRerunFinalCmd, runsRelaunchLeadCmd, runsLandCmd, runsAckCmd, runsAttentionCmd)
@@ -1478,6 +1486,10 @@ func runsLandLines(r *waveobj.Run, runs []*waveobj.Run) []string {
 	if l.State == orchestrate.LandState_Held && len(l.Conflicts) > 0 {
 		lines = append(lines, "         conflicts: "+strings.Join(l.Conflicts, ", "))
 	}
+	if l.State == orchestrate.LandState_Held && len(l.Overlap) > 0 {
+		// the same command the cockpit's Land anyway sends: the files are the press's own list
+		lines = append(lines, "         land anyway: wsh runs land "+r.ID+" --force --carry "+jarvis.CarryArg(l.Overlap))
+	}
 	for _, note := range l.Notes {
 		lines = append(lines, "         note: "+note)
 	}
@@ -1525,13 +1537,33 @@ func runsReleasedLines(runID string, queue []wshrpc.RunQueueEntry) []string {
 	return []string{"         queued runs after it start when there is room: " + strings.Join(names, ", ")}
 }
 
+// runsLandFlags reads --force and --carry. The carry is one press's own list of files and only a forced land takes
+// one, so --carry without --force is refused here, before anything is sent. Blank entries are dropped and names
+// trimmed, so `--carry "a, ,b"` names two files.
+func runsLandFlags(cmd *cobra.Command) (force bool, carry []string, err error) {
+	force, _ = cmd.Flags().GetBool("force")
+	listed, _ := cmd.Flags().GetStringSlice("carry")
+	for _, f := range listed {
+		if f = strings.TrimSpace(f); f != "" {
+			carry = append(carry, f)
+		}
+	}
+	if len(carry) > 0 && !force {
+		return false, nil, fmt.Errorf("--carry needs --force: Land anyway is what carries a file's unsaved edits across the land")
+	}
+	return force, carry, nil
+}
+
 func runsLandRun(cmd *cobra.Command, args []string) error {
+	force, carry, err := runsLandFlags(cmd)
+	if err != nil {
+		return err
+	}
 	ch, run, runs, err := runsFindIn(cmd, args[0])
 	if err != nil {
 		return err
 	}
-	force, _ := cmd.Flags().GetBool("force")
-	land, err := runsLand(ch.OID, run.ID, force)
+	land, err := runsLand(ch.OID, run.ID, force, carry)
 	if err != nil {
 		return err
 	}
@@ -1552,8 +1584,8 @@ func runsLandRun(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runsLand(channelId, runId string, force bool) (*waveobj.RunLand, error) {
-	return wshclient.LandRunCommand(RpcClient, wshrpc.CommandLandRunData{ChannelId: channelId, RunId: runId, Force: force}, &wshrpc.RpcOpts{Timeout: runsLandTimeoutMs})
+func runsLand(channelId, runId string, force bool, carry []string) (*waveobj.RunLand, error) {
+	return wshclient.LandRunCommand(RpcClient, wshrpc.CommandLandRunData{ChannelId: channelId, RunId: runId, Force: force, Carry: carry}, &wshrpc.RpcOpts{Timeout: runsLandTimeoutMs})
 }
 
 func runsAckRun(cmd *cobra.Command, args []string) error {
