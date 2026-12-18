@@ -10,12 +10,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // whose real graph leads back to this file.
 const mocks = vi.hoisted(() => ({
     closeTab: vi.fn(),
+    closeTabs: vi.fn(),
     sendLog: vi.fn(),
     closeWorker: vi.fn(),
 }));
 
 vi.mock("@/app/store/global", () => ({ getApi: () => ({ sendLog: mocks.sendLog }) }));
-vi.mock("@/app/store/services", () => ({ WorkspaceService: { CloseTab: mocks.closeTab } }));
+vi.mock("@/app/store/services", () => ({
+    WorkspaceService: { CloseTab: mocks.closeTab, CloseTabs: mocks.closeTabs },
+}));
 vi.mock("@/app/store/wps", () => ({ waveEventSubscribeSingle: () => () => {} }));
 vi.mock("@/app/store/wshclientapi", () => ({ RpcApi: { PairCloseWorkerCommand: mocks.closeWorker } }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
@@ -60,6 +63,7 @@ const names = (...judges: string[]) => mocks.closeWorker.mockResolvedValueOnce({
 
 beforeEach(() => {
     mocks.closeTab.mockReset().mockResolvedValue({});
+    mocks.closeTabs.mockReset().mockResolvedValue({});
     mocks.sendLog.mockReset();
     mocks.closeWorker.mockReset().mockResolvedValue({ judges: [] });
     globalStore.set(devMockRestingAtom, []);
@@ -93,15 +97,37 @@ describe("a closing tab leaves the cockpit before wavesrv answers", () => {
         expect(gone("stuck")).toBe(false);
     });
 
-    it("goes with the rest of its batch; a failure brings back that tab and those not closed yet", async () => {
-        mocks.closeTab.mockImplementationOnce(async () => {
+    it("goes with the rest of its batch, in one call; a tab wavesrv could not close comes back alone", async () => {
+        mocks.closeTabs.mockImplementationOnce(async () => {
             expect(["r1", "r2", "r3"].map(gone)).toEqual([true, true, true]);
-            return {};
+            return { failed: { r2: "busy" } };
         });
-        mocks.closeTab.mockRejectedValueOnce(new Error("busy"));
         await expect(closeTabsLogged(WS, ["r1", "r2", "r3"], "run")).rejects.toThrow("busy");
-        expect(closed()).toStrictEqual(["r1", "r2"]);
-        expect(["r1", "r2", "r3"].map(gone)).toEqual([true, false, false]);
+        expect(mocks.closeTabs.mock.calls).toStrictEqual([[WS, ["r1", "r2", "r3"]]]);
+        expect(mocks.closeTab).not.toHaveBeenCalled();
+        expect(["r1", "r2", "r3"].map(gone)).toEqual([true, false, true]);
+        expect(["r1", "r2", "r3"].map(isClosing)).toEqual([false, false, false]);
+        expect(mocks.sendLog.mock.calls.map((c) => c[0])).toStrictEqual([
+            "[close] close tab=r1 why=run",
+            "[close] close tab=r2 why=run",
+            "[close] close tab=r3 why=run",
+        ]);
+    });
+
+    it("brings the whole batch back when the call fails", async () => {
+        mocks.closeTabs.mockRejectedValueOnce(new Error("socket dropped"));
+        await expect(closeTabsLogged(WS, ["b1", "b2"], "run")).rejects.toThrow("socket dropped");
+        expect(["b1", "b2"].map(gone)).toEqual([false, false]);
+    });
+
+    it("closes a worker with judges on its own, after the batch, with its judges", async () => {
+        globalStore.set(devMockRestingAtom, [resting(JUDGE, WORKER)]);
+        setRoster([row(WORKER), row(JUDGE, asleep)]);
+        names(JUDGE);
+        await closeTabsLogged(WS, ["p1", WORKER, "p2"], "run");
+        expect(mocks.closeTabs.mock.calls).toStrictEqual([[WS, ["p1", "p2"]]]);
+        expect(closed()).toStrictEqual([WORKER, JUDGE]);
+        expect(mocks.closeTabs.mock.invocationCallOrder[0]).toBeLessThan(mocks.closeTab.mock.invocationCallOrder[0]);
     });
 });
 

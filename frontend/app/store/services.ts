@@ -100,6 +100,11 @@ export class WorkspaceServiceType {
         return callBackendService(this?.waveEnv, "workspace", "CloseTab", Array.from(arguments))
     }
 
+    // @returns CloseTabsRtn (and object updates)
+    CloseTabs(workspaceId: string, tabIds: string[]): Promise<CloseTabsRtnType> {
+        return callBackendService(this?.waveEnv, "workspace", "CloseTabs", Array.from(arguments))
+    }
+
     // @returns tabId (and object updates)
     CreateTab(workspaceId: string, tabName: string, activateTab: boolean): Promise<string> {
         return callBackendService(this?.waveEnv, "workspace", "CreateTab", Array.from(arguments))

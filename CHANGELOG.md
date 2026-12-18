@@ -46,6 +46,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Close run closes all of a run's agents at once, instead of one after another.
 - Just after you answer a brainstorm question in the terminal, the Brainstorm tab no longer drops back to the timeline,
   and Chat no longer shows the answered question as a full card, until the agent writes the next one.
 - Decided so far in the Brainstorm tab lines up with the question above it instead of sitting 8 px to the right.
