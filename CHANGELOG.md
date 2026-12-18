@@ -50,6 +50,9 @@ and a picture given to a line that is not big.
   and Close stay in the ⋯ menu and on `Alt+S` and `Alt+W`; Verify stays in the details rail.
 - A message's right-click menu in Chat is smaller: no icons, shorter rows, and the hint for Fork from here sits under it
   instead of beside it, so the menu is about half as wide.
+- The left side is lighter. The icon rail has no border or divider lines, so beside the agent list it reads as one
+  panel. An agent whose second line held only its project now takes one line, with the project at the right of its
+  name; a row with a model, a branch, figures or anything else keeps its two lines.
 
 ### Fixed
 

@@ -59220,7 +59220,7 @@ const ALF_BOARD_KEY = `${ALF_BOARD.project}/${ALF_BOARD.id}`;
 const ALF_LONE_KEY = `${ALF_LONE_BOARD.project}/${ALF_LONE_BOARD.id}`;
 const ALF_RUN = { lead: "alf-lead-run", worker: "alf-worker-run", dag: "alf-dag", projectpath: "C:/arc-verify/arcterm" };
 const ALF_PIN_TRANSCRIPT = "C:/arc-verify/arc-verify-alf-pinned.jsonl";
-const ALF_LS = ["agent.tree.mode", "agent.tree.order", "board.bubbles", "agent.openboards"];
+const ALF_LS = ["agent.tree.mode", "agent.tree.order", "board.bubbles", "agent.openboards", "agent.row.fields"];
 // the hand-set order the scenario starts from: the gold agent last of the unpinned items
 const ALF_ORDER = [
     `agent:${ALF.pin}`,
@@ -59498,6 +59498,56 @@ const agentListFlat = {
                     flat1.boardProject == null &&
                     flat1.runProject === "arcterm",
                 { up, ...flat1 }
+            );
+
+            // 1c. OneLine: with the model, branch and figures off, a row whose second line held only its project takes
+            // one line, the project at the right of its name; a bubble keeps its second line for its board link
+            const setFields = (on) =>
+                AC.agentPage(
+                    h,
+                    `const F = await mod("app/view/agents/rowfieldsstore.ts"); for (const f of ["model", "branch", "ram", "tokens", "age"]) globalStore.set(F.rowFieldsAtom, f, ${on}); return true;`
+                );
+            await setFields(false);
+            await polishWaitFor(h, `!!document.querySelector('[data-agent-row="${ALF.gold}"] [data-tree-where-inline]')`, 3000);
+            const oneLine = await h.ev(`(() => {
+                const inline = (id) => {
+                    const row = document.querySelector('[data-agent-row="' + id + '"]');
+                    const where = row?.querySelector('[data-tree-where="' + id + '"]');
+                    const name = row?.querySelector("[data-agent-name-box]");
+                    if (row == null || where == null || name == null) return null;
+                    const w = where.getBoundingClientRect();
+                    const n = name.getBoundingClientRect();
+                    return {
+                        text: where.textContent.trim(),
+                        inSlot: where.closest("[data-tree-where-inline]") != null,
+                        sameLine: w.top < n.bottom && w.bottom > n.top,
+                        rowH: Math.round(row.getBoundingClientRect().height),
+                    };
+                };
+                return {
+                    gold: inline(${q(ALF.gold)}),
+                    home: inline(${q(ALF.home)}),
+                    homeFaint: document.querySelector('[data-tree-where="${ALF.home}"] span')?.classList.contains("text-ink-faint") ?? false,
+                    bubbles: [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => {
+                        const where = document.querySelector('[data-tree-where="' + id + '"]');
+                        return where == null ? null : { inline: where.closest("[data-tree-where-inline]") != null, board: where.querySelector("[data-tree-where-board]")?.textContent?.trim() ?? null };
+                    }),
+                };
+            })()`);
+            await h.shot(ALF_SHOT("1c", "OneLine"));
+            await setFields(true);
+            rec(
+                "1c. OneLine: with model, branch, RAM, tokens and age off, the gold agent and the no-folder agent each take one line, the project at the right of the name (no folder still fainter); each bubble keeps its second line with › and its board",
+                oneLine.gold?.text === "portfolio-journal" &&
+                    oneLine.gold.inSlot &&
+                    oneLine.gold.sameLine &&
+                    oneLine.gold.rowH < 40 &&
+                    oneLine.home?.text === "no folder" &&
+                    oneLine.home.inSlot &&
+                    oneLine.home.sameLine &&
+                    oneLine.homeFaint &&
+                    oneLine.bubbles.every((b) => b != null && !b.inline && b.board === ALF_BOARD.name),
+                oneLine
             );
 
             // 2. ByProject: the Settings row's Segmented, then the folders; the board row is its name alone
