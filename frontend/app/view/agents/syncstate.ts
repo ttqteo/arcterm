@@ -93,6 +93,17 @@ export function syncView(input: SyncInput): SyncViewModel {
     };
 }
 
+// Below this panel width the top bar cannot hold the source name, "no upstream" and Publish together: at the 280px minimum
+// the name had no room at all, so the bar no longer said which source it syncs. The words give way, since Publish (its
+// title: "Push and set origin/<branch> as upstream") and the disabled Pull's title already say the branch has none. At
+// 330px the name keeps about five characters beside them.
+export const COUNTS_ROOM_PX = 330;
+
+// Whether the top bar draws its counts beside the buttons. The folded header has the room and always does.
+export function barShowsCounts(view: SyncViewModel, panelWidth: number): boolean {
+    return view.push.label !== "Publish" || panelWidth >= COUNTS_ROOM_PX;
+}
+
 export type SyncToastContext = {
     // the branch that was synced, and its upstream before the action ("" when it had none)
     branch: string;
