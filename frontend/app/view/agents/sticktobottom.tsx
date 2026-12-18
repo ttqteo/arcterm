@@ -8,6 +8,7 @@ import { PopoverReveal } from "@/app/element/popoverreveal";
 import { getApi } from "@/app/store/global";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isNearBottom } from "./agentsviewmodel";
+import { type ClickedRow, opensInPlace } from "./openinplace";
 import { PROMPT_JUMP_EVENT } from "./pinnedprompt";
 import { scrollTopOnShow } from "./scrollshow";
 import { transcriptPlace } from "./transcriptplace";
@@ -43,6 +44,9 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
     const lastHeightRef = useRef(0); // the content's height at lastTopRef, for the diagnostic below
     const [atBottom, setAtBottom] = useState(() => stickRef.current);
     const stuckFor = useRef(placeId); // the placeId stickRef was last set for
+    // the Chat row the reader last clicked while the region was stuck: when it grows soon after (a fold it opened), the
+    // region lets go of the tail so the fold grows down from where it was clicked (openinplace.ts)
+    const clickRef = useRef<(ClickedRow & { row: HTMLElement }) | null>(null);
 
     useLayoutEffect(() => {
         const el = scrollRef.current;
@@ -57,10 +61,22 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
             setAtBottom(stickRef.current);
         }
         const pin = () => {
-            if (stickRef.current) {
-                el.scrollTop = el.scrollHeight;
-                lastTopRef.current = el.scrollTop;
+            if (!stickRef.current) {
+                return;
             }
+            const click = clickRef.current;
+            if (
+                click != null &&
+                opensInPlace(click, performance.now(), click.row.isConnected ? click.row.offsetHeight : null)
+            ) {
+                // not leavingRef: the reader has not moved, and scrolling back to the end sticks again
+                clickRef.current = null;
+                stickRef.current = false;
+                setAtBottom(false);
+                return;
+            }
+            el.scrollTop = el.scrollHeight;
+            lastTopRef.current = el.scrollTop;
         };
         pin();
         // a region hidden (display:none) and shown again has lost its scrollTop with its layout box (the parent's Chat
@@ -107,11 +123,21 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
             arrivingRef.current = false;
             setAtBottom(false);
         };
+        // capture: a press that stops its click (Open on a Task card) still counts
+        const noteClick = (e: MouseEvent) => {
+            const row = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-chat-item]") : null;
+            clickRef.current =
+                stickRef.current && row != null && el.contains(row)
+                    ? { row, at: performance.now(), height: row.offsetHeight }
+                    : null;
+        };
         el.addEventListener(PROMPT_JUMP_EVENT, release);
         el.addEventListener(RELEASE_TAIL_EVENT, release);
+        el.addEventListener("click", noteClick, true);
         return () => {
             el.removeEventListener(PROMPT_JUMP_EVENT, release);
             el.removeEventListener(RELEASE_TAIL_EVENT, release);
+            el.removeEventListener("click", noteClick, true);
         };
     });
 
