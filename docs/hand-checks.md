@@ -28,6 +28,13 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-19
+- [ ] (arcterm) **The first subagent after a wavesrv restart is priced from the saved costs** (`keepCosts` and
+  `lastFinishedCosts` in `pkg/usagestats/burn.go`; unit tests only). Let an agent spawn one subagent, restart arcterm,
+  then have an agent start one Agent call at once: the Token burn note or card says "going by the cost of N finished …
+  subagents", not "about 1.5M tokens (rough)"; its line in `~/.arc/tokengate/estimates.jsonl` has no `fallback`, and
+  `waveapp.log` has `no session burn read has finished since the start: N cost rows saved … ago`.
+  `subagent-costs.json` sits in the data dir. The read past the spawn's budget should finish in about 5 s
+  (`a session burn read past its spawn's budget finished in …`), not about a minute.
 - [ ] (arcterm) **A run started from the queue reaches Brief's Activity at once** (`startedRunRows` in
   `briefingmodel.ts`, `queueStartedRunsAtom`; unit tests and typecheck only, the run had no CDP). Run
   `task verify:ui -- brief-run-queue`: step 9 passes, its `rowLagMs` is under 2000, and `brief-run-queue-9-row.png`
