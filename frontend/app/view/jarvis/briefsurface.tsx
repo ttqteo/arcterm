@@ -42,7 +42,7 @@ import { projectsAtom, recentProjectsAtom } from "@/app/view/agents/projectsstor
 import { RollingCount } from "@/app/view/agents/rollingcount";
 import { resumePausedRun, resumingRunIdsAtom } from "@/app/view/agents/runactions";
 import { leadAsker } from "@/app/view/agents/runmodel";
-import { queuedRowsAtom, useRunQueueFeed } from "@/app/view/agents/runqueuestore";
+import { queuedRowsAtom, queueStartedRunsAtom, useRunQueueFeed } from "@/app/view/agents/runqueuestore";
 import { SessionPeek } from "@/app/view/agents/sessionpeek";
 import {
     handSession,
@@ -136,6 +136,7 @@ import {
     loadBriefing,
     markBriefingSeen,
     refreshBriefing,
+    startBriefingFeed,
 } from "./briefingstore";
 import { briefNavIds, cardAt, listRowAt, navInitiative, resolveBriefCursor } from "./briefnav";
 import { isArchivedStatus } from "./briefpalette";
@@ -658,12 +659,19 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
     const reveal = usePartMotion(springReveal);
 
     useEffect(() => {
-        loadBriefing();
+        // read now, and again after a failed read or when the link comes back (startBriefingFeed)
+        const stopFeed = startBriefingFeed();
         // a run taking or letting go of an initiative's chunk moves a row out of or back into Later, and a chunk's New run
         // with it: the briefing is read again. An open chunk panel reads its detail again when the briefing brings a newer
         // updatedts (useFreshDetail), and an attach and a detach both move it.
-        return waveEventSubscribeSingle({ eventType: "runchunks:changed", handler: () => loadBriefing() });
+        const unsub = waveEventSubscribeSingle({ eventType: "runchunks:changed", handler: () => loadBriefing() });
+        return () => {
+            unsub();
+            stopFeed();
+        };
     }, []);
+    // a run started from the queue has its row in Activity before the next snapshot lists it (startedRunRows)
+    const startedRuns = useAtomValue(queueStartedRunsAtom);
     // To review's rows that went through Later or Drop stay out until a snapshot no longer lists them
     useRunReviewSettling(snapshot?.state.runreview);
     // the proposals To review lists: an initiative row counts only the proposed chunks outside it (briefrows.ts)
@@ -736,8 +744,10 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
             actualCursor: snapshot.actualCursor,
             queryStartedAt: snapshot.queryStartedAt,
             sevenDaysAgo: snapshot.queryStartedAt - SEVEN_DAYS_MS,
+            // a fixture's briefing stands alone
+            startedRuns: fixture != null ? undefined : startedRuns,
         });
-    }, [snapshot, agents]);
+    }, [snapshot, agents, fixture, startedRuns]);
 
     // a fixture seeds attention the same way it seeds the roster, so every fixture previews the queue.
     const attention = fixture != null ? BRIEFING_FIXTURES[fixture].attention : liveAttention;

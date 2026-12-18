@@ -5,6 +5,7 @@ package runqueue
 
 import (
 	"strings"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -20,6 +21,10 @@ const (
 
 // DefaultMaxActive is the cap on active runs when `runs:maxactive` is not set.
 const DefaultMaxActive = 3
+
+// MissedAfter is how far past an entry's time arcterm may first see it and still start it. The loop looks every 15 s
+// while arcterm runs, so an entry first seen later than this was due while arcterm was closed or the machine slept.
+const MissedAfter = 15 * time.Minute
 
 // TopLevel is a run the person or a session started: not a task worker, its reviewer, a stage session, or a child a
 // lead spawned.
@@ -81,15 +86,18 @@ type Block struct {
 	On     string
 }
 
-// Next walks the queue in order. start is the id of the first waiting entry that may start now: its After is empty
-// or every id in it is a run that landed, and fewer than maxActive top-level runs are active (maxActive 0 is no cap).
-// block names each waiting entry that can never start by waiting, with the reason: one of its After runs was
-// cancelled or ended held (On is that run), or an After id is neither a run nor a queued entry. An entry that waits
-// on a run still going, a dirty hold or another queued entry (never ready: it has no run to have landed) is neither
-// started nor blocked, and does not hold up the entries behind it. A blocked entry is skipped, except that unblock lists the ones blocked on a run (BlockedOn) that
-// has landed since: a held run is landed later by hand, and these carry on. They are not started in this call; the
-// caller sets them waiting and asks again. An entry blocked for any other cause has no BlockedOn and stays blocked.
-func Next(entries []wshrpc.RunQueueEntry, runs map[string]*waveobj.Run, maxActive int) (start string, block map[string]Block, unblock []string) {
+// Next walks the queue in order. start is the id of the first waiting entry that may start now: its time (At) has come
+// or it has none, its After is empty or every id in it is a run that landed, and fewer than maxActive top-level runs are
+// active (maxActive 0 is no cap). block names each waiting entry that can never start by waiting, with the reason: arcterm
+// first sees it more than MissedAfter past its time ("Missed 22:00"), one of its After runs was cancelled or ended held
+// (On is that run), or an After id is neither a run nor a queued entry. An entry before its time, or that waits on a run
+// still going, a dirty hold or another queued entry (never ready: it has no run to have landed) is neither started nor
+// blocked, and does not hold up the entries behind it. A blocked entry is skipped, except that unblock lists the ones
+// blocked on a run (BlockedOn) that has landed since: a held run is landed later by hand, and these carry on. They are
+// not started in this call; the caller sets them waiting and asks again. An entry blocked for any other cause has no
+// BlockedOn and stays blocked. due lists every entry, blocked or not, whose time has come within MissedAfter: the
+// caller clears its time, so an entry that then waits on for room or its After is never read as missed.
+func Next(entries []wshrpc.RunQueueEntry, runs map[string]*waveobj.Run, maxActive int, now time.Time) (start string, block map[string]Block, unblock []string, due []string) {
 	block = map[string]Block{}
 	room := maxActive <= 0
 	if !room {
@@ -103,7 +111,13 @@ func Next(entries []wshrpc.RunQueueEntry, runs map[string]*waveobj.Run, maxActiv
 	for _, e := range entries {
 		queued[e.Id] = true
 	}
+	nowMs := now.UnixMilli()
 	for _, e := range entries {
+		ahead := e.At > nowMs
+		missed := e.At > 0 && nowMs-e.At > MissedAfter.Milliseconds()
+		if e.At > 0 && !ahead && !missed {
+			due = append(due, e.Id)
+		}
 		if e.State == wshrpc.RunQueueState_Blocked {
 			if e.BlockedOn != "" {
 				if _, landed, _ := Outcome(runs[e.BlockedOn]); landed {
@@ -112,15 +126,44 @@ func Next(entries []wshrpc.RunQueueEntry, runs map[string]*waveobj.Run, maxActiv
 			}
 			continue
 		}
+		if missed {
+			block[e.Id] = Block{Reason: "Missed " + AtLabel(e.At, now)}
+			continue
+		}
 		ready, b, blocked := afterState(e.After, runs, queued)
 		switch {
 		case blocked:
 			block[e.Id] = b
-		case ready && start == "" && room:
+		case ready && !ahead && start == "" && room:
 			start = e.Id
 		}
 	}
-	return start, block, unblock
+	return start, block, unblock, due
+}
+
+// AtLabel words an entry's time for a line read at now, in now's zone: "22:00" on now's day, "Sat 22:00" within six days
+// of it, "Sat Jan 2 22:00" past that.
+func AtLabel(at int64, now time.Time) string {
+	t := time.UnixMilli(at).In(now.Location())
+	if dayDiff(t, now) == 0 {
+		return t.Format("15:04")
+	}
+	return AtDayLabel(at, now)
+}
+
+// AtDayLabel is AtLabel naming the day even on now's day ("Thu 22:00"), as `wsh runs start --at` confirms the time.
+func AtDayLabel(at int64, now time.Time) string {
+	t := time.UnixMilli(at).In(now.Location())
+	if d := dayDiff(t, now); d >= -6 && d <= 6 {
+		return t.Format("Mon 15:04")
+	}
+	return t.Format("Mon Jan 2 15:04")
+}
+
+// dayDiff is how many calendar days t is after now (negative before), each read on its own clock.
+func dayDiff(t, now time.Time) int {
+	day := func(x time.Time) time.Time { return time.Date(x.Year(), x.Month(), x.Day(), 0, 0, 0, 0, time.UTC) }
+	return int(day(t).Sub(day(now)).Hours() / 24)
 }
 
 // afterState reads an entry's After list. ready is true when every id is a run that landed (an empty list is ready).

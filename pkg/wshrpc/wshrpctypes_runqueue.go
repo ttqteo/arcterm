@@ -22,11 +22,15 @@ type RunQueueEntry struct {
 	ProjectPath string               `json:"projectpath"` // the channel's project, for the tree's folder
 	// After lists what the entry waits for: run ids and queue entry ids. It starts once every run in it has landed.
 	// A queue file written before this was a list held one id as a string; pkg/runqueue reads that as a one-element list.
-	After     []string `json:"after,omitempty"`
-	QueuedTs  int64    `json:"queuedts"`
-	State     string   `json:"state"`               // RunQueueState_*
-	Reason    string   `json:"reason,omitempty"`    // why a blocked entry is blocked, or why a waiting one waits on (the re-check's reason)
-	BlockedOn string   `json:"blockedon,omitempty"` // the run whose outcome blocked it; set only for that kind of block
+	After []string `json:"after,omitempty"`
+	// At is the clock time the entry may start from (unix ms, `wsh runs start --at`); 0 is no time. The loop clears it
+	// once the time has come, so a cap that stays full past it never reads as missed; an entry arcterm first sees more
+	// than runqueue.MissedAfter past it is blocked as missed and keeps it, until Run next clears it.
+	At        int64  `json:"at,omitempty"`
+	QueuedTs  int64  `json:"queuedts"`
+	State     string `json:"state"`               // RunQueueState_*
+	Reason    string `json:"reason,omitempty"`    // why a blocked entry is blocked, or why a waiting one waits on (the re-check's reason)
+	BlockedOn string `json:"blockedon,omitempty"` // the run whose outcome blocked it; set only for that kind of block
 	// Brainstorm is the brainstorm whose Approve queued this start, so wavesrv can tell its agent the run's id when
 	// the entry starts, and the brainstorm's card can find its own entry. Nil for every other entry.
 	Brainstorm *RunQueueBrainstorm `json:"brainstorm,omitempty"`
@@ -42,14 +46,15 @@ type RunQueueBrainstorm struct {
 type RunQueueCommands interface {
 	RunQueueAddCommand(ctx context.Context, data CommandRunQueueAddData) (*RunQueueEntry, error) // queue a start; the plan and After are checked now
 	RunQueueListCommand(ctx context.Context) (*CommandRunQueueListRtnData, error)                // the entries in order, the cap and the active runs
-	RunQueueStartNowCommand(ctx context.Context, data CommandRunQueueIdData) error               // start it past the cap and past its After
-	RunQueueRunNextCommand(ctx context.Context, data CommandRunQueueIdData) error                // move it to the head, waiting again
+	RunQueueStartNowCommand(ctx context.Context, data CommandRunQueueIdData) error               // start it past the cap, its After and its time
+	RunQueueRunNextCommand(ctx context.Context, data CommandRunQueueIdData) error                // move it to the head, waiting again; a time already past is cleared
 	RunQueueRemoveCommand(ctx context.Context, data CommandRunQueueIdData) error                 // drop it; entries after it are blocked
 }
 
 type CommandRunQueueAddData struct {
 	Data  CommandCreateRunData `json:"data"`
 	After []string             `json:"after,omitempty"` // run ids and queue entry ids, or a unique prefix of each; the entry waits for all
+	At    int64                `json:"at,omitempty"`    // the clock time it may start from, unix ms (RunQueueEntry.At); 0 is none
 	// Brainstorm is set when a brainstorm's Approve queues the start; the entry keeps it (RunQueueEntry.Brainstorm).
 	Brainstorm *RunQueueBrainstorm `json:"brainstorm,omitempty"`
 }

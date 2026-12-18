@@ -4,7 +4,9 @@
 package runqueue
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -31,6 +33,9 @@ func runMap(runs ...*waveobj.Run) map[string]*waveobj.Run {
 	}
 	return m
 }
+
+// testNow is Friday 2026-12-18 20:00 on a clock 7 hours ahead of UTC: the time rules read the day on now's clock.
+var testNow = time.Date(2026, 12, 18, 20, 0, 0, 0, time.FixedZone("ICT", 7*3600))
 
 // mkEntry is a waiting entry after the ids given; an empty id is no After.
 func mkEntry(id string, after ...string) wshrpc.RunQueueEntry {
@@ -115,11 +120,11 @@ func TestActiveCountsAPausedTopLevelRun(t *testing.T) {
 
 func TestNextStartsNothingInThePlaceOfAPausedRun(t *testing.T) {
 	runs := runMap(mkRun("p", "paused", func(r *waveobj.Run) { r.Pause = &waveobj.RunPause{PausedTs: 1, By: "auto"} }))
-	start, _, _ := Next([]wshrpc.RunQueueEntry{mkEntry("q1", "")}, runs, 1)
+	start, _, _, _ := Next([]wshrpc.RunQueueEntry{mkEntry("q1", "")}, runs, 1, testNow)
 	if start != "" {
 		t.Fatalf("started %q while the one allowed run is paused", start)
 	}
-	start, _, _ = Next([]wshrpc.RunQueueEntry{mkEntry("q1", "")}, runs, 2)
+	start, _, _, _ = Next([]wshrpc.RunQueueEntry{mkEntry("q1", "")}, runs, 2, testNow)
 	if start != "q1" {
 		t.Fatalf("with a second slot free start = %q, want q1", start)
 	}
@@ -494,7 +499,10 @@ func TestNext(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		start, block, unblock := Next(c.entries, runMap(c.runs...), c.maxActive)
+		start, block, unblock, due := Next(c.entries, runMap(c.runs...), c.maxActive, testNow)
+		if len(due) != 0 {
+			t.Errorf("%s: due = %v, want none: no entry has a time", c.name, due)
+		}
 		if start != c.start {
 			t.Errorf("%s: start = %q, want %q", c.name, start, c.start)
 		}
@@ -520,5 +528,154 @@ func TestNext(t *testing.T) {
 				t.Errorf("%s: block[%s].On = %q, want %q", c.name, id, block[id].On, c.blockOn[id])
 			}
 		}
+	}
+}
+
+// atEntry is a waiting entry with a time, given as a time on testNow's clock.
+func atEntry(id string, at time.Time, after ...string) wshrpc.RunQueueEntry {
+	e := mkEntry(id, after...)
+	e.At = at.UnixMilli()
+	return e
+}
+
+func TestNextWithATime(t *testing.T) {
+	landed := mkRun("landed", "done", withLand("landed", "", false))
+	running := mkRun("running", "executing")
+	tonight := testNow.Add(2 * time.Hour)
+	cases := []struct {
+		name      string
+		entries   []wshrpc.RunQueueEntry
+		runs      []*waveobj.Run
+		maxActive int
+		start     string
+		block     map[string]string
+		due       []string
+	}{
+		{
+			name:      "before its time an entry does not start, and does not hold up the entry behind it",
+			entries:   []wshrpc.RunQueueEntry{atEntry("q-a", tonight), mkEntry("q-b")},
+			maxActive: 3,
+			start:     "q-b",
+		},
+		{
+			name:      "at its time it starts like any entry, and is due so its time is cleared",
+			entries:   []wshrpc.RunQueueEntry{atEntry("q-a", testNow)},
+			maxActive: 3,
+			start:     "q-a",
+			due:       []string{"q-a"},
+		},
+		{
+			name:      "its time came while the cap is full: it waits, due, and is not missed",
+			entries:   []wshrpc.RunQueueEntry{atEntry("q-a", testNow.Add(-time.Minute))},
+			runs:      []*waveobj.Run{running},
+			maxActive: 1,
+			due:       []string{"q-a"},
+		},
+		{
+			name:      "first seen 15 minutes past its time it still starts",
+			entries:   []wshrpc.RunQueueEntry{atEntry("q-a", testNow.Add(-MissedAfter))},
+			maxActive: 3,
+			start:     "q-a",
+			due:       []string{"q-a"},
+		},
+		{
+			name:      "first seen more than 15 minutes past its time it is missed, named by the time on now's day",
+			entries:   []wshrpc.RunQueueEntry{atEntry("q-a", testNow.Add(-MissedAfter-time.Second)), mkEntry("q-b")},
+			maxActive: 3,
+			start:     "q-b",
+			block:     map[string]string{"q-a": "Missed 19:44"},
+		},
+		{
+			name:      "a time missed on another day names the day",
+			entries:   []wshrpc.RunQueueEntry{atEntry("q-a", testNow.Add(-22*time.Hour))},
+			maxActive: 3,
+			block:     map[string]string{"q-a": "Missed Thu 22:00"},
+		},
+		{
+			name:      "a missed time wins over an After still going",
+			entries:   []wshrpc.RunQueueEntry{atEntry("q-a", testNow.Add(-time.Hour), "running")},
+			runs:      []*waveobj.Run{running},
+			maxActive: 3,
+			block:     map[string]string{"q-a": "Missed 19:00"},
+		},
+		{
+			name:      "with an After the entry waits for both: its time came, the run has not landed",
+			entries:   []wshrpc.RunQueueEntry{atEntry("q-a", testNow, "running")},
+			runs:      []*waveobj.Run{running},
+			maxActive: 3,
+			due:       []string{"q-a"},
+		},
+		{
+			name:      "with an After the entry waits for both: the run landed, its time is ahead",
+			entries:   []wshrpc.RunQueueEntry{atEntry("q-a", tonight, "landed")},
+			runs:      []*waveobj.Run{landed},
+			maxActive: 3,
+		},
+		{
+			name: "a blocked entry whose time comes is due, so it is not missed once it waits again",
+			entries: []wshrpc.RunQueueEntry{func() wshrpc.RunQueueEntry {
+				e := blockedEntry("q-a", "", "the start failed")
+				e.At = testNow.UnixMilli()
+				return e
+			}()},
+			maxActive: 3,
+			due:       []string{"q-a"},
+		},
+		{
+			name: "a blocked entry long past its time stays blocked for its own reason",
+			entries: []wshrpc.RunQueueEntry{func() wshrpc.RunQueueEntry {
+				e := blockedEntry("q-a", "", "the start failed")
+				e.At = testNow.Add(-time.Hour).UnixMilli()
+				return e
+			}()},
+			maxActive: 3,
+		},
+	}
+	for _, c := range cases {
+		start, block, _, due := Next(c.entries, runMap(c.runs...), c.maxActive, testNow)
+		if start != c.start {
+			t.Errorf("%s: start = %q, want %q", c.name, start, c.start)
+		}
+		if !slices.Equal(due, c.due) {
+			t.Errorf("%s: due = %v, want %v", c.name, due, c.due)
+		}
+		if len(block) != len(c.block) {
+			t.Errorf("%s: block = %v, want %v", c.name, block, c.block)
+			continue
+		}
+		for id, reason := range c.block {
+			if block[id].Reason != reason || block[id].On != "" {
+				t.Errorf("%s: block[%s] = %+v, want reason %q and no run", c.name, id, block[id], reason)
+			}
+		}
+	}
+}
+
+func TestAtLabel(t *testing.T) {
+	at := func(d time.Duration) int64 { return testNow.Add(d).UnixMilli() }
+	cases := []struct {
+		name    string
+		at      int64
+		label   string
+		withDay string
+	}{
+		{"later today", at(2 * time.Hour), "22:00", "Fri 22:00"},
+		{"earlier today", at(-8 * time.Hour), "12:00", "Fri 12:00"},
+		{"tomorrow", at(6 * time.Hour), "Sat 02:00", "Sat 02:00"},
+		{"six days on", at(6*24*time.Hour + 2*time.Hour), "Thu 22:00", "Thu 22:00"},
+		{"a week on names the date", at(7*24*time.Hour + 2*time.Hour), "Fri Dec 25 22:00", "Fri Dec 25 22:00"},
+		{"yesterday", at(-22 * time.Hour), "Thu 22:00", "Thu 22:00"},
+	}
+	for _, c := range cases {
+		if got := AtLabel(c.at, testNow); got != c.label {
+			t.Errorf("%s: AtLabel = %q, want %q", c.name, got, c.label)
+		}
+		if got := AtDayLabel(c.at, testNow); got != c.withDay {
+			t.Errorf("%s: AtDayLabel = %q, want %q", c.name, got, c.withDay)
+		}
+	}
+	// the day is read on now's clock, not UTC's: 02:00 Saturday at +7 is 19:00 Friday in UTC
+	if got := AtLabel(at(6*time.Hour), testNow.UTC()); got != "19:00" {
+		t.Errorf("on a UTC clock AtLabel = %q, want 19:00", got)
 	}
 }
