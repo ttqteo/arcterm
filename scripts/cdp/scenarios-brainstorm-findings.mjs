@@ -7,12 +7,19 @@
 // The question and its New findings link are the rail's Brainstorm tab's while the brainstorm talks
 // (docs/superpowers/specs/2026-12-14-brainstorm-in-right-rail-design.md P1, P4, P8): the link opens the design in the center
 // over Chat or the terminal, with the findings open, and its back chip then reads Close the design. The recon entries marked
-// new are Decided so far's, which the tab holds open under the question.
+// new are Decided so far's, the tab's Decided view (docs/superpowers/specs/2026-12-17-decided-in-rail-design.md): a read
+// picks it on the tab's switch for the recon rows and goes back to Question.
 
 const TOPIC = "lag-alerts-findings";
 const TALK = `document.querySelector("[data-brainstorm-talk]")`;
 // Decided so far: the details rail's own, else the first one drawn (a design opened beside it has a second)
 const DECIDED = `(document.querySelector('aside[aria-label="Agent details"] [data-brainstorm-rail]') ?? document.querySelector("[data-brainstorm-rail]"))`;
+// the tab's switch, Question · Decided · Boards
+const VIEW_TAB = (name) => `document.querySelector('[data-rail-brainstorm] [data-rail-talk-tab="${name}"]')`;
+const showView = async (h, name) => {
+    await h.ev(`${VIEW_TAB(name)}?.click()`);
+    return polishWaitFor(h, `${VIEW_TAB(name)}?.getAttribute("aria-selected") === "true"`, 2000);
+};
 const NAME = "brainstorm-new-findings";
 
 const Q2 = {
@@ -124,13 +131,20 @@ export default function (kit) {
 
     // the link is the question's, in the tab; the design it opens, its back chip and its rows are the center pane's
     const LINK = `${TALK}?.querySelector("[data-brainstorm-new-findings]")`;
-    const readMarks = (h) =>
+    // the link is read with Question shown, the recon rows with Decided shown; the tab is left on Question
+    const readMarks = async (h) => {
+        const link = await h.ev(`${LINK} ? (${LINK}.innerText ?? "").replace(/\\s+/g, " ").trim() : null`);
+        await showView(h, "decided");
+        const marks = await readRest(h);
+        await showView(h, "question");
+        return { link, ...marks };
+    };
+    const readRest = (h) =>
         h.ev(`(() => {
             const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
             const pane = ${BS_PANE};
             const decided = ${DECIDED};
             return {
-                link: ${LINK} ? flat(${LINK}) : null,
                 back: flat(pane?.querySelector("[data-brainstorm-back]")),
                 unseen: [...(pane?.querySelectorAll("[data-brainstorm-part][data-unseen]") ?? [])].map((p) => p.getAttribute("data-brainstorm-part")),
                 open: [...(pane?.querySelectorAll("[data-brainstorm-part]") ?? [])]

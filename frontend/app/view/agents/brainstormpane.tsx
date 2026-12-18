@@ -292,9 +292,10 @@ function Design({
                                 <DecidedRail
                                     rows={history}
                                     decided={decided}
-                                    working={f.working != null}
                                     goTo={goTo}
                                     heading={!tabbed}
+                                    path={s.path}
+                                    inset="column"
                                 />
                             ),
                         }}

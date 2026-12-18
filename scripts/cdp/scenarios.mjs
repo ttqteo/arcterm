@@ -36114,11 +36114,15 @@ const bsRead = (h, ctx) =>
             })),
             // the rail is the pane's, or drawn in the details rail's place outside it (the details rail is open by default), so
             // its entries are read from the document, as the rail, railText and railTabs below are
+            // Each decided question is a short row (docs/superpowers/specs/2026-12-17-decided-in-rail-design.md): its label
+            // ("Q3 · just now"), whether it is open, the answer lines it shows closed (the picked options, or the person's own
+            // words) and, open, the options not picked. A recon row's label is its first span
             history: [...(document.querySelector("[data-brainstorm-rail]")?.querySelectorAll("[data-brainstorm-history] > div") ?? [])].map((r) => ({
-                label: flat(r.querySelector("span")),
+                label: flat(r.querySelector("[data-brainstorm-rail-entry-label]") ?? r.querySelector("span")),
                 text: flat(r),
-                picked: [...r.querySelectorAll("li[data-picked]")].map(flat),
-                unpicked: [...r.querySelectorAll("li:not([data-picked])")].map(flat),
+                open: r.querySelector("[data-brainstorm-rail-entry]")?.hasAttribute("data-open") === true,
+                picked: [...r.querySelectorAll("[data-brainstorm-rail-entry-answer]")].map(flat),
+                unpicked: [...r.querySelectorAll("[data-brainstorm-rail-entry-body] li")].map(flat),
             })),
             // Decided so far: the second tab's label when the rail has a tab strip (the Boards tab exists), else the heading
             // it keeps as the whole rail. Its entries below are drawn only while it is the shown tab
@@ -36532,21 +36536,59 @@ async function bsCloseRail(h) {
     return polishWaitFor(h, `!${BS_DETAILS_TABS}`, 3000);
 }
 
-// Decided so far in the tab (DecidedRail, the first fold). While the design is open the center's own column draws a second
-// one, so a step that clicks in the tab's names this one
+// Decided so far in the tab (DecidedRail, its Decided view). While the design is open the center's own column draws a
+// second one, so a step that clicks in the tab's names this one
 const BS_TAB_DECIDED = `document.querySelector("[data-rail-brainstorm] [data-brainstorm-rail]")`;
 
-// the tab's two folds as drawn (P8): the label of each toggle and whether it is open; null for a fold that is not drawn
-const bsFolds = (h) =>
+// The tab's switch as drawn (docs/superpowers/specs/2026-12-17-decided-in-rail-design.md): each option's label, the shown
+// one, whether Question carries its dot, and which view's body is on screen
+const bsSwitch = (h) =>
     h.ev(`(() => {
         const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
-        const fold = (name) => {
-            const el = document.querySelector('[data-rail-brainstorm-fold="' + name + '"]');
-            const toggle = el?.querySelector("button[aria-expanded]");
-            return el ? { label: flat(toggle), expanded: toggle?.getAttribute("aria-expanded") ?? null } : null;
+        const tab = document.querySelector("[data-rail-brainstorm]");
+        const options = [...(tab?.querySelectorAll("[data-rail-talk-tab]") ?? [])];
+        const views = [...(tab?.querySelectorAll("[data-rail-talk-view]") ?? [])];
+        return {
+            labels: options.map(flat),
+            selected: options.find((o) => o.getAttribute("aria-selected") === "true")?.getAttribute("data-rail-talk-tab") ?? null,
+            dot: !!tab?.querySelector('[data-rail-talk-tab="question"] [data-rail-talk-dot]'),
+            view: views.find((v) => v.getClientRects().length > 0)?.getAttribute("data-rail-talk-view") ?? null,
         };
-        return { decided: fold("decided"), boards: fold("boards") };
     })()`);
+
+// picks a view on the tab's switch by its option; true once its body is on screen
+async function bsTalkView(h, name) {
+    await h.ev(`document.querySelector('[data-rail-brainstorm] [data-rail-talk-tab="${name}"]')?.click()`);
+    return polishWaitFor(
+        h,
+        `(document.querySelector('[data-rail-brainstorm] [data-rail-talk-view="${name}"]')?.getClientRects().length ?? 0) > 0`,
+        2000
+    );
+}
+
+// the tab's own Decided rows, read as bsRead's history reads the first Decided list drawn (with the design open over the
+// terminal the center's column draws one too); empty while the tab is on another view
+const bsTabDecided = (h) =>
+    h.ev(`(() => {
+        const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
+        return [...(${BS_TAB_DECIDED}?.querySelectorAll("[data-brainstorm-history] > div") ?? [])].map((r) => ({
+            label: flat(r.querySelector("[data-brainstorm-rail-entry-label]") ?? r.querySelector("span")),
+            text: flat(r),
+            open: r.querySelector("[data-brainstorm-rail-entry]")?.hasAttribute("data-open") === true,
+            picked: [...r.querySelectorAll("[data-brainstorm-rail-entry-answer]")].map(flat),
+            unpicked: [...r.querySelectorAll("[data-brainstorm-rail-entry-body] li")].map(flat),
+        }));
+    })()`);
+
+// a decided row's toggle in the tab, by its label's start ("Q2"), clicked; its open state once it settles
+async function bsToggleDecided(h, label) {
+    const row = `[...(${BS_TAB_DECIDED}?.querySelectorAll("[data-brainstorm-rail-entry]") ?? [])].find((r) => (r.querySelector("[data-brainstorm-rail-entry-label]")?.innerText ?? "").trim().startsWith(${JSON.stringify(label)}))`;
+    const was = await h.ev(`${row}?.hasAttribute("data-open") ?? null`);
+    await h.ev(`${row}?.querySelector("[data-brainstorm-rail-entry-toggle]")?.click()`);
+    await polishWaitFor(h, `${row}?.hasAttribute("data-open") === ${JSON.stringify(!was)}`, 2000);
+    await polishNap(400);
+    return h.ev(`${row}?.hasAttribute("data-open") ?? null`);
+}
 
 // the Brainstorm tab's stored width (agent.rail.brainstormWidth) as it was, and set to `width` when one is given; null
 // without the store
@@ -37039,12 +37081,12 @@ const brainstormMode = {
         // progress are the design's, so they are read once it is opened over the terminal, the tab keeping the question
         await bsShowTalk(h, ctx);
         const s1 = await bsUntil(h, ctx, (s) => s.question.includes(BS_Q1.text));
-        const folds1 = await bsFolds(h);
+        const sw1 = await bsSwitch(h);
         await h.shot("cdp-shots/brainstorm-mode-1.png");
         const opened1 = await bsOpenDesignFromTab(h);
         const s1d = await bsRead(h, ctx);
         rec(
-            "1. just started (Fresh): question 1 fills the Brainstorm tab for Intent and why, the free-text box alone, the skip note, no review head, no Guess for me, nothing decided yet; the center keeps the terminal, and the design opened over it reads Talking it through, 0 of 1 parts yours",
+            "1. just started (Fresh): the tab's switch reads Question · Decided · 0 · Boards on Question, and question 1 fills the Brainstorm tab under it for Intent and why, the free-text box alone, the skip note, no review head, no Guess for me, nothing decided yet; the center keeps the terminal, and the design opened over it reads Talking it through, 0 of 1 parts yours",
             s1.ok &&
                 s1.talk &&
                 s1.view == null &&
@@ -37059,21 +37101,26 @@ const brainstormMode = {
                 s1.guessFor === 0 &&
                 s1.parts.length === 0 &&
                 s1.designBtn.startsWith("Open the design") &&
-                folds1.decided?.label.startsWith("Decided so far") === true &&
+                sw1.labels[0] === "Question" &&
+                sw1.labels[1] === "Decided · 0" &&
+                /^Boards · \d+$/.test(sw1.labels[2] ?? "") &&
+                sw1.selected === "question" &&
+                sw1.view === "question" &&
+                !sw1.dot &&
                 s1.history.length === 0 &&
                 JSON.stringify(s1.track) === JSON.stringify(["now"]) &&
                 opened1 &&
                 s1d.view === "design" &&
                 s1d.phase === "Talking it through" &&
                 s1d.progress === "0 of 1 parts yours",
-            { ...bsBrief(s1), talk: s1.talk, terminal: s1.terminal, phase: s1d.phase, progress: s1d.progress, question: s1.question, skipNote: s1.skipNote, reviewShown: s1d.reviewShown, guessFor: s1.guessFor, designBtn: s1.designBtn, folds: folds1, track: s1.track }
+            { ...bsBrief(s1), talk: s1.talk, terminal: s1.terminal, phase: s1d.phase, progress: s1d.progress, question: s1.question, skipNote: s1.skipNote, reviewShown: s1d.reviewShown, guessFor: s1.guessFor, designBtn: s1.designBtn, switch: sw1, track: s1.track }
         );
         const asked1 = bsPart(s1d, "intent");
-        // the design's own column lists Decided so far, so the tab's fold of it is closed while the design is open
+        // the tab keeps the view the person is on while the design is open over the terminal
         await polishNap(400);
-        const foldsOver = await bsFolds(h);
+        const swOver = await bsSwitch(h);
         rec(
-            "1b. The design opens over the terminal from the tab's Open the design: its one part Asked now · question 1, More parts appear, Close the design; the tab's Decided so far fold closes, the design's column showing it",
+            "1b. The design opens over the terminal from the tab's Open the design: its one part Asked now · question 1, More parts appear, Close the design; the tab's switch stays on Question",
             opened1 &&
                 s1d.back === "Close the design" &&
                 s1d.text.includes("More parts appear as the conversation finds them.") &&
@@ -37081,29 +37128,49 @@ const brainstormMode = {
                 asked1?.state === "asked" &&
                 asked1.text.includes("Asked now · question 1") &&
                 asked1.text.includes("Written from your answer to question 1.") &&
-                folds1.decided?.expanded === "true" &&
-                foldsOver.decided?.expanded === "false",
-            { opened1, back: s1d.back, parts: s1d.parts, foldsBefore: folds1, foldsOver }
+                swOver.selected === "question" &&
+                swOver.view === "question",
+            { opened1, back: s1d.back, parts: s1d.parts, switchOver: swOver }
         );
         const closed1 = await bsCloseDesign(h);
         const s1c = await bsUntil(h, ctx, (s) => s.view == null && s.terminal === true && s.question.includes(BS_Q1.text), 3000);
-        const foldsBack = await bsFolds(h);
+        const swBack = await bsSwitch(h);
         rec(
-            "1c. Close the design leaves it: the terminal is the center again, the tab still shows question 1 and its Decided so far fold is open again",
-            closed1 && s1c.ok && foldsBack.decided?.expanded === "true",
-            { closed1, view: s1c.view, terminal: s1c.terminal, foldsBack }
+            "1c. Close the design leaves it: the terminal is the center again, the tab still shows question 1 on its Question view",
+            closed1 && s1c.ok && swBack.view === "question",
+            { closed1, view: s1c.view, terminal: s1c.terminal, switchBack: swBack }
         );
         ctx.agentName = (await h.ev(BS_ROW_READ))?.name ?? "";
 
         // 2. mid-conversation
         bsWrite(ctx, BS_FILES.mid);
-        const s2 = await bsUntil(h, ctx, (s) => s.question.includes(BS_Q4.text) && s.history.length === 4);
-        const folds2 = await bsFolds(h);
+        const s2 = await bsUntil(h, ctx, (s) => s.question.includes(BS_Q4.text) && s.options.length === BS_Q4_OPTIONS.length);
+        const sw2 = await bsSwitch(h);
         await h.shot("cdp-shots/brainstorm-mode-2.png");
+        // Decided so far is the switch's second view: its rows, then Q2 opened and closed again, then back to the question
+        const onDecided2 = await bsTalkView(h, "decided");
+        await polishWaitFor(h, `(${BS_TAB_DECIDED}?.querySelectorAll("[data-brainstorm-history] > div").length ?? 0) === 4`, BS_POLL_WAIT_MS);
+        const d2 = await bsTabDecided(h);
+        const d2Pad = await h.ev(`(() => { const t = ${BS_TAB_DECIDED}?.querySelector("[data-brainstorm-rail-entry-toggle]"); return t ? getComputedStyle(t).paddingLeft : null; })()`);
+        const q2Opened = await bsToggleDecided(h, "Q2");
+        const d2o = await bsTabDecided(h);
+        await h.shot("cdp-shots/brainstorm-mode-2-decided.png");
+        const q2Closed = await bsToggleDecided(h, "Q2");
+        const backToQuestion2 = await bsTalkView(h, "question");
         // the toolbar (phase, progress, segments) and the check button are the design's: read with it opened over the terminal,
         // the tab keeping the question
         const opened2t = await bsOpenDesignFromTab(h);
         const s2t = await bsRead(h, ctx);
+        // the design's own column draws the same short rows (it opens on Decided so far for question 4, whose part lists no
+        // board): its rows at its own 24px sides, the tab's at 16px
+        const col2 = await h.ev(`(() => {
+            const col = document.querySelector("[data-brainstorm-board-rail] [data-brainstorm-rail]");
+            const pad = (root) => {
+                const t = root?.querySelector("[data-brainstorm-rail-entry-toggle]");
+                return t ? getComputedStyle(t).paddingLeft : null;
+            };
+            return { inset: col?.getAttribute("data-inset") ?? null, pad: pad(col) };
+        })()`);
         rec(
             "2. mid-conversation (Main): question 4 for When it pages fills the Brainstorm tab and the center keeps the terminal; the design opened over it reads Talking it through, 3 of 8 parts yours in eight segments, no check button",
             s2.ok &&
@@ -37122,6 +37189,19 @@ const brainstormMode = {
                 s2t.check === null,
             { ...bsBrief(s2), talk: s2.talk, phase: s2t.phase, progress: s2t.progress, segments: s2t.segments, toolbar: s2t.toolbar, question: s2.question, title: s2.title, check: s2t.check }
         );
+        // the tab's rows line up with its 16px sides (the question's), the design column's with its own 24px
+        const tabPad2 = d2Pad;
+        rec(
+            "2c. the design's column in the center draws Decided so far as the same short rows: Q3 · just now open, Q2 closed as it was left in the tab, Q1, then the recon; its rows sit at 24px sides, the tab's at 16px",
+            JSON.stringify(s2t.history.map((r) => r.label)) === JSON.stringify(["Q3 · just now", "Q2", "Q1", "Recon · new"]) &&
+                s2t.history[0]?.open === true &&
+                s2t.history[1]?.open === false &&
+                JSON.stringify(s2t.history[1]?.picked) === JSON.stringify([BS_Q2_OPTIONS[1].label]) &&
+                col2.inset === "column" &&
+                col2.pad === "24px" &&
+                tabPad2 === "16px",
+            { history: s2t.history.map((r) => ({ label: r.label, open: r.open, picked: r.picked })), column: col2, tabPad: tabPad2 }
+        );
         const optionText = (o, i) => `${"ABC"[i]} ${o.label} ${o.detail}${o.pick ? " Agent’s pick" : ""}`;
         rec(
             "2p. the asking state (Main board), in the tab: why under the question, answers lettered A B C with the agent's pick on A, the free-text box with OK, Guess for me, Skip, Open the design, the bar 3 answered then this one",
@@ -37137,20 +37217,31 @@ const brainstormMode = {
                 s2.skipNote === "",
             { why: s2.why, options: s2.options, placeholder: s2.placeholder, okBtn: s2.okBtn, guessFor: s2.guessFor, designBtn: s2.designBtn, track: s2.track, skipNote: s2.skipNote }
         );
-        const [h3, h2, h1, hr] = s2.history;
+        const [h3, h2, h1, hr] = d2;
+        const h2o = d2o[1];
         rec(
-            "2b. Decided so far (the tab's open fold), newest first then the recon at the bottom, marked new since the design was last seen: Q2 lists all three options it offered, the picked one checked and marked Agent’s pick; each says where it went",
-            folds2.decided?.label.startsWith("Decided so far") === true &&
-                JSON.stringify(s2.history.map((r) => r.label)) === JSON.stringify(["Q3", "Q2", "Q1", "Recon · new"]) &&
-                JSON.stringify(h2?.picked) === JSON.stringify([`${BS_Q2_OPTIONS[1].label} Agent’s pick`]) &&
-                JSON.stringify(h2?.unpicked) === JSON.stringify([BS_Q2_OPTIONS[0].label, BS_Q2_OPTIONS[2].label]) &&
-                h2.text.includes("Went into Goals, Constraints") &&
-                JSON.stringify(h1?.picked) === JSON.stringify([BS_HISTORY[0].a]) &&
-                h1.unpicked.length === 0 &&
+            "2b. Decided so far, the switch's Decided · 3 view, as short rows newest first then the recon at the bottom, marked new since the design was last seen: Q3 · just now starts open and says where it went; Q2 starts closed on its picked answer and opens to the two others, Agent’s pick and where it went; Q1 is the answer in the person's words",
+            sw2.labels[1] === "Decided · 3" &&
+                onDecided2 &&
+                JSON.stringify(d2.map((r) => r.label)) === JSON.stringify(["Q3 · just now", "Q2", "Q1", "Recon · new"]) &&
+                h3?.open === true &&
+                h3.text.includes("Went into Anti-goals") &&
+                h2?.open === false &&
+                JSON.stringify(h2.picked) === JSON.stringify([BS_Q2_OPTIONS[1].label]) &&
+                h2.unpicked.length === 0 &&
+                !h2.text.includes("Went into") &&
+                q2Opened === true &&
+                h2o?.open === true &&
+                JSON.stringify(h2o.unpicked) === JSON.stringify([BS_Q2_OPTIONS[0].label, BS_Q2_OPTIONS[2].label]) &&
+                h2o.text.includes("Agent’s pick") &&
+                h2o.text.includes("Went into Goals, Constraints") &&
+                q2Closed === false &&
+                h1?.open === false &&
+                JSON.stringify(h1.picked) === JSON.stringify([BS_HISTORY[0].a]) &&
                 !h1.text.includes("In your words") &&
-                h3?.text.includes("Went into Anti-goals") &&
-                hr?.text === `Recon · new ${BS_HISTORY[3].a} Went into Current state`,
-            s2.history
+                hr?.text === `Recon · new ${BS_HISTORY[3].a} Went into Current state` &&
+                backToQuestion2,
+            { switch: sw2, rows: d2, q2: { opened: q2Opened, row: h2o, closed: q2Closed }, backToQuestion2 }
         );
 
         // the design behind the tab's link (open already, from the read above): the decisions one line each, what stands before
@@ -37273,12 +37364,14 @@ const brainstormMode = {
         const closed2 = await bsCloseDesign(h);
         const s2q = await bsUntil(h, ctx, (s) => s.view == null && s.terminal === true && s.question.includes(BS_Q4.text), 3000);
         rec("2q. Close the design returns to the terminal, and the tab still shows question 4", closed2 && s2q.ok, { closed2, view: s2q.view, terminal: s2q.terminal });
-        // a Went into link in the tab's Decided so far (open by default, drawn with the design closed: the center's column has
-        // none) opens the design at its part
+        // a Went into link in the tab's Decided view (Q3, the just-now row, is open; drawn with the design closed: the center's
+        // column has none) opens the design at its part
+        await bsTalkView(h, "decided");
         await bsClick(h, BS_TAB_DECIDED, "Anti-goals");
         const railJump = await polishWaitFor(h, `!!${BS_PANE}?.querySelector("[data-brainstorm-back]") && !!${bsPartSel("anti")}`, 3000);
-        rec("2r. a Went into link in the tab's Decided so far opens the design at its part", railJump, { railJump });
+        rec("2r. a Went into link in the tab's Decided view opens the design at its part", railJump, { railJump });
         await bsCloseDesign(h);
+        await bsTalkView(h, "question");
 
         // a letter focuses its answer and Enter, the row's own key, sends the answer's label. The letters are the tab's (its root
         // owns the keys), so the press is made with the focus inside the tab
@@ -37370,30 +37463,55 @@ const brainstormMode = {
         );
         await bsCloseDesign(h);
 
+        // the tab left on Decided while the agent writes: question 5 lands without switching it, and dots Question until the
+        // person opens Question
+        const onDecided5 = await bsTalkView(h, "decided");
         bsWrite(ctx, BS_FILES.answered);
-        await bsUntil(h, ctx, (s) => s.question.includes(BS_Q5.text));
-        // the question is the tab's, and so is Decided so far (open by default): read them with the design closed
-        const s2b = await bsUntil(h, ctx, (s) => s.question.includes(BS_Q5.text) && s.history.length > 0);
-        const folds5 = await bsFolds(h);
+        const dotted5 = await polishWaitFor(
+            h,
+            `!!document.querySelector('[data-rail-brainstorm] [data-rail-talk-tab="question"] [data-rail-talk-dot]')`,
+            BS_POLL_WAIT_MS
+        );
+        await polishWaitFor(
+            h,
+            `[...(${BS_TAB_DECIDED}?.querySelectorAll("[data-brainstorm-rail-entry-label]") ?? [])].some((l) => l.innerText.trim().startsWith("Q4"))`,
+            BS_POLL_WAIT_MS
+        );
+        await polishNap(400);
+        const sw5 = await bsSwitch(h);
+        const d5 = await bsTabDecided(h);
         await h.shot("cdp-shots/brainstorm-mode-2-answered.png");
+        const onQuestion5 = await bsTalkView(h, "question");
+        const sw5q = await bsSwitch(h);
+        rec(
+            "2l0. a new question while Decided shows: question 5 lands with the tab still on Decided, a dot on the switch's Question; opening Question shows question 5 and the dot goes",
+            onDecided5 && dotted5 && sw5.selected === "decided" && sw5.view === "decided" && sw5.dot && onQuestion5 && sw5q.view === "question" && !sw5q.dot,
+            { onDecided5, dotted5, switchOnDecided: sw5, onQuestion5, switchOnQuestion: sw5q }
+        );
+        const s2b = await bsUntil(h, ctx, (s) => s.question.includes(BS_Q5.text));
         // question 5's part lists boards, so the design's own column (the center's, once the design is opened over the terminal)
         // opens on them before any tab is picked: read that now
         const opened5q = await bsOpenDesignFromTab(h);
         const rail5 = await bsRailUntil(h, (r) => r.tiles.length === 2 && r.tiles.every((t) => t.frame), BS_POLL_WAIT_MS);
         const s5q = await bsRead(h, ctx);
         await h.shot("cdp-shots/brainstorm-mode-2-question-boards.png");
-        const q4row = s2b.history[0];
+        const q4row = d5[0];
+        const q3row = d5.find((r) => r.label.startsWith("Q3"));
         rec(
-            "2l. the next file: question 5 for What on-call sees, and Q4 tops Decided so far in the tab: the answers it offered unpicked with the agent’s pick marked, then the typed one In your words, into When it pages",
+            "2l. the next file: question 5 for What on-call sees, and Q4 · just now tops the tab's Decided view, open: the answer typed in the person's words, In your words, the answers it offered unpicked with the agent’s pick marked, into When it pages; Q3, open when it was just now, stays open",
             s2b.ok &&
                 s2b.question.startsWith("5 → What on-call sees") &&
-                folds5.decided?.label.startsWith("Decided so far") === true &&
-                s2b.history.filter((r) => /^Q\d/.test(r.label)).length === 4 &&
-                q4row?.label === "Q4" &&
+                sw5.labels[1] === "Decided · 4" &&
+                d5.filter((r) => /^Q\d/.test(r.label)).length === 4 &&
+                q4row?.label === "Q4 · just now" &&
+                q4row.open &&
+                JSON.stringify(q4row.picked) === JSON.stringify([answerLine]) &&
+                q4row.text.includes("In your words") &&
                 JSON.stringify(q4row.unpicked) === JSON.stringify(BS_Q4_OPTIONS.map((o) => (o.pick ? o.label + " Agent’s pick" : o.label))) &&
-                JSON.stringify(q4row.picked) === JSON.stringify([`In your words ${answerLine}`]) &&
-                q4row.text.includes("Went into When it pages"),
-            { ...bsBrief(s2b), question: s2b.question, rail: s2b.rail, history: q4row }
+                q4row.text.includes("Went into When it pages") &&
+                q3row?.label === "Q3" &&
+                q3row.open,
+            { ...bsBrief(s2b), question: s2b.question, switch: sw5, q4: q4row, q3: q3row }
         );
 
         // the asked part's mockups are the rail's Boards tab: question 4's part (When it pages) lists none, so its rail keeps
@@ -37480,10 +37598,26 @@ const brainstormMode = {
         const rail2 = await bsRailUntil(h, (r) => /^2 columns/.test(r.readout), 3000);
         // answer B is in the tab, which scrolls on its own: bring it into view before the pointer goes there
         await h.ev(`${bsOptionRow(1)}?.scrollIntoView({ block: "center" })`);
-        // the window is widened past the real one (bsWideTalk) and the tab is its right edge, so the pointer goes to the row's
-        // left part, inside the window's real width
+        // The pointer goes to the row's own left part. The window is widened past the real one (bsWideTalk) and the tab is its
+        // right edge, so the row can start past the real width: clamping the pointer to that width (as this step did) put it
+        // on the design's column, left of the tab, and the row never heard it (chunk 9 of effort ee34ea84). The emulated
+        // viewport takes the event where the row is
         const optB = await bsCenter(h, `${bsOptionRow(1)}?.querySelector("[data-brainstorm-option]")`);
-        if (optB != null) await bsHover(h, Math.min(optB.x, (ctx.viewport?.width ?? optB.x) - 5), optB.y);
+        const rowLeft = await h.ev(`${bsOptionRow(1)}?.getBoundingClientRect().left ?? null`);
+        const hoverAt = optB != null && rowLeft != null ? { x: rowLeft + 14, y: optB.y } : null;
+        if (hoverAt != null) await bsHover(h, hoverAt.x, hoverAt.y);
+        // what the pointer is over: the row, or what covers it there
+        const under = hoverAt == null ? null : await h.ev(`(() => {
+            const el = document.elementFromPoint(${Math.round(hoverAt?.x ?? 0)}, ${Math.round(hoverAt?.y ?? 0)});
+            const row = ${bsOptionRow(1)};
+            const r = row?.getBoundingClientRect();
+            return {
+                tag: el ? el.tagName + (el.id ? "#" + el.id : "") + "." + String(el.className).slice(0, 60) : null,
+                inRow: !!row && !!el && row.contains(el),
+                row: r ? { x: Math.round(r.x), r: Math.round(r.right), y: Math.round(r.y), b: Math.round(r.bottom) } : null,
+                inner: { w: window.innerWidth, h: window.innerHeight },
+            };
+        })()`);
         const hovB = await bsRailUntil(h, (r) => r.tiles[1]?.lit === true, 3000);
         const sB = await bsRead(h, ctx);
         await h.shot("cdp-shots/brainstorm-mode-2-rail-two-columns.png");
@@ -37516,6 +37650,10 @@ const brainstormMode = {
                 boxes: rail2.tiles.map((t) => t.box),
                 hovered: hovB.tiles.map((t) => ({ name: t.name, option: t.option, lit: t.lit })),
                 optionsLinked: sB.options.map((o) => o.linked),
+                optB,
+                hoverAt,
+                viewport: ctx.viewport,
+                under,
             }
         );
 
@@ -37908,21 +38046,24 @@ const brainstormMode = {
         await polishNap(600);
         await bsCloseDesign(h);
 
-        // 4. between questions: the agent writing is the tab's too (the talk phase), with Decided so far under it
+        // 4. between questions: the agent writing is the tab's too (the talk phase), with Decided so far on the switch
         bsWrite(ctx, BS_FILES.working);
-        await bsUntil(h, ctx, (s) => s.working !== "");
-        const s4 = await bsUntil(h, ctx, (s) => s.working !== "" && s.history.length > 0);
+        const s4 = await bsUntil(h, ctx, (s) => s.working !== "");
         await h.shot("cdp-shots/brainstorm-mode-4.png");
+        await bsTalkView(h, "decided");
+        await polishWaitFor(h, `(${BS_TAB_DECIDED}?.querySelectorAll("[data-brainstorm-history] > div").length ?? 0) > 0`, BS_POLL_WAIT_MS);
+        const d4 = await bsTabDecided(h);
+        await bsTalkView(h, "question");
         rec(
-            "4. between questions: Working in the question's place in the tab, no answer box, Open the design, Q4 · just now in Decided so far",
+            "4. between questions: Working in the question's place in the tab, no answer box, Open the design, Q4 · just now on the Decided view",
             s4.ok &&
                 s4.talk &&
                 s4.working.includes("Writing “When it pages” from your answer. The next question comes after.") &&
                 !s4.answerBox &&
                 s4.question === "" &&
                 s4.designBtn.startsWith("Open the design") &&
-                s4.history[0]?.label === "Q4 · just now",
-            { ...bsBrief(s4), talk: s4.talk, working: s4.working, answerBox: s4.answerBox, designBtn: s4.designBtn, newest: s4.history[0] }
+                d4[0]?.label === "Q4 · just now",
+            { ...bsBrief(s4), talk: s4.talk, working: s4.working, answerBox: s4.answerBox, designBtn: s4.designBtn, newest: d4[0] }
         );
         const opened4 = await bsOpenDesignFromTab(h);
         const s4d = await bsRead(h, ctx);
@@ -38555,7 +38696,7 @@ const brainstormQuestionReasons = bsBoardScenario("brainstorm-question-reasons",
 
 // a question with no pros, cons or read draws as today's (Main board): nothing added around the answers
 const brainstormMainBoard = bsBoardScenario("brainstorm-main", BS_TOPIC, BS_FILES.mid, async (h, ctx, rec) => {
-    const s = await bsUntil(h, ctx, (x) => x.question.includes(BS_Q4.text) && x.history.length === 4);
+    const s = await bsUntil(h, ctx, (x) => x.question.includes(BS_Q4.text) && x.options.length === BS_Q4_OPTIONS.length);
     const extra = await h.ev(BSR_READ_OPTIONS);
     // the question is in the rail's Brainstorm tab (the talk phase); bsShowFile has shown it
     const proscons = await h.ev(`${BS_Q}?.querySelectorAll("[data-brainstorm-proscons]").length ?? -1`);
@@ -38789,57 +38930,89 @@ const BSR_RAIL_FILE = bsFile({
     history: BSR_RAIL_HISTORY,
 });
 
-// the entries of Decided so far in the rail's Brainstorm tab (the talk phase: the pane holds only the design, so the
-// center's own column is not the one read)
+// the entries of Decided so far in the rail's Brainstorm tab, its Decided view (the talk phase: the pane holds only the
+// design, so the center's own column is not the one read). Each decided question is a short row: its label, whether it is
+// open, the answer lines it shows closed and, open, the others, Why: and the reasoning toggle
 const BSR_READ_RAIL = `(() => {
     const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
     return [...(document.querySelector("[data-rail-brainstorm]")?.querySelectorAll("[data-brainstorm-history] > div") ?? [])].map((r) => {
         const toggle = r.querySelector("[data-brainstorm-reasoning]");
         return {
-            label: flat(r.querySelector("span")),
+            label: flat(r.querySelector("[data-brainstorm-rail-entry-label]") ?? r.querySelector("span")),
+            open: r.querySelector("[data-brainstorm-rail-entry]")?.hasAttribute("data-open") === true,
+            text: flat(r),
             why: flat(r.querySelector("[data-brainstorm-rail-why]")),
-            picked: [...r.querySelectorAll("li[data-picked]")].map(flat),
-            unpicked: [...r.querySelectorAll("li:not([data-picked])")].map(flat),
+            picked: [...r.querySelectorAll("[data-brainstorm-rail-entry-answer]")].map(flat),
+            unpicked: [...r.querySelectorAll("[data-brainstorm-rail-entry-body] li")].map(flat),
             toggle: toggle ? { text: flat(toggle), expanded: toggle.getAttribute("aria-expanded") } : null,
         };
     });
 })()`;
 
 const brainstormRailReasons = bsBoardScenario("brainstorm-rail-reasons", BS_TOPIC, BSR_RAIL_FILE, async (h, ctx, rec) => {
-    const drawn = await bsUntil(h, ctx, (s) => s.history.length === BSR_RAIL_HISTORY.length);
+    await bsUntil(h, ctx, (s) => s.question.includes(BSR_RAIL_FILE.question.text));
+    const onDecided = await bsTalkView(h, "decided");
+    const drawn = await polishWaitFor(
+        h,
+        `(${BS_TAB_DECIDED}?.querySelectorAll("[data-brainstorm-history] > div").length ?? 0) === ${BSR_RAIL_HISTORY.length}`,
+        BS_POLL_WAIT_MS
+    );
+    await polishNap(400);
     const closed = await h.ev(BSR_READ_RAIL);
     const [q1, q2, q3, recon] = BSR_RAIL_HISTORY;
     const pickText = (o) => `${o.label}${o.pick ? " Agent’s pick" : ""}`;
     const [c3, c2, c1, cr] = closed;
     rec(
-        "1. Decided so far, the Brainstorm tab's open fold, keeps reasons: the picked answer shows what it is, Agent’s pick marks the agent's recommendation, the others show only their label, each entry with Show the reasoning, the recon with none",
-        drawn.ok &&
-            JSON.stringify(closed.map((r) => r.label)) === JSON.stringify(["Q3", "Q2", "Q1", "Recon"]) &&
-            JSON.stringify(c3.picked) === JSON.stringify([`${pickText(q3.options[1])} ${q3.options[1].detail}`]) &&
-            JSON.stringify(c3.unpicked) === JSON.stringify([q3.options[0].label, q3.options[2].label]) &&
+        "1. Decided so far, the tab's Decided view, as short rows: Q3 · just now starts open on its picked answer and what it is, the others by label, Show the reasoning; Q2 starts closed on its picked answer, Q1 on the answer in the person's words; the recon has no toggle",
+        onDecided &&
+            drawn &&
+            JSON.stringify(closed.map((r) => r.label)) === JSON.stringify(["Q3 · just now", "Q2", "Q1", "Recon"]) &&
+            c3.open &&
+            JSON.stringify(c3.picked) === JSON.stringify([q3.options[1].label]) &&
+            c3.text.includes(q3.options[1].detail) &&
+            JSON.stringify(c3.unpicked) === JSON.stringify([q3.options[0], q3.options[2]].map(pickText)) &&
             c3.why === "" &&
             c3.toggle?.text === "Show the reasoning" &&
-            c2.toggle?.text === "Show the reasoning" &&
-            JSON.stringify(c1.unpicked) === JSON.stringify(q1.options.map(pickText)) &&
-            JSON.stringify(c1.picked) === JSON.stringify([`In your words ${q1.a}`]) &&
+            !c2.open &&
+            JSON.stringify(c2.picked) === JSON.stringify([q2.options[1].label]) &&
+            c2.toggle === null &&
+            !c1.open &&
+            JSON.stringify(c1.picked) === JSON.stringify([q1.a]) &&
             cr.toggle === null &&
             !JSON.stringify(cr).includes(recon.q),
-        { ...bsBrief(drawn), closed }
+        { onDecided, drawn, closed }
     );
     await h.ev(`document.querySelector("[data-rail-brainstorm] [data-brainstorm-history] > div:first-child [data-brainstorm-reasoning]")?.click()`);
     await polishNap(200);
-    const opened = await h.ev(BSR_READ_RAIL);
+    const reasoned = await h.ev(BSR_READ_RAIL);
     await h.shot("cdp-shots/brainstorm-rail-reasons.png");
-    const [o3, o2] = opened;
+    const [o3, o2] = reasoned;
     rec(
         "2. Show the reasoning on Q3 opens Why: and the other answers' details, and reads Hide the reasoning; Q2 stays closed",
         o3.why === `Why: ${q3.why}` &&
-            JSON.stringify(o3.unpicked) === JSON.stringify([`${q3.options[0].label} ${q3.options[0].detail}`, `${q3.options[2].label} ${q3.options[2].detail}`]) &&
+            JSON.stringify(o3.unpicked) === JSON.stringify([q3.options[0], q3.options[2]].map((o) => `${pickText(o)} ${o.detail}`)) &&
             o3.toggle?.text === "Hide the reasoning" &&
             o3.toggle.expanded === "true" &&
-            o2.why === "" &&
-            JSON.stringify(o2.unpicked) === JSON.stringify([q2.options[0].label, q2.options[2].label]),
+            !o2.open,
         { q3: o3, q2: o2 }
+    );
+    // a closed row opens on a click to what it offered, and closes on the next
+    const q2Open = await bsToggleDecided(h, "Q2");
+    const withQ2 = await h.ev(BSR_READ_RAIL);
+    await h.shot("cdp-shots/brainstorm-rail-reasons-q2.png");
+    const q2Shut = await bsToggleDecided(h, "Q2");
+    const q1Open = await bsToggleDecided(h, "Q1");
+    const withQ1 = await h.ev(BSR_READ_RAIL);
+    rec(
+        "3. a click on Q2 opens it to the two answers not picked and Show the reasoning, and a second click closes it; Q1 opens to its options, all unpicked, and In your words",
+        q2Open === true &&
+            JSON.stringify(withQ2[1].unpicked) === JSON.stringify([q2.options[0], q2.options[2]].map(pickText)) &&
+            withQ2[1].toggle?.text === "Show the reasoning" &&
+            q2Shut === false &&
+            q1Open === true &&
+            JSON.stringify(withQ1[2].unpicked) === JSON.stringify(q1.options.map(pickText)) &&
+            withQ1[2].text.includes("In your words"),
+        { q2Open, q2: withQ2[1], q2Shut, q1Open, q1: withQ1[2] }
     );
 });
 
