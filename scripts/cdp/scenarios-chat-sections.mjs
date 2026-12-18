@@ -4,7 +4,8 @@
 // lines that are only bold text and one `#` heading, each starting a section, and a paragraph with bold and plain words on
 // one line, which starts none. The second opens on a bold title. Chat draws 20px above each section title, keeps the
 // paragraph gap (10px) above the mixed line, which follows a paragraph, and no space above either reply's first line. Nothing runs and nothing is
-// written into ~/.claude/projects.
+// written into ~/.claude/projects. A third reply holds a numbered list between two paragraphs and a bulleted one that
+// ends it: each list's items stand 2.4em in, 4px apart, with muted markers (tailwindsetup.css `.agent-md[data-md-sections] ul`).
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -44,6 +45,23 @@ const REPLY = [
 
 const OPENS_ON_TITLE = ["**Done**", "", "The installer is in `releases/`."].join("\n");
 
+// a list between two paragraphs, and one that ends the reply
+const LISTS = [
+    "I suggest this order:",
+    "",
+    "1. Run the model test: one question with Mythos 5.2 in arcterm.",
+    "2. If that reply still feels heavy, compare the text color and weight.",
+    "",
+    "If the reply reads well, the UI needs no more work.",
+    "",
+    "- **Text color.** The body text looks brighter and heavier than in the Claude app.",
+    "- **Distractions.** The red meter pulls your eye away.",
+].join("\n");
+// the indent of a long reply's list items, in em of its font, and the gaps around them (tailwindsetup.css)
+const LIST_INDENT_EM = 2.4;
+const ITEM_GAP = 4;
+const LIST_TOP_GAP = 6;
+
 function writeFixture(dir) {
     const at = (agoMs) => ({ cwd: dir, ts: new Date(Date.now() - agoMs).toISOString() });
     return AC.writeTranscript(dir, SESSION, [
@@ -51,6 +69,8 @@ function writeFixture(dir) {
         AC.assistantText(REPLY, at(29 * 60_000)),
         AC.userText("Build the installer.", at(20 * 60_000)),
         AC.assistantText(OPENS_ON_TITLE, at(19 * 60_000)),
+        AC.userText("Does the UI need changes?", at(10 * 60_000)),
+        AC.assistantText(LISTS, at(9 * 60_000)),
     ]);
 }
 
@@ -75,6 +95,32 @@ const seen = (id) => `(() => {
                 gap: Math.round((r.top - above) * 100) / 100,
             };
         });
+    });
+})()`;
+
+// the third reply's lists as Chat draws them: each item's indent from the reply's edge in em, the gaps between items,
+// above the list (from the paragraph before) and below it (to the block after, null for the last), its own bottom
+// margin, and whether the marker is drawn in another colour than the item's text
+const listsSeen = (id) => `(() => {
+    const md = [...(${layerOf(id)}?.querySelectorAll("[data-chat-prose] .agent-md") ?? [])][2];
+    if (!md) return null;
+    const left = md.getBoundingClientRect().left;
+    const fontPx = parseFloat(getComputedStyle(md).fontSize);
+    const r2 = (n) => Math.round(n * 100) / 100;
+    return [...md.querySelectorAll(":scope > ul, :scope > ol")].map((list) => {
+        const box = list.getBoundingClientRect();
+        const items = [...list.children];
+        const prev = list.previousElementSibling;
+        const next = list.nextElementSibling;
+        return {
+            tag: list.tagName.toLowerCase(),
+            indentEm: items.map((li) => r2((li.getBoundingClientRect().left - left) / fontPx)),
+            itemGaps: items.slice(1).map((li, i) => r2(li.getBoundingClientRect().top - items[i].getBoundingClientRect().bottom)),
+            above: prev ? r2(box.top - prev.getBoundingClientRect().bottom) : null,
+            below: next ? r2(next.getBoundingClientRect().top - box.bottom) : null,
+            marginBottom: parseFloat(getComputedStyle(list).marginBottom),
+            mutedMarker: getComputedStyle(items[0], "::marker").color !== getComputedStyle(items[0]).color,
+        };
     });
 })()`;
 
@@ -170,6 +216,27 @@ export default function (kit) {
                     c2.is("no section mark on the first line", second[0]?.title === false, second[0]);
                     c2.is("no space above it", near(second[0]?.gap, 0) && second[0]?.margin === 0, second[0]);
                     rec(`${NAME}: 2. a reply that opens on a bold title draws no space above it`, c2, second);
+
+                    await h.ev(`[...(${layerOf(ctx.id)}?.querySelectorAll("[data-chat-prose] .agent-md") ?? [])][2]?.scrollIntoView({ block: "start" })`);
+                    await polishNap(500);
+                    const lists = (await h.ev(listsSeen(ctx.id))) ?? [];
+                    await h.shot(`cdp-shots/${NAME}-lists.png`);
+                    const [ol, ul] = lists;
+                    const c3 = checks();
+                    c3.eq("two lists, numbered then bulleted", lists.map((l) => l.tag), ["ol", "ul"]);
+                    for (const l of lists) {
+                        c3.is(`${l.tag}: items ${LIST_INDENT_EM}em in`, l.indentEm.every((em) => Math.abs(em - LIST_INDENT_EM) <= 0.1), l.indentEm);
+                        c3.is(`${l.tag}: ${ITEM_GAP}px between items`, l.itemGaps.every((g) => near(g, ITEM_GAP)), l.itemGaps);
+                        c3.is(`${l.tag}: ${LIST_TOP_GAP}px above`, near(l.above, LIST_TOP_GAP), l.above);
+                        c3.is(`${l.tag}: muted marker`, l.mutedMarker, l.mutedMarker);
+                    }
+                    c3.is(`ol: the paragraph gap (${PARA_GAP}px) below`, near(ol?.below, PARA_GAP), ol?.below);
+                    c3.is("ul ends the reply: no margin below", ul?.below === null && ul?.marginBottom === 0, ul);
+                    rec(
+                        `${NAME}: 3. a long reply's lists stand in ${LIST_INDENT_EM}em from its paragraphs, ${ITEM_GAP}px between items, ${LIST_TOP_GAP}px above, the paragraph gap below, a muted marker, and no margin under a list that ends the reply`,
+                        c3,
+                        lists
+                    );
                 } catch (e) {
                     rec(`${NAME}: the scenario threw`, false, String(e?.stack ?? e));
                 }
