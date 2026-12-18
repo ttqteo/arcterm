@@ -108,6 +108,12 @@ export class RpcApiType {
         return client.wshRpcCall("agentsclose", data, opts);
     }
 
+    // command "agentscreendialog" [call]
+    AgentScreenDialogCommand(client: WshClient, data: CommandAgentScreenDialogData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentscreendialog", data, opts);
+        return client.wshRpcCall("agentscreendialog", data, opts);
+    }
+
     // command "agentslist" [call]
     AgentsListCommand(client: WshClient, opts?: RpcOpts): Promise<CommandAgentsListRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentslist", null, opts);

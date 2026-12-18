@@ -4,13 +4,17 @@
 package wshserver
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/wps"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
 // When Claude's safeguards stop a reply, Claude Code retries it on its own: it writes a "safeguards stopped the response
@@ -99,4 +103,52 @@ func safeguardsRetryAsWorking(ev *wps.WaveEvent) {
 	log.Printf("agent status: %s's Notification %s read working: its transcript ends on a safeguards retry\n", data.ORef, data.State)
 	data.State = baseds.AgentState_Working
 	ev.Data = data
+}
+
+// The retry can be flagged too. Claude Code then shows its "Session paused" menu (Switch to Opus 4.8, or edit the prompt
+// and retry) when the person's settings ask each time, and writes nothing to the transcript until it is answered: the
+// transcript still ends on the nudge, and the agent read working all the while it waited (2026-12-18, 14 minutes). Only
+// the screen shows the menu, so the cockpit reads it there (safeguardpausewatch.ts) and says so through
+// AgentScreenDialogCommand.
+
+// screenDialogStatus is the waiting a Claude agent reads once the cockpit sees a dialog on its screen, from its retained
+// status: only a Notification safeguardsRetryAsWorking rewrote to working, which no other report leaves behind. The
+// waiting's hook is AgentHook_ScreenDialog, so the rewrite does not take it back to working, and a key that answers the
+// menu reports working again as for any other wait (answeredStatus). Pure.
+func screenDialogStatus(last baseds.AgentStatusData, title string, now int64) (baseds.AgentStatusData, bool) {
+	if last.Agent != "claude" || last.State != baseds.AgentState_Working || last.Hook != baseds.AgentHook_Notification {
+		return last, false
+	}
+	next := last
+	next.State = baseds.AgentState_Waiting
+	next.Hook = baseds.AgentHook_ScreenDialog
+	next.Detail = title
+	next.Usage = nil
+	next.ToolKey = ""
+	next.Ts = now
+	return next, true
+}
+
+func (ws *WshServer) AgentScreenDialogCommand(ctx context.Context, data wshrpc.CommandAgentScreenDialogData) error {
+	if data.ORef == "" {
+		return fmt.Errorf("no oref")
+	}
+	for _, prev := range wps.Broker.ReadEventHistory(wps.Event_AgentStatus, data.ORef, 1) {
+		var last baseds.AgentStatusData
+		if utilfn.ReUnmarshal(&last, prev.Data) != nil {
+			continue
+		}
+		next, ok := screenDialogStatus(last, data.Title, time.Now().UnixMilli())
+		if !ok {
+			continue
+		}
+		log.Printf("agent status: %s reads waiting: the cockpit read %q on its screen over a safeguards retry\n", data.ORef, data.Title)
+		publishEvent(ctx, wps.WaveEvent{
+			Event:   wps.Event_AgentStatus,
+			Scopes:  []string{data.ORef},
+			Persist: 1,
+			Data:    next,
+		})
+	}
+	return nil
 }

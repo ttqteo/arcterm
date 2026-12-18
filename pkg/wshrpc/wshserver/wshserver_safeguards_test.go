@@ -16,6 +16,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
 // the records Claude Code writes while its safeguards retry a stopped reply (shapes read off a real 2.1.3xx transcript)
@@ -178,5 +179,57 @@ func TestPublishEventSafeguardsRetryReadsOnlyTheTail(t *testing.T) {
 	publishNotification(oref, baseds.AgentState_Waiting, "claude", path, time.Now().UnixMilli())
 	if got := lastStatus(oref); got.State != baseds.AgentState_Working {
 		t.Fatalf("retained state = %s, want working", got.State)
+	}
+}
+
+func TestScreenDialogStatus(t *testing.T) {
+	retry := baseds.AgentStatusData{ORef: "block:x", Agent: "claude", State: baseds.AgentState_Working,
+		Hook: baseds.AgentHook_Notification, NotificationType: "permission_prompt", Title: "the task", Ts: 1}
+	next, ok := screenDialogStatus(retry, "Session paused", 50)
+	if !ok || next.State != baseds.AgentState_Waiting || next.Hook != baseds.AgentHook_ScreenDialog ||
+		next.Detail != "Session paused" || next.Ts != 50 || next.Title != "the task" {
+		t.Fatalf("over a rewritten Notification: %+v, %v", next, ok)
+	}
+	for name, last := range map[string]baseds.AgentStatusData{
+		"a tool's working":          {Agent: "claude", State: baseds.AgentState_Working, Hook: baseds.AgentHook_PreToolUse},
+		"a turn's idle":             {Agent: "claude", State: baseds.AgentState_Idle, Hook: baseds.AgentHook_Stop},
+		"a wait already":            {Agent: "claude", State: baseds.AgentState_Waiting, Hook: baseds.AgentHook_Notification},
+		"its own waiting":           {Agent: "claude", State: baseds.AgentState_Waiting, Hook: baseds.AgentHook_ScreenDialog},
+		"codex over a Notification": {Agent: "codex", State: baseds.AgentState_Working, Hook: baseds.AgentHook_Notification},
+	} {
+		if _, ok := screenDialogStatus(last, "Session paused", 50); ok {
+			t.Fatalf("%s: changed", name)
+		}
+	}
+}
+
+// 2026-12-18: the retry was flagged too and Claude Code showed "Session paused" with the transcript still on the nudge.
+// The cockpit's read of the menu makes the agent wait, the rewrite does not take that back, and the digit that answers
+// the menu makes it work again.
+func TestAgentScreenDialogCommandOverAFlaggedRetry(t *testing.T) {
+	oref := waveobj.MakeORef(waveobj.OType_Block, uuid.NewString()).String()
+	path := writeTranscript(t, "session", sgPrompt, sgNotice, sgNudge, sgRequest)
+	publishNotification(oref, baseds.AgentState_Waiting, "claude", path, time.Now().UnixMilli())
+	if got := lastStatus(oref); got.State != baseds.AgentState_Working {
+		t.Fatalf("the menu's Notification read %s, want working (the rewrite)", got.State)
+	}
+	ws := &WshServer{}
+	if err := ws.AgentScreenDialogCommand(context.Background(), wshrpc.CommandAgentScreenDialogData{ORef: oref, Title: "Session paused"}); err != nil {
+		t.Fatal(err)
+	}
+	got := lastStatus(oref)
+	if got.State != baseds.AgentState_Waiting || got.Hook != baseds.AgentHook_ScreenDialog || got.Detail != "Session paused" {
+		t.Fatalf("after the cockpit read the menu: %+v", got)
+	}
+	reportPromptAnswered(context.Background(), oref)
+	if got := lastStatus(oref); got.State != baseds.AgentState_Working {
+		t.Fatalf("after the menu was answered: %s, want working", got.State)
+	}
+	// a second read of a menu now gone changes nothing: the last report is no rewritten Notification
+	if err := ws.AgentScreenDialogCommand(context.Background(), wshrpc.CommandAgentScreenDialogData{ORef: oref, Title: "Session paused"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastStatus(oref); got.State != baseds.AgentState_Working {
+		t.Fatalf("a read after the answer: %s, want working", got.State)
 	}
 }

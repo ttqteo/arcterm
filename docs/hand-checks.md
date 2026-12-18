@@ -31,6 +31,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   When Opus 5.5's safeguards pause an agent of yours ("Session paused"), Chat shows the card with its text, "1. Switch
   to Opus 4.8" and "2. Edit prompt and retry with Opus 5.5"; a permission prompt's card still shows Yes / No, and Chat's
   footer still sees the prompt is up (the effort and the send hold behave as before).
+- [ ] (arcterm) **A flagged safeguards retry reads asking** (`safeguardpausewatch.ts`, `AgentScreenDialogCommand` in
+  `wshserver_safeguards.go`; Go and unit tests, not tried in the app). When the safeguards stop a reply of one of your
+  agents and the "Session paused" menu shows, within about 2 s the agent moves under Needs you, its row reads asking
+  with "Session paused", and waveapp.log has `[safeguard-pause]`. Pick Switch to Opus 4.8 in Chat: it reads working.
 - [ ] (arcterm) **The folded agent rail's meters** (`railmeters.tsx`, `railmetersmodel.ts`, `stripFoot` in
   `collapsiblerail.tsx`; unit tests, typecheck and the `agent-rail-meters` scenario written for Final, not run here). Fold
   the details rail (`d`) on a Claude agent: under the icons, CPU and RAM, a rule, then 5h and 7d, each a label over a
