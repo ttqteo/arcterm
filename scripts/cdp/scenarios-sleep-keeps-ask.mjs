@@ -70,7 +70,7 @@ const rowState = (id) => `(() => {
     const wake = line?.querySelector("[data-agent-perm-wake]");
     return {
         row: true,
-        moon: row.querySelector("[data-agent-sleeping]") != null,
+        asleep: row.querySelector("[data-agent-sleeping]") != null,
         note: row.querySelector("[data-agent-perm-note]") ? flat(row.querySelector("[data-agent-perm-note]")) : null,
         line: line != null,
         wake: wake ? flat(wake) : null,
@@ -258,9 +258,9 @@ export default function (kit) {
                     const s4 = await h.ev(rowState(id));
                     await shot(h, "4-row");
                     rec(
-                        "4. The same agent's sidebar row shows its moon and the command it waited on, and a third line with Wake and how long it waited, with no Allow or Deny",
+                        "4. The same agent's sidebar row is marked asleep and shows the command it waited on, and a third line with Wake and how long it waited, with no Allow or Deny",
                         s4.row &&
-                            s4.moon &&
+                            s4.asleep &&
                             s4.note === `$ ${PERMISSION}` &&
                             s4.line &&
                             (s4.wake ?? "").includes("Wake") &&

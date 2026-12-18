@@ -3401,13 +3401,20 @@ export function RuntimeGlyph({ runtime, state, error }: { runtime: string; state
     );
 }
 
-// a sleeping agent's moon takes its runtime glyph's place, the slot that carries a row's state, so a parked agent reads
-// apart from an idle one down the glyph column
+// a sleeping agent keeps its runtime glyph, drawn like an idle one: the person does not tell asleep from idle down the
+// glyph column (a moon there was noise), so only the dimmed name and the tooltip say it. data-agent-sleeping stays on it:
+// the CDP scenarios find a sleeping row by it
 export function SleepGlyph({ id, runtime }: { id: string; runtime: string }) {
-    const label = `${runtimeMeta(runtime).label} · sleeping`;
+    const rt = runtimeMeta(runtime);
+    const label = `${rt.label} · sleeping`;
     return (
-        <span title={label} className="flex min-w-[12px] flex-none justify-center text-muted">
-            <Moon size={11} strokeWidth={2} aria-label={label} data-agent-sleeping={id} />
+        <span
+            title={label}
+            aria-label={label}
+            data-agent-sleeping={id}
+            className="min-w-[12px] flex-none text-center text-[12px] text-muted"
+        >
+            {rt.glyph}
         </span>
     );
 }
