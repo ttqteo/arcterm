@@ -357,7 +357,13 @@ import { dagProgressLabel, finishedRunLabel, runComplete, runStatusView, splitPr
 import { openRunFromAgent } from "./runopen";
 import { brainstormRunSuperseded, finishedRun, hideableOriginRuns, originLinks, type OriginLink } from "./runorigin";
 import { originLitTargets } from "./runoriginlit";
-import { hoveredOriginAtom, originHoverProps, setOriginTargets, useOriginLit } from "./runoriginlitstore";
+import {
+    brainstormRunsAtom,
+    hoveredOriginAtom,
+    originHoverProps,
+    setOriginTargets,
+    useOriginLit,
+} from "./runoriginlitstore";
 import {
     hiddenRunIdsAtom,
     hideStartedRuns,
@@ -1966,6 +1972,7 @@ function ParentRow({
     inCouncil,
     checks,
     conductor,
+    brainstormRun,
     pair,
     where,
     moved,
@@ -1981,6 +1988,7 @@ function ParentRow({
     // a conductor's fold of the orchestrator runs nested under its row: it draws the compass, the runs chip and the
     // initiative's chunk count in place of the origin chip, model and branch
     conductor?: ConductorFold;
+    brainstormRun?: string; // the run its brainstorm's Approve started, whose rows sit under this one
     pair?: TreePair; // the pair it works in: its judges have no rows, so the ⚖ line under its name speaks for them
     branch?: string; // the git branch its session is on (liveBranches); absent until the scan has seen it
     tokens?: number; // its session's token total (livetokensstore); absent until read
@@ -2044,7 +2052,12 @@ function ParentRow({
     // which of its two lines a conductor's row draws, off the brainstorm still attached to its tab: a kickoff handed off
     // leaves its file there for the whole initiative and says nothing more, so the row reads its count again
     const conductorShows = conductor != null ? conductorLines(brainstormFile) : null;
-    const showBrainstormLine = brainstormFile != null && (conductorShows == null || conductorShows.brainstorm);
+    // nor while the run its Approve started sits under the row: that run's own rows say where it stands, so the row
+    // reads its model and branch again
+    const showBrainstormLine =
+        brainstormFile != null &&
+        (conductorShows == null || conductorShows.brainstorm) &&
+        (brainstormRun == null || brainstormFile.run !== brainstormRun);
     // its heavy command waiting its turn in the job queue, whose tag takes the working dot's place. Not on a lead's
     // row: its run's tag (RunSubline, runQueuedJobs) already counts the lead's jobs, and both drew the same "#1"
     const jobQueue = useAtomValue(jobQueueAtom);
@@ -6024,11 +6037,22 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const pairList = usePairs();
     const restingJudges = useRestingJudges();
     const startingJudges = useAtomValue(startingJudgesAtom);
-    const tree = buildAgentTree(agents, order, lineage, folds, focusId, waits, {
-        list: pairList,
-        resting: restingJudges,
-        starting: startingJudges,
-    });
+    // the run a brainstorm's Approve started nests under that agent's row
+    const brainstormRuns = useAtomValue(brainstormRunsAtom(model));
+    const tree = buildAgentTree(
+        agents,
+        order,
+        lineage,
+        folds,
+        focusId,
+        waits,
+        {
+            list: pairList,
+            resting: restingJudges,
+            starting: startingJudges,
+        },
+        brainstormRuns
+    );
     const projectGrids = useAtomValue(projectGridsAtom);
     const seeded = useAtomValue(rosterSeededAtom);
     const allTerminals = useAtomValue(model.terminalsAtom);
@@ -6778,6 +6802,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         waitsFor={r.waitsFor}
                         checks={r.checks}
                         conductor={r.conductor}
+                        brainstormRun={r.brainstormRun}
                         pair={r.pair}
                         picks={picksFor(r.agent.id)}
                         inCouncil={seated.has(r.agent.id)}

@@ -791,6 +791,111 @@ describe("buildAgentTree with a conductor's runs", () => {
     });
 });
 
+// the orchestrator run a brainstorm's Approve started (brainstorm.json `run`), which carries no origin tab: it nests under
+// the brainstorming agent's row
+describe("buildAgentTree with a brainstorm's run", () => {
+    const task = (id: string, state: string, more: Partial<TaskNode> = {}): TaskNode =>
+        ({ id, label: id, state, ...more }) as TaskNode;
+    const run = (runId: string, more: Partial<RunInfo> = {}): RunInfo => ({
+        runId,
+        channelId: "ch",
+        title: runId,
+        project: "waveterm",
+        dag: {
+            oid: `dag-${runId}`,
+            runid: runId,
+            tasks: [task("t-1", "running", { runid: "w-run" }), task("t-2", "pending")],
+        } as TaskGroup,
+        ...more,
+    });
+    const agent = (id: string, state: AgentVM["state"] = "idle", more: Partial<AgentVM> = {}): AgentVM => ({
+        ...vm(id, state),
+        project: "waveterm",
+        ...more,
+    });
+    const roster = () => [
+        agent("la", "working"),
+        agent("w", "working", { runId: "w-run" }),
+        agent("x"),
+        agent("bs", "idle", { project: "loom" }),
+    ];
+    const lineage = (r: RunInfo = run("run-a")): Lineage => ({
+        roles: {
+            la: { kind: "lead", runId: r.runId },
+            w: { kind: "worker", leadRunId: r.runId, taskId: "t-1" },
+        },
+        runs: { [r.runId]: r },
+    });
+    const build = (agents: AgentVM[], lin: Lineage, owners: [string, string][], waits: [string, string][] = []) =>
+        buildAgentTree(
+            agents,
+            agents.map((a) => a.id),
+            lin,
+            undefined,
+            undefined,
+            new Map(waits),
+            undefined,
+            new Map(owners)
+        );
+    const shape = (rows: AgentTreeRow[]) =>
+        rows.map((r) => {
+            switch (r.kind) {
+                case "group":
+                    return `group:${r.project}:${r.count}:${r.attn}:${r.running}`;
+                case "parent":
+                    return `parent:${r.agent.id}@${rowDepth(r)}${r.brainstormRun ? `>${r.brainstormRun}` : ""}`;
+                case "lead":
+                    return `lead:${r.agent.id}@${rowDepth(r)}`;
+                case "worker":
+                    return `worker:${r.task.id}@${rowDepth(r)}`;
+                default:
+                    return `${r.kind}@${"depth" in r ? (r.depth ?? 0) : 0}`;
+            }
+        });
+
+    it("nests the run under the agent's row, in the agent's folder, whichever side of it the roster lists it", () => {
+        expect(shape(build(roster(), lineage(), [["run-a", "bs"]]))).toEqual([
+            "group:waveterm:1:0:0",
+            "parent:x@0",
+            "group:loom:3:0:2",
+            "parent:bs@0>run-a",
+            "lead:la@1",
+            "worker:t-1@2",
+            "queued@2",
+        ]);
+    });
+
+    it("leaves the run a top-level row while no brainstorm names it, or its agent has no row", () => {
+        const top = ["group:waveterm:3:0:2", "lead:la@0", "worker:t-1@0", "queued@0", "parent:x@0"];
+        expect(shape(build(roster(), lineage(), [])).slice(0, 5)).toEqual(top);
+        const withoutBs = roster().filter((a) => a.id !== "bs");
+        expect(shape(build(withoutBs, lineage(), [["run-a", "bs"]]))).toEqual(top);
+    });
+
+    it("goes one level under the agent's row wherever that row is drawn", () => {
+        const agents = roster().map((a) => (a.id === "bs" ? { ...a, project: "waveterm" } : a));
+        expect(shape(build(agents, lineage(), [["run-a", "bs"]], [["bs", "x"]]))).toEqual([
+            "group:waveterm:4:0:2",
+            "parent:x@0",
+            "parent:bs@1>run-a",
+            "lead:la@2",
+            "worker:t-1@3",
+            "queued@3",
+        ]);
+    });
+
+    it("leaves a conductor's run under its conductor", () => {
+        const r = run("run-a", { conductorEffort: "eff-1" });
+        const agents = [...roster(), agent("c", "idle", { conductor: true, effortId: "eff-1" })];
+        const rows = shape(build(agents, lineage(r), [["run-a", "bs"]]));
+        expect(rows).toContain("parent:bs@0");
+        expect(rows.slice(rows.indexOf("parent:c@0"), rows.indexOf("parent:c@0") + 2)).toEqual([
+            "parent:c@0",
+            "lead:la@1",
+        ]);
+    });
+});
+
 describe("buildAgentTree with a builder check", () => {
     // the brainstorming agent's tab names its check's run (brainstorm:checkrun); the reviewer's tab is that run's
     const brainstorm = (state: BuilderCheckRecord["state"], runId = "chk-1"): AgentVM => ({

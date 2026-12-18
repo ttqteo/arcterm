@@ -69,6 +69,36 @@ export function runOriginsAtom(model: AgentsViewModel): Atom<ReadonlyMap<string,
     return cached;
 }
 
+const brainstormRunAtoms = new WeakMap<AgentsViewModel, Atom<ReadonlyMap<string, string>>>();
+
+/** Run id -> the agent on the roster whose brainstorm names it (the run its Approve started), which the Agent tree nests
+ *  under that agent's row (buildAgentTree). The same value while no brainstorm's run changes, so a brainstorm's other
+ *  edits do not rebuild the tree. */
+export function brainstormRunsAtom(model: AgentsViewModel): Atom<ReadonlyMap<string, string>> {
+    let cached = brainstormRunAtoms.get(model);
+    if (cached != null) {
+        return cached;
+    }
+    let last: ReadonlyMap<string, string> | null = null;
+    cached = atom((get) => {
+        const brainstorms = get(brainstormsAtom);
+        const next = new Map<string, string>();
+        for (const a of get(model.agentsAtom)) {
+            const run = shownBrainstormFile(brainstorms[a.id])?.run;
+            if (run && !next.has(run)) {
+                next.set(run, a.id);
+            }
+        }
+        if (last != null && sameTargets(last, next)) {
+            return last;
+        }
+        last = next;
+        return next;
+    });
+    brainstormRunAtoms.set(model, cached);
+    return cached;
+}
+
 /** Keeps the origin index loaded, which runOriginsAtom reads. */
 export function useRunOriginTracking(): void {
     useEffect(() => watchOriginRuns(), []);

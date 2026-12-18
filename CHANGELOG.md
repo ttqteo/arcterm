@@ -40,6 +40,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- The run a brainstorm's Approve starts now sits under that brainstorm's agent in the Agent tree, one level in, instead of
+  as a separate row elsewhere in the list. The agent's row then shows its model and branch again, since the run's own
+  rows say where it stands. The run moves back to the top level once the agent's tab is closed.
 - With the agent's details rail folded, its strip shows four small labelled meters: CPU and RAM, a rule, then the Claude
   5-hour and weekly quota (5h, 7d). Each is grey until 80%, amber from 80% and red from 95%, and its tooltip has the rest
   (RAM in GB, when the window resets); a click opens the usage panel. The app bar then leaves the Claude 5h figure to the
