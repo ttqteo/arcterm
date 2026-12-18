@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.13 — 2026-12-18
+
 ### Added
 
 - In New agent, `↑` in the empty task box opens Resume on the latest session, like `Alt`+`R`: resuming is `Ctrl`+`N`,
