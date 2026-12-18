@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.12 — 2026-12-18
+
 ### Added
 
 - When the open files in the Agent panel's Files view no longer fit their row, a ⌄ at its end lists them all, each with
