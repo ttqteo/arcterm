@@ -72,12 +72,14 @@ import { RunSettingsPanel, SHEET_BTN, type WaitingQuestion } from "./briefrunshe
 import { finalCheckEntry, shotPath, shotRounds, type FinalCheckEntry, type ShotRound } from "./finalshotsmodel";
 import { FinalShotsViewer, VERDICT_DOT } from "./finalshotsviewer";
 import { briefEffortIndexAtom, briefRevealChunkAtom } from "./jarvisstore";
-import { confirmForceLand, landAgain } from "./landrun";
+import { confirmForceLand, landAgain, type LandOutcome } from "./landrun";
 import { useLocalImage } from "./localimage";
 import { openOrPeekAddress } from "./openref";
 import { RunReportView } from "./runreportview";
 import type { LinkedGroupRead } from "./runsettings";
 import {
+    dockNext,
+    dockShowsResult,
     doneBody,
     finalStageEndable,
     landDock,
@@ -1113,13 +1115,13 @@ function Dock({
     ctx: SheetCtx;
     group: TaskGroup | null;
     finalEntry: FinalCheckEntry | null;
-    // the sheet's next line (sheetStatus): a done run draws its report or evidence where Tasks would draw it, so a held
-    // land's line is drawn here, under the reason it explains
+    // the sheet's next line (sheetStatus): a done run draws its report or evidence where Tasks would draw it, so its
+    // land's line is drawn here, under the land line it follows (dockNext)
     next: string | null;
     onOpenShots: OpenShots;
 }) {
     const { model, channel, run, agents } = ctx;
-    const [result, setResult] = useState<{ failed: boolean; text: string } | null>(null);
+    const [result, setResult] = useState<LandOutcome | null>(null);
     const [ending, setEnding] = useState(false);
     const endable = finalStageEndable(group);
     // a stage that stops being endable closes the form, or a later round's final stage would open on it
@@ -1136,6 +1138,7 @@ function Dock({
     const force = held && landNeedsForce(run.land);
     const carry = force ? run.land?.overlap : undefined;
     const landLine = landDock(run, ctx.landPlace);
+    const landNext = dockNext(run, landLine, next);
     const [landing, setLanding] = useState(false);
     // a blocked run's stopped worker, restarted in its own session (the palette's run:resume)
     const resumePhase = currentPhaseIndex(run);
@@ -1189,14 +1192,6 @@ function Dock({
                             Conflicts: {landLine.conflicts}
                         </span>
                     ) : null}
-                    {next != null ? (
-                        <span
-                            data-run-sheet-land-next
-                            className="text-[11px] leading-[1.45] text-muted [overflow-wrap:anywhere]"
-                        >
-                            next: {next}
-                        </span>
-                    ) : null}
                 </>
             ) : landLine != null ? (
                 // in line or with a resolver: the engine carries it on, so this is a reading and has no button
@@ -1205,6 +1200,14 @@ function Dock({
                     className="text-[11px] leading-[1.45] text-working [overflow-wrap:anywhere]"
                 >
                     {landLine.text}
+                </span>
+            ) : null}
+            {landNext != null ? (
+                <span
+                    data-run-sheet-land-next
+                    className="text-[11px] leading-[1.45] text-muted [overflow-wrap:anywhere]"
+                >
+                    next: {landNext}
                 </span>
             ) : null}
             <div className="flex items-center gap-2">
@@ -1309,7 +1312,7 @@ function Dock({
                     onError={(text) => setResult({ failed: true, text })}
                 />
             ) : null}
-            {result != null ? (
+            {result != null && dockShowsResult(result, run.land) ? (
                 <span className={cn("text-[11px]", result.failed ? "text-error" : "text-success")}>{result.text}</span>
             ) : null}
         </div>

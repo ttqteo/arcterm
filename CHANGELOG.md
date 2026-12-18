@@ -46,6 +46,9 @@ and a picture given to a line that is not big.
 - The Brief tries its read again when it fails, and reads again when the app's link to its server comes back. A failed
   first read used to leave the error banner and old runs in Activity until you pressed Refresh.
 - A queued plan's sheet says when it couldn't read the cap. It used to show the plan waiting with no cap at all.
+- A finished run's sheet now says, under "In line to land" or "A resolver is merging…", that the run lands by itself,
+  so you can tell nothing waits on you. After Land again it no longer repeats that in a second line, and no longer
+  keeps saying "In line to land" once the run has landed.
 ### Added
 
 - `wsh runs start --at 22:00` queues a run to start at a clock time (also `sat 22:00`, `2026-12-20T22:00`, `+2h`),
