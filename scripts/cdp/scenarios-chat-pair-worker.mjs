@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
+import { waitDrawn } from "./drawn.mjs";
 import { restorePairRpc, seedPair, stubPairRpc } from "./pair-fixtures.mjs";
 
 const NAME = "chat-pair-worker";
@@ -376,9 +377,12 @@ export default function (kit) {
                     await polishNap(400);
                     const card = `${layerOf(w)}?.querySelector("[data-chat-relay-withheld]")`;
                     const button = `${card}?.querySelector("[data-chat-relay-unread]")`;
+                    // the button's opacity moves only as frames are drawn (a :hover and its 140 ms fade): read it once the card has drawn
+                    const drawn4 = await waitDrawn(h, card);
                     const before = await opacityOf(button);
                     await hover(card);
                     await polishNap(400);
+                    const drawnAfter4 = await waitDrawn(h, card);
                     const after = await opacityOf(button);
                     await shot(h, "4-judge-unread-hover");
                     await page(`const P = await mod("app/view/agents/pairstore.ts"); globalStore.set(P.pairSeenAtom(${JSON.stringify(PAIR_ID)}), 5); return true;`);
@@ -388,7 +392,7 @@ export default function (kit) {
                     rec(
                         `${name}: the mail button sits hidden on the not-sent card and shows on hover; pressed, the pair's seen count drops from 5 to 3 (the reply and the pause after it are new again)`,
                         before === "0" && after === "1" && seenNow === 3,
-                        { before, after, seenNow }
+                        { before, after, seenNow, drawn4, drawnAfter4 }
                     );
                 });
 
@@ -400,6 +404,7 @@ export default function (kit) {
                     const exists = await h.ev(`(() => ${button} != null)()`);
                     await hover(prose);
                     await polishNap(400);
+                    await waitDrawn(h, prose);
                     const shown = await opacityOf(`${prose}?.querySelector("[data-chat-copy]")`);
                     await shot(h, "5-worker-unread-hover");
                     await h.ev(`(() => { ${button}?.click(); return true; })()`);
@@ -409,6 +414,7 @@ export default function (kit) {
                     // scroll to the end: the marked turns stay unread while the agent is on screen
                     await h.ev(`(() => { const last = [...(${layerOf(w)}?.querySelectorAll("[data-chat-prose]") ?? [])].at(-1); last?.scrollIntoView({ block: "end" }); return true; })()`);
                     await polishNap(1200);
+                    await waitDrawn(h, layerOf(w));
                     const held = await count();
                     rec(
                         `${name}: under "Swapped the steps." the hover row (Copy, Fork, ⚖) shows a Mark unread button; pressed, the worker's unread count is 2 (that turn and the next), and scrolling to the end leaves it at 2`,

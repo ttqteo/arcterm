@@ -37,6 +37,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const NAME = "chat redesign main";
 const PROJECT = "verify-chat-redesign";
@@ -153,6 +154,26 @@ const lastFold = (id) => `[...(${layerOf(id)}?.querySelectorAll("[data-chat-work
 // stretches are inside it, out of sight until the line is pressed. The last turn's line, and whether the last stretch is drawn
 const lastTurnLine = (id) => `[...(${layerOf(id)}?.querySelectorAll("[data-chat-turn-fold]") ?? [])].pop()`;
 const lastStretchShown = (id) => `(() => { const w = [...(${layerOf(id)}?.querySelectorAll("[data-chat-work]") ?? [])].pop(); return !!w && w.getClientRects().length > 0; })()`;
+// What waitDrawn waits on in the steps below (its root and its `still`: a value read once a frame, the same on the last three).
+// None of them throws. Values are rounded to 0.1 px.
+const px1 = `((n) => Math.round(n * 10) / 10)`;
+// the box of the element `expr` names, or null
+const rectStill = (expr) => `(() => { const r = (${expr})?.getBoundingClientRect(); return r ? [r.top, r.left, r.width, r.height].map(${px1}) : null; })()`;
+// the composer's wrapper (the chips over the box are in it), and its box's rect with the top of each chip: the box's height
+// follows a ResizeObserver and then a spring, and the chips that fit are decided by one and leave on an exit
+const composerOf = (id) => `${layerOf(id)}?.querySelector("[data-agent-chat-composer]")`;
+const composerStill = (id) => `(() => {
+    const layer = ${layerOf(id)};
+    const chips = [...(layer?.querySelectorAll("[data-chat-action-chip], [data-chat-suggest-chip]") ?? [])];
+    return [${rectStill(`${layerOf(id)}?.querySelector("[data-chat-box]")`)}, chips.map((c) => ${px1}(c.getBoundingClientRect().top))];
+})()`;
+// the stretch of the last turn: how many [data-chat-step] rows are drawn (they go when their exit ends) and its height (its
+// fold closes on a spring)
+const stretchStill = (id) => `(() => {
+    const layer = ${layerOf(id)};
+    const w = [...(layer?.querySelectorAll("[data-chat-work]") ?? [])].pop();
+    return [layer?.querySelectorAll("[data-chat-step]").length ?? null, w == null ? null : ${px1}(w.getBoundingClientRect().height)];
+})()`;
 // The composer's geometry (chat-compact-composer/Main.dc.html): the box and its layout (row or grown), `+`, the well,
 // Send and Stop in it, the model and context on the line under it, and the chips (actions or replies) over it
 const composerGeo = (id) => `(() => {
@@ -772,6 +793,8 @@ export default function (kit) {
                 await polishNap(700);
                 await h.ev(`(() => { const s = ${scrollerOf(A)}; if (s) s.scrollTop = s.scrollHeight; return true; })()`);
                 await polishNap(400);
+                // the stretch's rows are gone only when their exit has drawn to its end, and its fold closes on a spring
+                await waitDrawn(h, layerOf(A), stretchStill(A));
                 const got = await h.ev(`(() => {
                     const layer = ${layerOf(A)};
                     return { fold: ${FLAT}(${lastFold(A)}), sentence: ${lastFold(A)}?.querySelector("[data-fold-sentence]")?.textContent.trim() ?? "", counts: ${lastFold(A)}?.querySelector("[data-fold-counts]")?.textContent.trim() ?? null, steps: layer?.querySelectorAll("[data-chat-step]").length ?? 0, reply: (layer?.textContent ?? "").includes("What changed") };
@@ -1115,6 +1138,9 @@ export default function (kit) {
                 })()`);
                 const shown = await polishWaitFor(h, `${SEEN}(${layerOf(A)}?.querySelector("[data-chat-jump]"))`, SHORT_MS);
                 await polishNap(500);
+                // the pill's height is read once it has scaled in (31 for 32 on the way)
+                const JUMP = `${layerOf(A)}?.querySelector("[data-chat-jump]")`;
+                await waitDrawn(h, JUMP, rectStill(JUMP));
                 const geo = await h.ev(`(() => {
                     const j = ${layerOf(A)}?.querySelector("[data-chat-jump]");
                     const b = ${boxOf(A)};
@@ -1270,6 +1296,7 @@ export default function (kit) {
                 await setRoster({ idleSince: Date.now() });
                 const shown = await polishWaitFor(h, `(${chipsNow}).length === 3`, WAIT_MS);
                 await polishNap(400);
+                await waitDrawn(h, composerOf(A), composerStill(A));
                 const question = await h.ev(`({ chips: ${chipsNow}, asked: window.__crSuggestAsked.at(-1) ?? null })`);
                 const geo = await h.ev(composerGeo(A));
                 await shot(h, "18-suggest-question");
@@ -1325,6 +1352,8 @@ export default function (kit) {
                 // as narrow as the float window's box in the report (about 560 px)
                 await h.ev(`(() => { const b = ${BOX}; if (b) { b.dataset.crWas = b.style.maxWidth; b.style.maxWidth = "560px"; } return true; })()`);
                 await polishNap(400);
+                // which chips fit is decided by a ResizeObserver, and the ones that do not leave on an exit
+                await waitDrawn(h, BOX, composerStill(A));
                 const line = await h.ev(`(() => {
                     const row = ${layerOf(A)}?.querySelector("[data-chat-suggest]");
                     const chips = [...(row?.querySelectorAll("[data-chat-suggest-chip]") ?? [])];
@@ -1490,11 +1519,13 @@ export default function (kit) {
                 await h.cdp("Input.insertText", { text: "so với ảnh Desktop thì dòng nào nên bỏ trước?" });
                 const grewText = await polishWaitFor(h, `${boxOf(A)}?.getAttribute("data-chat-box-layout") === "grown"`, SHORT_MS);
                 await polishNap(700);
+                await waitDrawn(h, composerOf(A), composerStill(A));
                 const lines = await h.ev(composerGeo(A));
                 const pasted = await pasteImage();
                 const chip = await polishWaitFor(h, `!!${boxOf(A)}?.querySelector("[data-attachment-chip]")`, SHORT_MS);
                 // past the height spring
                 await polishNap(900);
+                await waitDrawn(h, composerOf(A), composerStill(A));
                 const grown = await h.ev(composerGeo(A));
                 const order = await h.ev(`(() => {
                     const box = ${boxOf(A)};
@@ -1507,6 +1538,7 @@ export default function (kit) {
                 await clearBox(h, A);
                 const back = await polishWaitFor(h, `${boxOf(A)}?.getAttribute("data-chat-box-layout") === "row"`, SHORT_MS);
                 await polishNap(900);
+                await waitDrawn(h, composerOf(A), composerStill(A));
                 const after = await h.ev(composerGeo(A));
                 rec(
                     `${name}: one line typed keeps the box one row; a second line (Shift+Enter) grows it ([data-chat-box-layout] grown) with the text on top and + and Send in a row under it; a pasted image adds its chip above the text; emptied, the box is one row 44px high again`,
