@@ -132,7 +132,9 @@ scope as a quirk that predates the work. D7 made it worse, since the reset now a
   (`bc2174b03`). It clicks the third file, then the File tab header's Open in Diff (`[data-file-open-diff]`). So the
   11-27 note looks out of date. The step now runs `openDiff` with a file link, which is D2's "a linked file wins".
   Step 2 (the link claimed once, then a nav return keeps the reader's row) guards D1 for a return to the same subject.
-  It stays in the Final as the goal names it. A step-1 failure for the old reason is chunk 10's, run `5f45f226`.
+  It stays in the Final as the goal names it. A step-1 failure for the old reason is chunk 10's, run `5f45f226`. That
+  run landed on main the same night (`bfee0e0`). It made step 1 the rail row opening the File tab, and kept the Open in
+  Diff half as step 1b with its assertions unchanged. This run's Final ran the scenario before that change, 3/3 green.
 - Per-subject filters and scroll (D7).
 
 ## Verification
