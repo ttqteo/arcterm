@@ -8,8 +8,21 @@
 // is what "next" means, not the order git reported.
 
 import { globalStore } from "@/app/store/jotaiStore";
+import type { PanelTab } from "./difflayout";
 import { buildFileTree, collapsedDirsAtom, treeModeAtom } from "./filetree";
 import type { GitChange } from "./gitstatus";
+
+// The list the Diff surface follows: the diff pane shows its selection, and j/k (and ↓/↑ with the focus outside a list)
+// walk it. A comparison lives in the Log tab and takes over whichever tab is picked; else the Commit tab's tick list
+// while that tab is open, else the Log's history. The keys walk the list on screen, never one out of sight.
+export type ShownList = "compare" | "commit" | "history";
+
+export function shownList(tab: PanelTab, compareOn: boolean): ShownList {
+    if (compareOn) {
+        return "compare";
+    }
+    return tab === "commit" ? "commit" : "history";
+}
 
 // The file paths in draw order. A directory collapsed in the tree hides its files, so they are not shown and not
 // stepped through; flat mode draws the list as given.
