@@ -147,3 +147,32 @@ export function originHoverProps(
         onPointerLeave: () => globalStore.set(hoveredOriginAtom, null),
     };
 }
+
+/** The agent whose row is under the pointer, or null: the other way round, it lights the rows of the runs it started
+ *  (useRunLit). */
+export const hoveredAgentAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+/** The pointer handlers of an agent's row: entering it lights the runs that agent started, leaving clears it. */
+export function agentHoverProps(agentId: string): { onPointerEnter: () => void; onPointerLeave: () => void } {
+    return {
+        onPointerEnter: () => globalStore.set(hoveredAgentAtom, agentId),
+        onPointerLeave: () => globalStore.set(hoveredAgentAtom, null),
+    };
+}
+
+/** Whether a run's row is lit by the hovered agent: that agent started the run, read as originHoverProps reads it
+ *  (`fallback`, else the origin map's entry for `runId`). The origin map is only read while an agent is hovered. */
+export function useRunLit(model: AgentsViewModel, runId: string | undefined, fallback?: string): boolean {
+    const litAtom = useMemo(
+        () =>
+            atom((get) => {
+                const hovered = get(hoveredAgentAtom);
+                if (hovered == null || (!runId && !fallback)) {
+                    return false;
+                }
+                return (fallback || (runId ? get(runOriginsAtom(model)).get(runId) : undefined)) === hovered;
+            }),
+        [model, runId, fallback]
+    );
+    return useAtomValue(litAtom);
+}

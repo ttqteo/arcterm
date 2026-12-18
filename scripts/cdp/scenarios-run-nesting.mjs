@@ -8,6 +8,8 @@
 // resyncs, and none is focused.
 //   1. the tree draws the starter, its run one level in, that run's own run two levels in, then a run started from the
 //      cockpit and one whose origin tab is gone, both at the top; each nested row on one guide per level, 28px and 45px in
+//  1b. the pointer on the starter's row lights its run's row; on that run's row it lights the starter and the run under
+//      it (runoriginlitstore.ts useOriginLit, useRunLit). The lit mark ([data-origin-lit]) is an accent edge, no fill
 //   2. the starter's tab gone from the roster: its row is gone, its run is a top-level row again (no guide) and the run under
 //      it follows it one level in (28px, one guide); the cockpit's run and the orphan stay top-level. Where the run lands
 //      among the top-level rows is not asserted: a row that was nested has no stored place, so the tree puts it first
@@ -230,6 +232,49 @@ export default function (kit) {
                         at(full, IDS.cockpit)?.guides === 0 &&
                         at(full, IDS.orphan)?.guides === 0,
                     { up, rows: full }
+                );
+
+                // 1b: the hover link, both ways, with a real pointer
+                const pointAt = (id) =>
+                    h.ev(`(() => {
+                        const el = document.querySelector('[data-agent-tree] [data-agent-row="${id}"]');
+                        if (!el) return null;
+                        el.scrollIntoView({ block: "center", behavior: "instant" });
+                        const b = el.getBoundingClientRect();
+                        return { x: Math.round(b.x + Math.min(40, b.width / 2)), y: Math.round(b.y + b.height / 2) };
+                    })()`);
+                const LIT = `(() => {
+                    const lit = (id) => {
+                        const m = document.querySelector('[data-agent-tree] [data-agent-row="' + id + '"] > [data-origin-lit]');
+                        return m == null ? null : { ring: getComputedStyle(m).boxShadow, bg: getComputedStyle(m).backgroundColor };
+                    };
+                    return Object.fromEntries(${JSON.stringify(ORDER)}.map((id) => [id, lit(id)]).filter(([, v]) => v != null));
+                })()`;
+                const hoverLit = async (id) => {
+                    const at = await pointAt(id);
+                    if (at == null) return { drawn: false };
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+                    await polishWaitFor(h, `Object.keys(${LIT}).length > 0`, 3_000);
+                    return { drawn: true, lit: await h.ev(LIT) };
+                };
+                const fromAgent = await hoverLit(IDS.starter);
+                await h.shot(`cdp-shots/${NAME}-1b-hover-agent.png`);
+                const fromRun = await hoverLit(IDS.run);
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1400, y: 980 });
+                const cleared = await polishWaitFor(h, `Object.keys(${LIT}).length === 0`, 3_000);
+                // an edge, not a fill: a box-shadow ring and a clear background
+                const edgeOnly = (m) => m != null && m.ring !== "none" && /rgba\(0, 0, 0, 0\)|transparent/.test(m.bg);
+                const litIds = (r) => Object.keys(r?.lit ?? {}).sort().join(" ");
+                rec(
+                    "1b. hovering an agent lights the run it started, and hovering that run lights the agent, with an accent edge and no fill; leaving clears both",
+                    fromAgent.drawn &&
+                        litIds(fromAgent) === IDS.run &&
+                        edgeOnly(fromAgent.lit[IDS.run]) &&
+                        fromRun.drawn &&
+                        litIds(fromRun) === [IDS.grand, IDS.starter].sort().join(" ") &&
+                        edgeOnly(fromRun.lit[IDS.starter]) &&
+                        cleared,
+                    { fromAgent, fromRun, cleared }
                 );
 
                 await AC.setRoster(h, roster(ctx.now, [IDS.starter]));

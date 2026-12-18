@@ -358,11 +358,14 @@ import { openRunFromAgent } from "./runopen";
 import { brainstormRunSuperseded, finishedRun, hideableOriginRuns, originLinks, type OriginLink } from "./runorigin";
 import { originLitTargets } from "./runoriginlit";
 import {
+    agentHoverProps,
     brainstormRunsAtom,
+    hoveredAgentAtom,
     hoveredOriginAtom,
     originHoverProps,
     setOriginTargets,
     useOriginLit,
+    useRunLit,
 } from "./runoriginlitstore";
 import {
     hiddenRunIdsAtom,
@@ -1111,15 +1114,16 @@ function BrainstormTreeLine({
     );
 }
 
-// The wash a row takes while the pointer is on a run its agent started, or one whose agent its fold hides: the background
-// the tree gives a row under the pointer, behind the row's content (its row turns `isolate` while lit, so the wash stays
-// inside it). It comes and goes with the pointer, with no motion, so moving across runs leaves no trail.
+// The mark a row takes while the pointer is on a row linked to it: a run its agent started, the agent that started its
+// run, or one whose agent its fold hides. A thin accent edge and no fill, so it never reads as the selected row's fill or
+// the hovered row's; behind the row's content (its row turns `isolate` while lit, so the edge stays inside it). It comes
+// and goes with the pointer, with no motion, so moving across runs leaves no trail.
 function OriginLitWash() {
     return (
         <span
             aria-hidden
             data-origin-lit
-            className="pointer-events-none absolute inset-0 -z-[1] rounded-[6px] bg-surface-hover"
+            className="pointer-events-none absolute inset-0 -z-[1] rounded-[6px] ring-1 ring-inset ring-accent/60"
         />
     );
 }
@@ -2135,22 +2139,27 @@ function ParentRow({
 
     const renaming = useAtomValue(renamingRowAtom) === agent.id;
     const digit = useHeldDigit(navDigit);
-    // lit while the pointer is on a run it started; a lead's row, or a quick run's, lights the agent that started its run
-    const lit = useOriginLit(`agent:${agent.id}`);
+    // lit while the pointer is on a run it started; a lead's row, or a quick run's, lights the agent that started its run,
+    // and is lit in turn while the pointer is on that agent
     const ownRunId = lead != null ? lead.run.runId : agent.runId;
-    const runHover =
-        ownRunId != null
-            ? originHoverProps(model, ownRunId, lead != null ? lead.run.originId : lineage.origins?.[agent.id])
-            : undefined;
+    const ownRunOrigin = lead != null ? lead.run.originId : lineage.origins?.[agent.id];
+    const originLit = useOriginLit(`agent:${agent.id}`);
+    const runLit = useRunLit(model, ownRunId, ownRunId != null ? ownRunOrigin : undefined);
+    const lit = originLit || runLit;
+    const runHover = ownRunId != null ? originHoverProps(model, ownRunId, ownRunOrigin) : undefined;
+    // the runs this agent started light while the pointer is on it
+    const agentHover = agentHoverProps(agent.id);
     // and a board's bubble lights its board's row (BoardRow)
     const bubbleHover = bubbleHoverProps(agent.id);
     const originHover = {
         onPointerEnter: () => {
             runHover?.onPointerEnter();
+            agentHover.onPointerEnter();
             bubbleHover.onPointerEnter();
         },
         onPointerLeave: () => {
             runHover?.onPointerLeave();
+            agentHover.onPointerLeave();
             bubbleHover.onPointerLeave();
         },
     };
@@ -2862,6 +2871,8 @@ function RunRow({
     const mark = leadMark(run, undefined);
     const fields = useAtomValue(rowFieldsAtom);
     const ram = useRunRam(model, run.runId);
+    // lit while the pointer is on the agent that started it
+    const lit = useRunLit(model, run.runId, run.originId);
     return (
         <div
             onClick={() => show(false)}
@@ -2878,8 +2889,12 @@ function RunRow({
             data-tree-depth={level}
             title="No lead tab open: a click opens the worker that asks or works"
             style={depth != null ? { paddingLeft: levelPad(depth) } : undefined}
-            className="group/agentrow relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] transition-colors duration-[140ms] hover:bg-surface-hover"
+            className={cn(
+                "group/agentrow relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] transition-colors duration-[140ms] hover:bg-surface-hover",
+                lit && "isolate"
+            )}
         >
+            {lit ? <OriginLitWash /> : null}
             <Guides depth={level} />
             <div className="flex min-w-0 items-center gap-[6px]">
                 <Workflow
@@ -4739,6 +4754,10 @@ function QueuedEntryRow({ model, row }: { model: AgentsViewModel; row: QueuedRow
     };
     const act =
         "flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-muted hover:text-primary";
+    // the agent that queued it: its tab (`wsh runs start --queue`), or the brainstorm Approve queued it from
+    const origin = entry.data?.origintabid || entry.brainstorm?.tab;
+    // lit while the pointer is on that agent
+    const lit = useRunLit(model, undefined, origin);
     return (
         <Tooltip
             content={<QueuedTooltipCard tip={queuedTooltip(entry, now)} />}
@@ -4749,10 +4768,13 @@ function QueuedEntryRow({ model, row }: { model: AgentsViewModel; row: QueuedRow
             <div
                 data-run-queue-row={entry.id}
                 onContextMenu={onContextMenu}
-                // the agent that queued it: its tab (`wsh runs start --queue`), or the brainstorm Approve queued it from
-                {...originHoverProps(model, undefined, entry.data?.origintabid || entry.brainstorm?.tab)}
-                className="group relative flex items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms] hover:bg-surface-hover"
+                {...originHoverProps(model, undefined, origin)}
+                className={cn(
+                    "group relative flex items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms] hover:bg-surface-hover",
+                    lit && "isolate"
+                )}
             >
+                {lit ? <OriginLitWash /> : null}
                 <Slot>
                     <Clock size={13} aria-hidden className={blocked ? LEAD_MARK_CLASS.warning : "text-muted"} />
                 </Slot>
@@ -7057,8 +7079,11 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     leaveSelect();
                 }
             }}
-            // a run's row that goes from under the pointer fires no leave of its own: leaving the tree clears its light
-            onPointerLeave={() => globalStore.set(hoveredOriginAtom, null)}
+            // a row that goes from under the pointer fires no leave of its own: leaving the tree clears its light
+            onPointerLeave={() => {
+                globalStore.set(hoveredOriginAtom, null);
+                globalStore.set(hoveredAgentAtom, null);
+            }}
             // one fixed width, whichever row fields are on (AGENT_TREE_PX in rowfields.ts)
             style={{ width: AGENT_TREE_PX }}
             className="relative isolate flex shrink-0 select-none flex-col border-r border-border bg-surface outline-none"
