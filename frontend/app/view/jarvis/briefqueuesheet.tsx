@@ -23,7 +23,7 @@ import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { Fragment, useEffect, useState, type HTMLAttributes, type ReactNode } from "react";
-import { queueSheetModel, type SheetWait } from "./briefqueue";
+import { queueSheetModel, type QueueSlots, type SheetWait } from "./briefqueue";
 import { openQueueSheet } from "./briefqueuestore";
 import { SHEET_BTN } from "./briefrunsheet";
 import { sheetPosition } from "./briefsheetmodel";
@@ -108,25 +108,31 @@ function QueueSheetBody({ model, row }: { model: AgentsViewModel; row: QueuedRow
     const { entry } = row;
     const entries = useAtomValue(runQueueAtom);
     const originName = useOriginName(model, entry.data.origintabid);
-    // the cap and the active runs are the server's to count: read them once per queue change
-    const [cap, setCap] = useState({ maxActive: 0, active: 0 });
+    // the cap and the active runs are the server's to count: read them once per queue change. A failed read says so on
+    // the line; it must not read as no cap, or as the last count
+    const [slots, setSlots] = useState<QueueSlots>("reading");
     useEffect(() => {
         let live = true;
         RpcApi.RunQueueListCommand(TabRpcClient)
             .then((data) => {
                 if (live) {
-                    setCap({ maxActive: data.maxactive, active: data.active });
+                    setSlots({ maxActive: data.maxactive, active: data.active });
                 }
             })
-            .catch(() => {});
+            .catch((e) => {
+                console.warn("[runqueue] the cap was not read:", e instanceof Error ? e.message : String(e));
+                if (live) {
+                    setSlots("failed");
+                }
+            });
         return () => {
             live = false;
         };
     }, [entries]);
     // the model names the run it waits on; its stage is read from that run, then the model words the line
-    const waitsRunId = queueSheetModel(row, { ...cap, originName, now: 0 }).waits.runId;
+    const waitsRunId = queueSheetModel(row, { slots, originName, now: 0 }).waits.runId;
     const afterStage = useAfterStage(model, waitsRunId);
-    const m = queueSheetModel(row, { ...cap, afterStage, originName, now: Date.now() });
+    const m = queueSheetModel(row, { slots, afterStage, originName, now: Date.now() });
     const [starting, setStarting] = useState(false);
     const start = () => {
         setStarting(true);

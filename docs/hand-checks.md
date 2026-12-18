@@ -34,6 +34,25 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   4 GB): the Jobs popover lists it with "needs … free; waits up to 5 min for other agents' work to end". It starts
   when that agent goes idle or after 5 minutes, and at once when only its own run's agents are working. In
   `jobpeaks.json`, a run of a script that called `docker` or `kind` is kept at 2 GB or more.
+- [ ] (arcterm) **A run started from the queue reaches Brief's Activity at once** (`startedRunRows` in
+  `briefingmodel.ts`, `queueStartedRunsAtom`; unit tests and typecheck only, the run had no CDP). Run
+  `task verify:ui -- brief-run-queue`: step 9 passes, its `rowLagMs` is under 2000, and `brief-run-queue-9-row.png`
+  shows E's run card in Activity. By hand: queue a goal behind a busy run, Start now from its sheet, close the sheet:
+  its run's card is already in Activity, with no Refresh.
+- [ ] (arcterm) **The Brief's read tries again and re-reads on reconnect** (`startBriefingFeed` in `briefingstore.ts`;
+  unit tests and typecheck only). With the Brief open, restart wavesrv (or break its link): once the link comes back the
+  Brief reads again on its own, and `[briefing] snapshot not read` lines in the console show a failed read tried again
+  15 s, then 30 s, … later, never two reads at once. The Refresh button still reads at once.
+- [ ] (arcterm) **A queued plan's sheet says when it couldn't read the cap** (`QueueSlots` in `briefqueue.ts`; unit test
+  only). Hard to force by hand: a failed `RunQueueList` read leaves `a free slot (couldn't read the cap)` on a room-only
+  plan's sheet, and a `[runqueue] the cap was not read` console line; a good read still reads `(1 of 1 running)`.
+- [ ] (arcterm) **A run queued for a set time** (`wsh runs start --at`; unit tests and typecheck only, the CDP scenario
+  `run-start-at` was written but not run: this run's agent runs no CDP). `wsh runs start --plan <plan.md> --at +5m`
+  prints `queued q-… — starts at <day> <time>, when fewer than N runs are active`; its row on the Agent tree reads
+  `Queued · at <time>`, and `wsh runs list` marks it `at <time>`. At the time it starts once there is room. Queue one
+  with `--at +2m`, quit arcterm for 20 minutes, open it again: the row reads `Blocked · Missed <time>` in the warning
+  tone and a Needs you row says `Did not start: Missed <time>`; Run next clears it to `Queued #N`. Then
+  `task verify:ui -- run-start-at`.
 
 ## 2026-12-18
 - [ ] (arcterm) **Chat logs a jump nobody asked for** (`chatdriftwatch.ts`, a diagnostic; unit test and typecheck only).

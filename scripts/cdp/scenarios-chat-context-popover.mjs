@@ -50,6 +50,8 @@ const UNREAD_CWD = `${AC.FIXTURE_DIR}\\ctx-popover-unreadable`;
 const READ_AGO_MS = 125_000;
 const DIALOG = `document.querySelector('[role="dialog"][aria-label="Context"]')`;
 const GROUP_ORDER = ["messages", "tools", "memory", "skills", "prompt", "agents", "mcp"];
+// the least a branch part asks for before it falls off the footer's visible row (chatfooter.tsx flex-[1_1_96px])
+const BRANCH_MIN_PX = 96;
 const ESC = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 };
 
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -184,6 +186,7 @@ export default function (kit) {
             return {
                 layer: !!layer,
                 underWidth: under ? Math.round(under.clientWidth) : null,
+                layerWidth: layer ? Math.round(layer.getBoundingClientRect().width) : null,
                 left: left ? { text: [branch, dot, total].filter(Boolean).map(flat).join(" "), box: box(left) } : null,
                 icon: icon ? { box: box(icon) } : null,
                 branch: branch ? { text: flat(branch), title: branch.getAttribute("title"), clipped: clipped(branch), box: box(branch) } : null,
@@ -456,7 +459,9 @@ export default function (kit) {
 
                 // 3. a narrow Chat: the branch truncates, the total and the dot stay whole, the account is cut to nothing and the
                 // right group stays on the line's first row. The width is picked from what the line measures: narrow enough
-                // that the full branch cannot sit beside the group, wide enough that the icon, the dot, the total and the group can.
+                // that the full branch cannot sit beside the group, wide enough that the total, the branch's 96px and the group
+                // can. Below that the branch falls whole to the row nobody sees (chatfooter.tsx, since 49d5a77c4), so it is read
+                // on the first row too.
                 await seed(h, ctx);
                 await waitFor(h, `!!${layerOf(A)}.querySelector("[data-chat-branch]")`);
                 await nap(500);
@@ -464,11 +469,13 @@ export default function (kit) {
                 let width = NARROW_PX;
                 let pick = null;
                 if (wide.left && wide.icon && wide.dot && wide.total && wide.group != null) {
-                    const gaps = 3 * 6 - 1; // the grid's three column gaps, less the icon's -1px margin
-                    const minLeft = wide.icon.box.width + wide.dot.box.width + wide.total.box.width + gaps;
-                    const lo = minLeft + wide.group.width + UNDER_GAP_PX * 2 + UNDER_PAD_PX;
-                    const hi = wide.left.box.width + wide.group.width + UNDER_GAP_PX * 2 + UNDER_PAD_PX;
-                    pick = { lo: Math.round(lo), hi: Math.round(hi) };
+                    // the branch's part asks for 96px (flex-basis) beside the total, or wraps off the visible row
+                    const minLeft = BRANCH_MIN_PX + wide.total.box.width;
+                    // narrowTo sets the layer's width; the line under the box is that less Chat's own padding
+                    const inset = wide.layerWidth != null && wide.underWidth != null ? wide.layerWidth - wide.underWidth : 0;
+                    const lo = minLeft + wide.group.width + UNDER_GAP_PX * 2 + UNDER_PAD_PX + inset;
+                    const hi = wide.left.box.width + wide.group.width + UNDER_GAP_PX * 2 + UNDER_PAD_PX + inset;
+                    pick = { lo: Math.round(lo), hi: Math.round(hi), inset };
                     if (!(width >= lo + 2 && width <= hi - 12)) width = Math.round((lo + hi) / 2);
                 }
                 await narrowTo(h, A, width);
@@ -482,6 +489,7 @@ export default function (kit) {
                     squeezed &&
                         pick != null &&
                         got.branch?.clipped === true &&
+                        Math.abs(got.branch.box.top - got.left.box.top) <= 4 &&
                         got.total?.text === TOTAL_TEXT &&
                         got.total.clipped === false &&
                         got.dot?.text === "·" &&
@@ -520,7 +528,7 @@ export default function (kit) {
                 // 5. the agent's bubble window is open: the footer keeps to the model, the mode and the context. A window stays
                 // open only while its agent is a bubble of the board in front (agentsurface.tsx folds any other), so a board
                 // (the page's board commands stubbed, boards-fixtures.mjs) is tied to the agent and opened as the app opens one:
-                // the agent becomes its bubble and the surface opens that bubble's window.
+                // the agent becomes its bubble, folded, and a click on it opens its window.
                 await installBoardStubs(h);
                 ctx.stubs = true;
                 await putBoard(h, { id: BOARD, name: BOARD_NAME, project: PROJECT, agent: { tabid: A, title: "popover A" }, turns: [], elements: [] });
@@ -534,6 +542,15 @@ export default function (kit) {
                     return true;`
                 );
                 ctx.board = true;
+                // a board comes on the stage with its chats folded (79dc561aa): wait for the bubble, then click it open, as
+                // boards-split 1b does
+                const bubbleSel = `[data-chat-bubbles] [data-chat-bubble="${A}"]`;
+                const folded = await waitFor(
+                    h,
+                    `document.querySelector('[data-agent-terminal="${A}"]')?.getAttribute("data-cell-look") === "bubble" && !!document.querySelector(${JSON.stringify(bubbleSel)})`,
+                    15_000
+                );
+                await h.ev(`document.querySelector(${JSON.stringify(bubbleSel)})?.click()`);
                 const windowed = await waitFor(
                     h,
                     `document.querySelector('[data-agent-terminal="${A}"]')?.getAttribute("data-cell-look") === "window" && !${leftSel} && !!${groupSel}`,
@@ -552,8 +569,8 @@ export default function (kit) {
                 );
                 rec(
                     `5. with the agent's bubble window open (the agent a bubble of the board in front) the footer has no left part and no account, and keeps the right group; with the board closed the plain Chat and its left part are back`,
-                    windowed && look === "window" && got.left == null && got.account == null && got.group != null && closed,
-                    { look, closed, got }
+                    folded && windowed && look === "window" && got.left == null && got.account == null && got.group != null && closed,
+                    { folded, look, closed, got }
                 );
 
                 // --- the popover (steps 6-15) ---------------------------------------------------------------------------

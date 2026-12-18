@@ -69,6 +69,15 @@ export const queuedRowsAtom: Atom<QueuedRow[]> = atom((get) => {
 // the run each started entry became, from runqueue:changed's `started`, so a view open on an entry can follow it
 export const runQueueStartedAtom = atom<Record<string, string>>({}) as PrimitiveAtom<Record<string, string>>;
 
+// those runs, as far as they are loaded: the Brief's Activity draws each before its next snapshot lists it
+// (startedRunRows). Reading a run's atom loads it on first use.
+export const queueStartedRunsAtom: Atom<Run[]> = atom((get) =>
+    Object.values(get(runQueueStartedAtom)).flatMap((id) => {
+        const run = get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", id)));
+        return run != null ? [run] : [];
+    })
+);
+
 const NO_AFTER_RUNS: Atom<QueueAfterRuns> = atom<QueueAfterRuns>({ titles: {}, landed: new Set<string>() });
 
 /** The queue as a brainstorm's Approve reads it (queuedForBrainstorm): the entries, the runs they became and the path
