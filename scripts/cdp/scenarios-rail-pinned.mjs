@@ -15,6 +15,7 @@
 // restores the workspace's pins and reloads onto the live roster.
 
 import { agentPage, restoreRoster, setRoster } from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const NAME = "rail-pinned";
 const PROJECT = "arc-verify-pinned";
@@ -210,23 +211,28 @@ export default function (kit) {
                 })()`;
                 try {
                     // 1. the block stands at the top with its own background and a rule under it, and the list scrolls under it, not it
-                    // the block eases open on a spring, so geometry read straight after the arrange can catch it mid-way: wait until two
-                    // reads of its height, a nap apart, agree (`WAIT_MS` at most), and record whether they did
-                    const settled1 = await (async () => {
-                        const height = () =>
-                            h.ev(
-                                `document.querySelector("[data-agent-pinned-block]")?.getBoundingClientRect().height ?? null`
-                            );
-                        const end = Date.now() + WAIT_MS;
-                        let prev = await height();
-                        while (Date.now() < end) {
-                            await polishNap(120);
-                            const now = await height();
-                            if (now != null && now === prev) return true;
-                            prev = now;
-                        }
-                        return false;
-                    })();
+                    // the block eases open on a spring and its rows enter, both run by JS frames, so geometry read straight after the
+                    // arrange can catch them mid-way. Two reads a nap apart can agree when the off-screen window drew no frame between
+                    // them (docs/superpowers/specs/2026-12-19-agent-rail-scenario-flakes-design.md, Decision 2): wait for drawn frames
+                    // instead (drawn.mjs), until the block's top and height and each row's top and bottom are the same on the last
+                    // frames. A state that never settles still reads after DRAWN_MAX_MS, and drawn1.settled says which it was
+                    const drawn1 = await waitDrawn(
+                        h,
+                        `document.querySelector("[data-agent-pinned-block]")`,
+                        `(() => {
+                            const block = document.querySelector("[data-agent-pinned-block]");
+                            if (!block) return null;
+                            const r = block.getBoundingClientRect();
+                            return [
+                                r.top,
+                                r.height,
+                                ...[...block.querySelectorAll("[data-agent-row]")].map((e) => {
+                                    const b = e.getBoundingClientRect();
+                                    return [b.top, b.bottom];
+                                }),
+                            ];
+                        })()`
+                    );
                     const g1 = await h.ev(GEOMETRY);
                     await shot(h, "1-pinned-block");
                     await h.ev(`(() => { const l = document.querySelector("[data-agent-scroll]"); l.scrollTop = l.scrollHeight; return l.scrollTop; })()`);
@@ -260,7 +266,7 @@ export default function (kit) {
                             g1b.top === g1.top &&
                             pinnedStill.length === 3 &&
                             pinnedStill.every(Boolean),
-                        { settled1, g1, listTopAfter: g1b?.listTop, topAfter: g1b?.top, pinnedStill }
+                        { drawn1, g1, listTopAfter: g1b?.listTop, topAfter: g1b?.top, pinnedStill }
                     );
 
                     // 2. its header reads 3 / 5
