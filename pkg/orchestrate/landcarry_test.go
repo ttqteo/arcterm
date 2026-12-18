@@ -524,6 +524,58 @@ func TestPutBackLeavesAFileWrittenDuringTheMerge(t *testing.T) {
 	})
 }
 
+// refuseCommitsWriting is refuseCommits with a hook that also writes content over file, as another agent does while
+// the merge runs: commit-msg runs after git has written the merge's result to the checkout and staged it. The hook
+// unstages file first, so the write is a change to a file the merge left at HEAD in the index: git merge --abort
+// (reset --merge) then keeps the write, as it keeps any unstaged edit outside the merge, instead of failing on the
+// file with "not uptodate" and leaving the checkout mid-merge.
+func refuseCommitsWriting(t *testing.T, dir, file, content string) {
+	t.Helper()
+	if strings.Contains(file+content, "'") {
+		t.Fatalf("the hook script single-quotes %q and %q", file, content)
+	}
+	hook := filepath.Join(gitCmd(t, dir, "rev-parse", "--git-common-dir"), "hooks", "commit-msg")
+	if !filepath.IsAbs(hook) {
+		hook = filepath.Join(dir, hook)
+	}
+	script := "#!/bin/sh\necho refused by hook >&2\ngit reset -q -- '" + file + "'\nprintf '%s' '" + content + "' > '" + file + "'\nexit 1\n"
+	writeFile(t, hook, script)
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// a merge git refuses after the land reset a carried file, with the file written in the meantime: the land leaves the
+// write alone, and the hold's reason carries restoreEdits' note after the merge refusal, so the person finds the saved
+// edit
+func TestCarryNotesAPutBackOnAFailedMerge(t *testing.T) {
+	f, _ := carryFixture(t)
+	f.writeEdit(t, "code.go", carryEdit)
+	refuseCommitsWriting(t, f.project, "code.go", carryWrote)
+	head := gitCmd(t, f.project, "rev-parse", "main")
+
+	land := f.press(t, "code.go")
+	f.assertHeld(t, land, head, "git refused the merge")
+	refusal, note, ok := strings.Cut(land.Reason, "; the uncommitted edit to code.go was not put back")
+	if !ok || !strings.Contains(refusal, "refused by hook") {
+		t.Fatalf("reason = %q, want the merge's refusal, then %q", land.Reason, "; the uncommitted edit to code.go was not put back")
+	}
+	if mergeInProgress(f.project) {
+		t.Fatal("the refused merge was left in progress")
+	}
+	if got := readFile(t, filepath.Join(f.project, "code.go")); got != carryWrote {
+		t.Fatalf("code.go = %q, want what was written during the merge", got)
+	}
+	// the note names the copy the person recovers the edit from
+	_, saved, ok := strings.Cut(note, "the edit is saved at ")
+	if !ok {
+		t.Fatalf("reason = %q, want its note to say where the edit is saved", land.Reason)
+	}
+	if got := readFile(t, saved); got != carryEdit {
+		t.Fatalf("the saved copy %s = %q, want the press's edit %q", saved, got, carryEdit)
+	}
+}
+
 func TestWatchdogSavesTheCurrentOverlap(t *testing.T) {
 	f, _ := carryFixture(t, "code.go", "second.go")
 	// a fixture's hold is a seeded page, not a land: a retry must not rewrite it, or requeue it
