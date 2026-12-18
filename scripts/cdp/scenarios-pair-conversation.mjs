@@ -131,7 +131,7 @@ const readCard = (h, id) =>
         };
     })()`);
 // the header's state line of the focused working agent
-const headerState = (h) => h.ev(`(document.querySelector("[data-agent-header] [data-agent-state-pill]")?.textContent ?? "").replace(/\\s+/g, " ").trim()`);
+const headerState = (h) => h.ev(`(document.querySelector("[data-agent-header] [data-header-dot]")?.getAttribute("data-header-dot") ?? "").replace(/\\s+/g, " ").trim()`);
 // The fixture's blocks are not real ones, so the surface's controller start for the focused worker is refused and the header
 // would read "failed to start" over its state line. The roster is marked a fixture's (setFixtureRoster, agentcontrollerstore.ts)
 // before it is set, so that refusal is dropped; put back to what a fixture loaded at boot says (devmock.loadDevMockRoster).
@@ -144,11 +144,11 @@ const markFixture = (h, on) =>
         setFixtureRoster(${on ? "true" : "globalStore.get(devMockAgentsAtom) != null"});
         return true;`
     );
-// the header holds its state line, not a start error: no refusal text beside the name and a pill that is not "failed to start"
+// the header holds its state, not a start error: no refusal text beside the name and a dot whose state is not "failed to start"
 const HEADER_STATE_READY = `(() => {
     const hd = document.querySelector("[data-agent-header]");
-    const pill = hd?.querySelector("[data-agent-state-pill]");
-    return !!pill && !hd.querySelector("[data-agent-start-error]") && pill.textContent.trim() !== "" && !/failed to start/i.test(pill.textContent);
+    const dot = hd?.querySelector("[data-header-dot]")?.getAttribute("data-header-dot") ?? "";
+    return !!hd && !hd.querySelector("[data-agent-start-error]") && dot.trim() !== "" && !/failed to start/i.test(dot);
 })()`;
 // a native set of the composer's text, so React's onChange sees it
 const setComposer = (h, value) =>
@@ -778,7 +778,7 @@ export default function (kit) {
                 await polishNap(300);
                 states.relaying = await headerState(h);
                 rec(
-                    "header-paused: the working agent's header state line reads \"Paused: the judge has no new points\", \"Paused: judge token cap reached\" and \"Paused: no judge is left\" on a stopped pair even when the judge owes an answer, and \"waiting on judge\" again once the pair relays",
+                    "header-paused: the working agent's header dot stands for \"Paused: the judge has no new points\", \"Paused: judge token cap reached\" and \"Paused: no judge is left\" on a stopped pair even when the judge owes an answer, and \"waiting on judge\" again once the pair relays",
                     states["no-new-points"] === "Paused: the judge has no new points" &&
                         states["token-cap"] === "Paused: judge token cap reached" &&
                         states["judges-gone"] === "Paused: no judge is left" &&

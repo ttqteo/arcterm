@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The rail's Verify tile and the header's Verify chip (spec 2026-11-20-rail-verify-design.md). Every sentence, order and
+// The rail's Verify tile (spec 2026-11-20-rail-verify-design.md). Every sentence, order and
 // tone is verifymodel.ts's; this draws them, and does the two things a row asks: send the agent its rerun line (a prompt,
 // or the wake of a sleeping agent, with no Chat record: Chat draws the message like any the person sent) and Skip / Undo.
 //
@@ -14,10 +14,9 @@
 // one [data-verify-verdict] per verdict part and the [data-verify-count] ("3 scenarios"),
 // [data-verify-warning] (data-verify-kind outofdate|notrun), [data-verify-row=<scenario>][data-verify-state=<state>] with
 // [data-verify-open] (aria-expanded), [data-verify-note], [data-verify-shots], and the buttons [data-verify-rerun],
-// [data-verify-skip], [data-verify-undo], valued with the scenario (`notrun` on the warning line), [data-verify-error],
-// and the header's [data-verify-chip].
+// [data-verify-skip], [data-verify-undo], valued with the scenario (`notrun` on the warning line), and [data-verify-error].
 
-import { microFade, springReveal } from "@/app/element/motiontokens";
+import { springReveal } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { globalStore } from "@/app/store/jotaiStore";
 import type { ShotRound } from "@/app/view/jarvis/finalshotsmodel";
@@ -44,16 +43,8 @@ import { openFileInPanel } from "./agentrailstore";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { sendAgentLine } from "./chatverdictsend";
-import { openRailSection } from "./railsection";
 import { railCwdsAtom } from "./railstore";
-import {
-    rerunLine,
-    verifyShots,
-    verifyTile,
-    type VerifyRowVM,
-    type VerifyTileVM,
-    type VerifyTone,
-} from "./verifymodel";
+import { rerunLine, verifyShots, type VerifyRowVM, type VerifyTileVM, type VerifyTone } from "./verifymodel";
 import { skipVerify, useVerify } from "./verifystore";
 
 const TONE_TEXT: Record<VerifyTone, string> = {
@@ -82,10 +73,10 @@ const TEXT_BTN = cn(
     FOCUS
 );
 
-// ---- the agent's state, read for the tile, the strip and the chip -------------------------------------------------------
+// ---- the agent's state, read for the tile and the strip -------------------------------------------------------------
 
 /** The agent's Verify state against its checkout. The rail's own cwd for the agent, or its roster cwd while the rail has not
- *  resolved one: the tile, the chip and the strip all read through this, so they share one block's atom and one read. The
+ *  resolved one: the tile and the strip both read through this, so they share one block's atom and one read. The
  *  agent's state goes with it: a turn starting or ending is when a file the agent edited shows as out of date. */
 export function useAgentVerify(agent: AgentVM, enabled: boolean): { st: VerifyStateData | null; cwd: string } {
     const cwd = useAtomValue(railCwdsAtom)[agent.id] ?? agent.cwd ?? "";
@@ -107,7 +98,7 @@ const verifyUiAtom = atomFamily(
 // the agents whose tile has been drawn once: the reveal plays for the first, not for a remount
 const appeared = new Set<string>();
 
-/** Opens a folded tile (the strip count and the chip bring the tile into view, and a folded one would show nothing). */
+/** Opens a folded tile (the strip count brings the tile into view, and a folded one would show nothing). */
 export function openVerifyTile(blockId: string): void {
     globalStore.set(verifyUiAtom(blockId), (u) => (u.opened ? u : { ...u, opened: true }));
 }
@@ -570,48 +561,5 @@ export function VerifyTile({
                 ) : null}
             </AnimatePresence>
         </motion.section>
-    );
-}
-
-// ---- the header's chip ---------------------------------------------------------------------------------------------------
-
-/** "Verify: 1 failed" in the agent's header, before its state, only while Verify is red or amber. Its title names what
- *  is wrong; a click opens the rail on Overview with the tile in view. It fades in on the micro ease. `bare`: the row
- *  is short of room, so only the mark stays (its words are its label). */
-export function VerifyChip({ agent, bare = false }: { agent: AgentVM; bare?: boolean }) {
-    const { st } = useAgentVerify(agent, true);
-    const part = usePartMotion(microFade);
-    // the chip reads no age, so the clock it is built against does not matter
-    const chip = verifyTile(st, Date.now()).chip;
-    return (
-        <AnimatePresence initial={false}>
-            {chip != null ? (
-                <motion.button
-                    key="chip"
-                    {...part}
-                    type="button"
-                    data-verify-chip
-                    data-header-item="verify"
-                    data-verify-tone={chip.tone}
-                    aria-label={chip.text}
-                    title={chip.title}
-                    onClick={() => openRailSection(agent.id, "verify")}
-                    className={cn(
-                        "inline-flex h-[24px] flex-none cursor-pointer items-center gap-[5px] self-center rounded-[6px] px-[7px] text-[11px]",
-                        chip.tone === "red"
-                            ? "bg-error/15 text-error-soft hover:bg-error/25"
-                            : "bg-askingbg text-warning-soft hover:bg-warning/20",
-                        FOCUS
-                    )}
-                >
-                    {chip.tone === "red" ? (
-                        <X size={11} strokeWidth={2.4} aria-hidden className="flex-none" />
-                    ) : (
-                        <TriangleAlert size={11} strokeWidth={2.2} aria-hidden className="flex-none" />
-                    )}
-                    {bare ? null : chip.text}
-                </motion.button>
-            ) : null}
-        </AnimatePresence>
     );
 }

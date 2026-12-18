@@ -132,7 +132,8 @@ const readHeader = `(() => {
         addJudgeWords: /Add judge/i.test(hd.textContent ?? "") || [...hd.querySelectorAll("[aria-label],[title]")].some((e) => /Add judge/i.test((e.getAttribute("aria-label") ?? "") + (e.getAttribute("title") ?? ""))),
         labels: hd.getAttribute("data-header-labels"),
         name: flat(hd.querySelector("[data-header-name]")),
-        state: flat(hd.querySelector("[data-agent-state-pill]")),
+        // the row has no state word: the dot carries the state
+        state: hd.querySelector("[data-header-dot]")?.getAttribute("data-header-dot") ?? "",
         // the Pair button's words with spaces dropped ("Pair" and its count are separate flex items)
         open: open
             ? {
