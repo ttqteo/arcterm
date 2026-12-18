@@ -19,6 +19,7 @@ export function Segmented<T extends string>({
     ariaLabel,
     title,
     slide,
+    stretch,
 }: {
     // null: no option is chosen and none is filled (the agent header while a pair's conversation stands in its place)
     value: T | null;
@@ -39,6 +40,9 @@ export function Segmented<T extends string>({
     // The selected option's fill slides to the next one picked (a shared-layout span, indicatorSlide) instead of
     // jumping. Opt-in, so no other control in the app changes; reduced motion snaps it.
     slide?: boolean;
+    // The control fills its row and the options share it evenly (the rail's Brainstorm tab switch). Opt-in, so every
+    // other control keeps its own width.
+    stretch?: boolean;
 }) {
     const tabs = role === "tablist";
     // unique per control, so two sliding controls on one screen never share a fill
@@ -66,6 +70,7 @@ export function Segmented<T extends string>({
                 o.disabled ? "cursor-default opacity-40" : "cursor-pointer",
                 slide && "relative",
                 typeof o.label !== "string" && "flex items-center gap-[6px]",
+                stretch && "flex min-w-0 flex-1 items-center justify-center",
                 value === o.key ? (slide ? "text-primary" : "bg-accentbg text-primary") : "bg-transparent text-muted"
             )}
         >
@@ -99,7 +104,10 @@ export function Segmented<T extends string>({
             role={role}
             aria-label={ariaLabel}
             title={title}
-            className="flex flex-none rounded border border-border bg-surface-raised p-[3px]"
+            className={cn(
+                "flex rounded border border-border bg-surface-raised p-[3px]",
+                stretch ? "w-full min-w-0" : "flex-none"
+            )}
         >
             {slide ? <MotionConfig reducedMotion="user">{buttons}</MotionConfig> : buttons}
         </div>

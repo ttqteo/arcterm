@@ -4,7 +4,7 @@
 //
 //   brainstorm-rail-tab    the tab's width and its own grip, the question in [data-brainstorm-talk], the keys that work only
 //                          while the focus is in the tab, the design opened from the tab over Chat and the board dialogs, the
-//                          first open once per brainstorm, the judge's wait and the working note, the two folds, and the
+//                          first open once per brainstorm, the judge's wait and the working note, the switch (Question · Decided · Boards), and the
 //                          header's, the tree's and Alt+C's doors (decisions 1-7, P2-P12, board A of the Prototype)
 //   brainstorm-rail-chat   Chat's pointer line [data-chat-bscard-rail] in place of the question card while the rail shows
 //                          Brainstorm, the Confirm the design card kept beside Review the design in the tab with the decisions it
@@ -14,9 +14,9 @@
 //
 // DOM contract (plan "Shared contract"): the rail is aside[aria-label="Agent details"] and the tab's root is
 // [data-rail-brainstorm]; the talk view [data-brainstorm-talk] holds the center's question attributes (data-brainstorm-question,
-// -option="i", -answer, -why, -new-findings, -judging, -judge-status, -working, -design-btn); its folds are
-// [data-rail-brainstorm-fold="decided|boards"], each with a button that carries aria-expanded, and its board chips
-// [data-rail-board="<name>"]; [data-rail-brainstorm-review] is Review the design; the tab's grip is the rail's
+// -option="i", -answer, -why, -new-findings, -judging, -judge-status, -working, -design-btn); the switch above it has the
+// options [data-rail-talk-tab="question|decided|boards"] (role tab, aria-selected) over the views [data-rail-talk-view],
+// and the Boards view's board chips are [data-rail-board="<name>"]; [data-rail-brainstorm-review] is Review the design; the tab's grip is the rail's
 // [role="separator"][aria-label="Resize panel"] with aria-valuenow and aria-valuemax. In the center the design is
 // [data-brainstorm-pane][data-brainstorm-view="design"] with its back chip [data-brainstorm-back] ("Close the design" during
 // the talk phase), its own Boards and Decided column [data-brainstorm-board-rail] and no [data-brainstorm-rail-slot]; a
@@ -208,9 +208,10 @@ const CHAT_DIALOG = `document.querySelector("[data-chat-board-dialog] [data-bsba
 const GRIP = `${ASIDE}?.querySelector('[role="separator"][aria-label="Resize panel"]')`;
 const WIDTH = `Math.round(${ASIDE}?.getBoundingClientRect().width ?? 0)`;
 const GRIP_MAX = `Number(${GRIP}?.getAttribute("aria-valuemax") ?? NaN)`;
-const FOLD = (name) => `${TAB}?.querySelector('[data-rail-brainstorm-fold="${name}"]')`;
-// the fold's toggle: the fold itself when that is the button, else the button inside it that carries aria-expanded
-const FOLD_BTN = (name) => `(() => { const f = ${FOLD(name)}; return f == null ? null : f.matches("button[aria-expanded]") ? f : f.querySelector("button[aria-expanded]"); })()`;
+// the talk phase's switch (docs/superpowers/specs/2026-12-17-decided-in-rail-design.md): its options
+// [data-rail-talk-tab="question|decided|boards"] (role tab, aria-selected), and the view each shows [data-rail-talk-view]
+const VIEW_TAB = (name) => `${TAB}?.querySelector('[data-rail-talk-tab="${name}"]')`;
+const VIEW = (name) => `${TAB}?.querySelector('[data-rail-talk-view="${name}"]')`;
 const CHIP = `${TAB}?.querySelector('[data-rail-board="${BOARD}"]')`;
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 const inputOf = (id) => `${layerOf(id)}?.querySelector("[data-chat-input]")`;
@@ -225,6 +226,10 @@ const NAV_BUTTON = `document.querySelector("nav button")`;
 const KEYS = {
     a: { key: "a", code: "KeyA", windowsVirtualKeyCode: 65, text: "a" },
     b: { key: "b", code: "KeyB", windowsVirtualKeyCode: 66, text: "b" },
+    // the talk phase's switch: Question, Decided, Boards
+    1: { key: "1", code: "Digit1", windowsVirtualKeyCode: 49, text: "1" },
+    2: { key: "2", code: "Digit2", windowsVirtualKeyCode: 50, text: "2" },
+    3: { key: "3", code: "Digit3", windowsVirtualKeyCode: 51, text: "3" },
     "[": { key: "[", code: "BracketLeft", windowsVirtualKeyCode: 219, text: "[" },
     "]": { key: "]", code: "BracketRight", windowsVirtualKeyCode: 221, text: "]" },
     Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
@@ -307,13 +312,13 @@ export default function (kit) {
         return false;
     }
     const clickRailTab = (h, key) => h.ev(`${ASIDE}?.querySelector('[role="tab"][data-rail-key="${key}"]')?.click()`);
-    const foldState = (h, name) => h.ev(`${FOLD_BTN(name)}?.getAttribute("aria-expanded") ?? null`);
-    // opens or closes a fold by its button; its state once it holds
-    async function setFold(h, name, open) {
-        const want = String(open);
-        if ((await foldState(h, name)) !== want) await h.ev(`${FOLD_BTN(name)}?.click()`);
-        await polishWaitFor(h, `${FOLD_BTN(name)}?.getAttribute("aria-expanded") === ${JSON.stringify(want)}`, 2000);
-        return foldState(h, name);
+    // the view the switch shows (its selected option), null with no switch
+    const shownView = (h) => h.ev(`${TAB}?.querySelector('[data-rail-talk-tab][aria-selected="true"]')?.getAttribute("data-rail-talk-tab") ?? null`);
+    // picks a view by its option; the view shown once it holds (its body drawn, not hidden)
+    async function setView(h, name) {
+        if ((await shownView(h)) !== name) await h.ev(`${VIEW_TAB(name)}?.click()`);
+        await polishWaitFor(h, `${VIEW_TAB(name)}?.getAttribute("aria-selected") === "true" && (${VIEW(name)}?.getClientRects().length ?? 0) > 0`, 2000);
+        return shownView(h);
     }
     // the focus into the tab: a click on its question, then the root itself when that left the focus elsewhere. True once inside
     async function focusTab(h) {
@@ -638,16 +643,15 @@ export default function (kit) {
             const noKeys = "could not verify: CDP keys do not reach the page";
 
             // 1. question 1 arrives: the rail opens on Brainstorm at min(600, max), the question is in the tab (board A)
-            await run("1. the first question opens the rail on Brainstorm, min(600, the grip's max) wide, with Chat in the center and no design pane: the question with its pros, cons and the judge's pick on top, Decided open, Boards closed", async (name) => {
+            await run("1. the first question opens the rail on Brainstorm, min(600, the grip's max) wide, with Chat in the center and no design pane: the switch on Question, the question with its pros, cons and the judge's pick under it", async (name) => {
                 await write(Q1_FILE);
                 const opened = await waitRail(h, "brainstorm", WAIT_MS);
                 const s = await talkWait(asks(Q1, 3));
                 const width = await settled(h, WIDTH);
                 const max = await h.ev(GRIP_MAX);
                 const c = await center(h, A);
-                const decided = await foldState(h, "decided");
-                const boards = await foldState(h, "boards");
-                const decidedBody = await h.ev(`!!${FOLD("decided")}?.querySelector("[data-brainstorm-rail]") || !!${TAB}?.querySelector("[data-brainstorm-rail]")`);
+                const view = await shownView(h);
+                const labels = await h.ev(`[...(${TAB}?.querySelectorAll("[data-rail-talk-tab]") ?? [])].map((t) => t.innerText.replace(/\\s+/g, " ").trim())`);
                 await shot("1-board-a");
                 const want = Math.min(600, max);
                 rec(
@@ -665,9 +669,11 @@ export default function (kit) {
                         !s.options[2].pick &&
                         // pros and cons are drawn, or sit behind their toggle (a question with a board for its part folds them)
                         (s.prosCons > 0 || /pros and cons/i.test(s.prosToggle)) &&
-                        decided === "true" &&
-                        boards === "false",
-                    { ...briefOf(s), opened, width, max, want, center: c, decided, boards, decidedBody, prosCons: s.prosCons, prosToggle: s.prosToggle, options: s.options.map((o) => o.text.slice(0, 60)) }
+                        view === "question" &&
+                        labels?.[0] === "Question" &&
+                        /^Decided · \d+$/.test(labels?.[1] ?? "") &&
+                        /^Boards · \d+$/.test(labels?.[2] ?? ""),
+                    { ...briefOf(s), opened, width, max, want, center: c, view, labels, prosCons: s.prosCons, prosToggle: s.prosToggle, options: s.options.map((o) => o.text.slice(0, 60)) }
                 );
             });
 
@@ -685,6 +691,12 @@ export default function (kit) {
                 const changes = await settled(h, WIDTH);
                 const maxChanges = await h.ev(GRIP_MAX);
                 const storedFile = await h.ev(`localStorage.getItem(${JSON.stringify(FILE_WIDTH_KEY)})`);
+                // what the rail draws on Changes: its grip's value and the tab whose body is in it
+                const onChangesDom = await h.ev(`(() => ({
+                    grip: ${GRIP}?.getAttribute("aria-valuenow") ?? null,
+                    brainstormDrawn: !!${TAB},
+                    keys: Object.keys(localStorage).filter((k) => k.startsWith("agent.rail")),
+                }))()`);
                 await clickRailTab(h, "brainstorm");
                 const onBrainstorm = await waitRail(h, "brainstorm");
                 const back = await settled(h, WIDTH);
@@ -698,7 +710,7 @@ export default function (kit) {
                         storedFile === String(FILE_WIDTH) &&
                         onBrainstorm &&
                         Math.abs(back - after) <= 2,
-                    { dragged, before, after, want, max, storedBrainstorm, changes, maxChanges, storedFile, back }
+                    { dragged, before, after, want, max, storedBrainstorm, changes, maxChanges, storedFile, back, onChangesDom }
                 );
             });
 
@@ -724,6 +736,27 @@ export default function (kit) {
                 await press(h, "Enter");
                 const sent = await bsTyped(h, ctx, mark, line);
                 rec(name, empty && inBox && typed.box === "a" && typed.option == null && typed.inBox && emptied && inTab && option === "1" && sent.ok, { empty, inBox, typed, emptied, inTab, option, line, ...sent.detail });
+            });
+
+            // 3k. the switch's keys: 2 and 3 pick Decided and Boards, where a focuses no answer; 1 goes back to Question
+            await run("3k. with the focus in the tab, 2 shows Decided and a then focuses no answer, 3 shows Boards, 1 shows Question again", async (name) => {
+                if (!keys) return skip(name, noKeys);
+                await bsShowTalk(h, ctx);
+                const inTab = await focusTab(h);
+                await press(h, "2");
+                const decided = await shownView(h);
+                await press(h, "a");
+                const option = await h.ev(`document.activeElement?.getAttribute?.("data-brainstorm-option") ?? null`);
+                await press(h, "3");
+                const boards = await shownView(h);
+                await press(h, "1");
+                const question = await shownView(h);
+                const box = await boxText(h, A);
+                rec(
+                    name,
+                    inTab && decided === "decided" && option == null && boards === "boards" && question === "question" && box === "",
+                    { inTab, decided, option, boards, question, box }
+                );
             });
 
             // 4. the part link opens the design in the center, the rail keeps the question
@@ -758,10 +791,10 @@ export default function (kit) {
                 );
             });
 
-            // 5. a board from the tab's Boards fold opens large over the design
-            await run("5. with the design still open, a Boards chip in the tab opens [data-brainstorm-board-dialog] over the center, not a Chat dialog; Esc closes the dialog and leaves the design", async (name) => {
+            // 5. a board from the tab's Boards view opens large over the design
+            await run("5. with the design still open, a board card in the tab's Boards view opens [data-brainstorm-board-dialog] over the center, not a Chat dialog; Esc closes the dialog and leaves the design", async (name) => {
                 if (!keys) return skip(name, noKeys);
-                const opened = await setFold(h, "boards", true);
+                const opened = (await setView(h, "boards")) === "boards" ? "true" : "false";
                 const chipUp = await polishWaitFor(h, `!!${CHIP}`, 3000);
                 const clicked = chipUp ? await bsMouseClick(h, CHIP) : false;
                 const dialog = await polishWaitFor(h, `!!${BOARD_DIALOG}`, 5000);
@@ -780,10 +813,12 @@ export default function (kit) {
                 await press(h, "Escape");
                 const closed = await polishWaitFor(h, `!${BOARD_DIALOG}`, 3000);
                 const c = await center(h, A);
+                // back to the question for the steps after, which read it
+                const backToQuestion = (await setView(h, "question")) === "question";
                 rec(
                     name,
-                    opened === "true" && chipUp && clicked !== false && dialog && where != null && !where.inRail && where.overlap >= 30 && closed && c.view === "design" && !c.chatDialog,
-                    { opened, chipUp, clicked, dialog, where, closed, center: c }
+                    opened === "true" && chipUp && clicked !== false && dialog && where != null && !where.inRail && where.overlap >= 30 && closed && c.view === "design" && !c.chatDialog && backToQuestion,
+                    { opened, chipUp, clicked, dialog, where, closed, center: c, backToQuestion }
                 );
             });
 
@@ -798,8 +833,10 @@ export default function (kit) {
             });
 
             // 7. b opens the closed rail on Brainstorm with the focus in the tab
-            await run("7. with the rail closed and the focus on no field, b opens the rail on Brainstorm with the focus inside the tab, and types nothing into Chat's box", async (name) => {
+            await run("7. with the tab left on Decided and the rail closed, the focus on no field, b opens the rail on Brainstorm on its Question view with the focus inside the tab, and types nothing into Chat's box", async (name) => {
                 if (!keys) return skip(name, noKeys);
+                // the door asks for the question: a tab left on Decided comes back on Question
+                const leftOn = await setView(h, "decided");
                 const closed = await bsCloseRail(h);
                 // the box is empty before b is pressed: step 3's "a" must not be left in it
                 const empty = await clearBox(h, A);
@@ -809,7 +846,12 @@ export default function (kit) {
                 const shown = await waitRail(h, "brainstorm", 4000);
                 const focused = await polishWaitFor(h, `!!${TAB} && ${TAB}.contains(document.activeElement)`, 3000);
                 const box = await boxText(h, A);
-                rec(name, closed && empty && parked && shown && focused && box === "", { closed, empty, parked, shown, focused, box });
+                const view = await shownView(h);
+                rec(
+                    name,
+                    leftOn === "decided" && closed && empty && parked && shown && focused && box === "" && view === "question",
+                    { leftOn, closed, empty, parked, shown, focused, box, view }
+                );
             });
 
             // 8. a later question does not reopen a closed rail
@@ -843,19 +885,18 @@ export default function (kit) {
                 );
             });
 
-            // 10. the folds keep their state across a tab switch
-            await run("10. closing Decided and opening Boards, then Overview and back: both folds keep their state", async (name) => {
-                const decided = await setFold(h, "decided", false);
-                const boards = await setFold(h, "boards", true);
+            // 10. the switch keeps its view across a tab switch
+            await run("10. picking Boards on the switch, then Overview and back: the tab comes back on Boards; Question again for the steps after", async (name) => {
+                const boards = await setView(h, "boards");
                 await clickRailTab(h, "overview");
                 const away = await waitRail(h, "overview");
                 const gone = await polishWaitFor(h, `!${TAB}`, 3000);
                 await clickRailTab(h, "brainstorm");
                 const back = await waitRail(h, "brainstorm");
-                await polishWaitFor(h, `!!${FOLD("decided")}`, 3000);
-                const decided2 = await foldState(h, "decided");
-                const boards2 = await foldState(h, "boards");
-                rec(name, decided === "false" && boards === "true" && away && gone && back && decided2 === "false" && boards2 === "true", { decided, boards, away, gone, back, decided2, boards2 });
+                await polishWaitFor(h, `!!${VIEW_TAB("boards")}`, 3000);
+                const boards2 = await shownView(h);
+                const question = await setView(h, "question");
+                rec(name, boards === "boards" && away && gone && back && boards2 === "boards" && question === "question", { boards, away, gone, back, boards2, question });
             });
 
             // 11. ] opens a board over the cell, Esc gives the focus to Chat, the design link opens the design and Esc closes it

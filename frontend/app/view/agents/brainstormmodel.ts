@@ -629,6 +629,29 @@ export function shownFile(f: BrainstormFile, sent: SentLine | null): BrainstormF
     return { ...f, working: sent.kind === "check" ? PENDING_CHECK : PENDING_LINE };
 }
 
+/** Pure: whether the file sits in the gap after an answer, before the agent writes `working` or the next question
+ *  (docs/superpowers/specs/2026-12-17-decided-in-rail-design.md, chunk 10): it has asked before, asks nothing now and
+ *  writes nothing, and the design is not done, checked, run or handed to a kickoff. Read with the agent at work
+ *  (BrainstormState.gap), the gap is still the talk phase: shownBrainstormFile reads it as the agent writing up the
+ *  answer, so the rail keeps its switch and Chat its line instead of falling back to the timeline and a held card. An
+ *  answer typed in the terminal opens it: terminalAnswer holds only while the question is in the file. */
+export function inTalkGap(f: BrainstormFile): boolean {
+    return (
+        f.question == null &&
+        f.working == null &&
+        !f.done &&
+        f.check == null &&
+        f.run == null &&
+        f.kickoff == null &&
+        f.history.some((h) => h.kind === "question")
+    );
+}
+
+/** Pure: the gap's file as the views draw it, the agent writing up the answer. */
+export function gapFile(f: BrainstormFile): BrainstormFile {
+    return { ...f, working: PENDING_ANSWER };
+}
+
 // why a line is not sent, for the file as Arc shows it: a check while the agent is at work, one already underway
 // included, would start a second builder
 export function sendBlocker(a: BrainstormAction, shown: BrainstormFile | null): string | null {

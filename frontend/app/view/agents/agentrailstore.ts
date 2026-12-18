@@ -10,7 +10,7 @@ import { openFileInCode } from "@/app/cockpit/openfilestore";
 import { globalStore } from "@/app/store/jotaiStore";
 import { openInCode } from "@/app/view/code/codestore";
 import { atom, type PrimitiveAtom } from "jotai";
-import { atomWithStorage } from "jotai/utils";
+import { atomFamily, atomWithStorage } from "jotai/utils";
 import {
     backFromInitiative,
     closeFile,
@@ -43,6 +43,7 @@ import type { AgentsViewModel } from "./agents";
 import { jumpToAgent } from "./channelsprimitives";
 import { isBoardOwner } from "./railowner";
 import { railVisibleAtom } from "./railstore";
+import { showTalkQuestion, TALK_TAB_START, type TalkTabState } from "./railtalktab";
 
 // the tab an agent not seen yet opens on: the last one chosen. Files and Transcript are never stored (a new agent has no
 // file open, and may have no worktree or transcript); panelFor opens Overview for a value an earlier build stored
@@ -189,12 +190,22 @@ export function openRailFiles(owner: string): void {
 // railInitiativeFocusAtom
 export const railBrainstormFocusAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
 
-// Opens the rail on the agent's Brainstorm tab. The caller has checked that a brainstorm is attached. `focus`: the tab takes
-// the keyboard focus when it shows (railBrainstormFocusAtom), so its letter keys work at once; the first open of a
-// brainstorm leaves the focus where it was.
+// The talk phase's switch (Question · Decided · Boards), per agent, for the brainstorm it was set for (railtalktab.ts).
+// Kept here, outside the pane, so a tab switch (the pane unmounts) or a new question leaves it as it was, and so the
+// doors below can show Question
+export const railTalkTabAtom = atomFamily(
+    (_agentId: string) => atom<TalkTabState>(TALK_TAB_START) as PrimitiveAtom<TalkTabState>
+);
+
+// Opens the rail on the agent's Brainstorm tab, on its Question view (a door asks for the question: Chat's line, the `b`
+// key, the header, the tree's chip, Jarvis's links, the cell's button, the first open), which clears the Question dot.
+// The caller has checked that a brainstorm is attached. `focus`: the tab takes the keyboard focus when it shows
+// (railBrainstormFocusAtom), so its letter keys work at once; the first open of a brainstorm leaves the focus where it was.
 export function openRailBrainstorm(agentId: string, focus = false): void {
     update(agentId, (p) => selectTab(p, "brainstorm", { ...RAIL_HAS_NONE, brainstorm: true }));
     globalStore.set(railVisibleAtom, true);
+    const tab = railTalkTabAtom(agentId);
+    globalStore.set(tab, showTalkQuestion(globalStore.get(tab)));
     if (focus) {
         globalStore.set(railBrainstormFocusAtom, agentId);
     }

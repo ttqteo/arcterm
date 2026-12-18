@@ -18,6 +18,7 @@ import {
     brainstormFilePath,
     brainstormsDir,
     dismissedMarkerPath,
+    inTalkGap,
     isDismissed,
     nextSentCheckAt,
     parseBrainstorm,
@@ -266,7 +267,7 @@ export function settleBrainstorm(
     patch: Partial<BrainstormState>,
     agent: AgentVM | undefined,
     turnStartMs: number | undefined
-): Pick<BrainstormState, "sent" | "sentCheckAt" | "starting"> {
+): Pick<BrainstormState, "sent" | "sentCheckAt" | "starting" | "gap"> {
     const modifiedMs = patch.modifiedMs !== undefined ? patch.modifiedMs : cur.modifiedMs;
     const file = patch.file ?? cur.file;
     const settled = settleSent(cur.sent, modifiedMs, agent);
@@ -276,6 +277,8 @@ export function settleBrainstorm(
         sent,
         sentCheckAt: nextSentCheckAt(cur.sentCheckAt, cur.sent, settled, agent?.builderCheck),
         starting,
+        // the gap after an answer counts as the talk phase only while the agent is at work (inTalkGap)
+        gap: file != null && agent?.state === "working" && inTalkGap(file),
     };
 }
 
@@ -299,7 +302,8 @@ export async function pollAndMerge(agentId: string, agent: AgentVM | undefined, 
         Object.keys(patch).length > 0 ||
         settled.sent !== cur.sent ||
         settled.sentCheckAt !== cur.sentCheckAt ||
-        settled.starting !== (cur.starting ?? null)
+        settled.starting !== (cur.starting ?? null) ||
+        settled.gap !== (cur.gap === true)
     ) {
         updateBrainstorm(agentId, (c) => (c.path === s.path ? { ...c, ...patch, ...settled } : c));
     }

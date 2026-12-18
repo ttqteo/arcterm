@@ -8,7 +8,7 @@ vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
 import { globalStore } from "@/app/store/jotaiStore";
 import type { AgentVM } from "./agentsviewmodel";
-import { parseBrainstorm } from "./brainstormmodel";
+import { parseBrainstorm, talkInRail } from "./brainstormmodel";
 import {
     listAllOpenBrainstorms,
     listOpenBrainstorms,
@@ -25,6 +25,7 @@ import {
     detachBrainstorm,
     getBrainstorm,
     setBrainstormMode,
+    shownBrainstormFile,
     updateBrainstorm,
     type BrainstormState,
 } from "./brainstormstore";
@@ -271,7 +272,7 @@ describe("settleBrainstorm", () => {
 
     it("keeps a check's send time once the agent's turn settles it", () => {
         const r = settleBrainstorm(state({ sent: check, modifiedMs: 500 }), {}, agent(), undefined);
-        expect(r).toEqual({ sent: null, sentCheckAt: 1000, starting: null });
+        expect(r).toEqual({ sent: null, sentCheckAt: 1000, starting: null, gap: false });
     });
 
     it("keeps nothing while the check line is still pending, nor for a line that was not a check", () => {
@@ -280,6 +281,7 @@ describe("settleBrainstorm", () => {
             sent: check,
             sentCheckAt: null,
             starting: null,
+            gap: false,
         });
         const line = { ...check, kind: "line" as const };
         expect(settleBrainstorm(state({ sent: line, modifiedMs: 500 }), {}, agent(), undefined).sentCheckAt).toBeNull();
@@ -307,6 +309,35 @@ describe("settleBrainstorm", () => {
         // the agent then sets run back to null: nothing brings the old run back
         const back = state({ file: recorded.file, starting: null });
         expect(settleBrainstorm(back, { file: asked.file }, agent(), undefined).starting).toBeNull();
+    });
+
+    // the gap after an answer (decided-in-rail spec, chunk 10): the agent took an answer typed in the terminal and wiped
+    // the question before it wrote `working` or the next one. terminalAnswer holds only while the question is in the file,
+    // so nothing read it as the agent writing: the rail fell back to the timeline and Chat to its held card
+    it("reads the gap after an answer as the talk phase while the agent works, and not once it is idle", () => {
+        const gap = parseBrainstorm(
+            JSON.stringify({
+                v: 1,
+                title: "T",
+                parts: [{ id: "a", title: "A", state: "yours", body: "x" }],
+                history: [{ kind: "question", n: 1, q: "Q", a: "A", into: ["a"] }],
+            })
+        );
+        if (!gap.ok) {
+            throw new Error("fixture did not parse");
+        }
+        const working = agent({ state: "working", idleSince: undefined });
+        const at = settleBrainstorm(state({ file: gap.file }), {}, working, 2000);
+        expect(at.sent).toBeNull();
+        expect(at.gap).toBe(true);
+        const s = state({ file: gap.file, ...at });
+        const shown = shownBrainstormFile(s);
+        expect(shown?.working).not.toBeNull();
+        expect(talkInRail(shown, s, false)).toBe(true);
+        // idle with no question: not the gap, the design as today
+        const idle = settleBrainstorm(state({ file: gap.file }), {}, agent(), undefined);
+        expect(idle.gap).toBe(false);
+        expect(talkInRail(shownBrainstormFile(state({ file: gap.file, ...idle })), s, false)).toBe(false);
     });
 });
 
