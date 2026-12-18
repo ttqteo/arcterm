@@ -23,6 +23,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/gitinfo"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
+	"github.com/wavetermdev/waveterm/pkg/runqueue"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -77,6 +78,14 @@ taken when the run starts, not when it is queued; the route is fixed now. --afte
 waits for that run to land (a unique prefix of either id works) and implies --queue. Repeat --after or give
 a comma list (--after r1,r2 --after q-3f2a) to wait for all of them: it starts once every one has landed,
 and is blocked if any one ends held or cancelled.
+
+--at <time> starts it at a clock time, in this machine's local time, and implies --queue: 22:00 (the next
+22:00: tonight while it is still ahead, else tomorrow), "sat 22:00" (the next Saturday), 2026-12-20T22:00,
+or +2h / +30m from now. From that time it waits like any queued start, under runs:maxactive. If arcterm was
+closed or the machine asleep at the time, it does not start when arcterm comes back: it is held as
+"Missed 22:00" until you start-now, run-next or dequeue it. With --at an orchestrator run is autonomous (its
+lead answers what would ask you, and writes each call in its report) unless --autonomous=false; a quick
+run's questions wait for you. --at with --after waits for both.
 
 --brainstorm <brainstorm.json> links the run to that brainstorm, as its Approve does: the brainstorm's card shows
 the run (or its queued entry) instead of offering Approve, and its agent is told the run's id once the run exists.
@@ -262,11 +271,12 @@ func init() {
 	f.Int("parallelism", 0, "orchestrator width (default: the project's profile)")
 	f.String("landing", "", "branch|checkout: where an orchestrator run commits (default: the project's profile, else branch)")
 	f.String("prototype", "", "design canvas the final verifier compares against (orchestrator only)")
-	f.Bool("autonomous", false, "the lead answers everything that would otherwise ask you (orchestrator only)")
+	f.Bool("autonomous", false, "the lead answers everything that would otherwise ask you (orchestrator only; on by default with --at, --autonomous=false keeps Ask me)")
 	f.String("effort", "", "initiative to attach the run to (id from 'wsh effort list')")
 	f.String("chunk", "", "the initiative's chunk: its label or 1-based number")
 	f.Bool("queue", false, "queue the start: arcterm starts it when fewer than runs:maxactive runs are active")
 	f.StringSlice("after", nil, "run id or queue entry id (a unique prefix of either) to wait for: starts once that run has landed; repeat it or give a comma list to wait for several; implies --queue")
+	f.String("at", "", `start at a local clock time: 22:00, "sat 22:00", 2026-12-20T22:00 or +2h; implies --queue`)
 	f.String("brainstorm", "", "the brainstorm.json this run builds: its card follows the run and its agent is told the run's id (default: this tab's brainstorm, when the goal or plan names its spec)")
 	f.Bool("json", false, "JSON output")
 	for _, c := range []*cobra.Command{runsStartCmd, runsListCmd, runsShowCmd, runsAnswerCmd, runsCancelCmd, runsPauseCmd, runsResumeCmd, runsEndFinalCmd, runsRerunFinalCmd, runsRelaunchLeadCmd, runsLandCmd, runsAckCmd} {
@@ -293,6 +303,14 @@ func init() {
 }
 
 func runsStartRun(cmd *cobra.Command, args []string) error {
+	var at int64 // the time a timed start may start from, unix ms; 0 is none
+	if s, _ := cmd.Flags().GetString("at"); s != "" {
+		t, err := runsParseAt(s, time.Now())
+		if err != nil {
+			return err
+		}
+		at = t.UnixMilli()
+	}
 	ch, err := runsChannel(cmd, true)
 	if err != nil {
 		return err
@@ -304,13 +322,17 @@ func runsStartRun(cmd *cobra.Command, args []string) error {
 	flag := func(name string) string { v, _ := cmd.Flags().GetString(name); return v }
 	parallelism, _ := cmd.Flags().GetInt("parallelism")
 	reviewerPicks, _ := cmd.Flags().GetBool("reviewer-picks")
-	autonomous, _ := cmd.Flags().GetBool("autonomous")
+	var autonomous *bool // nil: the flag was not given
+	if cmd.Flags().Changed("autonomous") {
+		v, _ := cmd.Flags().GetBool("autonomous")
+		autonomous = &v
+	}
 	opts := runsStartOpts{
 		goal: goal, mode: flag("mode"), plan: flag("plan"), parallelism: parallelism, landing: flag("landing"),
 		workerRuntime: flag("worker-runtime"), workerModel: flag("worker-model"), reviewerPicks: reviewerPicks,
 		reviewerRuntime: flag("reviewer-runtime"), reviewerModel: flag("reviewer-model"),
 		effort: flag("effort"), chunk: flag("chunk"), reasoning: flag("reasoning"), prototype: flag("prototype"),
-		autonomous: autonomous,
+		autonomous: autonomous, timed: at != 0,
 	}
 	data, err := runsStartData(opts)
 	if err != nil {
@@ -348,9 +370,12 @@ func runsStartRun(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	queue, _ := cmd.Flags().GetBool("queue")
+	queue = queue || at != 0 // only the queue can wait for a time
 	rawAfter, _ := cmd.Flags().GetStringSlice("after")
 	if after := runsAfterIds(rawAfter); runsWantsQueue(queue, after) {
-		if err := runsQueueStart(cmd, runsQueueAddData(data, after)); err != nil {
+		add := runsQueueAddData(data, after)
+		add.At = at
+		if err := runsQueueStart(cmd, add); err != nil {
 			return err
 		}
 		runsLinkedLine(cmd, brainstorm)
@@ -392,7 +417,8 @@ type runsStartOpts struct {
 	effort, chunk                  string
 	reasoning                      string
 	prototype                      string
-	autonomous                     bool
+	autonomous                     *bool // --autonomous as given; nil when it was not
+	timed                          bool  // --at was given: the run starts when nobody may be there to answer
 }
 
 // runsStartData applies the flag rules; the parts that need the RPC client (channel, workspace, route,
@@ -417,7 +443,8 @@ func runsStartData(o runsStartOpts) (wshrpc.CommandCreateRunData, error) {
 	engine := mode == jarvis.RunMode_Orchestrator
 	workerFlags := o.workerRuntime != "" || o.workerModel != ""
 	reviewerFlags := o.reviewerPicks || o.reviewerRuntime != "" || o.reviewerModel != ""
-	if !engine && (o.parallelism != 0 || o.landing != "" || workerFlags || reviewerFlags || o.prototype != "" || o.autonomous) {
+	explicitAutonomous := o.autonomous != nil && *o.autonomous
+	if !engine && (o.parallelism != 0 || o.landing != "" || workerFlags || reviewerFlags || o.prototype != "" || explicitAutonomous) {
 		return s, fmt.Errorf("--parallelism, --landing, --worker-runtime/--worker-model, --reviewer-picks, --reviewer-runtime/--reviewer-model, --prototype and --autonomous need an orchestrator run")
 	}
 	if o.reviewerPicks && workerFlags {
@@ -450,8 +477,15 @@ func runsStartData(o runsStartOpts) (wshrpc.CommandCreateRunData, error) {
 	if o.reviewerRuntime != "" {
 		s.ReviewerRoute = &waveobj.RoutePin{Runtime: o.reviewerRuntime, Model: o.reviewerModel}
 	}
-	if o.autonomous {
-		s.Autonomous = &o.autonomous
+	// an explicit flag says what it says; a timed run with none answers for itself, since it starts when nobody may be
+	// there to answer it. A quick run has no Autonomous mode, so it gets neither.
+	switch {
+	case !engine:
+	case o.autonomous != nil:
+		s.Autonomous = o.autonomous
+	case o.timed:
+		yes := true
+		s.Autonomous = &yes
 	}
 	s.EffortOID, s.ChunkLabel = effort, o.chunk
 	return s, nil
@@ -512,7 +546,7 @@ func runsQueueStart(cmd *cobra.Command, add wshrpc.CommandRunQueueAddData) error
 		fmt.Printf("queued %s\n", entry.Id)
 		return nil
 	}
-	fmt.Println(runsQueuedReport(*entry, *list, runsQueueAfterTitle(cmd, *entry, list.Entries)))
+	fmt.Println(runsQueuedReport(*entry, *list, runsQueueAfterTitle(cmd, *entry, list.Entries), time.Now()))
 	return nil
 }
 
@@ -543,7 +577,7 @@ func runsAfterName(cmd *cobra.Command, id string, entries []wshrpc.RunQueueEntry
 
 // runsQueuedReport is what `start --queue` prints once the entry is in. The loop starts an entry the moment there is
 // room, and may have done so before this asked, and an entry can be blocked at once (its After run already held).
-func runsQueuedReport(entry wshrpc.RunQueueEntry, list wshrpc.CommandRunQueueListRtnData, afterTitle string) string {
+func runsQueuedReport(entry wshrpc.RunQueueEntry, list wshrpc.CommandRunQueueListRtnData, afterTitle string, now time.Time) string {
 	for _, e := range list.Entries {
 		if e.Id != entry.Id {
 			continue
@@ -551,14 +585,32 @@ func runsQueuedReport(entry wshrpc.RunQueueEntry, list wshrpc.CommandRunQueueLis
 		if e.State == wshrpc.RunQueueState_Blocked {
 			return fmt.Sprintf("queued %s — blocked: %s", e.Id, e.Reason)
 		}
-		return runsQueuedLine(e, runsQueuePlace(list.Entries, e.Id), list.MaxActive, afterTitle)
+		return runsQueuedLine(e, runsQueuePlace(list.Entries, e.Id), list.MaxActive, afterTitle, now)
 	}
 	return fmt.Sprintf("queued %s — and started already: there was room. Follow it with: wsh runs list", entry.Id)
 }
 
-// runsQueuedLine is the line a queued start prints: where it stands and what it waits for. A cap of 0 is no cap.
-func runsQueuedLine(e wshrpc.RunQueueEntry, place, maxActive int, afterTitle string) string {
-	head := fmt.Sprintf("queued %s (#%d in line) — ", e.Id, place)
+// runsQueuedLine is the line a queued start prints: where it stands and what it waits for. A cap of 0 is no cap. An
+// entry whose time is ahead of now names that time with its day, and not its place: its place says little until then.
+func runsQueuedLine(e wshrpc.RunQueueEntry, place, maxActive int, afterTitle string, now time.Time) string {
+	wait := runsQueueWait(e, maxActive, afterTitle)
+	if e.At > now.UnixMilli() {
+		head := fmt.Sprintf("queued %s — starts at %s", e.Id, runqueue.AtDayLabel(e.At, now))
+		if wait == "" {
+			return head
+		}
+		return head + ", " + wait
+	}
+	head := fmt.Sprintf("queued %s (#%d in line) — starts ", e.Id, place)
+	if wait == "" {
+		return head + "at once: runs:maxactive is 0, no cap"
+	}
+	return head + wait
+}
+
+// runsQueueWait is what a queued entry waits for besides its time: "after <name> lands" (or "have all landed"), else
+// room under the cap; "" when there is no cap.
+func runsQueueWait(e wshrpc.RunQueueEntry, maxActive int, afterTitle string) string {
 	switch {
 	case len(e.After) > 0:
 		name := afterTitle
@@ -566,15 +618,15 @@ func runsQueuedLine(e wshrpc.RunQueueEntry, place, maxActive int, afterTitle str
 			name = strings.Join(e.After, ", ")
 		}
 		if len(e.After) > 1 {
-			return head + "starts after " + name + " have all landed"
+			return "after " + name + " have all landed"
 		}
-		return head + "starts after " + name + " lands"
+		return "after " + name + " lands"
 	case maxActive <= 0:
-		return head + "starts at once: runs:maxactive is 0, no cap"
+		return ""
 	case maxActive == 1:
-		return head + "starts when no run is active"
+		return "when no run is active"
 	}
-	return head + fmt.Sprintf("starts when fewer than %d runs are active", maxActive)
+	return fmt.Sprintf("when fewer than %d runs are active", maxActive)
 }
 
 // runsQueuePlace is the entry's 1-based place among the waiting entries of the whole queue, or 0 when it is not one.
@@ -604,8 +656,8 @@ func runsQueueFor(queue []wshrpc.RunQueueEntry, projectPath string) []wshrpc.Run
 }
 
 // runsQueueLines are the queued entries as `list` prints them, ahead of the runs: each marked by where it stands,
-// `queued #n`, `after <id>` or `blocked: <reason>`. The place counts the whole queue, so listing one project's
-// entries does not renumber them.
+// `queued #n`, `at 22:00`, `after <id>` (both, joined by " · ") or `blocked: <reason>`. The place counts the whole
+// queue, so listing one project's entries does not renumber them.
 func runsQueueLines(shown, queue []wshrpc.RunQueueEntry, withProject bool, now int64) []string {
 	if len(shown) == 0 {
 		return nil
@@ -613,13 +665,11 @@ func runsQueueLines(shown, queue []wshrpc.RunQueueEntry, withProject bool, now i
 	var buf strings.Builder
 	w := tabwriter.NewWriter(&buf, 0, 4, 2, ' ', 0)
 	for _, e := range shown {
-		var mark string
+		mark := runsAtMark(e.At, e.After, now)
 		switch {
 		case e.State == wshrpc.RunQueueState_Blocked:
 			mark = "blocked: " + runsClip(e.Reason, runsReasonWidth)
-		case len(e.After) > 0:
-			mark = "after " + strings.Join(e.After, ", ")
-		default:
+		case mark == "":
 			mark = fmt.Sprintf("queued #%d", runsQueuePlace(queue, e.Id))
 		}
 		cols := []string{e.Id, mark, runsAgo(e.QueuedTs, now)}
