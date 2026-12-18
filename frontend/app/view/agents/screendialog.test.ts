@@ -77,6 +77,10 @@ describe("screenCardOf", () => {
         expect(card?.kind).toBe("dialog");
         expect(card?.kind === "dialog" && card.dialog.title).toBe("Session paused");
     });
+    it("draws 2.1.352's pause while the agent reads working (its retry's state)", () => {
+        const card = screenCardOf(fixtures.pausedDialog352, "working");
+        expect(card?.kind === "dialog" && card.dialog.options.length).toBe(2);
+    });
     it("draws nothing with no screen to read", () => {
         expect(screenCardOf(null, "asking")).toBeNull();
     });

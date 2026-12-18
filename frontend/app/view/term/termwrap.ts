@@ -55,6 +55,7 @@ import { hintFor, makePathLinkProvider, trackForDev, type PeekAnchor, type PeekH
 import { multiCharTextKey } from "./termtextkey";
 import {
     bufferLinesToText,
+    bufferRowsToText,
     createTempFileFromBlob,
     extractAllClipboardData,
     normalizeCursorStyle,
@@ -554,7 +555,7 @@ export class TermWrap {
                     return true;
                 },
                 focus: () => this.terminal.focus(),
-                lines: (count) => this.recentLines(count),
+                lines: (count) => this.recentRows(count),
                 ready: () => this.loaded,
                 shape: () => {
                     const buffer = this.terminal.buffer.active;
@@ -1235,6 +1236,16 @@ export class TermWrap {
             return [];
         }
         return bufferLinesToText(buffer, Math.max(0, buffer.length - count), buffer.length);
+    }
+
+    // the bottom `count` rows of the buffer, one per screen row (bufferRowsToText): what the cockpit reads Claude Code's
+    // dialogs, footer and input box off
+    recentRows(count = 200): string[] {
+        const buffer = this.terminal?.buffer.active;
+        if (!buffer) {
+            return [];
+        }
+        return bufferRowsToText(buffer, Math.max(0, buffer.length - count), buffer.length);
     }
 
     getScrollbackContent(): string {
