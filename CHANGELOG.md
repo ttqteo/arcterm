@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.15 — 2026-12-18
+
 ### Added
 
 - Chat's right-click menu on selected text has Copy as markdown (m): it copies the passage with its bold, lists,
