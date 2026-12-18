@@ -7,12 +7,30 @@ import {
     attentionSecondAct,
     conductorActionOf,
     INITIATIVE_KINDS,
+    landNeedsForce,
     type AttentionActInput,
 } from "./attentionact";
 
 function a(over: Partial<AttentionActInput>): AttentionActInput {
     return { wireKind: "gate", channelId: "ch1", runId: "run1", taskId: "", retry: false, ...over };
 }
+
+describe("landNeedsForce", () => {
+    it("is true for a failed final stage and for unsaved edits that hold the land", () => {
+        expect(landNeedsForce({ reason: "the final stage failed" })).toBe(true);
+        expect(landNeedsForce({ reason: "unstaged edits to src/app.ts", overlap: ["src/app.ts"] })).toBe(true);
+        expect(landNeedsForce({ overlap: ["a.ts", "b.ts"] })).toBe(true);
+    });
+
+    it("is false for any other hold, an empty overlap and no land", () => {
+        expect(landNeedsForce({ reason: "the checkout has staged changes" })).toBe(false);
+        expect(landNeedsForce({ reason: "x", overlap: [] })).toBe(false);
+        expect(landNeedsForce({ reason: null, overlap: null })).toBe(false);
+        expect(landNeedsForce({})).toBe(false);
+        expect(landNeedsForce(null)).toBe(false);
+        expect(landNeedsForce(undefined)).toBe(false);
+    });
+});
 
 describe("attentionAct", () => {
     it("approves a dag task's gate in place", () => {
@@ -46,6 +64,34 @@ describe("attentionAct", () => {
         });
         // the reason alone never forces anything on another kind
         expect(attentionAct(a({ wireKind: "run-unverified", reason: "the final stage failed" })).kind).toBe("ack-run");
+    });
+
+    // a hold made only by another agent's unsaved edits to files the run changes: the engine lands it by itself once
+    // they are committed, so Land again is useless there; Land anyway lands it now and keeps those edits on top
+    it("offers Land anyway for a land held by unsaved edits to the run's files", () => {
+        const reason = "the checkout has unstaged edits to files the run changes: src/app.ts";
+        expect(attentionAct(a({ wireKind: "run-land-held", reason, overlap: ["src/app.ts"] }))).toEqual({
+            label: "Land anyway",
+            kind: "force-land",
+        });
+        // a failed final stage keeps it too, with no overlap to carry
+        expect(attentionAct(a({ wireKind: "run-land-held", reason: "the final stage failed" })).kind).toBe(
+            "force-land"
+        );
+    });
+
+    it("keeps Land again for staged changes, any other hold and an empty overlap", () => {
+        const again = { label: "Land again", kind: "land-run" };
+        // staged changes, a stopped git operation, the wrong branch: none can be carried, so the server sets no overlap
+        expect(
+            attentionAct(a({ wireKind: "run-land-held", reason: "the checkout has staged changes: src/app.ts" }))
+        ).toEqual(again);
+        expect(attentionAct(a({ wireKind: "run-land-held", reason: "a merge is in progress" }))).toEqual(again);
+        expect(attentionAct(a({ wireKind: "run-land-held", reason: "x", overlap: [] }))).toEqual(again);
+        // an overlap on any other kind forces nothing
+        expect(attentionAct(a({ wireKind: "run-unverified", overlap: ["src/app.ts"] })).kind).toBe("ack-run");
+        // no channel or run to act on: it only opens
+        expect(attentionAct(a({ wireKind: "run-land-held", overlap: ["src/app.ts"], runId: null })).kind).toBe("open");
     });
 
     // a blocked dag with no failed task (a failed final stage, a review or merge failure) needs a judgment,

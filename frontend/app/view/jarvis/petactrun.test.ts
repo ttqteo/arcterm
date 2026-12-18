@@ -473,6 +473,86 @@ describe("runAct — a held land", () => {
         expect(ackRun).toHaveBeenLastCalledWith(expect.anything(), { channelid: "ch1", runid: "r1", land: true });
         expect(globalStore.get(attentionAtom)).toEqual([]);
     });
+
+    // Land anyway on a hold made by unsaved edits: it asks first, naming the files, and only the confirm lands, forced,
+    // with the same files as the carry (the peek's button and the Sidecar's run this act)
+    describe("Land anyway on an overlap hold", () => {
+        const force: PetAct = {
+            id: "run-land-held:r1:land",
+            verb: "land",
+            label: "Land anyway",
+            channelId: "ch1",
+            runId: "r1",
+            force: true,
+            what: "ship it",
+            carry: ["src/app.ts"],
+        };
+
+        it("asks first, naming the files, and calls nothing until the person confirms", async () => {
+            await runAct(model, force);
+            expect(landRun).not.toHaveBeenCalled();
+            expect(pushModal).toHaveBeenCalledTimes(1);
+            const [name, props] = pushModal.mock.calls[0];
+            expect(name).toBe("ConfirmModal");
+            expect(props).toMatchObject({ title: "Land anyway", confirmLabel: "Land anyway", destructive: false });
+            expect(props.message).toBe(
+                'Lands "ship it" now. The unsaved edits to src/app.ts are kept and put back on top of the merged files. An edit that clashes stops the land.'
+            );
+            expect(globalStore.get(petActStateAtom)[force.id]).toBeUndefined();
+        });
+
+        it("sends the forced land with the carry once confirmed", async () => {
+            globalStore.set(petPeekOpenAtom, true);
+            landRun.mockResolvedValue({ state: "landed", commit: "af6760b07d6b" });
+            getAttention.mockResolvedValue({ items: [] });
+            await runAct(model, force);
+            pushModal.mock.calls[0][1].onConfirm();
+            await vi.waitFor(() =>
+                expect(globalStore.get(petActStateAtom)[force.id]).toEqual({
+                    status: "done",
+                    text: "Landed as af6760b0.",
+                })
+            );
+            expect(landRun).toHaveBeenCalledWith(
+                expect.anything(),
+                { channelid: "ch1", runid: "r1", force: true, carry: ["src/app.ts"] },
+                { timeout: expect.any(Number) }
+            );
+            expect(globalStore.get(petPeekOpenAtom)).toBe(true);
+        });
+
+        it("reports a land that clashed and stayed held on the act, with the reason", async () => {
+            landRun.mockResolvedValue({
+                state: "held",
+                reason: "the checkout has unstaged edits to files the run changes: src/app.ts (does not merge cleanly)",
+            });
+            getAttention.mockResolvedValue({ items: [] });
+            await runAct(model, force);
+            pushModal.mock.calls[0][1].onConfirm();
+            await vi.waitFor(() =>
+                expect(globalStore.get(petActStateAtom)[force.id]).toEqual({
+                    status: "error",
+                    text: "Still held: the checkout has unstaged edits to files the run changes: src/app.ts (does not merge cleanly)",
+                })
+            );
+        });
+
+        // a failed final stage names no file: the confirm and the call read as they always did
+        it("keeps a failed final stage's confirm and sends it no carry", async () => {
+            const finalFailed: PetAct = { ...force, carry: undefined };
+            landRun.mockResolvedValue({ state: "landed" });
+            getAttention.mockResolvedValue({ items: [] });
+            await runAct(model, finalFailed);
+            const props = pushModal.mock.calls[0][1];
+            expect(props.message).toBe(
+                'The final stage failed on "ship it". Land its branch into the base as it is, without that check passing?'
+            );
+            expect(props.destructive).toBe(true);
+            props.onConfirm();
+            await vi.waitFor(() => expect(landRun).toHaveBeenCalledTimes(1));
+            expect(landRun.mock.calls[0][1]).toEqual({ channelid: "ch1", runid: "r1", force: true });
+        });
+    });
 });
 
 describe("sendErrand", () => {

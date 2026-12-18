@@ -124,6 +124,7 @@ import runQueueRecheckScenarios from "./scenarios-run-queue-recheck.mjs";
 import bugReportBoxScenarios from "./scenarios-bug-report-box.mjs";
 import bugReportJarvisScenarios from "./scenarios-bug-report-jarvis.mjs";
 import briefActScenarios from "./scenarios-brief-act.mjs";
+import landAnywayDirtyScenarios from "./scenarios-land-anyway-dirty.mjs";
 import chatBrainstormReviewScenarios from "./scenarios-chat-brainstorm-review.mjs";
 import brainstormNarrowScenarios from "./scenarios-brainstorm-narrow.mjs";
 import chatRedesignScenarios from "./scenarios-chat-redesign.mjs";
@@ -85717,6 +85718,8 @@ export const SCENARIOS = [
     ...jarvisInitiativeGroupsScenarios(JARVIS_KIT),
     ...jarvisActivityScenarios(JARVIS_KIT),
     ...jarvisSheetScenarios(JARVIS_KIT),
+    // land-anyway-dirty: the run sheet's dock, the Brief's Waiting row and the Needs you strip on a land held by unsaved edits
+    ...landAnywayDirtyScenarios({ lookEval, lookOpen, lookWriteRun, reloadApp, polishWaitFor, waveService }),
     // chunk-priority (the sheet) and chunk-priority-rail (the Agent rail's Initiative tab): the Jarvis kit and the Chat
     // redesign's, which the rail scenario's tabs, reload and saved-grid keys come from
     ...chunkPriorityScenarios({ ...CR_KIT, ...JARVIS_KIT }),

@@ -121,6 +121,42 @@ describe("actsForAttention", () => {
         expect(actsForAttention(held).map((a) => a.label)).toEqual(["Land anyway", "Dismiss", "Open"]);
     });
 
+    // the peek and the Sidecar draw this act: a hold made by unsaved edits to the run's files gets Land anyway too, and
+    // the act carries the files its press keeps on top (the confirm names the same list)
+    it("offers Land anyway, carrying the overlapping files, when unsaved edits hold the land", () => {
+        const held = {
+            ...gate(),
+            kind: "run-land-held",
+            key: "run-land-held:run1",
+            reason: "the checkout has unstaged edits to files the run changes: src/app.ts, src/util.ts",
+            overlap: ["src/app.ts", "src/util.ts"],
+        } as AttentionItem;
+        expect(actsForAttention(held)[0]).toEqual({
+            id: "run-land-held:run1:land",
+            verb: "land",
+            label: "Land anyway",
+            channelId: "ch1",
+            runId: "run1",
+            force: true,
+            what: "refactor the parser",
+            carry: ["src/app.ts", "src/util.ts"],
+        });
+        expect(actsForAttention(held).map((a) => a.label)).toEqual(["Land anyway", "Dismiss", "Open"]);
+    });
+
+    it("keeps Land again for staged changes and an empty overlap, and carries nothing on a failed final", () => {
+        const held = { ...gate(), kind: "run-land-held", key: "run-land-held:run1" };
+        const staged = { ...held, reason: "the checkout has staged changes: src/app.ts" } as AttentionItem;
+        expect(actsForAttention(staged)[0]).toMatchObject({ verb: "land", label: "Land again" });
+        expect(actsForAttention(staged)[0]).not.toHaveProperty("force");
+        expect(actsForAttention(staged)[0]).not.toHaveProperty("carry");
+        const empty = { ...held, reason: "x", overlap: [] } as AttentionItem;
+        expect(actsForAttention(empty)[0]).toMatchObject({ verb: "land", label: "Land again" });
+        const finalFailed = { ...held, reason: "the final stage failed" } as AttentionItem;
+        expect(actsForAttention(finalFailed)[0]).toMatchObject({ label: "Land anyway", force: true });
+        expect(actsForAttention(finalFailed)[0]).not.toHaveProperty("carry");
+    });
+
     it("escorts an unverified run that names no channel, since the ack needs one", () => {
         const unverified = { ...gate(), kind: "run-unverified", channelid: "" } as AttentionItem;
         expect(actsForAttention(unverified).map((a) => a.verb)).toEqual(["open"]);
