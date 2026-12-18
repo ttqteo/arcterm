@@ -21,6 +21,8 @@
 //      and drawn whole (a width, its text not clipped: the tree is a fixed 280px, and beside the chips and the columns the
 //      count was cut); run 1's lead and run 3's row at depth 1 with their workers and the queued fold at depth 2, run 2's
 //      lead at depth 1 after them with its done fold at depth 2; the person's run at depth 0 below A's item
+//  1b. run ×: hovered, run 3's leadless row and run 2's lead row each show button[data-run-close="<runId>"] (opacity 0
+//      until then), the row menu's Close run
 //   2. folded: the runs chip folds the runs away (label Show runs, `1 asking` for the asking worker, the count still reading
 //      `D/T chunks`, drawn whole beside it) and unfolds them again; the person's run, a top-level row below, is sampled on
 //      every animation frame of both and its `top` passes between the two ends, one copy of it on every frame
@@ -617,6 +619,30 @@ const conductorTree = (kit) => {
                     problems.push(...wholeProblems(cond.line, "A's count"));
                 }
                 return { ok: problems.length === 0, detail: problems.join("; ") || `${shape(rows)}; row ${JSON.stringify(cond)}` };
+            });
+
+            await step("1b. hovered, a leadless run's row and a run's lead row each show a × that closes the run", async () => {
+                const problems = [];
+                const shown = (row, runId) =>
+                    `(() => { const b = ${$(`${row} button[data-run-close="${runId}"]`)}; return b != null && getComputedStyle(b).opacity === "1" && b.getAttribute("aria-label")?.startsWith("Close "); })()`;
+                const cases = [
+                    { label: "run 3's leadless row", row: `${TREE} [data-agent-run-row="${RUN.r3}"]`, runId: RUN.r3 },
+                    { label: "run 2's lead row", row: rowSel(ID.lead2), runId: RUN.r2 },
+                ];
+                for (const c of cases) {
+                    const hidden = await h.ev(`(() => { const b = ${$(`${c.row} button[data-run-close="${c.runId}"]`)}; return b == null ? "none" : getComputedStyle(b).opacity; })()`);
+                    if (hidden !== "0") problems.push(`${c.label}: before the hover its × is ${hidden}, want drawn at opacity 0`);
+                    const at = await locate(h, $(c.row));
+                    if (at == null) {
+                        problems.push(`${c.label} is not drawn`);
+                        continue;
+                    }
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+                    if (!(await wait(h, shown(c.row, c.runId), 3_000))) problems.push(`${c.label}: hovered, its × did not show`);
+                    else if (c.runId === RUN.r3) await shot(h, "1b-run-close");
+                }
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1400, y: 980 });
+                return { ok: problems.length === 0, detail: problems.join("; ") || "both rows show their run's × on hover" };
             });
 
             await step("2. the runs chip folds the runs away and back, the person's run below moving between its two places both ways", async () => {

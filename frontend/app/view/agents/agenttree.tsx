@@ -268,7 +268,7 @@ import { focusIntentAtom, intentSettled, selectedRowId, switchFocus } from "./fo
 import { foldVariants, newlyOpened, rowProjects, shutVariants, type FoldCustom } from "./foldmotion";
 import { isDividerDrag, isTreeItemDrag, type TreeItemDrag } from "./griddrop";
 import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
-import { LandedClose } from "./landedclose";
+import { LandedClose, useRunTabIds } from "./landedclose";
 import { LandLine } from "./landprogressview";
 import { laterKey, laterSince, laterTitle, markedAgentIds } from "./latermodel";
 import { laterMarksAtom, setLater } from "./laterstore";
@@ -2489,7 +2489,15 @@ function ParentRow({
                             >
                                 {agent.name}
                             </span>
-                            {agent.sleeping ? (
+                            {lead != null ? (
+                                // a run's lead: its × closes the whole run, the lead with it
+                                <RunCloseButton
+                                    model={model}
+                                    run={lead.run}
+                                    selected={selected}
+                                    className={laterAt != null ? "right-[4px]" : "right-0"}
+                                />
+                            ) : agent.sleeping ? (
                                 <SleepingCloseButton
                                     model={model}
                                     agent={agent}
@@ -2857,7 +2865,7 @@ function RunRow({
             data-tree-depth={level}
             title="No lead tab open: a click opens the worker that asks or works"
             style={depth != null ? { paddingLeft: levelPad(depth) } : undefined}
-            className="relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] transition-colors duration-[140ms] hover:bg-surface-hover"
+            className="group/agentrow relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] transition-colors duration-[140ms] hover:bg-surface-hover"
         >
             <Guides depth={level} />
             <div className="flex min-w-0 items-center gap-[6px]">
@@ -2867,7 +2875,10 @@ function RunRow({
                     aria-hidden
                     className={cn("flex-none", LEAD_MARK_CLASS[mark.tone], mark.pulse && PULSE)}
                 />
-                <span className="min-w-0 flex-1 truncate text-[13px] text-secondary">{run.title}</span>
+                <span data-agent-name-box className="relative flex min-w-0 flex-1">
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-secondary">{run.title}</span>
+                    <RunCloseButton model={model} run={run} selected={false} />
+                </span>
                 {project != null ? <RowProject project={project} /> : null}
                 {/* landed, with sessions still open under it: the ✓ a committed agent's row offers, closing them all */}
                 <LandedClose model={model} run={run} variant="chip" />
@@ -3494,8 +3505,38 @@ function SleepingCloseButton({
     );
 }
 
-// The × itself, a sleeping agent's, a plain terminal's and a board's: it needs a `relative` box to sit at the end of and a row that
-// is `group/agentrow`.
+// A run's ×, on its lead's row or its leadless run row while hovered: the row menu's Close run, which asks first and
+// closes every tab the run still holds (its lead, workers, reviewers). None once the run holds no tab.
+function RunCloseButton({
+    model,
+    run,
+    selected,
+    className = "right-0",
+}: {
+    model: AgentsViewModel;
+    run: RunInfo;
+    selected: boolean;
+    className?: string;
+}) {
+    const tabIds = useRunTabIds(model, run.runId);
+    if (tabIds.length === 0) {
+        return null;
+    }
+    const title = run.title || `Run ${run.runId.slice(0, 8)}`;
+    return (
+        <RowCloseButton
+            data-run-close={run.runId}
+            title="Close this run and its open sessions"
+            name={title}
+            selected={selected}
+            className={className}
+            onClose={() => confirmCloseRun(title, tabIds)}
+        />
+    );
+}
+
+// The × itself, a sleeping agent's, a run's, a plain terminal's and a board's: it needs a `relative` box to sit at the end
+// of and a row that is `group/agentrow`.
 function RowCloseButton({
     name,
     selected,
@@ -3509,6 +3550,7 @@ function RowCloseButton({
     className?: string;
     title: string;
     "data-agent-sleep-close"?: string;
+    "data-run-close"?: string;
     "data-terminal-close"?: string;
     "data-tree-board-close"?: string;
 }) {
