@@ -29350,7 +29350,7 @@ const launcherScenario = {
         );
 
         await lstep(
-            "L-account. the label's menu has an Account row that opens a list: a pick keeps the menu open and names the account in the title row, and the first one put back takes the name away",
+            "L-account. an account label beside the model label opens the accounts: a pick closes the list and the label names it, the first one put back names the first again, and the model menu has no Account row",
             async () => {
                 await agentPageFixtures.agentPage(
                     h,
@@ -29361,11 +29361,13 @@ const launcherScenario = {
                 );
                 try {
                     await launcherReopen(h, "claude", { clear: true });
-                    const named = (sel) => h.ev(`(${LAUNCHER}?.querySelector('[data-launcher-footer="account"]')?.textContent ?? '').trim()`);
+                    const ACCOUNT = `${LAUNCHER}?.querySelector('[data-launcher-account]')`;
+                    const LIST = `document.querySelector('[data-launcher-submenu="account"]')`;
+                    const named = () => h.ev(`(${LAUNCHER}?.querySelector('[data-launcher-account-name]')?.textContent ?? '').trim()`);
+                    await polishWaitFor(h, `!!${ACCOUNT}`, 3000);
                     const before = await named();
-                    await openModelMenu();
-                    await h.ev(`document.querySelector('[data-launcher-opens-sub="account"]')?.click()`);
-                    const sub = await polishWaitFor(h, `!!document.querySelector('[data-launcher-submenu="account"]')`, 3000);
+                    await h.ev(`${ACCOUNT}?.click()`);
+                    const sub = await polishWaitFor(h, `!!${LIST}`, 3000);
                     await polishNap(300);
                     await h.shot("cdp-shots/launcher-L-account-menu.png");
                     const items = await h.ev(`[...document.querySelectorAll('[data-launcher-account-item]')].map((b) => ({
@@ -29377,30 +29379,35 @@ const launcherScenario = {
                     const first = items.find((i) => i.on);
                     if (other != null) {
                         await h.ev(`document.querySelector('[data-launcher-account-item="${other.pick}"]')?.click()`);
-                        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-footer="account"]')`, 3000);
                     }
+                    const shut = await polishWaitFor(h, `!${LIST}`, 3000);
                     const after = await named();
-                    const menuStays = await h.ev(`!!${MODEL_MENU}`);
                     if (first != null) {
+                        await h.ev(`${ACCOUNT}?.click()`);
+                        await polishWaitFor(h, `!!${LIST}`, 3000);
                         await h.ev(`document.querySelector('[data-launcher-account-item="${first.pick}"]')?.click()`);
-                        await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-footer="account"]')`, 3000);
+                        await polishWaitFor(h, `!${LIST}`, 3000);
                     }
                     const back = await named();
-                    // the label closes the menu the picks left open
+                    // the model menu no longer holds the account
+                    await openModelMenu();
+                    const noRow = await h.ev(`!document.querySelector('[data-launcher-opens-sub="account"]')`);
                     await h.ev(`${MODEL_BUTTON}?.click()`);
                     await polishWaitFor(h, `!${MODEL_MENU}`, 3000);
                     return {
                         ok:
-                            before === "" &&
+                            before !== "" &&
                             sub &&
                             items.length >= 2 &&
                             other != null &&
                             first != null &&
+                            shut &&
                             after !== "" &&
+                            after !== before &&
                             other.text.includes(after) &&
-                            menuStays &&
-                            back === "",
-                        detail: { before, items, after, menuStays, back },
+                            back === before &&
+                            noRow,
+                        detail: { before, items, shut, after, back, noRow },
                     };
                 } finally {
                     await agentPageFixtures.agentPage(
@@ -30494,14 +30501,14 @@ const launcherResume = {
             JSON.stringify({ counter: ctx.counter, ...reads })
         );
         rec(
-            "1e. the agent footer names no account, project or session: the account is in the title row",
+            "1e. the agent footer names no account, project or session: the account has its own label beside the model label",
             agentFooterShort(newFooter) && agentFooterShort(s.footer),
             JSON.stringify({ newFooter, picked: s.footer })
         );
 
-        // a second account with a long email, picked in the label's menu, puts its name beside the crumbs in the title row (it
-        // shows only when the launch is not on the account it would use anyway): the title row's parts truncate, none is drawn
-        // over the next, and the card's button row (Back, the model label, Resume agent) and the route row fit on one line
+        // a second account with a long email, picked from the account label beside the model label: the label truncates the
+        // name, the title row's parts are not drawn over each other, and the card's button row (Back, the account label, the
+        // model label, Resume agent) and the route row fit on one line
         const longEmail = "verify.launcher.long.account.name@example.com";
         await agentPageFixtures.agentPage(
             h,
@@ -30510,20 +30517,17 @@ const launcherResume = {
             globalStore.set(R.claudeIdentityAtom, { ...window.__launcherResumePrevIdentity, loginEmail: ${JSON.stringify(longEmail)}, accounts: [{ id: "averify", label: ${JSON.stringify(longEmail)} }] });
             return true;`
         );
-        const menuUp = `!!document.querySelector('[data-launcher-model-menu]')`;
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
-        await polishWaitFor(h, menuUp, 3000);
-        await h.ev(`document.querySelector('[data-launcher-opens-sub="account"]')?.click()`);
-        await polishWaitFor(h, `!!document.querySelector('[data-launcher-submenu="account"] [data-launcher-account-item]')`, 3000);
+        const accountList = `!!document.querySelector('[data-launcher-submenu="account"] [data-launcher-account-item]')`;
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-account]')`, 3000);
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-account]')?.click()`);
+        await polishWaitFor(h, accountList, 3000);
         const accountItems = await h.ev(`[...document.querySelectorAll('[data-launcher-account-item]')].map((b) => ({ pick: b.getAttribute('data-launcher-account-item'), on: b.getAttribute('aria-checked') === 'true' }))`);
         const otherAccount = accountItems.find((i) => !i.on);
         if (otherAccount != null) {
+            // a pick closes the list
             await h.ev(`document.querySelector('[data-launcher-account-item="${otherAccount.pick}"]')?.click()`);
         }
-        // the label closes the menu
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
-        await polishWaitFor(h, `!${menuUp.slice(2)}`, 3000);
-        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-footer="account"]')`, 3000);
+        await polishWaitFor(h, `!${accountList.slice(2)}`, 3000);
         await polishNap(300);
         const fit = await h.ev(`(() => {
             const d = ${LAUNCHER};
@@ -30533,24 +30537,24 @@ const launcherResume = {
                 return r == null ? null : { l: Math.round(r.left), r: Math.round(r.right), h: Math.round(r.height) };
             };
             const routes = q('[data-launcher-routes]');
+            const name = q('[data-launcher-account-name]');
             return {
-                title: [q('[data-launcher-crumb="start"]'), q('[data-launcher-crumb="project"]'), q('[data-launcher-footer="account"]'), q('[aria-label="Close"]')].map(edge),
+                title: [q('[data-launcher-crumb="start"]'), q('[data-launcher-crumb="project"]'), q('[aria-label="Close"]')].map(edge),
                 routesCut: routes.scrollWidth - routes.clientWidth,
-                actions: [q('[data-launcher-back]'), q('[data-launcher-model]'), q('[data-launcher-primary]')].map(edge),
+                actions: [q('[data-launcher-back]'), q('[data-launcher-account]'), q('[data-launcher-model]'), q('[data-launcher-primary]')].map(edge),
+                accountName: (name?.textContent ?? '').trim(),
+                accountTruncated: name != null && name.scrollWidth > name.clientWidth,
             };
         })()`);
         await h.shot("cdp-shots/launcher-resume-2b-long-account.png");
         // put the account back, then the identity
         const firstAccount = accountItems.find((i) => i.on);
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
-        await polishWaitFor(h, menuUp, 3000);
-        await h.ev(`document.querySelector('[data-launcher-opens-sub="account"]')?.click()`);
-        await polishWaitFor(h, `!!document.querySelector('[data-launcher-submenu="account"] [data-launcher-account-item]')`, 3000);
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-account]')?.click()`);
+        await polishWaitFor(h, accountList, 3000);
         if (firstAccount != null) {
             await h.ev(`document.querySelector('[data-launcher-account-item="${firstAccount.pick}"]')?.click()`);
         }
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
-        await polishWaitFor(h, `!${menuUp.slice(2)}`, 3000);
+        await polishWaitFor(h, `!${accountList.slice(2)}`, 3000);
         await agentPageFixtures.agentPage(
             h,
             `const R = await mod("app/view/agents/ratelimitstore.ts");
@@ -30560,14 +30564,15 @@ const launcherResume = {
         );
         const inOrder = (parts) => parts.every((p, i) => p != null && p.r > p.l && (i === 0 || p.l >= parts[i - 1].r));
         rec(
-            "1f. with a long account name no part of the step's title row is drawn over another, and the card's Back, model label and Resume agent and the route row are whole, each on one line",
+            "1f. a long account picked from the account label: the label names it truncated, no part of the step's title row is drawn over another, and the card's Back, account label, model label and Resume agent and the route row are whole, each on one line",
             otherAccount != null &&
+                fit.accountName === longEmail &&
+                fit.accountTruncated &&
                 inOrder(fit.title) &&
                 fit.title[0].h < 30 &&
                 inOrder(fit.actions) &&
                 fit.routesCut <= 0 &&
-                fit.actions[0].h < 40 &&
-                fit.actions[2].h < 40,
+                fit.actions.every((a) => a.h < 40),
             JSON.stringify(fit)
         );
 
@@ -30575,6 +30580,7 @@ const launcherResume = {
         // names (Opus 5.5, pinned), its row says so, and a pick changes it; the card asks for the next message and has no
         // Worktree; the agent and the project in the title row each take the step back to the project list
         const settingsPin = (v) => h.ev(`window.__setClaudeSettings?.(${JSON.stringify(v)})`);
+        const menuUp = `!!document.querySelector('[data-launcher-model-menu]')`;
         let rResume;
         try {
             await settingsPin({ model: "claude-opus-5-5", effortLevel: "", modelEfforts: {} });
@@ -31350,8 +31356,8 @@ const launcherSessionPeek = {
         const state = () => h.ev(peekStateExpr);
         await h.cdp("Emulation.setDeviceMetricsOverride", MODELS_VIEWPORT);
         await h.goto("cockpit");
-        // the machine reads calm for the whole scenario (teardown lets it go): a busy one opens the status line's "will be held"
-        // words in the card, and the card's height would depend on this machine's load
+        // the machine reads calm for the whole scenario (teardown lets it go): a busy one draws the "CPU busy" words in the
+        // card's button row, and what the card shows would depend on this machine's load
         const pinned = await h.ev(`(() => { window.__arcMachineBusy?.set(null); return !!window.__arcMachineBusy; })()`);
 
         await h.ev(OPEN_NEW_AGENT);

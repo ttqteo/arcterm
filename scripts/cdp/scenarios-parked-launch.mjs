@@ -2,9 +2,9 @@
 // .superpowers/design/pending-agent). The machine is made to read busy or calm through the DEV seam
 // window.__arcMachineBusy, so nothing loads it; a mock roster of one agent in PROJECT makes the Agent surface draw its
 // tree, and one initiative in PROJECT is made for the suggestion.
-// Steps: the busy New dialog (Launch agent as ever, the held words in the card's status line over its button row, no extra
-// button); Launch agent holds
-// it (the entry, the dashed row selected, the held view in the centre); a held agent with a screenshot in PROJECT (the
+// Steps: the busy New dialog (Launch agent as ever and still a start, the busy words in the card's button row, no status
+// line, no extra button); a held agent (seeded: the dialog no longer holds one, older ones stay) draws its dashed row and
+// a click shows the held view in the centre; a held agent with a screenshot in PROJECT (the
 // row at the head of the project's folder, over the mock agent, the hover's buttons, the divider line, the task and its
 // thumbnail, how the machine is now,
 // Add to the suggested initiative); the one-click Add (the chunk and its note in the initiative, the held agent gone)
@@ -24,6 +24,7 @@ const BUSY = "Memory pressure is high";
 const INITIATIVE = "Agent tree polish";
 const IMAGE = resolve(dirname(fileURLToPath(import.meta.url)), "../../public/logos/arcterm.png");
 const SEEDED = "fx-parked-held-0000-4000-8000-000000000001";
+const HOME_HELD = "fx-parked-held-0000-4000-8000-000000000002";
 const WAIT_MS = 8_000;
 
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -79,35 +80,26 @@ const closeDialog = (h) =>
 
 const flat = `const flat = (el) => (el?.textContent ?? '').replace(/\\s+/g, ' ').trim();`;
 
-// the dialog's footer and its held words as drawn
+// the dialog's button and its busy words as drawn
 const readDialog = (h) =>
     h.ev(`(() => {
         ${flat}
         const root = document.querySelector('[data-launcher]');
         if (!root) return null;
         const primary = root.querySelector('[data-launcher-primary]');
+        const busy = root.querySelector('[data-launcher-busy]');
+        const actions = root.querySelector('[data-launcher-card-actions]');
         return {
             primary: primary?.dataset.launcherPrimary ?? null,
             primaryText: flat(primary),
+            primaryBlue: (primary?.className ?? '').includes('bg-accent'),
             extra: !!root.querySelector('[data-launcher-anyway], [data-launcher-park]'),
-            warn: flat(root.querySelector('[data-ram-warn]')) || null,
-            held: flat(root.querySelector('[data-launcher-footer="held"]')) || null,
-            heldTitle: root.querySelector('[data-launcher-footer="held"]')?.title ?? null,
-            // the held words are the card's status line: its own line over the card's button row, in the warning tone
-            status: (() => {
-                const el = root.querySelector('[data-launcher-task-row] [data-launcher-status]');
-                const actions = root.querySelector('[data-launcher-card-actions]');
-                if (!el || !actions) return null;
-                const r = el.getBoundingClientRect();
-                const a = actions.getBoundingClientRect();
-                return {
-                    kind: el.getAttribute('data-launcher-status'),
-                    warning: el.className.includes('text-warning'),
-                    role: el.getAttribute('role'),
-                    above: r.bottom <= a.top + 1 && r.width > 0 && r.height > 0,
-                    inCard: r.left >= a.left - 1 && r.right <= a.right + 1,
-                };
-            })(),
+            status: root.querySelector('[data-launcher-status]')?.getAttribute('data-launcher-status') ?? null,
+            busy: flat(busy) || null,
+            busyTitle: busy?.title ?? null,
+            busyWarning: (busy?.className ?? '').includes('text-warning'),
+            // the busy words sit in the card's button row, left of the button
+            busyInRow: !!busy && !!actions && actions.contains(busy) && busy.getBoundingClientRect().right <= primary.getBoundingClientRect().left,
         };
     })()`);
 
@@ -200,68 +192,57 @@ export default function () {
             await h.goto("agent");
             await waitFor(h, `!!document.querySelector('[data-agent-active-rows]')`);
 
-            // 1. busy: the dialog is as ever (Launch agent, no extra button, no body line); only its footer says it will hold
+            // 1. busy: the dialog is as ever (Launch agent, blue, and it still starts); only amber words in its button row warn
             await openDialog(h);
-            await waitFor(h, `document.querySelector('[data-launcher-primary]')?.dataset.launcherPrimary === 'hold'`);
+            await waitFor(h, `!!document.querySelector('[data-launcher-busy]')`);
             const dialog = await readDialog(h);
             await nap(250);
             await h.shot("cdp-shots/parked-launch-busy.png");
             rec(
-                "1. busy machine: Launch agent as ever, no extra button, no body line, the footer says it will be held",
-                dialog?.primary === "hold" &&
+                "1. busy machine: Launch agent as ever, blue and a start, no extra button, no status line; 'RAM high' in the warning tone in the button row, its tooltip the reason and that it still starts now",
+                dialog?.primary === "start" &&
                     dialog.primaryText.startsWith("Launch agent") &&
+                    dialog.primaryBlue &&
                     !dialog.extra &&
-                    dialog.warn == null &&
-                    dialog.held === "RAM high · will be held" &&
-                    dialog.heldTitle === `${BUSY} · held until you start it`,
+                    dialog.status == null &&
+                    dialog.busy === "RAM high" &&
+                    dialog.busyWarning &&
+                    dialog.busyInRow &&
+                    dialog.busyTitle === `${BUSY}. Launch agent still starts it now; the machine may slow down.`,
                 JSON.stringify(dialog)
             );
-            // P-held (board Held): the amber line is a line of its own above the card's button row, and Launch agent stays
-            // the button's word
-            rec(
-                "P-held. the held words are a status line in the warning tone, over the card's button row and inside the card, with the reason in its tooltip",
-                dialog?.status?.kind === "held" &&
-                    dialog.status.warning &&
-                    dialog.status.above &&
-                    dialog.status.inCard &&
-                    dialog.held === "RAM high · will be held" &&
-                    dialog.heldTitle === `${BUSY} · held until you start it` &&
-                    dialog.primaryText.startsWith("Launch agent"),
-                JSON.stringify({ status: dialog?.status, held: dialog?.held, primaryText: dialog?.primaryText })
-            );
+            // the dialog is shut without launching: a click would start a real claude
+            await closeDialog(h);
+            await waitFor(h, `!document.querySelector('[data-launcher]')`);
 
-            // 2. Launch agent holds it: the entry keeps what New would start, its dashed row is selected, the centre shows it
-            await h.ev(`document.querySelector('[data-launcher-primary]')?.click()`);
-            await waitFor(h, `!document.querySelector('[data-launcher]') && !!document.querySelector('[data-held-pane]')`);
-            const afterHold = await readParked(h);
-            const held = afterHold.parked?.[0] ?? null;
+            // 2. a held agent from before (no dialog makes one now) keeps its dashed row, and a click shows the held view
+            const held = {
+                id: HOME_HELD,
+                project: "Home",
+                projectpath: "~",
+                runtime: "claude",
+                command: "claude",
+                task: TASK,
+                ts: Date.now() - 60_000,
+                reason: BUSY,
+            };
+            await writeParked(h, ctx.oid, [held]);
+            await waitFor(h, `!!document.querySelector('[data-parked-row="${HOME_HELD}"]')`);
+            await h.ev(`document.querySelector('[data-parked-row="${HOME_HELD}"]')?.click()`);
+            await waitFor(h, `!!document.querySelector('[data-held-pane="${HOME_HELD}"]')`);
             const rows = await readRows(h);
             const pane = await readPane(h);
-            // no toast: the held view says it (54e796fb4)
-            const toast = await h.ev(
-                `[...document.querySelectorAll('[data-notification-toast]')].map((t) => t.textContent).find((t) => t.includes('Agent held')) ?? null`
-            );
             await nap(250);
             await h.shot("cdp-shots/parked-launch-held.png");
             rec(
-                "2. held: one entry (Home, its folder, the claude command, the task, the reason), its dashed row selected, the held view in the centre, and no toast over it",
-                afterHold.parked?.length === 1 &&
-                    held?.project === "Home" &&
-                    (held?.projectpath ?? "") !== "" &&
-                    (held?.command ?? "").includes("claude") &&
-                    held?.task === TASK &&
-                    held?.reason === BUSY &&
-                    rows?.length === 1 &&
+                "2. held from before: its dashed row reads held for RAM, a click selects it and shows the held view in the centre",
+                rows?.length === 1 &&
                     rows[0].selected &&
                     rows[0].dashed &&
                     rows[0].meta === "held for RAM" &&
-                    pane?.id === held?.id &&
-                    toast == null,
-                JSON.stringify({ parked: afterHold.parked, rows, pane, toast })
+                    pane?.id === HOME_HELD,
+                JSON.stringify({ rows, pane })
             );
-            if (held == null) {
-                return steps;
-            }
 
             // 3. a held agent with a screenshot in PROJECT: its row at the head of the project's folder, over the agent that
             //    was there first (the tree puts a new item at the front of its folder), the hover's buttons over its end,

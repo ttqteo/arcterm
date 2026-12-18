@@ -7,12 +7,15 @@
 // Code would give it; the word "Default" is gone.
 //
 // The menu, top to bottom: the model rows (1–4 pick one while it is open, Alt+M steps through them shut), More models (a
-// submenu opening to its left), the effort as one row of small buttons, and Account (a submenu; plain text with one account;
-// none without one). A pick never closes the menu: the check and the label change at once; Esc, a press outside, focus
-// leaving or the label closes it. A pick is for this launch only and never changes ~/.claude/settings.json.
+// submenu opening to its left) and the effort as one row of small buttons. A pick never closes the menu: the check and the
+// label change at once; Esc, a press outside, focus leaving or the label closes it. A pick is for this launch only and never
+// changes ~/.claude/settings.json.
+//
+// The account has a label of its own beside it (LaunchAccountPicker, below), so switching it is one press and the account
+// a launch runs on is always in view.
 //
 // A board's draft chat window (chatbubbledraftview.tsx) has it too, on the row under its composer: it passes its own pick and
-// handlers (the draft's pick is the draft's, never the dialog's), no accounts, and opens the menu upward, from the window's foot.
+// handlers (the draft's pick is the draft's, never the dialog's), and opens the menu upward, from the window's foot.
 //
 // The dialog clips what overflows it (ModalShell's overflow-hidden), and a short one would cut the menu off, so the
 // panels are portaled to the body, fixed under the button (ModalShell lets a popover portaled out of its panel take its
@@ -23,11 +26,12 @@ import { PopoverReveal } from "@/app/element/popoverreveal";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, UserRound } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { MENU_CAPTION, menuRow } from "./chatfooter";
 import type { AccountChoice } from "./claudeaccount";
+import { CardPopover } from "./launchercard";
 import {
     effortChoices,
     launchLabel,
@@ -46,10 +50,10 @@ import {
     loadClaudeSettings,
 } from "./launcherstore";
 
-type Sub = "more" | "account";
+type Sub = "more";
 
-// The Claude accounts a launch can run on, for the menu's Account row (claudeaccount.ts launchAccountChoices): the one it
-// runs on, the active one, the project's own, and the word for the one it runs on.
+// The Claude accounts a launch can run on, for the account label (claudeaccount.ts launchAccountChoices): the one it runs
+// on, the active one, the project's own, and the word for the one it runs on.
 export interface LaunchAccounts {
     choices: AccountChoice[];
     current: string;
@@ -177,7 +181,6 @@ export function LaunchModelPicker({
     onEffort = setDialogEffort,
     onOpenChange = setDialogMenu,
     above = false,
-    accounts,
 }: {
     // what was picked: a model id, "default" for none
     current: LaunchModel;
@@ -194,8 +197,6 @@ export function LaunchModelPicker({
     onOpenChange?: (open: boolean) => void;
     // the menu opens over the button instead of under it, for a button at the foot of a window
     above?: boolean;
-    // the Account row: left out, there is none (a board's draft window)
-    accounts?: LaunchAccounts;
 }) {
     const setOpen = onOpenChange;
     const [sub, setSub] = useState<Sub | null>(null);
@@ -239,16 +240,10 @@ export function LaunchModelPicker({
     const efforts = effortChoices(current, effort, basis);
     // the More models row names the pick it holds, unless the first row already is that model
     const moreValue = more.find((r) => r.on && !rows.some((x) => x.id === r.id))?.label ?? "";
-    const accountRow =
-        accounts == null ? null : accounts.choices.length > 1 ? "menu" : accounts.label !== "" ? "text" : null;
     // the submenus stand beside the main panel, tops level (bottoms level when the menu opens upward)
     const submenu = above ? cn(SUBMENU, "bottom-0 top-auto") : SUBMENU;
-    // an account list is short and sits at the foot of the menu
-    const accountSubmenu = cn(SUBMENU, "bottom-0 top-auto");
     const origin = above ? "bottom right" : "top right";
-    const title = [sourceWords(current, rows.find((r) => r.on)?.note), accounts?.label ? accounts.label : null]
-        .filter((w) => w != null)
-        .join(" · ");
+    const title = sourceWords(current, rows.find((r) => r.on)?.note);
     return (
         <div
             className="relative min-w-0 shrink"
@@ -344,34 +339,6 @@ export function LaunchModelPicker({
                                     </div>
                                 </>
                             ) : null}
-                            {accountRow != null && accounts != null ? (
-                                <>
-                                    <Rule />
-                                    {accountRow === "menu" ? (
-                                        <SubmenuRow
-                                            name="account"
-                                            label="Account"
-                                            value={accounts.label}
-                                            sub={sub}
-                                            setSub={setSub}
-                                        />
-                                    ) : (
-                                        <div
-                                            data-launcher-account-text
-                                            onPointerEnter={() => setSub(null)}
-                                            className="flex items-center gap-2 px-2 py-[6px] text-[13px] text-primary"
-                                        >
-                                            <span className="min-w-0 flex-1 text-left">Account</span>
-                                            <span
-                                                title={accounts.label}
-                                                className="min-w-0 truncate text-[11.5px] text-muted"
-                                            >
-                                                {accounts.label}
-                                            </span>
-                                        </div>
-                                    )}
-                                </>
-                            ) : null}
                         </div>
                     </PopoverReveal>
                     <PopoverReveal
@@ -387,43 +354,85 @@ export function LaunchModelPicker({
                             ))}
                         </div>
                     </PopoverReveal>
-                    <PopoverReveal
-                        open={open && sub === "account" && accountRow === "menu"}
-                        origin={origin}
-                        className={cn(accountSubmenu, "w-[260px]")}
-                        style={fit}
-                    >
-                        <div role="menu" aria-label="Account" data-launcher-submenu="account">
-                            {accounts?.choices.map((c) => {
-                                const on = c.id === accounts.current;
-                                const note =
-                                    c.id === accounts.projectOwn ? "project" : c.id === accounts.active ? "active" : "";
-                                return (
-                                    <button
-                                        key={c.pick}
-                                        type="button"
-                                        role="menuitemradio"
-                                        aria-checked={on}
-                                        tabIndex={-1}
-                                        data-launcher-account-item={c.pick}
-                                        onClick={() => accounts.onPick(c.pick)}
-                                        className={menuRow(on)}
-                                    >
-                                        <span className="min-w-0 flex-1 truncate text-left">{c.label}</span>
-                                        {note ? (
-                                            <span className="flex-none text-[11.5px] text-muted">{note}</span>
-                                        ) : null}
-                                        <span className="flex w-[14px] flex-none justify-center">
-                                            {on ? <Check size={13} aria-hidden className="text-primary" /> : null}
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </PopoverReveal>
                 </div>,
                 document.body
             )}
+        </div>
+    );
+}
+
+// The account a claude launch runs on, beside the model label: `👤 work ⌄`. A press opens the accounts in a list under it
+// (over it when the room below is short); a pick closes it and is for this launch only. Drawn only when there is more than
+// one account to pick from: with one, there is nothing to switch.
+export function LaunchAccountPicker({ accounts }: { accounts: LaunchAccounts }) {
+    const [open, setOpen] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    if (accounts.choices.length < 2) {
+        return null;
+    }
+    const close = () => setOpen(false);
+    return (
+        <div
+            className="relative min-w-0 shrink"
+            onKeyDown={(e) => {
+                // an Escape on the label shuts the list and leaves the dialog under it open
+                if (e.key === "Escape" && open) {
+                    e.stopPropagation();
+                    close();
+                }
+            }}
+        >
+            <button
+                ref={trigger}
+                type="button"
+                tabIndex={-1}
+                data-launcher-account={accounts.current}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                title={`Runs on ${accounts.label}: press to switch account for this launch`}
+                onClick={() => setOpen(!open)}
+                className={cn(
+                    "flex max-w-full cursor-pointer items-center gap-1 rounded-[6px] px-1.5 py-[3px] text-[12px] text-muted hover:bg-surface-hover",
+                    open && "bg-surface-hover"
+                )}
+            >
+                <UserRound size={12} strokeWidth={2} aria-hidden className="shrink-0" />
+                <span data-launcher-account-name className="min-w-0 max-w-[140px] truncate text-primary">
+                    {accounts.label}
+                </span>
+                <ChevronDown size={12} strokeWidth={2} className="shrink-0" />
+            </button>
+            <CardPopover open={open} anchorRef={trigger} width={240} onClose={close} label="Account" name="account">
+                <div role="menu" aria-label="Account" data-launcher-submenu="account">
+                    <div className={MENU_CAPTION}>Account</div>
+                    {accounts.choices.map((c) => {
+                        const on = c.id === accounts.current;
+                        const note =
+                            c.id === accounts.projectOwn ? "project" : c.id === accounts.active ? "active" : "";
+                        return (
+                            <button
+                                key={c.pick}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={on}
+                                tabIndex={-1}
+                                data-launcher-account-item={c.pick}
+                                onClick={() => {
+                                    accounts.onPick(c.pick);
+                                    close();
+                                }}
+                                className={menuRow(on)}
+                            >
+                                <span className="min-w-0 flex-1 truncate text-left">{c.label}</span>
+                                {note ? <span className="flex-none text-[11.5px] text-muted">{note}</span> : null}
+                                <span className="flex w-[14px] flex-none justify-center">
+                                    {on ? <Check size={13} aria-hidden className="text-primary" /> : null}
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+            </CardPopover>
         </div>
     );
 }
