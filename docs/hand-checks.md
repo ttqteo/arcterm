@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **A fold opened at Chat's end grows down** (`opensInPlace` in `openinplace.ts`, read by
+  `useStickToBottom`; unit tests only). In a Chat stuck at its end, open the last Task card (or a Show more): its head
+  stays where you clicked and the result grows below, with the ↓ pill. Scrolling back to the end follows new turns
+  again. A Copy press does not stop the follow. Commit: feat(agents) a fold opened at Chat's end grows down.
 - [ ] (arcterm) **A fold keeps an agent whose subagent still works** (`busyInBackground` in `bgactivity.ts` reads
   `subagentsByIdAtom`; unit tests only). Have an agent start a background subagent and end its turn. Fold its project
   folder (and, in By work, its block): the agent and its subagent row stay drawn under the fold. Once the subagent

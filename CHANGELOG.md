@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- In Chat, a card or Show more you open at the bottom grows down from where you clicked. The view used to follow the
+  end and push what you clicked up out of sight.
+
 ### Fixed
 
 - A folded project folder or block in the Agent tree keeps an agent whose turn ended while a subagent it started still
