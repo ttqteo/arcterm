@@ -89,3 +89,41 @@ func TestCloseTabClosesItsBrainstormSessions(t *testing.T) {
 		}
 	}
 }
+
+// CloseTabs closes a run's tabs in one call: every one it can, naming the one it cannot, and leaves the others alone
+func TestCloseTabsClosesEachAndNamesTheFailures(t *testing.T) {
+	ctx := context.Background()
+	wsId := uuid.NewString()
+	lead, w1, w2, other, stranger := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, obj := range []waveobj.WaveObj{
+		&waveobj.Workspace{OID: wsId, TabIds: []string{other, lead, w1, w2}, ActiveTabId: w1},
+		&waveobj.Tab{OID: lead},
+		&waveobj.Tab{OID: w1},
+		&waveobj.Tab{OID: w2},
+		&waveobj.Tab{OID: other},
+	} {
+		if err := wstore.DBInsert(ctx, obj); err != nil {
+			t.Fatalf("DBInsert: %v", err)
+		}
+	}
+
+	rtn, _, err := (&WorkspaceService{}).CloseTabs(ctx, wsId, []string{lead, stranger, w1, w2})
+	if err != nil {
+		t.Fatalf("CloseTabs: %v", err)
+	}
+	if len(rtn.Failed) != 1 || rtn.Failed[stranger] == "" || rtn.CloseWindow {
+		t.Fatalf("got %+v, want only the tab outside the workspace failed, and the window kept", rtn)
+	}
+	ws, err := wstore.DBMustGet[*waveobj.Workspace](ctx, wsId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ws.TabIds, []string{other}) || ws.ActiveTabId != other {
+		t.Fatalf("tabs %v, active %q, want only %s left and active", ws.TabIds, ws.ActiveTabId, other)
+	}
+	for _, id := range []string{lead, w1, w2} {
+		if tab, _ := wstore.DBGet[*waveobj.Tab](ctx, id); tab != nil {
+			t.Fatalf("tab %s is still in the store", id)
+		}
+	}
+}

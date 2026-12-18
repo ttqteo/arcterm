@@ -25,6 +25,10 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **Close run closes a run's agents in one go** (`closeTabsLogged` → `WorkspaceService.CloseTabs`; unit
+  tests only). On a finished orchestrator run with several open sessions, press Close run on its row. Every session
+  leaves at once, waveapp.log has one `[close]` line per tab then the `CloseTab:` lines a few ms apart (not 0.3 s
+  apart), and no tab comes back. Commit: the one adding `CloseTabs`.
 - [ ] (arcterm) **The moment after a brainstorm answer typed in the terminal** (`inTalkGap`, `settleBrainstorm`,
   `shownBrainstormFile`; unit tests only, no scenario types into a real agent). In a brainstorm, answer a question by
   typing in the agent's terminal rather than in the tab. While the agent writes (it wipes the question first), the

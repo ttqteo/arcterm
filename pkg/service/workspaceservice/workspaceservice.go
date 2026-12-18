@@ -141,6 +141,70 @@ func closeBrainstormSessions(ctx context.Context, tab *waveobj.Tab) {
 // returns the new active tabid
 func (svc *WorkspaceService) CloseTab(ctx context.Context, workspaceId string, tabId string) (*CloseTabRtnType, waveobj.UpdatesRtnType, error) {
 	ctx = waveobj.ContextWithUpdates(ctx)
+	newActiveTabId, err := closeTabIn(ctx, workspaceId, tabId)
+	if err != nil {
+		return nil, nil, err
+	}
+	rtn := &CloseTabRtnType{}
+	if newActiveTabId == "" {
+		rtn.CloseWindow = true
+	} else {
+		rtn.NewActiveTabId = newActiveTabId
+	}
+	updates := waveobj.ContextGetUpdatesRtn(ctx)
+	sendCloseUpdates(updates)
+	return rtn, updates, nil
+}
+
+type CloseTabsRtnType struct {
+	CloseWindow bool              `json:"closewindow,omitempty"`
+	Failed      map[string]string `json:"failed,omitempty"` // tab id to why it did not close
+}
+
+func (svc *WorkspaceService) CloseTabs_Meta() tsgenmeta.MethodMeta {
+	return tsgenmeta.MethodMeta{
+		ArgNames:   []string{"ctx", "workspaceId", "tabIds"},
+		ReturnDesc: "CloseTabsRtn",
+	}
+}
+
+// CloseTabs closes several tabs in one call, a run's sessions all at once: one after another here, with one broadcast of
+// the updates at the end, where a CloseTab each costs the cockpit a round trip and a roster redraw per tab. The tabs of one
+// workspace are closed in turn, not at once, since each close writes the workspace back whole. A tab that fails to close
+// is named in Failed, and the next is still closed.
+func (svc *WorkspaceService) CloseTabs(ctx context.Context, workspaceId string, tabIds []string) (*CloseTabsRtnType, waveobj.UpdatesRtnType, error) {
+	ctx = waveobj.ContextWithUpdates(ctx)
+	rtn := &CloseTabsRtnType{}
+	for _, tabId := range tabIds {
+		newActiveTabId, err := closeTabIn(ctx, workspaceId, tabId)
+		if err != nil {
+			if rtn.Failed == nil {
+				rtn.Failed = map[string]string{}
+			}
+			rtn.Failed[tabId] = err.Error()
+			continue
+		}
+		if newActiveTabId == "" {
+			rtn.CloseWindow = true
+		}
+	}
+	updates := waveobj.ContextGetUpdatesRtn(ctx)
+	sendCloseUpdates(updates)
+	return rtn, updates, nil
+}
+
+func sendCloseUpdates(updates waveobj.UpdatesRtnType) {
+	go func() {
+		defer func() {
+			panichandler.PanicHandler("WorkspaceService:CloseTab:SendUpdateEvents", recover())
+		}()
+		wps.Broker.SendUpdateEvents(updates)
+	}()
+}
+
+// closeTabIn closes one tab, its updates collected in ctx, and returns the workspace's new active tab ("" when it was the
+// last, and its window closed).
+func closeTabIn(ctx context.Context, workspaceId string, tabId string) (string, error) {
 	tab, err := wstore.DBGet[*waveobj.Tab](ctx, tabId)
 	if err == nil && tab != nil {
 		// the frontend's `[close]` line just before it names the route that asked
@@ -168,20 +232,7 @@ func (svc *WorkspaceService) CloseTab(ctx context.Context, workspaceId string, t
 	}
 	newActiveTabId, err := wcore.DeleteTab(ctx, workspaceId, tabId, true)
 	if err != nil {
-		return nil, nil, fmt.Errorf("error closing tab: %w", err)
+		return "", fmt.Errorf("error closing tab: %w", err)
 	}
-	rtn := &CloseTabRtnType{}
-	if newActiveTabId == "" {
-		rtn.CloseWindow = true
-	} else {
-		rtn.NewActiveTabId = newActiveTabId
-	}
-	updates := waveobj.ContextGetUpdatesRtn(ctx)
-	go func() {
-		defer func() {
-			panichandler.PanicHandler("WorkspaceService:CloseTab:SendUpdateEvents", recover())
-		}()
-		wps.Broker.SendUpdateEvents(updates)
-	}()
-	return rtn, updates, nil
+	return newActiveTabId, nil
 }

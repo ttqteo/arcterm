@@ -827,6 +827,12 @@ declare global {
         newactivetabid?: string;
     };
 
+    // workspaceservice.CloseTabsRtnType
+    type CloseTabsRtnType = {
+        closewindow?: boolean;
+        failed?: {[key: string]: string};
+    };
+
     // wshrpc.CommandAckRunData
     type CommandAckRunData = {
         channelid: string;

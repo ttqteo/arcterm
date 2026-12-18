@@ -90,8 +90,8 @@ const closedTabs = new Set<string>();
 // fixture standing in for it), and only once it is ready (devRosterReadyAtom: seeded, and in a dev build the fixture fetch
 // settled), so a close during launch never reads a roster that is still empty (or still the live one, under a fixture) as
 // "no agent open". The modules load here, not at import, for the same cycle as judgesToClose's.
-async function dropEmptyBlocks(tabId: string): Promise<void> {
-    closedTabs.add(tabId);
+async function dropEmptyBlocks(tabIds: readonly string[]): Promise<void> {
+    tabIds.forEach((id) => closedTabs.add(id));
     try {
         const [{ devRosterAtom, devRosterReadyAtom }, { dropEmptyBlocksAfterClose }, { laterKey }] = await Promise.all([
             import("./devmock"),
@@ -109,7 +109,7 @@ async function dropEmptyBlocks(tabId: string): Promise<void> {
         }
         await dropEmptyBlocksAfterClose(live);
     } catch (err) {
-        console.error(`dropping the empty blocks after closing ${tabId} failed`, err);
+        console.error(`dropping the empty blocks after closing ${tabIds.join(", ")} failed`, err);
     }
 }
 
@@ -126,20 +126,47 @@ export async function closeTabLogged(workspaceId: string, tabId: string, why: st
         throw err;
     }
     noteTabClosed(tabId);
-    void dropEmptyBlocks(tabId);
+    void dropEmptyBlocks([tabId]);
     return rtn;
 }
 
-// Closes these tabs one after another, all of them leaving the cockpit at once. A close that fails stops the rest, and
-// those tabs come back with it.
+// Closes these tabs together (a run's sessions, picked rows), all of them leaving the cockpit at once. wavesrv closes them
+// in one call (WorkspaceService.CloseTabs), where a call each cost a round trip and a roster redraw per tab, so a run's
+// sessions went one by one. A worker with judges closes after them on its own, so its judges go with it
+// (closeTabLogged). When the call itself fails every tab comes back and nothing else is tried; a tab wavesrv could not
+// close comes back alone, the others still close, and the failures are thrown at the end.
 export async function closeTabsLogged(workspaceId: string, tabIds: readonly string[], why: string): Promise<void> {
     hideClosing(tabIds);
-    for (let i = 0; i < tabIds.length; i++) {
+    const paired = tabIds.filter(mayHaveJudges);
+    const plain = tabIds.filter((id) => !paired.includes(id));
+    const failures: string[] = [];
+    if (plain.length > 0) {
+        plain.forEach((tabId) => logClose({ kind: "close", tabId, why }));
+        let failed: Record<string, string>;
         try {
-            await closeTabLogged(workspaceId, tabIds[i], why);
+            failed = (await WorkspaceService.CloseTabs(workspaceId, plain))?.failed ?? {};
         } catch (err) {
-            showAgain(tabIds.slice(i));
+            showAgain(tabIds);
             throw err;
         }
+        const closed = plain.filter((id) => failed[id] == null);
+        closed.forEach(noteTabClosed);
+        showAgain(plain.filter((id) => failed[id] != null));
+        failures.push(...Object.entries(failed).map(([id, msg]) => `${shortTabId(id)}: ${msg}`));
+        if (closed.length > 0) {
+            void dropEmptyBlocks(closed);
+        }
+    }
+    for (const tabId of paired) {
+        try {
+            await closeTabLogged(workspaceId, tabId, why);
+        } catch (err) {
+            failures.push(`${shortTabId(tabId)}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+    }
+    if (failures.length > 0) {
+        throw new Error(
+            `closing ${failures.length === 1 ? "a tab" : `${failures.length} tabs`} failed: ${failures.join("; ")}`
+        );
     }
 }
