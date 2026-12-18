@@ -434,3 +434,8 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   Chat of the brainstorm's agent shows no `brainstorm: run <id>` bubble, only the run card at its end, and the agent's
   sidebar row gets no unread count from its "the run has started" reply. Once the run lands, the line's place shows the
   ✓ "Run · <name> · Landed" row. Needs a wsh rebuilt for the hook.
+- [ ] (arcterm) **Overview comes back to its own width on a double-click** (`agentrailpanel.tsx` RailHoldEdge,
+  `agentrailtabs.ts` releaseRailHold; unit tests only, the dev app was not run). Open an agent's Files tab wide, then
+  switch to Overview: it keeps the wide width. Double-click the panel's left edge (a thin line lights on hover): Overview
+  goes back to its normal width. Switch to Ask and back: it does not widen again. On Files, Ask or Transcript the
+  grip's double-click also drops a wider held width.

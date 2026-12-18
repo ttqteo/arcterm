@@ -63,6 +63,7 @@ import {
     ASK_DOT_RUNNING,
     councilDotClass,
     RAIL_DOT,
+    RailHoldEdge,
     RailResizeGrip,
     RailStats,
     RailTabStrip,
@@ -1083,7 +1084,13 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const railVisible = useAtomValue(railVisibleAtom);
     // the width the panel shows: what the Files view, its tree and the grip read
     const ownWidth = fixedWidth ? RAIL_OVERVIEW_PX : wide.width;
-    const railWidth = useHeldRailWidth(agent.id, shown, ownWidth, wide.max, railVisible);
+    const { width: railWidth, release: releaseRailWidth } = useHeldRailWidth(
+        agent.id,
+        shown,
+        ownWidth,
+        wide.max,
+        railVisible
+    );
     const showRail = () => globalStore.set(railVisibleAtom, true);
     // a subagent's interior and an ended session have no project of their own to read: nothing polls for them
     const polls = sub == null && ended == null;
@@ -2188,7 +2195,13 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                     <StudyRail model={model} />
                 ) : undefined
             }
-            edge={!fixedWidth ? <RailResizeGrip tab={wideTab} width={railWidth} max={wide.max} /> : undefined}
+            edge={
+                !fixedWidth ? (
+                    <RailResizeGrip tab={wideTab} width={railWidth} max={wide.max} onReset={releaseRailWidth} />
+                ) : railWidth > ownWidth ? (
+                    <RailHoldEdge onRelease={releaseRailWidth} />
+                ) : undefined
+            }
             // the Overview tab's bottom corner: the Christmas pine, nothing off the theme
             footer={<RailTree />}
             stripTabs={[

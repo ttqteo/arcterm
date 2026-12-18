@@ -40,6 +40,7 @@ import {
     holdRailWidth,
     nextTab,
     RAIL_WIDTHS,
+    releaseRailHold,
     shownTab,
     TREE_STRIP_PX,
     visibleTabs,
@@ -666,16 +667,53 @@ export function useWideWidth(tab: ResizableTab): { width: number; max: number } 
 }
 
 // the width the open panel shows: the shown tab's own width (`own`), held across a tab switch so the switch never makes the
-// panel narrower (holdRailWidth); `open` false or another `owner` lets the hold go
-export function useHeldRailWidth(owner: string, tab: RailTab, own: number, max: number, open: boolean): number {
+// panel narrower (holdRailWidth); `open` false or another `owner` lets the hold go, and so does `release` (a double-click
+// on the panel's edge: releaseRailHold)
+export function useHeldRailWidth(
+    owner: string,
+    tab: RailTab,
+    own: number,
+    max: number,
+    open: boolean
+): { width: number; release: () => void } {
     const held = useRef<HeldRailWidth | null>(null);
+    const [, rerender] = useState(0);
     // the same inputs give the same hold, so a render run twice reads what the first left
     held.current = holdRailWidth(held.current, { owner, tab, own, max, open });
-    return held.current?.width ?? own;
+    const release = () => {
+        held.current = releaseRailHold(held.current);
+        rerender((n) => n + 1);
+    };
+    return { width: held.current?.width ?? own, release };
 }
 
-// a separator on the panel's left edge: dragging left widens it; arrows step 16px (64 with Shift)
-export function RailResizeGrip({ tab, width, max }: { tab: ResizableTab; width: number; max: number }) {
+// the left edge of a fixed-width tab (Overview, Decided, Initiative, Study) shown wider than its own width, held from a
+// wider tab: nothing to drag, but a double-click gives the tab its own width back, as the grip's does
+export function RailHoldEdge({ onRelease }: { onRelease: () => void }) {
+    return (
+        <div
+            onDoubleClick={onRelease}
+            title="Double-click for this tab's own width"
+            className="group absolute inset-y-0 left-0 z-10 flex w-2 justify-start"
+        >
+            <span className="h-full w-px bg-transparent group-hover:bg-accent" />
+        </div>
+    );
+}
+
+// a separator on the panel's left edge: dragging left widens it; arrows step 16px (64 with Shift). A double-click sets
+// the tab's default width and lets a held wider width go (`onReset`)
+export function RailResizeGrip({
+    tab,
+    width,
+    max,
+    onReset,
+}: {
+    tab: ResizableTab;
+    width: number;
+    max: number;
+    onReset?: () => void;
+}) {
     const min = RAIL_WIDTHS[tab].min;
     const drag = useRef<{ id: number; startX: number; start: number } | null>(null);
     const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -736,7 +774,10 @@ export function RailResizeGrip({ tab, width, max }: { tab: ResizableTab; width: 
             onPointerCancel={(e) => end(e, false)}
             onLostPointerCapture={(e) => end(e, false)}
             onKeyDown={onKeyDown}
-            onDoubleClick={() => globalStore.set(railWidthAtoms[tab], clampWideWidth(RAIL_WIDTHS[tab].def, max, tab))}
+            onDoubleClick={() => {
+                globalStore.set(railWidthAtoms[tab], clampWideWidth(RAIL_WIDTHS[tab].def, max, tab));
+                onReset?.();
+            }}
             title="Drag to resize · double-click for the default width"
             className="group absolute inset-y-0 left-0 z-10 flex w-2 cursor-col-resize justify-start outline-none"
         >
