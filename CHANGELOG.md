@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.14 — 2026-12-18
+
 ### Changed
 
 - A sleeping agent's name in the Agent list starts where its icon would be, with no empty gap on the left.
