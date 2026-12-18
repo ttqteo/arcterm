@@ -28,6 +28,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-19
+- [ ] (arcterm) **A finished run in line to land says it lands by itself** (`dockNext`, `dockShowsResult` in
+  `runsheetmodel.ts`; unit tests and typecheck only, the run had no CDP). Run `task verify:ui -- land-queue`: steps
+  2–4 pass, and `land-queue-2-queued-sheet.png` and `land-queue-3-resolving-sheet.png` show "next: lands by itself …"
+  in the dock right under the land line. By hand: press Land again on a held run while another run of the project is
+  landing, so it goes in line: once the sheet reads in line, the dock shows its land line and next line and no green
+  "In line to land. It lands by itself…" under them; once it lands, that green line does not come back.
 - [ ] (arcterm) **A heavy command short of RAM waits for another agent's work** (`jobqueue.plan` with
   `JobQueueOutside`; unit tests only, never run against a live queue). With little RAM free, no heavy job running, and
   an agent of another run working, have an agent run a heavy command whose figure does not fit (a docker-driven e2e,

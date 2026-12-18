@@ -12,6 +12,8 @@ import {
     autonomousResolvedNote,
     configLine,
     configNote,
+    dockNext,
+    dockShowsResult,
     doneBody,
     doneBodyHasDiff,
     fastTrackWord,
@@ -678,6 +680,63 @@ describe("landDock and sheetLandPlace", () => {
         const first = withLand({ state: "queued", queuedts: 5 }, { id: "a", goal: "x".repeat(300) });
         const second = withLand({ state: "queued", queuedts: 10 }, { id: "b" });
         expect(sheetLandPlace(first, [first, second])).toEqual({ place: 1 });
+    });
+});
+
+// A done run draws its report or evidence where Tasks would draw the next line, so the dock draws it, under the land line
+describe("dockNext", () => {
+    const withLand = (land: RunLand, over: Partial<Run> = {}) =>
+        run({ status: "done", land, basebranch: "main", ...over });
+    const dockOf = (r: Run, landPlace?: SheetRead["landPlace"]) => {
+        const status = sheetStatus(read({ run: r, landPlace }));
+        return dockNext(r, landDock(r, landPlace), status.next);
+    };
+
+    it("says a land in line or with a resolver lands by itself, on a run with a report and on one without", () => {
+        const queued = withLand({ state: "queued", queuedts: 20 });
+        expect(dockOf(queued, { place: 2 })).toBe("lands by itself when its turn comes");
+        expect(dockOf({ ...queued, report: "## Report" } as Run)).toBe("lands by itself when its turn comes");
+        expect(dockOf(withLand({ state: "resolving", conflicts: ["CHANGELOG.md"] }))).toBe(
+            "lands by itself once the resolver has merged"
+        );
+    });
+
+    it("keeps a held land's line under its reason", () => {
+        expect(dockOf(withLand({ state: "held", reason: "merging main conflicts" }))).toBe(
+            "Land again once the reason is cleared"
+        );
+    });
+
+    it("draws nothing for a land with no dock line, or a dismissed hold, whose sheet has no next move", () => {
+        expect(dockOf(withLand({ state: "pending" }))).toBeNull();
+        expect(dockOf(withLand({ state: "landed" }))).toBeNull();
+        expect(dockOf(run({ status: "done" }))).toBeNull();
+        expect(dockOf(withLand({ state: "held", reason: "x", dismissed: true }))).toBeNull();
+    });
+
+    it("leaves a run that is not done to its Tasks, so its next line is drawn once", () => {
+        const working = run({ status: "executing", land: { state: "queued", queuedts: 20 } });
+        expect(dockNext(working, landDock(working), "the engine dispatches t-3")).toBeNull();
+        expect(dockNext(run({ status: "cancelled" }), null, "nothing — the scheduler stopped dispatching")).toBeNull();
+    });
+});
+
+// a Land again press that put the land in line or handed it to a resolver says what the dock's land line and next line say
+describe("dockShowsResult", () => {
+    const pending = { failed: false, pending: true, text: "In line to land. It lands by itself when its turn comes." };
+
+    it("shows a pending press only until the run reads the land it made, and never once it has landed", () => {
+        expect(dockShowsResult(pending, { state: "held", reason: "x" })).toBe(true);
+        expect(dockShowsResult(pending, { state: "queued", queuedts: 20 })).toBe(false);
+        expect(dockShowsResult(pending, { state: "resolving" })).toBe(false);
+        expect(dockShowsResult(pending, { state: "landed", commit: "abc" })).toBe(false);
+    });
+
+    it("keeps every other result: a failure, a landed press, a resume error, the end form's text", () => {
+        expect(dockShowsResult({ failed: true, text: "Still held: x" }, { state: "held", reason: "x" })).toBe(true);
+        expect(dockShowsResult({ failed: false, text: "Landed as abc." }, { state: "landed" })).toBe(true);
+        expect(dockShowsResult({ failed: true, text: "Resuming failed: x" }, undefined)).toBe(true);
+        expect(dockShowsResult(null, { state: "queued", queuedts: 20 })).toBe(false);
     });
 });
 
