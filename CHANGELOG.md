@@ -35,6 +35,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In Diff, switching the source back to a project or agent finds its Log on the commit and file you left, View diff on
+  an agent opens on its own changes, and a commit whose files are still loading says so instead of showing another
+  read's files.
 - On the Diff surface's Commit tab, `j` / `k` (and `↓` / `↑` outside the list) step through the files to commit, with
   each one's diff shown. They used to move the Log tab's selected commit out of sight and change nothing on screen.
 - The Diff panel's top bar keeps the source's name at its narrowest width when the branch has no upstream yet. The words

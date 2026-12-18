@@ -21,7 +21,7 @@ vi.mock("@/app/store/wshclientapi", () => ({
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
 import { scopeKey } from "./diffscope";
-import { filesHeldCountAtom, filesStateAtom, loadFilesForScope, requestFileLink } from "./filesstore";
+import { consumeFileLink, filesHeldCountAtom, filesStateAtom, loadFilesForScope, requestFileLink } from "./filesstore";
 import {
     activeChangesAtom,
     activeChangesStatusAtom,
@@ -35,6 +35,8 @@ import {
     historyScrollAtom,
     loadHistory,
     loadMoreHistory,
+    nameSubject,
+    noteSubject,
     refreshHistory,
     refreshHistoryIfMoved,
     resetHistory,
@@ -42,13 +44,15 @@ import {
     retryHistory,
     retrySelectedCommit,
     selectCommit,
+    selectCommitFile,
     selectHistoryRow,
     selectedCommitAtom,
     selectedFileAtom,
+    setHistoryFilter,
     setHistoryOpts,
     startFromTop,
 } from "./githistorystore";
-import { NO_FILTERS } from "./historyquery";
+import { FILTER_DEBOUNCE_MS, NO_FILTERS } from "./historyquery";
 import { WORKING_TREE } from "./historyrows";
 
 const CWD = "C:/repo";
@@ -815,5 +819,407 @@ describe("while a range change re-reads the change list", () => {
         await selectHistoryRow("bbb2222");
         expect(globalStore.get(selectedCommitAtom)).toBeNull();
         expect(gitCommitChanges).not.toHaveBeenCalled();
+    });
+});
+
+// Each subject (a project, an agent with its range, a run) keeps the commit and file the reader left it on, and the
+// store hears of a switch when it is made, not when the first read lands. A caller-named subject opens as new.
+// Spec: docs/superpowers/specs/2026-12-19-diff-log-subject-selection-design.md (D1 to D7, R1 to R4).
+describe("each subject keeps its own spot", () => {
+    const P = scopeKey({
+        repo: { origin: { kind: "project", name: "waveterm", path: CWD }, label: "waveterm" },
+        range: { kind: "working" },
+    });
+    const agentKey = (id: string) =>
+        scopeKey({ repo: { origin: { kind: "agent", id }, label: id }, range: { kind: "session", agentId: id } });
+    const A = agentKey("agent-9");
+    const C = agentKey("agent-10");
+    const A_OPTS = { anchor: "base000", rowLabel: "Since session start" };
+    const PATHS = RUN_CHANGES.files.map((f) => f.path);
+    // commit bbb2222 changes two files, so "the file that was open" is a choice; every other commit changes x.ts
+    const TWO_FILES = { isrepo: true, statusz: "M  x.ts\0M  y.ts\0", numstat: "1\t0\tx.ts\n2\t0\ty.ts\n" };
+    const ONE_FILE = { isrepo: true, statusz: "M  x.ts\0", numstat: "1\t0\tx.ts\n" };
+    const LOG = {
+        isrepo: true,
+        head: "aaa1111",
+        commits: [commit("aaa1111", "tip commit"), commit("bbb2222", "older commit")],
+    };
+    const FILES = {
+        cwd: CWD,
+        branch: "main",
+        isRepo: true,
+        changes: RUN_CHANGES as any,
+        ref: "base000",
+        head: "aaa1111",
+        upstream: "",
+        upstreamAhead: 0,
+        upstreamBehind: 0,
+    };
+
+    // what the surface does when it is scoped to a subject: note it, then read the history for it
+    const visit = async (key: string, opts: object = {}) => {
+        noteSubject(key);
+        await loadHistory(CWD, opts, key);
+        await settle();
+    };
+    const selected = () => [globalStore.get(selectedCommitAtom), globalStore.get(selectedFileAtom)];
+    const deferred = () => {
+        let resolve!: (v: any) => void;
+        const promise = new Promise<any>((res) => {
+            resolve = res;
+        });
+        return { promise, resolve };
+    };
+
+    beforeEach(() => {
+        gitCommitChanges.mockImplementation(async (_c: unknown, a: { hash: string }) =>
+            a.hash === "bbb2222" ? TWO_FILES : ONE_FILE
+        );
+    });
+
+    // R1: keeping the selected row read it again whenever no file was open, and a commit being read has no file yet
+    it("R1: a read landing while a commit's own read is in flight does not read it again", async () => {
+        (globalThis as any).window = {};
+        try {
+            await visit(P);
+            const held = deferred();
+            gitHistory.mockReturnValueOnce(held.promise);
+            const second = loadHistory(CWD, {}, P); // a second read of the same subject, held in flight
+            (globalThis as any).window.__commitChangesFault = "hang";
+            void selectHistoryRow("bbb2222");
+            await settle();
+            expect(globalStore.get(commitChangesStatusAtom)).toBe("loading");
+            held.resolve(LOG);
+            await second;
+            await settle();
+            expect(gitCommitChanges).not.toHaveBeenCalled();
+            expect(globalStore.get(commitChangesStatusAtom)).toBe("loading");
+            expect(globalStore.get(activeChangesStatusAtom)).toBe("loading");
+            expect(globalStore.get(selectedCommitAtom)).toBe("bbb2222");
+        } finally {
+            delete (globalThis as any).window;
+        }
+    });
+
+    it("still reads a kept commit again when its first read failed", async () => {
+        await visit(P);
+        gitCommitChanges.mockRejectedValueOnce(new Error("boom"));
+        await selectHistoryRow("bbb2222");
+        expect(globalStore.get(commitChangesStatusAtom)).toBe("failed");
+        await loadHistory(CWD, {}, P);
+        await settle();
+        expect(globalStore.get(commitChangesStatusAtom)).toBe("ready");
+        expect(selected()).toEqual(["bbb2222", "x.ts"]);
+    });
+
+    // R2: a switch used to land on the incoming subject's default row, so the project lost its commit
+    it("R2: back on the project, it is on the commit and file it was left on", async () => {
+        await visit(P);
+        await selectHistoryRow("bbb2222");
+        selectCommitFile("bbb2222", "y.ts");
+        await visit(A, A_OPTS);
+        expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+        gitCommitChanges.mockClear();
+        await visit(P);
+        expect(selected()).toEqual(["bbb2222", "y.ts"]);
+        // the chosen row is read again after a switch, even when it is the same hash as before
+        expect(gitCommitChanges).toHaveBeenCalledTimes(1);
+        expect(gitCommitChanges).toHaveBeenCalledWith(expect.anything(), { cwd: CWD, hash: "bbb2222" });
+    });
+
+    it("opens the first file when the remembered one is no longer in the commit's list", async () => {
+        await visit(P);
+        await selectHistoryRow("bbb2222");
+        selectCommitFile("bbb2222", "y.ts");
+        await visit(A, A_OPTS);
+        gitCommitChanges.mockImplementation(async () => ONE_FILE); // the commit now lists x.ts only
+        await visit(P);
+        expect(selected()).toEqual(["bbb2222", "x.ts"]);
+    });
+
+    it("falls back to the default row when the remembered commit is no longer listed", async () => {
+        await visit(P);
+        await selectHistoryRow("bbb2222");
+        await visit(A, A_OPTS);
+        gitHistory.mockResolvedValue({ isrepo: true, head: "ccc3333", commits: [commit("ccc3333", "new tip")] });
+        await visit(P);
+        expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+    });
+
+    it("remembers the working-tree row and its file too", async () => {
+        await visit(P);
+        selectCommitFile(WORKING_TREE, "pkg/jarvis/evidence.go");
+        await visit(A, A_OPTS);
+        await selectHistoryRow("bbb2222");
+        await visit(P);
+        expect(selected()).toEqual([WORKING_TREE, "pkg/jarvis/evidence.go"]);
+        await visit(A, A_OPTS);
+        expect(selected()).toEqual(["bbb2222", "x.ts"]);
+    });
+
+    // R3: rows stay clickable while a switch reloads the list, and a late first read used to replace such a click
+    it("R3: a row clicked while the next subject's first read is in flight is still selected when it lands", async () => {
+        await visit(P);
+        const held = deferred();
+        gitHistory.mockReturnValueOnce(held.promise);
+        const first = loadHistory(CWD, A_OPTS, A);
+        await selectHistoryRow("bbb2222");
+        held.resolve(LOG);
+        await first;
+        await settle();
+        expect(selected()).toEqual(["bbb2222", "x.ts"]);
+    });
+
+    // R4: View diff on an agent in the same repo: the mount's read lands with no change list, and chooses nothing
+    it("R4: the agent's mount read lands while the change list is null; its own read follows and decides", async () => {
+        await visit(P);
+        await selectHistoryRow("bbb2222");
+        nameSubject(A);
+        globalStore.set(filesStateAtom, null); // the surface's mount starts the agent's change-list load
+        await loadHistory(CWD, A_OPTS, A);
+        await settle();
+        // nothing chosen yet: the rows built without a list lack the scope's own row, and a default taken now parks on the tip
+        expect(globalStore.get(selectedCommitAtom)).toBe("bbb2222");
+        globalStore.set(filesStateAtom, FILES);
+        await loadHistory(CWD, A_OPTS, A);
+        await settle();
+        expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+    });
+
+    describe("a caller-named subject (D2)", () => {
+        it("opens at once on its default row and at the top when it is the subject already shown", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            globalStore.set(historyScrollAtom, 420);
+            gitHistory.mockClear();
+            nameSubject(P);
+            expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+            expect(globalStore.get(historyScrollAtom)).toBe(0);
+            expect(gitHistory).not.toHaveBeenCalled();
+        });
+
+        it("opens on a file linked for it beforehand, which beats the default", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            requestFileLink(P, "pkg/jarvis/evidence.go");
+            nameSubject(P);
+            expect(selected()).toEqual([WORKING_TREE, "pkg/jarvis/evidence.go"]);
+            // one-shot: the link is spent
+            expect(consumeFileLink(P, PATHS)).toBeUndefined();
+        });
+
+        it("gives way to the default row over a commit picked on the subject left", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            nameSubject(A);
+            await loadHistory(CWD, A_OPTS, A);
+            await settle();
+            expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+        });
+
+        it("keeps nothing of a spot from before the name, once it is left", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            await visit(A, A_OPTS); // the project's spot is bbb2222
+            nameSubject(P); // opens as new: that spot is dropped
+            noteSubject(A); // and the reader leaves it before its read lands, so it has none of its own
+            await visit(P);
+            expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+        });
+
+        it("leaves the subject it replaces where it was, for the way back through the source dropdown", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            nameSubject(A);
+            await loadHistory(CWD, A_OPTS, A);
+            await settle();
+            await visit(P);
+            expect(selected()).toEqual(["bbb2222", "x.ts"]);
+        });
+
+        // D4: the agent rail's commit row names the agent, then shows the commit
+        it("D4: a commit shown right after the name wins, and the subject left keeps its own spot", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            nameSubject(A);
+            void selectCommit(CWD, "aaa1111"); // showInLog
+            await settle();
+            await loadHistory(CWD, A_OPTS, A);
+            await settle();
+            expect(selected()).toEqual(["aaa1111", "x.ts"]);
+            await visit(P);
+            expect(selected()).toEqual(["bbb2222", "x.ts"]);
+        });
+    });
+
+    describe("a switch is noted when the store first hears of it (D3)", () => {
+        it("is idempotent for one key: noting a subject again does not open it anew", async () => {
+            await visit(P);
+            noteSubject(A);
+            await selectHistoryRow("bbb2222");
+            noteSubject(A);
+            await loadHistory(CWD, A_OPTS, A);
+            await settle();
+            expect(selected()).toEqual(["bbb2222", "x.ts"]);
+        });
+
+        it("decides nothing for a read landing for a subject the store has since left, and claims no link", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            requestFileLink(A, "pkg/jarvis/evidence.go");
+            const held = deferred();
+            gitHistory.mockReturnValueOnce(held.promise);
+            const agentRead = loadHistory(CWD, A_OPTS, A);
+            noteSubject(P); // the reader goes back before the agent's read lands
+            held.resolve(LOG);
+            await agentRead;
+            await settle();
+            expect(selected()).toEqual(["bbb2222", "x.ts"]);
+            // the agent's link is still pending for its own read
+            expect(consumeFileLink(A, PATHS)).toBe("pkg/jarvis/evidence.go");
+        });
+
+        // B is still opening when C is noted, so a click made then must outlast C's list and read, and B has no spot
+        it("a row clicked through a double switch is still selected when the last subject's list and read land", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            noteSubject(A); // B: its list is loading
+            globalStore.set(filesStateAtom, null);
+            noteSubject(C); // C, while B is still opening
+            await selectHistoryRow("aaa1111");
+            globalStore.set(filesStateAtom, FILES);
+            await loadHistory(CWD, A_OPTS, C);
+            await settle();
+            expect(selected()).toEqual(["aaa1111", "x.ts"]);
+            // B never settled, so it remembered nothing: it opens on its default row, not on the project's bbb2222
+            await visit(A, A_OPTS);
+            expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+        });
+
+        it("a read that names no subject settles the one the store is on", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            noteSubject(A);
+            await loadHistory(CWD, A_OPTS); // Retry and the poll's refresh reissue a read with no scope
+            await settle();
+            expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+        });
+    });
+
+    describe("no row is chosen without a change list (D5)", () => {
+        it("a landing read selects nothing when there is no previous selection", async () => {
+            globalStore.set(filesStateAtom, null);
+            await loadHistory(CWD, A_OPTS, A);
+            await settle();
+            expect(globalStore.get(selectedCommitAtom)).toBeNull();
+            expect(gitCommitChanges).not.toHaveBeenCalled();
+        });
+
+        it("a landing read keeps a previous commit selection rather than moving it", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            globalStore.set(filesStateAtom, null);
+            await loadHistory(CWD, {}, P);
+            await settle();
+            expect(selected()).toEqual(["bbb2222", "x.ts"]);
+        });
+    });
+
+    describe("what a reset forgets (D7)", () => {
+        it("resetHistory forgets every spot", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            noteSubject(A); // the project's spot is bbb2222
+            resetHistory();
+            noteSubject(A); // the first subject after a reset takes the selection as it is: none
+            await visit(P);
+            expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+        });
+    });
+
+    // D8: beginLoad nulls the change list for every switch, and `r`, a finished commit or sync, and a filter's debounce
+    // all read the cwd from it. With no list they have no repository to read, so they read nothing and reset nothing.
+    describe("a refresh or a filter change while the change list loads (D8)", () => {
+        // the project settled on commit B, and the reader has moved to the agent, whose list is loading
+        const switchedAway = async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            noteSubject(A);
+            globalStore.set(filesStateAtom, null);
+            gitHistory.mockClear();
+        };
+        // the agent's list lands and its read follows, then the reader goes back to the project
+        const landAgentThenBack = async () => {
+            globalStore.set(filesStateAtom, FILES);
+            await loadHistory(CWD, A_OPTS, A);
+            await settle();
+            await visit(P);
+        };
+
+        it("r reads nothing, leaves the rows on screen, and the project is still on its commit when the reader returns", async () => {
+            await switchedAway();
+            refreshHistory();
+            await settle();
+            expect(gitHistory).not.toHaveBeenCalled();
+            expect(globalStore.get(historyCommitsAtom)).not.toBeNull();
+            expect(globalStore.get(selectedCommitAtom)).toBe("bbb2222");
+            await landAgentThenBack();
+            expect(selected()).toEqual(["bbb2222", "x.ts"]);
+        });
+
+        it("a filter typed reads nothing and keeps the filter for the read that follows the list, and the project's spot survives", async () => {
+            await switchedAway();
+            // the debounce is the only timer that matters here; the store's own settle() waits need the real one back
+            vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+            try {
+                setHistoryFilter({ author: "dana" });
+                vi.advanceTimersByTime(FILTER_DEBOUNCE_MS + 1);
+            } finally {
+                vi.useRealTimers();
+            }
+            expect(gitHistory).not.toHaveBeenCalled();
+            expect(globalStore.get(historyFiltersAtom)).toEqual({ ...NO_FILTERS, author: "dana" });
+            globalStore.set(filesStateAtom, FILES);
+            await loadHistory(CWD, A_OPTS, A);
+            await settle();
+            expect(gitHistory).toHaveBeenCalledTimes(1);
+            expect(gitHistory).toHaveBeenCalledWith(
+                {},
+                expect.objectContaining({ cwd: CWD, author: "dana" }),
+                expect.anything()
+            );
+            await visit(P);
+            expect(selected()).toEqual(["bbb2222", "x.ts"]);
+        });
+
+        // the guard is on "no list", not on "no cwd": a list for a plain directory has an empty cwd and still starts over
+        it("a loaded list for a non-repository still resets everything on r", async () => {
+            await visit(P);
+            await selectHistoryRow("bbb2222");
+            globalStore.set(filesStateAtom, { ...FILES, cwd: "", isRepo: false });
+            refreshHistory();
+            expect(globalStore.get(historyCommitsAtom)).toBeNull();
+            expect(globalStore.get(selectedCommitAtom)).toBeNull();
+            expect(gitHistory).toHaveBeenCalledTimes(1); // the visit's own read; r added none
+        });
+    });
+
+    describe("selectCommit(cwd, hash, file)", () => {
+        it("opens the file when the commit's list holds it", async () => {
+            await selectCommit(CWD, "bbb2222", "y.ts");
+            expect(selected()).toEqual(["bbb2222", "y.ts"]);
+        });
+
+        it("opens the first file when it does not", async () => {
+            await selectCommit(CWD, "bbb2222", "gone.ts");
+            expect(selected()).toEqual(["bbb2222", "x.ts"]);
+        });
+
+        it("opens the working tree's first file when it does not hold the one asked for", async () => {
+            await selectCommit(CWD, WORKING_TREE, "gone.ts");
+            expect(selected()).toEqual([WORKING_TREE, "docs/open-issues.md"]);
+            await selectCommit(CWD, WORKING_TREE, "pkg/jarvis/evidence.go");
+            expect(selected()).toEqual([WORKING_TREE, "pkg/jarvis/evidence.go"]);
+        });
     });
 });
