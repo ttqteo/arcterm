@@ -1351,10 +1351,12 @@ func slowLandingTree(t *testing.T, fail error) (release func()) {
 	return release
 }
 
-// waitForRun polls the stored run until done reports true.
+// waitForRun polls the stored run until done reports true. What it waits for is CreateRun's background start (a real
+// git worktree add, then the run's write), which under a merge Verify's load ran past a 10 s clock (run b1bd5733): the
+// wait gives up only at the test's hang deadline.
 func waitForRun(t *testing.T, ctx context.Context, channelId, runId string, done func(*waveobj.Run) bool) *waveobj.Run {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := hangDeadline(t)
 	for {
 		run, err := wstore.GetRun(ctx, channelId, runId)
 		if err == nil && done(run) {

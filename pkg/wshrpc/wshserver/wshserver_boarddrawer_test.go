@@ -35,12 +35,14 @@ func (w *boardWorld) draw(blockId, board, brief, ask string) <-chan drawResult {
 	return out
 }
 
+// drawDone is the draw's result, once its turn ended or its wait (boardDrawWait) ran out. It gives up only at the
+// test's hang deadline: a fixed 10 s clock can run out on a loaded machine while the turn is still on its way.
 func (w *boardWorld) drawDone(ch <-chan drawResult) drawResult {
 	w.t.Helper()
 	select {
 	case r := <-ch:
 		return r
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Until(hangDeadline(w.t))):
 		w.t.Fatal("wsh board draw did not return")
 		return drawResult{}
 	}
@@ -318,7 +320,7 @@ func TestBoardAgentDrawReturnsCountsOnceAckedAndAnsweringPastTheWait(t *testing.
 	if turn.Added != 1 {
 		t.Errorf("the late landing: %+v", turn)
 	}
-	boardDrawWait = 10 * time.Second
+	boardDrawWait = time.Until(hangDeadline(t)) // the world's wait again
 	res = w.draw(w.block, "Auth flow", "", "more")
 	w.land("")
 	if r = w.drawDone(res); r.err != nil || r.rtn.State != "answered" || r.rtn.Added != 1 {
