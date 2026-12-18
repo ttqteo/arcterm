@@ -51,11 +51,13 @@ import {
     editLock,
     exitedSummary,
     firstRailOpen,
+    gapFile,
     handoffData,
     handoffView,
     hasMockups,
     hasProsCons,
     historyRows,
+    inTalkGap,
     isAsking,
     isDismissed,
     judgeWait,
@@ -2928,6 +2930,36 @@ describe("paneBack", () => {
         expect(back({ designOpen: true, exited: true })).toBeNull();
         expect(back({ designOpen: true, file: null, error: "bad" })).toBeNull();
         expect(back({ designOpen: true, removed: true })).toBeNull();
+    });
+});
+
+describe("inTalkGap", () => {
+    const asked = { kind: "question" as const, n: 1, q: "Q", a: "A", into: [] };
+    const gap = (over: Partial<BrainstormFile> = {}) => file({ history: [asked], ...over });
+    const s = { error: null, removed: false, showDesign: false, board: null, sent: null };
+
+    it("is a file that has asked, asks nothing now and writes nothing", () => {
+        expect(inTalkGap(gap())).toBe(true);
+    });
+
+    it("is not a brainstorm that never asked, nor one asking or writing", () => {
+        expect(inTalkGap(file())).toBe(false);
+        expect(inTalkGap(gap({ question: { n: 2, text: "Q2", part: "a" } }))).toBe(false);
+        expect(inTalkGap(gap({ working: "w" }))).toBe(false);
+    });
+
+    it("is not a design done, checked, run or handed to a kickoff", () => {
+        expect(inTalkGap(gap({ done: true }))).toBe(false);
+        expect(inTalkGap(gap({ check: { yours: [], calls: [], answered: [] } }))).toBe(false);
+        expect(inTalkGap(gap({ run: "r1" }))).toBe(false);
+        const kickoff = { effort: "e", done: "d", notdoing: "n", failedif: "f", landing: null };
+        expect(inTalkGap(gap({ kickoff }))).toBe(false);
+    });
+
+    it("draws as the agent writing, which is the talk phase; the file alone is the design", () => {
+        expect(talkInRail(gap(), s, false)).toBe(false);
+        expect(talkInRail(gapFile(gap()), s, false)).toBe(true);
+        expect(mainView(gapFile(gap()), false)).toBe("working");
     });
 });
 

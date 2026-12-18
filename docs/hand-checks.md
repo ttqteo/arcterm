@@ -25,6 +25,12 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **The moment after a brainstorm answer typed in the terminal** (`inTalkGap`, `settleBrainstorm`,
+  `shownBrainstormFile`; unit tests only, no scenario types into a real agent). In a brainstorm, answer a question by
+  typing in the agent's terminal rather than in the tab. While the agent writes (it wipes the question first), the
+  Brainstorm tab keeps its switch on the view you were on, Question reads "Writing up your answer.", and Chat keeps its
+  "Question N is open in the Brainstorm tab" line, with no full card and no timeline in between. When the agent goes
+  idle with no question, the tab shows the timeline as before.
 - [ ] (arcterm) **A final stage whose Verify failed** (`final.go`, `verifybase.go`, `finalstage.ts`; e7b78efd4, tested with
   stub commands only). On the next orchestrator run whose Verify fails in the final stage: the Final still runs, the
   stage pane draws Verify failed while it does, the headline names both when both fail, and the lead's one fix plan
@@ -73,11 +79,6 @@ Older parts: [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [pa
   `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old
   three-column dialog. Retake them on the dev app (New agent on Claude Code with a task; New run on Orchestrate, from a goal
   and from a plan file), and reword the alt text of the last three, which still describes the old pictures.
-- [ ] (arcterm) **The Boards header stays in view under a long Decided list** (`railbrainstormpane.tsx` `Fold`; the
-  `brainstorm-mode` scenario opens the folds but has no list long enough to scroll). In an agent's Brainstorm tab with three
-  or more answered questions, open "Decided so far" and scroll it: its header holds the top of the list and "Boards" holds
-  the bottom. Open Boards too and scroll down: the Boards header holds the top. Nothing shows through either header.
-  Drop this line if the decided-in-rail redesign lands first.
 - [ ] (arcterm) **A long message between two Claude sessions scrolls in its own box** (`narrationtimeline.tsx`
   `PeerMessageRow`; the `chat-peer-messages` scenario has only short texts). In an agent's Chat, ask it to send a chat in
   Claude Desktop a message of 15 lines or more, and have Desktop answer: the "To" and "From" rows each show the text in

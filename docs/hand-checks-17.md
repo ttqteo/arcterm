@@ -178,10 +178,10 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
 - [ ] (arcterm) **The "Close the design" chip comes and goes without motion** (`brainstormpane.tsx`, the design's back chip,
   which reads `talkInRail`). With the design open over Chat, the chip appears when a question starts and goes when the questions end,
   with no fade or slide. Confirm that reads as fine.
-- [ ] (arcterm) **The Brainstorm tab's folds and bodies** (`railbrainstormpane.tsx`, `foldReveal`, `viewFade`; scenario
-  `brainstorm-rail-tab` step 10 reads the fold states, not the motion). Press the Decided so far and Boards fold heads
-  twice fast: the body slides, the chevron turns, and the final state matches a slow press. When the questions end, the
-  tab fades from the talk body to Review the design. A new question fades in.
+- [ ] (arcterm) **The Brainstorm tab's decided rows and bodies** (`brainstormdecided.tsx` `DecidedRow`, `foldReveal`,
+  `viewFade`; scenarios `brainstorm-rail-reasons` and `brainstorm-mode` 2b read the open states, not the motion). On the
+  tab's Decided view, press a closed row twice fast: its body slides, the chevron turns, and the final state matches a
+  slow press. When the questions end, the tab fades from the talk body to Review the design. A new question fades in.
 - [ ] (arcterm) **Esc, `b` and Alt+C around the Brainstorm tab** (`bindings.ts` `agent:brainstorm-back`,
   `agent:brainstorm-open`, `agent:view-cycle`; unit tests and scenario `brainstorm-rail-tab` steps 6, 7 and 12). With a
   question open and the design open over Chat, press Esc: Chat comes back with the question still in the tab, and the
