@@ -79,8 +79,10 @@ noted yet) takes the selection as it is, as today. *Why:* `openRailCommit` (agen
 spot and then replace it with the agent's default. A stale read choosing for the current subject was the same hazard.
 
 **D4. A selection made while a subject is opening wins.** Any `selectCommit` call other than the settle's own pick
-cancels the pending opening: a row click, list navigation (j/k), `showInLog`, Retry. The settle then keeps that row as
-it keeps any selected row. *Why:* rows stay clickable while a switch reloads the change list (`67b7bd4ea`). R3 shows a
+cancels the pending opening: a row click, list navigation (j/k), `showInLog`, Retry, and the Start from top button
+(`startFromTop`). The settle then keeps that row as it keeps any selected row. A read that names no scope (Retry, the
+poll's refresh, a filter reload) settles the subject the store is on, a pending opening included; otherwise a Retry
+after a failed first read would never open the subject. Task 1 found both cases and they are recorded here. *Why:* rows stay clickable while a switch reloads the change list (`67b7bd4ea`). R3 shows a
 late first read replacing such a click, and that is the step 3 picture.
 
 **D5. No row is chosen without a change list.** `settleSelection` returns at once while `filesStateAtom` is null, for
@@ -103,6 +105,15 @@ includes the loss when a reader passes through a non-repository subject. Filters
 now, except that D2 resets the scroll. *Why:* YAGNI. The goal asks for the selected commit, and the open file is part
 of "where you left it" at no extra read. Per-subject filters and scroll were not asked for.
 
+**D8. A refresh or a filter change does not start over while the change list loads.** `reloadInPlace` and
+`reloadFirstPage` touch nothing while `filesStateAtom` is null. They are behind `r`, a commit or a sync finishing, and
+a filter's debounce. They read no history and reset nothing. Today they read the cwd from that null list and call
+`loadHistory(null)`, and so `resetHistory`. That wipes every spot, the filters and the selection. *Why:* found at the
+run's wrap-up, after the first tasks landed. A commit or a sync that finishes while a source switch reloads the change
+list, or an `r` pressed then, made the project lose its spot. The goal names that outcome as a failure. Nothing is
+lost by waiting: the history read that follows the list reads the filters from the store. This was first left out of
+scope as a quirk that predates the work. D7 made it worse, since the reset now also forgets every spot.
+
 ## Interfaces
 
 - `githistorystore.ts`: `nameSubject(scope: string): void` (new; D2, D3), the caller-named open;
@@ -122,8 +133,6 @@ of "where you left it" at no extra read. Per-subject filters and scroll were not
   11-27 note looks out of date. The step now runs `openDiff` with a file link, which is D2's "a linked file wins".
   Step 2 (the link claimed once, then a nav return keeps the reader's row) guards D1 for a return to the same subject.
   It stays in the Final as the goal names it. A step-1 failure for the old reason is chunk 10's, run `5f45f226`.
-- `reloadInPlace` and `reloadFirstPage` call `loadHistory(null)`, and so `resetHistory`, when `r` or a filter fires
-  during a change-list reload. That is a quirk that predates this work, left as it is.
 - Per-subject filters and scroll (D7).
 
 ## Verification
