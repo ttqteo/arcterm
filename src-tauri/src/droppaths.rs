@@ -2,9 +2,10 @@
 // drag-drop event (which has them) needs `dragDropEnabled`, which takes HTML5 drag-and-drop away from the whole cockpit.
 // WebView2 has a third way: the page posts the dropped `File`s or `FileSystemHandle`s with
 // `chrome.webview.postMessageWithAdditionalObjects`, and here they arrive as ICoreWebView2File / ICoreWebView2FileSystemHandle,
-// which know their path. The message is the object `{ "arcDropPaths": "<id>" }`; the answer is DROP_PATHS_EVENT with that
-// id (frontend/app/view/agents/droppaths.ts). wry's own message handler reads only string messages (Tauri's IPC), so an
-// object message passes it by.
+// which know their path. The message is the string `{"arcDropPaths":"<id>"}`; the answer is DROP_PATHS_EVENT with that
+// id (frontend/app/view/agents/droppaths.ts). It has to be a string: wry's own message handler (Tauri's IPC), added
+// before this one, fails on any other message, and WebView2 calls no handler after one that failed. Tauri takes the
+// string for a malformed IPC call and logs one console error in the page for it; nothing else happens.
 //
 // WKWebView has no such route, but AppKit keeps the last drag's items on the drag pasteboard after the drop: on macOS
 // the page asks for them (`drag_pasteboard_paths`) while it handles the drop and checks they name the files it got.
@@ -24,10 +25,15 @@ struct DropPaths {
     error: Option<String>,
 }
 
-// the id of a drop-paths request, from the message's JSON; None for any other message
+// the id of a drop-paths request, from the message's JSON (a string holding the request's own JSON); None for any
+// other message
 #[cfg(any(windows, test))]
 fn drop_request_id(json: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let inner = match serde_json::from_str::<serde_json::Value>(json).ok()? {
+        serde_json::Value::String(s) => s,
+        _ => return None,
+    };
+    let v: serde_json::Value = serde_json::from_str(&inner).ok()?;
     let id = v.as_object()?.get("arcDropPaths")?.as_str()?;
     (!id.is_empty()).then(|| id.to_string())
 }
@@ -139,12 +145,24 @@ unsafe fn paths_of(
     };
     use windows::core::{Interface, PWSTR};
 
-    let objects = args.AdditionalObjects()?;
+    // a getter that hands back no object says S_OK, which windows-rs turns into an error with that code: no
+    // collection (the runtime did not pass the page's objects over, as with handles from a drop on some runtimes) is no
+    // path, and the page then posts the drop's Files
+    let none = |e: &windows::core::Error| e.code().is_ok();
+    let objects = match args.AdditionalObjects() {
+        Ok(objects) => objects,
+        Err(e) if none(&e) => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
     let mut count = 0u32;
     objects.Count(&mut count)?;
     let mut out = Vec::new();
     for i in 0..count {
-        let obj = objects.GetValueAtIndex(i)?;
+        let obj = match objects.GetValueAtIndex(i) {
+            Ok(obj) => obj,
+            Err(e) if none(&e) => continue,
+            Err(e) => return Err(e),
+        };
         let mut path = PWSTR::null();
         if let Ok(file) = obj.cast::<ICoreWebView2File>() {
             file.Path(&mut path)?;
@@ -166,10 +184,12 @@ mod tests {
 
     #[test]
     fn reads_the_request_id_only_from_a_drop_paths_message() {
-        assert_eq!(drop_request_id(r#"{"arcDropPaths":"abc"}"#), Some("abc".to_string()));
-        assert_eq!(drop_request_id(r#""{\"arcDropPaths\":\"abc\"}""#), None);
-        assert_eq!(drop_request_id(r#"{"cmd":"x"}"#), None);
-        assert_eq!(drop_request_id(r#"{"arcDropPaths":""}"#), None);
+        assert_eq!(drop_request_id(r#""{\"arcDropPaths\":\"abc\"}""#), Some("abc".to_string()));
+        // an object message never gets here past wry's handler, and is not the request's shape
+        assert_eq!(drop_request_id(r#"{"arcDropPaths":"abc"}"#), None);
+        assert_eq!(drop_request_id(r#""{\"cmd\":\"x\"}""#), None);
+        assert_eq!(drop_request_id(r#""{\"arcDropPaths\":\"\"}""#), None);
+        assert_eq!(drop_request_id(r#""not json""#), None);
         assert_eq!(drop_request_id("not json"), None);
     }
 
