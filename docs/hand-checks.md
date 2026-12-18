@@ -35,6 +35,16 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   to use. The worker writes a JSON file in the temp folder with its edit tool and runs
   `wsh ask --wait --questions-file <file>`; the question reaches the lead, or the run sheet, with its quotes and any
   Vietnamese intact, and the answer comes back to the worker.
+- [ ] (arcterm) **Open a terminal here starts its shell in the repository** (`SyncFailure` in `syncbar.tsx`,
+  `quickTerminal`; `diff-sync` step 7 reads the new block's `cmd:cwd`, and the shot was taken before the prompt drew).
+  On the Diff surface, make a Push fail (the branch's upstream moved on) and click Open a terminal here in the red
+  notice: a terminal opens on Agent under the project, and its prompt shows the repository's folder. 8da972657
+- [ ] (arcterm) **A finished run in line to land says it lands by itself** (`dockNext`, `dockShowsResult` in
+  `runsheetmodel.ts`; unit tests and typecheck only, the run had no CDP). Run `task verify:ui -- land-queue`: steps
+  2–4 pass, and `land-queue-2-queued-sheet.png` and `land-queue-3-resolving-sheet.png` show "next: lands by itself …"
+  in the dock right under the land line. By hand: press Land again on a held run while another run of the project is
+  landing, so it goes in line: once the sheet reads in line, the dock shows its land line and next line and no green
+  "In line to land. It lands by itself…" under them; once it lands, that green line does not come back.
 - [ ] (arcterm) **The first subagent after a wavesrv restart is priced from the saved costs** (`keepCosts` and
   `lastFinishedCosts` in `pkg/usagestats/burn.go`; unit tests only). Let an agent spawn one subagent, restart arcterm,
   then have an agent start one Agent call at once: the Token burn note or card says "going by the cost of N finished …

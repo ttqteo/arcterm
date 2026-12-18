@@ -3,7 +3,7 @@
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { afterEach, describe, expect, it } from "vitest";
-import { fileStepLabel, firstShownPath, shownPaths, stepFile } from "./filestep";
+import { fileStepLabel, firstShownPath, shownList, shownPaths, stepFile } from "./filestep";
 import { collapsedDirsAtom, treeModeAtom } from "./filetree";
 import type { GitChange } from "./gitstatus";
 
@@ -13,6 +13,21 @@ function change(path: string): GitChange {
 
 // input order is deliberately not the tree's: a tree draws directories before files, each sorted by name
 const FILES = [change("z.txt"), change("src/b.ts"), change("a.md"), change("src/a.ts"), change("docs/x.md")];
+
+describe("shownList", () => {
+    it("is the Commit tab's tick list while that tab is open, not the history out of sight", () => {
+        expect(shownList("commit", false)).toBe("commit");
+    });
+
+    it("is the history on the Log tab", () => {
+        expect(shownList("log", false)).toBe("history");
+    });
+
+    it("is the comparison while one is on, whichever tab is picked", () => {
+        expect(shownList("log", true)).toBe("compare");
+        expect(shownList("commit", true)).toBe("compare");
+    });
+});
 
 describe("shownPaths", () => {
     it("lists the input order in flat mode", () => {

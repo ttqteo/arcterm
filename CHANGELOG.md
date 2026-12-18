@@ -35,6 +35,10 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- On the Diff surface's Commit tab, `j` / `k` (and `↓` / `↑` outside the list) step through the files to commit, with
+  each one's diff shown. They used to move the Log tab's selected commit out of sight and change nothing on screen.
+- The Diff panel's top bar keeps the source's name at its narrowest width when the branch has no upstream yet. The words
+  "no upstream" give way to it there (Publish says the same); the name used to shrink to nothing beside them.
 - The Token burn card prices the first subagent after arcterm restarts from the costs it measured before, not a flat
   1.5M guess, and its first read of your transcripts after a restart takes about 5 s instead of about a minute.
 - An agent's heavy test run no longer starts into memory the machine does not have just because no other heavy job
@@ -49,6 +53,9 @@ and a picture given to a line that is not big.
 - A Codex run worker on Windows can ask you or the lead a question again. Its shell, Windows PowerShell 5.1 when
   PowerShell 7 is not installed, stripped the quotes from the question it typed into the command, so the question
   never reached the cockpit. Codex now writes the question to a file first.
+- A finished run's sheet now says, under "In line to land" or "A resolver is merging…", that the run lands by itself,
+  so you can tell nothing waits on you. After Land again it no longer repeats that in a second line, and no longer
+  keeps saying "In line to land" once the run has landed.
 ### Added
 
 - `wsh runs start --at 22:00` queues a run to start at a clock time (also `sat 22:00`, `2026-12-20T22:00`, `+2h`),

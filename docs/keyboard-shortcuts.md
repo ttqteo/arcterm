@@ -565,7 +565,7 @@ Review mode shows the focused agent's `Doc review` in place of its terminal; `r`
 
 | Keys | Action |
 |---|---|
-| `j` / `k` (or `↓` / `↑`) | Next / previous commit. In a file list, `↓` / `↑` open the next / previous file at once |
+| `j` / `k` (or `↓` / `↑`) | Next / previous commit. On the Commit tab: next / previous file of its list, with its diff shown. In a file list, `↓` / `↑` open the next / previous file at once |
 | `Space` | In the Commit tab's list: tick or untick the selected file |
 | `Enter` | Open the file under the cursor |
 | `n` / `p` | Next / previous file in the list, in the order it draws them. Opens it without marking it reviewed (`v` marks), and stops at either end |

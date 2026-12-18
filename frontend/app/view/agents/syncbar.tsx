@@ -16,12 +16,14 @@ import { formatAge, projectOf, type AgentVM } from "./agentsviewmodel";
 import { quickTerminal } from "./agenttree";
 import { workingAgents } from "./commitstore";
 import { fetchStateOf, fetchStatesAtom, hasRemoteByRepoAtom, loadHasRemote } from "./comparestore";
+import { clampPanelWidth, panelWidthAtom } from "./difflayout";
 import type { DiffScope } from "./diffscope";
 import type { FilesState } from "./filesstore";
 import { SyncFailureNotice } from "./gitstatepanels";
 import { canShip, mergeLabel, mergePrompt } from "./shipmodel";
 import { promptAgent } from "./shipstore";
 import {
+    barShowsCounts,
     diverged,
     syncView,
     terminalProjectName,
@@ -181,6 +183,8 @@ export function SyncBar({ agents, state }: { agents: AgentVM[]; state: FilesStat
     const fetch = fetchStateOf(useAtomValue(fetchStatesAtom), cwd);
     const run = syncRunOf(useAtomValue(syncRunAtom), cwd);
     const agentCwds = useAtomValue(agentCwdsAtom);
+    // the width DiffPanel draws at: a narrow panel keeps the source name over the counts beside Publish
+    const panelWidth = clampPanelWidth(useAtomValue(panelWidthAtom));
     const [confirming, setConfirming] = useState(false);
     const pullRef = useRef<HTMLSpanElement>(null);
 
@@ -212,7 +216,7 @@ export function SyncBar({ agents, state }: { agents: AgentVM[]; state: FilesStat
     };
     return (
         <>
-            <SyncCounts state={state} />
+            {barShowsCounts(view, panelWidth) ? <SyncCounts state={state} /> : null}
             {noRemote ? null : (
                 <SyncIconButton kind="fetch" button={view.fetch} onClick={() => fireAndForget(() => fetchNow(cwd))} />
             )}
