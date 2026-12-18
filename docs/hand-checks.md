@@ -26,6 +26,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **A brainstorm's run sits under its agent** (`brainstormHeld` / `heldBlock` in `agenttreemodel.ts`,
+  `brainstormRunsAtom` in `runoriginlitstore.ts`; unit tests and typecheck; step 4 of the `run-nesting` scenario was
+  written but its run was stopped for low memory, so it never ran). Approve a brainstorm and start the run: the run's
+  rows (lead, workers, progress) sit right under the brainstorm agent's row, one level in on a guide, not as a separate
+  row elsewhere. The agent's row shows its model and branch, not `building 0/4 · run …`. j/k step from the agent into
+  the run's rows. Close the agent's tab: the run goes back to the top level. Commit: the one adding `brainstormHeld`.
 - [ ] (arcterm) **The folded agent rail's meters** (`railmeters.tsx`, `railmetersmodel.ts`, `stripFoot` in
   `collapsiblerail.tsx`; unit tests, typecheck and the `agent-rail-meters` scenario written for Final, not run here). Fold
   the details rail (`d`) on a Claude agent: under the icons, CPU and RAM, a rule, then 5h and 7d, each a label over a
