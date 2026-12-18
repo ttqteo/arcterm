@@ -12,6 +12,7 @@ import { fireAndForget } from "@/util/util";
 import { atom, type PrimitiveAtom } from "jotai";
 import { blockLoginEmail, claudeIdentityAtom, rateLimitKey, recordRateLimit } from "../ratelimitstore";
 import { persistResume } from "./agentresumestore";
+import { notePauseWatch } from "./safeguardpausewatch";
 
 function invertPct(pct: number | undefined): number | undefined {
     if (pct == null) {
@@ -146,6 +147,7 @@ function readRetainedStatus(oref: string, statusAtom: PrimitiveAtom<AgentStatusD
             });
             const retained = events?.[events.length - 1]?.data as AgentStatusData | undefined;
             globalStore.set(statusAtom, (prev) => seedAgentStatus(prev, retained));
+            notePauseWatch(oref, globalStore.get(statusAtom));
         } catch (err) {
             console.warn(`reading the retained agent:status of ${oref} failed`, err);
         } finally {
@@ -256,6 +258,8 @@ export function setupAgentStatusSubscription() {
             if (data.state) {
                 const prev = globalStore.get(getAgentStatusAtom(data.oref));
                 globalStore.set(getAgentStatusAtom(data.oref), mergeAgentStatusData(prev, data));
+                // a menu the safeguards' flagged retry left on screen is watched for while the agent reads working
+                notePauseWatch(data.oref, globalStore.get(getAgentStatusAtom(data.oref)));
                 // resume-on-reopen: bake this session's resume key into the block's launch command
                 void persistResume(data.oref, data.agent, data.transcriptpath, data.sessionid);
                 if (data.state === "idle") {

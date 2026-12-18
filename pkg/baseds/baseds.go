@@ -62,6 +62,10 @@ const (
 	// AgentHook_ProcessExit marks the idle the block controller publishes when an agent's process exits: the agent
 	// stopped, whether or not its turn had ended.
 	AgentHook_ProcessExit = "ProcessExit"
+	// AgentHook_ScreenDialog marks the waiting wavesrv publishes when the cockpit reads a dialog on the screen of a Claude
+	// agent it read as working over a safeguards retry: the retry was flagged too, and Claude Code's "Session paused"
+	// menu waits on the person (wshserver_safeguards.go).
+	AgentHook_ScreenDialog = "ScreenDialog"
 )
 
 // EffortLevels are the reasoning effort levels Claude Code takes (its --effort and /effort), lowest first: the levels

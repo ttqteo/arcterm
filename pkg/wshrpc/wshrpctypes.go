@@ -65,6 +65,7 @@ type WshRpcInterface interface {
 	GitAccountCommands
 	AskCommands
 	AgentPermCommands
+	ScreenDialogCommands
 	ClaudeCmdsCommands
 	ShellCompleteCommands
 	NotifyCommands

@@ -105,6 +105,12 @@ func AgentsCloseCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsCloseData, o
 	return err
 }
 
+// command "agentscreendialog", wshserver.AgentScreenDialogCommand
+func AgentScreenDialogCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentScreenDialogData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "agentscreendialog", data, opts)
+	return err
+}
+
 // command "agentslist", wshserver.AgentsListCommand
 func AgentsListCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandAgentsListRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAgentsListRtnData](w, "agentslist", nil, opts)
