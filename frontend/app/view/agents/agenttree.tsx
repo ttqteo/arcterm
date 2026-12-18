@@ -3777,14 +3777,13 @@ function openFolderMenu(model: AgentsViewModel, project: string, e: React.MouseE
     ContextMenuModel.getInstance().showContextMenu(items, e);
 }
 
-// A project's folder row, drawn as a block's divider in By work is (BlockDivider): a thin row, a 10px chevron and folder,
-// the name at 11px in medium `secondary`, then a 1px rule to the right edge. The chevron and the folder say whether it is
-// open, then the project's name
-// (`label` where the folder's key reads otherwise: Home) and, at the far end, `trailing`, which a folded folder keeps
-// (what in it wants you, how much it holds); a click opens its Overview in the centre, which then fills it, and the
-// chevron and the folder icon fold it (Home, which has no Overview, folds from anywhere on the row); a right-click
-// opens its menu (openFolderMenu). A pinned folder ends on a small pin, and one kept with nothing in it (`empty`) reads
-// faint so it never competes with a folder that has work.
+// A project's folder row, drawn as a block's divider in By work is (BlockDivider): a thin row, a 10px folder, the name
+// at 11px in medium `secondary`, then a 1px rule to the right edge. The folder says whether it is open, then the
+// project's name (`label` where the folder's key reads otherwise: Home) and, at the far end, `trailing`, which a folded
+// folder keeps (what in it wants you, how much it holds); a click anywhere on the row folds or opens it, and its
+// Overview button at the far end (shown on hover, and while its Overview fills the centre) opens the Overview; Home
+// has none. A right-click opens its menu (openFolderMenu). A pinned folder ends on a small pin, and one kept with
+// nothing in it (`empty`) reads faint so it never competes with a folder that has work.
 function FolderRow({
     model,
     project,
@@ -3811,18 +3810,17 @@ function FolderRow({
     empty?: boolean;
 }) {
     const hasOverview = project !== HOME_PROJECT;
-    const activate = hasOverview ? () => showProjectOverview(project) : onToggle;
     // folded, it lights for a hovered run one of its agents started
     const lit = useOriginLit(`folder:${project}`);
     return (
         <div
             role="button"
             tabIndex={0}
-            onClick={activate}
+            onClick={onToggle}
             onKeyDown={(e) => {
                 if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                     e.preventDefault();
-                    activate();
+                    onToggle();
                 }
             }}
             onContextMenu={(e) => openFolderMenu(model, project, e)}
@@ -3837,26 +3835,8 @@ function FolderRow({
             )}
         >
             {lit ? <OriginLitWash /> : null}
-            <button
-                type="button"
-                data-agent-folder-toggle={project}
-                aria-label={open ? "Collapse" : "Expand"}
-                aria-expanded={open}
-                onClick={(e) => {
-                    e.stopPropagation();
-                    onToggle();
-                }}
-                className="group/fold -m-[2px] flex shrink-0 cursor-pointer items-center gap-[6px] rounded-[4px] p-[2px] text-ink-faint outline-none hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
-            >
-                <ChevronRight
-                    size={10}
-                    strokeWidth={2}
-                    aria-hidden
-                    className={cn(
-                        "flex-none transition-transform duration-[140ms] motion-reduce:transition-none",
-                        open && "rotate-90"
-                    )}
-                />
+            {/* the folder says open or folded; a press on it folds, as the whole row does (it bubbles to the row) */}
+            <span data-agent-folder-toggle={project} className="flex shrink-0 items-center text-ink-faint">
                 <span className="relative flex shrink-0">
                     {open ? (
                         <FolderOpen size={10} strokeWidth={2} aria-hidden className="flex-none" />
@@ -3874,7 +3854,7 @@ function FolderRow({
                         </span>
                     ) : null}
                 </span>
-            </button>
+            </span>
             {/* the name keeps a few letters however much the far end holds */}
             <span
                 title={label ?? project}
@@ -3892,6 +3872,28 @@ function FolderRow({
             {trailing}
             {/* a 1px rule to the right edge, as a block's divider in By work draws (BlockDivider) */}
             <span aria-hidden data-folder-rule className="h-px min-w-[8px] flex-1 bg-border" />
+            {/* its Overview: shown on hover, on focus and while the Overview is the one in the centre */}
+            {hasOverview ? (
+                <button
+                    type="button"
+                    data-agent-folder-overview={project}
+                    title="Open overview"
+                    aria-label="Open overview"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        showProjectOverview(project);
+                    }}
+                    // hidden, it takes no room: a narrow row keeps the whole name and its counts
+                    className={cn(
+                        "-my-[2px] h-[16px] w-[16px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] outline-none hover:text-primary focus-visible:ring-1 focus-visible:ring-accent",
+                        selected
+                            ? "flex text-secondary"
+                            : "hidden text-ink-faint group-hover/folder:flex group-focus-within/folder:flex"
+                    )}
+                >
+                    <ChevronRight size={12} strokeWidth={2} aria-hidden />
+                </button>
+            ) : null}
             {pinned ? (
                 <Pin
                     size={10}

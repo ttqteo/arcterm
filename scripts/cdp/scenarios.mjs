@@ -69898,6 +69898,8 @@ const toolsTree = {
 
         const folded = async (project) => {
             await ttClick(h, `[data-project-folder="${project}"] [data-agent-folder-toggle]`);
+            // the pointer off the row: a hovered row shows its Overview ›, which takes room from the name
+            await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 900, y: 600 });
             await polishNap(300);
             return h.ev(`(() => {
                 const f = document.querySelector('[data-project-folder="${project}"]');
@@ -69907,6 +69909,8 @@ const toolsTree = {
                     rows: document.querySelectorAll("[data-tree-terminal-row]").length,
                     // the counts are marks beside the whole name, and nothing runs past the row
                     name: Math.round(f?.querySelector("span.truncate")?.getBoundingClientRect().width ?? 0),
+                    // the name is whole when its text needs no more room than it has
+                    nameCut: (() => { const n = f?.querySelector("span.truncate"); return n == null || n.scrollWidth > n.clientWidth; })(),
                     fits: f != null && f.scrollWidth <= f.clientWidth,
                 };
             })()`);
@@ -69917,7 +69921,8 @@ const toolsTree = {
             "3. folded, the folder reads 1 agent · 2 terminals, beside its whole name",
             foldedMain.expanded === "false" &&
                 foldedMain.counts === "1 agent · 2 terminals" &&
-                foldedMain.name >= 48 &&
+                foldedMain.name > 0 &&
+                !foldedMain.nameCut &&
                 foldedMain.fits,
             JSON.stringify(foldedMain)
         );
@@ -69952,15 +69957,15 @@ const toolsTree = {
         );
         if (homeKey != null) await ttClick(h, `[data-project-folder="${homeKey}"] [data-agent-folder-toggle]`);
 
-        // a terminal or a tool opens from New, so a hovered folder row holds no button of its own
+        // a terminal or a tool opens from New, so a hovered folder row holds no button but its Overview's
         const hovered = await ttMouse(h, `[data-project-folder="${TT_PROJECT}"]`, "move");
         const hoverAction = await h.ev(`(() => {
             const f = document.querySelector('[data-project-folder="${TT_PROJECT}"]');
-            return { inside: f?.querySelectorAll("button:not([data-agent-folder-toggle])").length ?? -1, beside: f?.parentElement?.querySelectorAll("button").length ?? -1 };
+            return { inside: f?.querySelectorAll("button:not([data-agent-folder-overview])").length ?? -1, beside: f?.parentElement?.querySelectorAll("button").length ?? -1 };
         })()`);
         await h.shot("cdp-shots/tools-tree-3-folder-hover.png");
         rec(
-            "5. folder-hover: hovering the folder shows no button (a terminal or a tool opens from New)",
+            "5. folder-hover: hovering the folder shows only its Overview button (a terminal or a tool opens from New)",
             hovered && hoverAction.inside === 0 && hoverAction.beside === 1,
             JSON.stringify({ hovered, hoverAction })
         );
@@ -83142,8 +83147,8 @@ const projectOverview = {
                 JSON.stringify({ opened4, changesUp, quietUp, ...page4 })
             );
 
-            // 5. the folder row reads selected while the page shows; its chevron folds it and the page stays; a click on the
-            // row itself opens the Overview
+            // 5. the folder row reads selected while the page shows; a click on its folder folds it and the page stays; its
+            // Overview button opens the Overview
             const folded0 = await h.ev(`document.querySelector(${JSON.stringify(OV_ACTIVE_FOLDER)})?.getAttribute("aria-expanded") ?? null`);
             const selected = (await h.ev(ovClass(OV_ACTIVE_FOLDER))).includes("bg-surface-selected");
             const ovChevron = `document.querySelector(${JSON.stringify(OV_ACTIVE_FOLDER + " [data-agent-folder-toggle]")})`;
@@ -83154,11 +83159,11 @@ const projectOverview = {
             await h.ev(`${ovChevron}?.click()`);
             const reopened = await polishWaitFor(h, `document.querySelector(${JSON.stringify(OV_ACTIVE_FOLDER)})?.getAttribute("aria-expanded") === "true"`, 3000);
             const left5 = await ovLeave(h, tabId);
-            await h.ev(`document.querySelector(${JSON.stringify(OV_ACTIVE_FOLDER)})?.click()`);
+            await h.ev(`document.querySelector(${JSON.stringify(OV_ACTIVE_FOLDER + " [data-agent-folder-overview]")})?.click()`);
             const rowOpens = await polishWaitFor(h, ovUp, 5000);
             const rowKeepsOpen = await h.ev(`document.querySelector(${JSON.stringify(OV_ACTIVE_FOLDER)})?.getAttribute("aria-expanded") === "true"`);
             rec(
-                "5. the folder row is selected while the Overview shows, its chevron folds it (aria-expanded flips) with the Overview still in the centre and opens it again, and a click on the row opens the Overview without folding it",
+                "5. the folder row is selected while the Overview shows, a click on its folder folds it (aria-expanded flips) with the Overview still in the centre and opens it again, and its Overview button opens the Overview without folding it",
                 folded0 === "true" && selected && folded && stays === true && reopened && left5 && rowOpens && rowKeepsOpen,
                 JSON.stringify({ folded0, selected, folded, stays, reopened, left5, rowOpens, rowKeepsOpen })
             );

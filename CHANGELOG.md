@@ -40,6 +40,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A project folder in the Agent tree has no fold arrow now: a click anywhere on its row folds or opens it, and its
+  Overview opens from a small › at the row's right end (shown on hover).
 - A sleeping agent's row shows no mark in front of its name, in place of the moon.
 - In the Agent list, the pointer on an agent now also marks the runs it started, not only the other way round. The
   linked row gets a thin accent edge instead of a grey fill, so it no longer looks like the selected row.
