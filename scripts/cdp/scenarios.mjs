@@ -44906,6 +44906,8 @@ const RWF_KEYS = [
 const RWF_TREE_PX = 250;
 const RWF_FILE_MIN_PX = 360;
 const RWF_BORDER_PX = 1;
+// RAIL_WIDE_MIN_PX (agentrailtabs.ts), mirrored: the narrowest the Files view's panel goes
+const RWF_PANEL_MIN_PX = 360;
 const RWF_TREE_MIN_PANEL_PX = RWF_TREE_PX + RWF_FILE_MIN_PX + RWF_BORDER_PX;
 // TREE_TOO_NARROW_TITLE (railfilesmode.ts), mirrored
 const RWF_TOO_NARROW = "The panel is too narrow to show the file tree";
@@ -45505,6 +45507,60 @@ const agentRailWorktreeFiles = {
                 "7e. Files: in the open-files row → and ← move between the files (wrapping at the ends), Home and End go to the first and last, and the focus goes with the selection",
                 focusOn && walk7e.every((w, i) => w.on === want7e[i] && w.focused) && surface7e === "Agent",
                 { focusOn, walk7e, want7e, surface7e }
+            );
+
+            // --- 7f. the ⌄ menu of a row that does not fit -------------------------------------------------------------------
+            // five files in a 360px panel overflow the row: the ⌄ lists them all with their folders, its × closes one and keeps
+            // the list open, a row shows its file and closes the list; at 780px the four left fit and the ⌄ is gone
+            const setWidth7f = (px) => rwfStore(h, `globalStore.set(R.railFilesWidthAtom, ${px}); return true;`);
+            const MENU7F = `document.querySelector("[data-rail-files-menu]")`;
+            const menu7f = () =>
+                h.ev(`(() => {
+                    const m = ${MENU7F};
+                    if (!m) return null;
+                    return [...m.querySelectorAll("[data-rail-files-menu-row]")].map((r) => {
+                        const b = r.querySelector('[role="menuitemradio"]');
+                        const spans = b?.querySelectorAll("span > span") ?? [];
+                        return { name: spans[0]?.textContent?.trim() ?? null, folder: spans[1]?.textContent?.trim() ?? null, on: b?.getAttribute("aria-checked") === "true" };
+                    });
+                })()`);
+            // util.ts left the row in 7c; the fifth is a file 7c's preview tab is not
+            const extra7f = ["docs/my notes.md", ".gitignore"].find((rel) => rel.split("/").pop() !== name7c);
+            const extraName7f = extra7f.split("/").pop();
+            await rwfOpenFile(h, RWF_AGENT_A, join(ctx.repo, "src", "util.ts"), ctx.repo);
+            await rwfOpenFile(h, RWF_AGENT_A, join(ctx.repo, ...extra7f.split("/")), ctx.repo);
+            const five7f = await rwfFileShown(h, extra7f);
+            const noneWide7f = await h.ev(`!${RWF_ASIDE}?.querySelector("[data-rail-files-all]")`);
+            await setWidth7f(RWF_PANEL_MIN_PX);
+            const all7f = await polishWaitFor(h, `!!${RWF_ASIDE}?.querySelector("[data-rail-files-all]")`, 5000);
+            const tabs7f = (await rwfView(h)).tabs;
+            await h.ev(`${RWF_ASIDE}?.querySelector("[data-rail-files-all]")?.click()`);
+            const opened7f = await polishWaitFor(h, `!!${MENU7F}`, 3000);
+            await polishNap(250);
+            const rows7f = await menu7f();
+            await shot("7f-files-menu");
+            await h.ev(`${MENU7F}?.querySelector('[data-rail-files-menu-close="util.ts"]')?.click()`);
+            await polishNap(300);
+            const rowsClosed7f = await menu7f();
+            const tabsClosed7f = (await rwfView(h)).tabs.map((t) => t.name);
+            await h.ev(`[...(${MENU7F}?.querySelectorAll("[data-rail-files-menu-row]") ?? [])].find((r) => r.textContent.trim() === "README.md")?.querySelector('[role="menuitemradio"]')?.click()`);
+            const gone7f = await polishWaitFor(h, `!${MENU7F}`, 3000);
+            const readme7f = await rwfFileShown(h, "README.md");
+            await setWidth7f(780);
+            const fits7f = await polishWaitFor(h, `!${RWF_ASIDE}?.querySelector("[data-rail-files-all]")`, 5000);
+            // the row as 7e left it, for what follows: the three files, 7c's preview tab on show
+            await h.ev(`${RWF_ASIDE}?.querySelector(${JSON.stringify(`[data-rail-file-close="${extraName7f}"]`)})?.click()`);
+            await polishWaitFor(h, `${RWF_ASIDE}?.querySelectorAll("[data-rail-file-tab]").length === 3`, 3000);
+            await tabClick(name7c);
+            rec(
+                "7f. Files: with five files in a 360px panel the row shows ⌄, which lists every open file in the row's order with its folder under it and the one on show checked; its × closes util.ts and keeps the list open, a click on README.md shows it and closes the list; at 780px the four left fit and the ⌄ is gone",
+                five7f && noneWide7f && all7f && opened7f && rows7f != null && rows7f.length === 5 &&
+                    rows7f.map((r) => r.name).join("|") === tabs7f.map((t) => t.name).join("|") &&
+                    rows7f.find((r) => r.on)?.name === extraName7f && rows7f.filter((r) => r.on).length === 1 &&
+                    rows7f.find((r) => r.name === "main.ts")?.folder === "src/app" && rows7f.find((r) => r.name === "README.md")?.folder == null &&
+                    rowsClosed7f != null && rowsClosed7f.length === 4 && !rowsClosed7f.some((r) => r.name === "util.ts") && !tabsClosed7f.includes("util.ts") &&
+                    gone7f && readme7f && fits7f,
+                { five7f, noneWide7f, all7f, opened7f, tabs7f, rows7f, rowsClosed7f, tabsClosed7f, gone7f, readme7f, fits7f }
             );
 
             // --- 8. Hide file tree ---------------------------------------------------------------------------------------------
