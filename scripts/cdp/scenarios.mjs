@@ -122,6 +122,7 @@ import brainstormRailScenarios from "./scenarios-brainstorm-rail.mjs";
 import brainstormRunScenarios from "./scenarios-brainstorm-run.mjs";
 import runStartChoiceScenarios from "./scenarios-run-start-choice.mjs";
 import runQueueRecheckScenarios from "./scenarios-run-queue-recheck.mjs";
+import runStartAtScenarios from "./scenarios-run-start-at.mjs";
 import bugReportBoxScenarios from "./scenarios-bug-report-box.mjs";
 import bugReportJarvisScenarios from "./scenarios-bug-report-jarvis.mjs";
 import briefActScenarios from "./scenarios-brief-act.mjs";
@@ -85746,6 +85747,7 @@ export const SCENARIOS = [
     ...brainstormRunScenarios(BS_KIT),
     ...runStartChoiceScenarios(RUN_START_KIT),
     ...runQueueRecheckScenarios(RUN_START_KIT),
+    ...runStartAtScenarios(RUN_START_KIT),
     ...bugReportBoxScenarios(RUN_START_KIT),
     ...bugReportJarvisScenarios(RUN_START_KIT),
     canvasTabsScenario,
