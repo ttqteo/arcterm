@@ -41,6 +41,7 @@ import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const NAME = "chat-calm-work";
 const AGENT_NAME = "calm work";
@@ -457,6 +458,9 @@ export default function (kit) {
                     await AC.focusAgent(h, id);
                     await until(`return rowsNow().length >= 10;`);
                     await polishNap(2_000);
+                    // the place a ResizeObserver puts back when the surface shows again comes with a drawn frame: the steps read the
+                    // scroller once the page has drawn and its scrollTop holds still
+                    await waitDrawn(h, layerOf(id), page(id, `return scroller?.scrollTop ?? null;`));
                 };
                 const wallClock = new RegExp(`^Worked for 3m 12s\\s*\\+${ADDS}\\s*[−-]${DELS}\\s*·\\s*1 failed$`);
 

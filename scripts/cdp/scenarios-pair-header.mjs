@@ -14,6 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentPage, focusAgent, restoreRoster, setRoster } from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 import {
     PAIR,
     WORKER_REPLIES,
@@ -263,6 +264,13 @@ const startMotion = (h) =>
 const stopMotion = (h) =>
     h.ev(`(() => { window.__pairMotionStop?.(); const f = window.__pairMotion ?? []; delete window.__pairMotion; delete window.__pairMotionStop; return f; })()`);
 
+// how many copies of the judge menu are drawn and where, for waitDrawn's `still`: a copy that is leaving stays in the page until
+// its exit ends (popoverReveal), and its box moves while it goes
+const menusStill = `[...document.querySelectorAll("[data-pair-judge-menu]")].map((m) => {
+    const r = m.getBoundingClientRect();
+    return [Math.round(r.top * 10) / 10, Math.round(r.left * 10) / 10, Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10];
+})`;
+
 const key = (h, name, code) =>
     ["keyDown", "keyUp"].reduce(
         (p, type) => p.then(() => h.cdp("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code })),
@@ -447,6 +455,8 @@ export default function (kit) {
                     const header = await h.ev(readHeader);
                     const hovered = await hoverReply(h, NEEDLE.older);
                     await polishNap(400);
+                    // the row's opacity is its hover fade: read it once the reply has drawn
+                    await waitDrawn(h, proseOf(NEEDLE.older));
                     const older = await h.ev(readReply(NEEDLE.older));
                     await shot(h, "reply-judge-hover");
                     // the first turn is finished and read a file between `early` and `older`, so it is one "Worked for" line over
@@ -578,6 +588,8 @@ export default function (kit) {
                         await tapAt(h, box);
                     }
                     await polishNap(900);
+                    // a copy left by the double press is gone only when its exit has drawn to its end
+                    await waitDrawn(h, "document", menusStill);
                     const quick = await h.ev(`({
                         copies: document.querySelectorAll("[data-pair-judge-menu]").length,
                         expanded: ${proseOf(NEEDLE.older)}?.querySelector("[data-chat-judge-reply]")?.getAttribute("aria-expanded"),
@@ -669,6 +681,7 @@ export default function (kit) {
                     const before = (await pairRpcCalls(h, "PairStartCommand")).length;
                     await hoverReply(h, NEEDLE.older);
                     await polishNap(400);
+                    await waitDrawn(h, proseOf(NEEDLE.older));
                     const dimmed = await h.ev(readReply(NEEDLE.older));
                     await shot(h, "reply-judge-dimmed");
                     const box = await judgeBox(h, NEEDLE.older);
@@ -685,6 +698,7 @@ export default function (kit) {
                     );
                     await hoverReply(h, NEEDLE.older);
                     await polishNap(400);
+                    await waitDrawn(h, proseOf(NEEDLE.older));
                     const live = await h.ev(readReply(NEEDLE.older));
                     await pressJudge(h, NEEDLE.older);
                     const reopened = await waitMenu(h);
