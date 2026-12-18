@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
 
 - In Chat, a card or Show more you open at the bottom grows down from where you clicked. The view used to follow the
   end and push what you clicked up out of sight.
+- In Chat, a reply's lists stand apart from its paragraphs: bullets and numbers sit further in, with a little space
+  between items and after the list, and the markers are gray so the text reads first.
 
 ### Fixed
 

@@ -1165,6 +1165,26 @@ html[data-md-selection]::selection {
 .agent-md ol {
     list-style-type: decimal;
 }
+/* a long reply's lists stand apart from its paragraphs, as Claude Desktop sets them: the marker sits clearly in from
+   the paragraph's edge, items keep 4px between them, and the list ends with the 10px two paragraphs keep. The marker
+   is muted so the text leads. A small card keeps the tight list above */
+.agent-md[data-md-sections] ul,
+.agent-md[data-md-sections] ol {
+    margin: 6px 0 10px;
+    padding-left: 2.4em;
+}
+.agent-md[data-md-sections] li + li {
+    margin-top: 4px;
+}
+.agent-md[data-md-sections] li > ul,
+.agent-md[data-md-sections] li > ol,
+.agent-md[data-md-sections] > ul:last-child,
+.agent-md[data-md-sections] > ol:last-child {
+    margin-bottom: 0;
+}
+.agent-md[data-md-sections] li::marker {
+    color: var(--color-muted);
+}
 .agent-md code {
     font-size: 0.92em;
     color: var(--color-code-inline);
