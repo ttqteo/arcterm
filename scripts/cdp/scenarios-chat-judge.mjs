@@ -22,6 +22,7 @@ import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const WAIT_MS = 15000;
 const SHORT_MS = 5000;
@@ -814,6 +815,8 @@ export default function (kit) {
                 const chips = await row();
                 const hovered = await hoverName(tk);
                 await polishNap(400);
+                // the tip shows from a frame and a fade: with no frame drawn, its absence would pass untested
+                await waitDrawn(h);
                 const tip = await h.ev(TIP);
                 await shot(h, "11-done-added");
                 await leaveName();

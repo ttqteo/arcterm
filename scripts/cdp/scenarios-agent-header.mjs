@@ -22,6 +22,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_HEADER_ENDED_TASK, AGENT_HEADER_IDS as IDS, agentHeader } from "../cockpit-fixtures/scenarios.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const NAME = "agent-header-redesign";
 const WAIT_MS = 8_000;
@@ -250,6 +251,16 @@ const readHeader = (root = HEADER) => `(() => {
     };
 })()`;
 
+// what waitDrawn holds still on (it must not throw): the header's rect and its fit attributes, the geometry readHeader then
+// reads. `root` is the expression of the header's element, as for readHeader; null while the header is not drawn
+const stillHeader = (root = HEADER) => `(() => {
+    const hd = ${root};
+    if (hd == null) return null;
+    const b = hd.getBoundingClientRect();
+    const r = (n) => Math.round(n * 10) / 10;
+    return [r(b.left), r(b.right), r(b.top), r(b.bottom), hd.getAttribute("data-header-step"), hd.getAttribute("data-header-width"), hd.getAttribute("data-header-labels")];
+})()`;
+
 // what the bar draws: its scene, grounds, the left part's width, the lines, and where the header's slot starts
 const readBar = `(() => {
     const bar = ${BAR};
@@ -375,6 +386,9 @@ export default function (kit) {
     const sized = async (h, ctx, css, fn, height = BASE.height) => {
         await h.cdp("Emulation.setDeviceMetricsOverride", { ...BASE, width: Math.ceil(css * ctx.zoom), height });
         await polishNap(450);
+        // the viewport's resize event and the header's ResizeObserver come with drawn frames: the header is in the bar's slot or
+        // in the active cell
+        await waitDrawn(h, "document", stillHeader(`(${HEADER} ?? ${CELL_HEADER})`));
         try {
             return await fn();
         } finally {
@@ -430,15 +444,9 @@ export default function (kit) {
     const waitHeader = (h, name, extra = "true") =>
         wait(h, `(${HEADER}?.querySelector("[data-header-name]")?.textContent ?? "").includes(${JSON.stringify(name)}) && (${extra})`);
     const settle = async (h, root = HEADER) => {
-        // the fit takes one step per read: wait until `data-header-step` stops moving
-        let last = null;
-        for (let n = 0, same = 0; n < 40 && same < 3; n++) {
-            await polishNap(120);
-            const now = await h.ev(`${root}?.getAttribute("data-header-step") ?? null`);
-            same = now === last ? same + 1 : 0;
-            last = now;
-        }
-        return last;
+        // the fit takes one step per drawn frame (a ResizeObserver): wait until the header's fit and width stop moving
+        await waitDrawn(h, root, stillHeader(root));
+        return h.ev(`${root}?.getAttribute("data-header-step") ?? null`);
     };
     const openMenu = async (h, via = "[data-bar-header-slot] [data-agent-header-more]") => {
         await mouse(h, via);
@@ -953,6 +961,8 @@ export default function (kit) {
                     await show(h, id, "chat");
                     await waitHeader(h, name, extra);
                     await polishNap(350);
+                    // the state word's colour is a 140 ms transition
+                    await waitDrawn(h, HEADER);
                     return h.ev(readHeader());
                 };
 
@@ -1030,6 +1040,7 @@ export default function (kit) {
                 await setStartError(h, IDS.failed, FAILED_REASON);
                 await wait(h, `${flatText}(${HEADER}?.querySelector("[data-agent-start-error]")) === ${JSON.stringify(FAILED_REASON)}`, 4000);
                 await polishNap(300);
+                await waitDrawn(h, HEADER);
                 const failed = await h.ev(readHeader());
                 await shot(h, "States-failed");
                 // "failed to start: <error>": the colon touches the word, and the gap is after it
