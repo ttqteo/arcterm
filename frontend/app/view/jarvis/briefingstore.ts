@@ -4,7 +4,9 @@
 // Briefing load lifecycle: one RPC per entry, a validated persisted visit cursor, generation-guarded
 // snapshot writes, the launch-local landing guard, and the Brief composer's draft.
 
+import { startBootRead, type BootRead } from "@/app/store/bootread";
 import { globalStore } from "@/app/store/jotaiStore";
+import { onWSReconnect } from "@/app/store/ws";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type Atom, type PrimitiveAtom } from "jotai";
@@ -88,7 +90,15 @@ function validCursor(v: unknown, at: number): v is number {
     return typeof v === "number" && Number.isFinite(v) && v > 0 && v <= at;
 }
 
-export async function loadBriefingAsync(): Promise<void> {
+// A failed snapshot read is tried again after each of these waits while the Brief is open (startBriefingFeed). The read
+// takes ~14 s on a warm corpus, and wavesrv finishes one the app gave up on (the transcript scan takes no ctx), so the
+// first retry waits about one read and the rest double: a retry never piles a second scan on a server still busy with
+// the last. The run queue's 1/2/5/10/30 s (BOOT_READ_RETRY_MS) is for a read that takes milliseconds.
+export const BRIEFING_RETRY_MS: readonly number[] = [15_000, 30_000, 60_000, 120_000, 300_000];
+
+// one snapshot read. It writes the snapshot, or the error the Brief's banner reads, unless a newer read started
+// meanwhile; it rejects when it failed (and no newer read took its place), so the Brief's feed tries again.
+async function readBriefing(): Promise<void> {
     const gen = ++loadGeneration;
     const queryStartedAt = Date.now();
     const sevenDaysAgo = queryStartedAt - SEVEN_DAYS_MS;
@@ -127,13 +137,62 @@ export async function loadBriefingAsync(): Promise<void> {
         globalStore.set(fetchedBriefingStateAtom, {
             snapshot: globalStore.get(fetchedBriefingStateAtom).snapshot,
             loading: false,
-            error: e instanceof Error ? e.message : String(e),
+            error: errorText(e),
         });
+        throw e;
     }
 }
 
+export async function loadBriefingAsync(): Promise<void> {
+    try {
+        await readBriefing();
+    } catch {
+        // already in fetchedBriefingStateAtom.error, which the Brief's banner shows
+    }
+}
+
+// the open Brief's feed (startBriefingFeed): while there is one, every loadBriefing goes through it
+let briefingFeed: BootRead | null = null;
+
 export function loadBriefing(): void {
-    void loadBriefingAsync();
+    if (briefingFeed != null) {
+        briefingFeed.read();
+    } else {
+        void loadBriefingAsync();
+    }
+}
+
+/** The open Brief's snapshot (bootread.ts): read now, again after each BRIEFING_RETRY_MS step when a read fails, and
+ *  again each time the socket comes back, since an event sent while it was down (runchunks:changed) never arrives. A
+ *  failed boot read used to leave the error banner and a stale Activity until a visit or Refresh. Until the returned
+ *  stop, loadBriefing goes through this feed, so a Refresh or an event's re-read takes the place of a pending retry
+ *  instead of adding a read beside it. */
+export function startBriefingFeed(onReconnect: (handler: () => void) => () => void = onWSReconnect): () => void {
+    const feed = startBootRead({
+        read: readBriefing,
+        // readBriefing wrote it: a newer read meanwhile wins by loadGeneration, whoever started it
+        land: () => {},
+        fail: (e, attempt) => {
+            const next = BRIEFING_RETRY_MS[attempt];
+            console.warn(
+                `[briefing] snapshot not read (try ${attempt + 1}), ${next != null ? `again in ${next / 1000} s` : "again when the link comes back"}:`,
+                errorText(e)
+            );
+        },
+        onReconnect,
+        retryMs: BRIEFING_RETRY_MS,
+    });
+    briefingFeed = feed;
+    return () => {
+        feed.stop();
+        if (briefingFeed === feed) {
+            briefingFeed = null;
+        }
+    };
+}
+
+function errorText(e: unknown): string {
+    return e instanceof Error ? e.message : String(e);
 }
 
 // For a reader outside the Brief (Sprout's review line): the briefing loaded once, when no snapshot is in and none is

@@ -37,6 +37,9 @@ type Done struct {
 	BlockId string
 	Command string
 	Peak    uint64
+	// Docker: a Docker client ran in its tree (dockerClients). What its containers, image loads and builds took is
+	// in Docker's daemon, on Windows and macOS a VM, outside the tree, so Peak is only the clients' share of it.
+	Docker bool
 }
 
 // Config wires the meter to its surroundings.
@@ -92,6 +95,7 @@ type shell struct {
 	agent   int32 // the agent pid the shell was found under
 	command string
 	peak    uint64
+	docker  bool   // a Docker client was seen in its tree
 	sampled bool   // a footprint was read at least once
 	ps      string // the MSYS install's ps.exe, once a bash in the shell's tree has one beside it
 }
@@ -143,7 +147,7 @@ func (m *meter) step(t memusage.Table, agents []Agent, s seams) []Done {
 		}
 		delete(m.shells, pid)
 		if sh.sampled {
-			done = append(done, Done{BlockId: sh.block, Command: sh.command, Peak: sh.peak})
+			done = append(done, Done{BlockId: sh.block, Command: sh.command, Peak: sh.peak, Docker: sh.docker})
 		}
 	}
 	// a refused shell ends by the same rule, and reports nothing
@@ -187,6 +191,9 @@ func (m *meter) step(t memusage.Table, agents []Agent, s seams) []Done {
 			if n, ok := s.footprint(p); ok {
 				sum += n
 				read = true
+			}
+			if !sh.docker {
+				sh.docker = isDockerClient(m.argvOf(p, s))
 			}
 		}
 		if read {
@@ -238,6 +245,24 @@ func (m *meter) treeOf(t memusage.Table, root int32, sh *shell, s seams, tables 
 		}
 	}
 	return tree
+}
+
+// dockerClients are the programs whose work runs in Docker's daemon rather than in their own process: kind's nodes
+// are containers too. Run 40bd8364's kind-e2e.sh (2026-11-28) loaded images into kind until Claude Code stopped it for
+// low memory, while its tree held little more than the clients.
+var dockerClients = map[string]bool{"docker": true, "docker-compose": true, "kind": true}
+
+// isDockerClient reports whether argv runs one of dockerClients, by any path, with or without .exe.
+func isDockerClient(argv []string) bool {
+	if len(argv) == 0 {
+		return false
+	}
+	name := argv[0]
+	if i := strings.LastIndexAny(name, `\/`); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.ToLower(name)
+	return dockerClients[strings.TrimSuffix(name, ".exe")]
 }
 
 // isBash reports whether argv0 is a bash.exe, whichever way its path is written.
