@@ -51,7 +51,8 @@ func TestAskToolByRuntime(t *testing.T) {
 func TestAskToolCodexIsTheWshAskShellForm(t *testing.T) {
 	got := AskTool("codex")
 	for _, want := range []string{
-		"wsh ask --wait --questions-json '",
+		"wsh ask --wait --questions-file <that file>",
+		"file-editing tool",
 		`"questions"`, `"question"`, `"header"`, `"options"`, `"label"`, `"description"`,
 		"1800000",
 		"keep reading that session until it prints the answers JSON",
@@ -63,6 +64,11 @@ func TestAskToolCodexIsTheWshAskShellForm(t *testing.T) {
 	}
 	if got == AskTool("claude") {
 		t.Error("codex must not be told to call AskUserQuestion, which it does not have")
+	}
+	// codex's shell on Windows without PowerShell 7 is Windows PowerShell 5.1, which drops the double quotes of an
+	// argument it passes to a native exe: JSON typed inline into the command reaches wsh broken.
+	if strings.Contains(got, "--questions-json") {
+		t.Errorf("AskTool(\"codex\") still has the JSON typed inline into the command:\n%s", got)
 	}
 }
 

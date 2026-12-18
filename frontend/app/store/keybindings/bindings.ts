@@ -896,7 +896,8 @@ export function buildListNavBindings(model: AgentsViewModel): Binding[] {
         return c != null && c.surface === ctx.surface;
     };
     // ↑/↓ with focus in the Diff surface's changed-file list step through its files (changedfilelist.tsx), or in the
-    // Commit tab's tick list (committab.tsx), not the history rows; j/k stay the history cursor
+    // Commit tab's tick list (committab.tsx), not the history rows; j/k stay the cursor of the list on screen (the
+    // history on the Log tab, the tick list on the Commit tab: filessurface.tsx listNav)
     const inFileList = () =>
         typeof document !== "undefined" &&
         document.activeElement?.closest?.("[data-file-list], [data-commit-list]") != null;

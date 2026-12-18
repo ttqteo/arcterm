@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
+import type { ChangesStatus } from "./changesstatus";
 import {
     WORKING_TREE,
     authorInitials,
@@ -10,6 +11,7 @@ import {
     commitCount,
     defaultSelection,
     keepSelection,
+    keptRowNeedsRead,
     paneCaption,
     refChipClass,
     rowTitle,
@@ -258,6 +260,26 @@ describe("keepSelection", () => {
 
     it("returns null for an empty result, so nothing is selected", () => {
         expect(keepSelection([], "aaa")).toBeNull();
+    });
+});
+
+// Keeping the selected row reads it again only when it has nothing to show and no read of it is under way. While a
+// commit's read is in flight its file is null too, so a second history read landing then used to start a second read.
+describe("keptRowNeedsRead", () => {
+    const cases: [string, string, string | null, ChangesStatus, boolean][] = [
+        ["a commit with nothing read yet", "aaa", null, "ready", true],
+        ["a commit whose read failed", "aaa", null, "failed", true],
+        ["a commit whose read is under way", "aaa", null, "loading", false],
+        ["a commit with a file open", "aaa", "x.ts", "ready", false],
+        ["a commit with a file open, whatever its status says", "aaa", "x.ts", "loading", false],
+        ["a commit with a file open after a failure", "aaa", "x.ts", "failed", false],
+        ["the working-tree row with no file open", WORKING_TREE, null, "ready", true],
+        // it has no read: a status left by a commit read says nothing about it
+        ["the working-tree row with no file open, a stale loading status", WORKING_TREE, null, "loading", true],
+        ["the working-tree row with a file open", WORKING_TREE, "x.ts", "ready", false],
+    ];
+    it.each(cases)("%s", (_name, hash, openFile, status, expected) => {
+        expect(keptRowNeedsRead(hash, openFile, status)).toBe(expected);
     });
 });
 

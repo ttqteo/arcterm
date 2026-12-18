@@ -377,13 +377,16 @@ func newStreamReader(t *testing.T, w *wshutil.WshRpc, reqIds ...string) *streamR
 	return r
 }
 
+// next is reqId's next update. It crosses the rpc's input loop, its handler, JobSlotCommand's goroutine, the stream's
+// sender and the reader's goroutine, and under a merge Verify's load that trip took over a second (run 42892a14): the
+// wait gives up only at the test's hang deadline.
 func (r *streamReader) next(reqId string) wshrpc.JobSlotUpdate {
 	r.t.Helper()
 	select {
 	case u := <-r.updates[reqId]:
 		return u
-	case <-time.After(time.Second):
-		r.t.Fatalf("no update for %s within 1s", reqId)
+	case <-time.After(time.Until(hangDeadline(r.t))):
+		r.t.Fatalf("no update for %s by the test's deadline", reqId)
 	}
 	return wshrpc.JobSlotUpdate{}
 }
@@ -421,7 +424,7 @@ func TestJobSlotFreedWhenItsLinkCloses(t *testing.T) {
 	}
 
 	w.CancelRequestsForLink(baseds.LinkId(8))
-	deadline := time.Now().Add(time.Second)
+	deadline := hangDeadline(t)
 	for len(q.Snapshot().Jobs) != 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("r2's slot outlived its link")

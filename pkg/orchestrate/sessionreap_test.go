@@ -192,13 +192,30 @@ func TestPlanReviewVerdictQueuesTheReviewersSession(t *testing.T) {
 	}
 }
 
+// recordTabDeletes stubs deleteTab and records only the deletes of tabID. A watchdog tick sweeps the whole store, which
+// other tests' dags share, so it also closes a lead another test left closable there (the blocked dag of
+// TestReapFinishedSessionsClosesALandedLeadOnABlockedDag, whose run ended), and that delete must not count here.
+func recordTabDeletes(t *testing.T, tabID string) *[]string {
+	t.Helper()
+	var deleted []string
+	old := deleteTab
+	deleteTab = func(_ context.Context, _, id string, _ bool) (string, error) {
+		if id == tabID {
+			deleted = append(deleted, id)
+		}
+		return "", nil
+	}
+	restoreAfterStages(t, func() { deleteTab = old })
+	return &deleted
+}
+
 // the watchdog's tick is what reaches a queued session: its dag is past the statuses the tick schedules
 func TestWatchdogTickReapsAFinishedSession(t *testing.T) {
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, time.Now().Add(-TurnEndedGrace-time.Minute).UnixMilli())
-	deleted := stubLeadTabDelete(t)
 	channelID, run := stageSessionFixture(t, jarvis.RunStatus_Done)
+	deleted := recordTabDeletes(t, runTabID(run))
 
 	queueFinishedSession(channelID, run.ID)
 	watchdogTick(context.Background())

@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -309,6 +310,18 @@ func (b *blockingSetup) waitEntered(t *testing.T) {
 	}
 }
 
+// skipWaitsOnAPrepare reports whether a goroutine is in waitTreePrep, which only a skip's rewind calls: nothing else
+// shows from outside that the skip is parked on the prepare, so it is read from the goroutines' stacks.
+func skipWaitsOnAPrepare() bool {
+	buf := make([]byte, 1<<20)
+	n := runtime.Stack(buf, true)
+	for n == len(buf) {
+		buf = make([]byte, 2*len(buf))
+		n = runtime.Stack(buf, true)
+	}
+	return strings.Contains(string(buf[:n]), "orchestrate.waitTreePrep(")
+}
+
 // the skip decides under the dag lock, rewinds with none and records under it again, while a prepare runs with none: a
 // rewind that did not wait would remove the tree the prepare is checking out and setting up
 func TestASkipOfARetriedTaskWaitsForItsPrepare(t *testing.T) {
@@ -349,12 +362,22 @@ func TestASkipOfARetriedTaskWaitsForItsPrepare(t *testing.T) {
 	restoreAfterStages(t, func() { afterActionPrep = old })
 	skipped := make(chan error, 1)
 	go func() { skipped <- ApplyAction(f.ctx, f.dagID, "t-0", "skip", waveobj.RoutePin{}) }()
-	select {
-	case <-rewound:
-		t.Fatal("the skip rewound the lane while its prepare was still running Setup")
-	case err := <-skipped:
-		t.Fatalf("the skip returned while its prepare was still running Setup: %v", err)
-	case <-time.After(time.Second):
+	// Setup is released only once the skip's rewind is parked on the prepare, holding the dag's action lock. A second's
+	// sleep stood in for that, and on a loaded machine the skip had not started yet when Setup ended: the retry's next
+	// pass found the action lock free and spawned the retried worker, and the skip then met a running task (run b5d2e58f)
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	deadline := time.After(30 * time.Second)
+	for !skipWaitsOnAPrepare() {
+		select {
+		case <-rewound:
+			t.Fatal("the skip rewound the lane while its prepare was still running Setup")
+		case err := <-skipped:
+			t.Fatalf("the skip returned while its prepare was still running Setup: %v", err)
+		case <-deadline:
+			t.Fatal("the skip never waited for its prepare")
+		case <-poll.C:
+		}
 	}
 	if got := laneHead(); got != partial {
 		t.Fatalf("the lane moved while Setup ran: at %s, want %s", got, partial)

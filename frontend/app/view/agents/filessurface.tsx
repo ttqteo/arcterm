@@ -21,7 +21,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { agentDiffScope, projectDiffScope } from "./agentdiffnav";
 import type { AgentsViewModel } from "./agents";
 import { CommentSendBar } from "./commentsendbar";
-import { commitListAtom, commitSelectedAtom, selectCommitTabFile } from "./commitstore";
+import {
+    commitListAtom,
+    commitSelectedAtom,
+    commitShownPaths,
+    selectCommitTabFile,
+    unversionedOpenAtom,
+} from "./commitstore";
 import { AGGREGATE, buildCompareRows, compareNavIds } from "./comparerows";
 import {
     compareActiveChangesAtom,
@@ -65,6 +71,8 @@ import {
     startChangesPoll,
     type FilesProject,
 } from "./filesstore";
+import { shownList } from "./filestep";
+import { collapsedDirsAtom, treeModeAtom } from "./filetree";
 import { activeReviewAtom, reviewSubjectFor } from "./reviewmarks";
 import {
     activeChangesAtom,
@@ -72,6 +80,7 @@ import {
     historyFailureAtom,
     historyRowsAtom,
     loadHistory,
+    noteSubject,
     noteSurfaceLeft,
     refreshHistoryIfMoved,
     resetHistory,
@@ -127,6 +136,10 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
     const panelTab = useAtomValue(panelTabAtom);
     const commitLists = useAtomValue(commitListAtom);
     const commitSelecteds = useAtomValue(commitSelectedAtom);
+    // what the Commit tab's list draws, so j/k walk its files in the same order
+    const treeMode = useAtomValue(treeModeAtom);
+    const collapsedDirs = useAtomValue(collapsedDirsAtom);
+    const unversionedOpen = useAtomValue(unversionedOpenAtom);
     // a file clicked in a list, for Review to scroll to; n tells two clicks on one file apart
     const [reviewScroll, setReviewScroll] = useState<{ path: string; n: number } | null>(null);
 
@@ -220,6 +233,16 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
     // guard token. Both the change-list load and the history load are keyed off this, so a deep link
     // built for one of them is claimable by the other.
     const loadScope = scope ? scopeKey(scope) : undefined;
+
+    // The reader's own move to another subject is noted when the key changes, ahead of the load effects below and with
+    // or without a change list: the history load waits for one, so a second switch made while the first subject's list
+    // was still loading would reach the store only at its late read, after a click made in between (githistorystore.ts
+    // noteSubject). A subject a caller named (openDiff) is already noted, and this is then a no-op.
+    useEffect(() => {
+        if (loadScope) {
+            noteSubject(loadScope);
+        }
+    }, [loadScope]);
 
     useEffect(() => {
         if (scope == null) {
@@ -316,7 +339,8 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
     // opening a file costs no extra read.
     // The Commit tab owns the diff while it is open: the working tree against HEAD, whichever file its list has selected.
     // Its list is its own read (commitstore.ts), since an agent scope's change list is anchored at the session start.
-    const commitMode = panelTab === "commit" && !compareOn;
+    const list = shownList(panelTab, compareOn);
+    const commitMode = list === "commit";
     const commitCwd = state?.cwd ?? null;
     const commitEntry = commitMode && commitCwd ? commitLists[commitCwd] : undefined;
     const shownPath = commitMode
@@ -392,9 +416,21 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
     useEffect(() => () => globalStore.set(activeCommentSourceAtom, null), []);
 
     // publish the visible column's rows for global j/k list-nav. cursor == selection: moving selects,
-    // which loads that row's files and first diff. Must run before the early return (hooks rules).
-    const navIds = compareOn ? compareNavIds(compareRows) : (historyRows ?? []).map((r) => r.hash);
-    const navCursor = compareOn ? compareSelection : (selectedCommit ?? undefined);
+    // which loads that row's files and first diff. On the Commit tab the rows are its files as the list draws them
+    // (the folded stepper's order), so the keys never move the Log's history out of sight. Must run before the early
+    // return (hooks rules).
+    const navIds =
+        list === "commit"
+            ? commitShownPaths(commitEntry?.changes.files ?? [], treeMode, collapsedDirs, unversionedOpen)
+            : list === "compare"
+              ? compareNavIds(compareRows)
+              : (historyRows ?? []).map((r) => r.hash);
+    const navCursor =
+        list === "commit"
+            ? (shownPath ?? undefined)
+            : list === "compare"
+              ? compareSelection
+              : (selectedCommit ?? undefined);
     const navFile = shownPath;
     const listNav = useMemo<ListNavController | null>(
         () =>
@@ -403,19 +439,25 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
                       surface: "files",
                       navigableIds: navIds,
                       cursorId: navCursor,
-                      setCursor: (id) =>
+                      setCursor: (id) => {
+                          if (list === "commit") {
+                              selectCommitTabFile(state.cwd!, id);
+                              revealFile(id);
+                              return;
+                          }
                           fireAndForget(() =>
-                              compareOn ? selectCompareRow(state.cwd!, id) : selectCommit(state.cwd!, id)
-                          ),
+                              list === "compare" ? selectCompareRow(state.cwd!, id) : selectCommit(state.cwd!, id)
+                          );
+                      },
                       activate:
                           navFile && state.cwd
                               ? () => getApi().openExternal(joinRepoPath(state.cwd!, navFile))
                               : undefined,
                       // Tab needs to know which side a row belongs to, which an id list cannot say.
-                      rows: compareOn ? compareRows : undefined,
+                      rows: list === "compare" ? compareRows : undefined,
                   }
                 : null,
-        [state?.cwd, compareOn, navIds.join(" "), navCursor, navFile, compareRows]
+        [state?.cwd, list, navIds.join("\n"), navCursor, navFile, compareRows]
     );
     useSurfaceListNav(listNav);
 
