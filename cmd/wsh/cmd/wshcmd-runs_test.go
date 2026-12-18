@@ -1004,7 +1004,7 @@ func TestRunsQueuedLine(t *testing.T) {
 			"queued q-3f2a (#1 in line) — starts after 4f2a-long-id, 9c1d-long-id have all landed"},
 	}
 	for _, c := range cases {
-		if got := runsQueuedLine(c.entry, c.place, c.maxActive, c.afterTitle); got != c.want {
+		if got := runsQueuedLine(c.entry, c.place, c.maxActive, c.afterTitle, time.UnixMilli(0)); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
 		}
 	}
@@ -1109,37 +1109,58 @@ func TestRunsQueuedReportSaysWhatBecameOfTheEntry(t *testing.T) {
 	blocked := wshrpc.RunQueueEntry{Id: "q-3f2a", State: wshrpc.RunQueueState_Blocked, Reason: "Learned additions was held"}
 	other := wshrpc.RunQueueEntry{Id: "q-0001", State: wshrpc.RunQueueState_Waiting}
 
-	got := runsQueuedReport(entry, wshrpc.CommandRunQueueListRtnData{Entries: []wshrpc.RunQueueEntry{other, waiting}, MaxActive: 3}, "")
+	got := runsQueuedReport(entry, wshrpc.CommandRunQueueListRtnData{Entries: []wshrpc.RunQueueEntry{other, waiting}, MaxActive: 3}, "", time.UnixMilli(0))
 	if got != "queued q-3f2a (#2 in line) — starts when fewer than 3 runs are active" {
 		t.Errorf("waiting: %q", got)
 	}
-	got = runsQueuedReport(entry, wshrpc.CommandRunQueueListRtnData{Entries: []wshrpc.RunQueueEntry{blocked}, MaxActive: 3}, "")
+	got = runsQueuedReport(entry, wshrpc.CommandRunQueueListRtnData{Entries: []wshrpc.RunQueueEntry{blocked}, MaxActive: 3}, "", time.UnixMilli(0))
 	if got != "queued q-3f2a — blocked: Learned additions was held" {
 		t.Errorf("blocked at once: %q", got)
 	}
 	// there was room, so the loop started it before this asked: the entry is no longer listed
-	got = runsQueuedReport(entry, wshrpc.CommandRunQueueListRtnData{MaxActive: 3}, "")
+	got = runsQueuedReport(entry, wshrpc.CommandRunQueueListRtnData{MaxActive: 3}, "", time.UnixMilli(0))
 	if !strings.Contains(got, "q-3f2a") || !strings.Contains(got, "started already") || !strings.Contains(got, "wsh runs list") {
 		t.Errorf("started already: %q", got)
 	}
 }
 
 func TestRunsStartDataAutonomous(t *testing.T) {
-	d, err := runsStartData(runsStartOpts{goal: "g", mode: jarvis.RunMode_Orchestrator, autonomous: true})
+	yes, no := true, false
+	d, err := runsStartData(runsStartOpts{goal: "g", mode: jarvis.RunMode_Orchestrator, autonomous: &yes})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d.Autonomous == nil || !*d.Autonomous {
 		t.Fatalf("autonomous = %v, want &true", d.Autonomous)
 	}
-	if d, err = runsStartData(runsStartOpts{plan: "p.md", autonomous: true}); err != nil || d.Autonomous == nil || !*d.Autonomous {
+	if d, err = runsStartData(runsStartOpts{plan: "p.md", autonomous: &yes}); err != nil || d.Autonomous == nil || !*d.Autonomous {
 		t.Fatalf("a plan-file run: autonomous = %v, err = %v; want &true", d.Autonomous, err)
 	}
-	if _, err := runsStartData(runsStartOpts{goal: "g", autonomous: true}); err == nil || !strings.Contains(err.Error(), "--autonomous") {
+	if _, err := runsStartData(runsStartOpts{goal: "g", autonomous: &yes}); err == nil || !strings.Contains(err.Error(), "--autonomous") {
 		t.Fatalf("a quick run: err = %v, want a refusal naming --autonomous", err)
 	}
 	if d, err = runsStartData(runsStartOpts{goal: "g", mode: jarvis.RunMode_Orchestrator}); err != nil || d.Autonomous != nil {
 		t.Fatalf("no flag: autonomous = %v, err = %v; want nil for the profile to decide", d.Autonomous, err)
+	}
+	// an explicit --autonomous=false is Ask me, whatever the profile says
+	if d, err = runsStartData(runsStartOpts{plan: "p.md", autonomous: &no}); err != nil || d.Autonomous == nil || *d.Autonomous {
+		t.Fatalf("--autonomous=false: autonomous = %v, err = %v; want &false", d.Autonomous, err)
+	}
+	if d, err = runsStartData(runsStartOpts{goal: "g", autonomous: &no}); err != nil || d.Autonomous != nil {
+		t.Fatalf("a quick run with --autonomous=false: autonomous = %v, err = %v; want nil: a quick run has no such mode", d.Autonomous, err)
+	}
+}
+
+func TestRunsStartDataTimedRunIsAutonomousUnlessToldNot(t *testing.T) {
+	no := false
+	if d, err := runsStartData(runsStartOpts{plan: "p.md", timed: true}); err != nil || d.Autonomous == nil || !*d.Autonomous {
+		t.Fatalf("--at with no --autonomous: autonomous = %v, err = %v; want &true", d.Autonomous, err)
+	}
+	if d, err := runsStartData(runsStartOpts{plan: "p.md", timed: true, autonomous: &no}); err != nil || d.Autonomous == nil || *d.Autonomous {
+		t.Fatalf("--at with --autonomous=false: autonomous = %v, err = %v; want &false (Ask me)", d.Autonomous, err)
+	}
+	if d, err := runsStartData(runsStartOpts{goal: "g", timed: true}); err != nil || d.Autonomous != nil {
+		t.Fatalf("a timed quick run: autonomous = %v, err = %v; want nil: its asks wait for the person", d.Autonomous, err)
 	}
 }
 

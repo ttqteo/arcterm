@@ -46,6 +46,10 @@ const (
 	MaxHold = 60 * time.Minute
 	// Tick paces Run: a fresh RAM reading and the reclaim check.
 	Tick = 5 * time.Second
+	// AloneWait bounds how long an agent's job short of RAM waits while no heavy job runs (Config.Outside): only work
+	// outside the queue can give RAM back then, and it may never. j415 waited 11 h on RAM nothing was going to free
+	// (2026-12-06), so past this the job starts as it did before the wait existed.
+	AloneWait = 5 * time.Minute
 )
 
 // Mode is how the queue starts its jobs, the jobs:mode setting.
@@ -97,6 +101,8 @@ const (
 	reasonProtectWaits = "protected: %s waits for %d running %s to finish"
 	// jobs:hold is on (Clean Slate): nothing queued starts until it is released
 	ReasonHeld = "the queue is held: Release in the Jobs popover"
+	// no heavy job runs, the head's peak does not fit, and work outside its run may still give RAM back (AloneWait)
+	reasonShortAlone = "needs %s, %s free; waits up to %d min for other agents' work to end"
 )
 
 // WaitsOnJob reports whether a queued job's reason ends when a running job finishes: a slot, the CPU cap or an
@@ -262,6 +268,11 @@ type Config struct {
 	Now       func() time.Time
 	// CPUs is the machine's CPU count, which caps ModeAuto (autoCap); nil reads runtime.NumCPU
 	CPUs func() int
+	// Outside says whether work is under way outside head's own run that can end and give RAM back: an agent of
+	// another run, or of none, that is working and has no job among waiting. An agent's job short of RAM while no heavy
+	// job runs waits only while it does, and at most AloneWait. Called outside the queue's lock, at most once per
+	// evaluation; nil is never, and such a job starts at once.
+	Outside func(ctx context.Context, head Source, waiting []Source) bool
 }
 
 // Slot is a started job's hold on the queue.
@@ -353,12 +364,15 @@ func clampSlots(n int) int {
 // that is the pressure: normal starts it, beside a job still ramping up only when the free RAM fits both (the
 // pressure has not seen that job's peak yet); warn and critical only once no job runs. With none it is the free
 // RAM less the peaks of jobs still ramping up, which must fit its peak, unless no job runs: then the head starts
-// alone whatever its peak. It stops at the first job that cannot start, and returns why the rest wait.
+// alone whatever its peak, except an agent's job that outside says work beyond its own run may still make room for
+// (Config.Outside), which waits for that at most AloneWait after it asked. outside is asked only then; nil is no.
+// It stops at the first job that cannot start, and returns why the rest wait.
 //
 // Protect is read first, before ModeOff: a Protect job (Acquire queues it at the front) starts once no CPU job runs,
 // whatever the slots, RAM or pressure say, and while one is queued or running no other job starts unless it is
 // forced or NoCPU. A NoCPU job past a Protect still meets the other gates.
-func plan(jobs []Job, slots, cpus int, mode string, available uint64, pressure Pressure, now time.Time) ([]string, string) {
+func plan(jobs []Job, slots, cpus int, mode string, available uint64, pressure Pressure, now time.Time,
+	outside func(Job) bool) ([]string, string) {
 	running, rampingJobs, cpuJobs := 0, 0, 0
 	soloRunning := false
 	// protect names the Protect job running, or the one waiting at the head: while it is set, only forced and NoCPU
@@ -452,6 +466,16 @@ func plan(jobs []Job, slots, cpus int, mode string, available uint64, pressure P
 		case running > 0 && (pressure == PressureUnknown || pressure == PressureNormal && rampingJobs > 0) &&
 			!memgate.Fits(memgate.Job{Name: j.Name, Bytes: j.Bytes}, free):
 			why = fmt.Sprintf("needs %s, %s free", memgate.FormatGB(j.Bytes), memgate.FormatGB(free))
+		// but an agent's job started alone into RAM the machine does not have is where Claude Code stops a background
+		// command for low memory (t-4 and t-10 of run 40bd8364, 2026-11-28). So it waits while work outside its own run
+		// can still end and make room, and no longer than AloneWait: its own run's agents wait on it, so the RAM they
+		// hold never comes back while it waits. An engine step runs under wavesrv, where that guard does not reach, and
+		// holding it would hold the run's merges.
+		case running == 0 && !j.Engine && pressure != PressureNormal &&
+			!memgate.Fits(memgate.Job{Name: j.Name, Bytes: j.Bytes}, free) && now.Sub(j.QueuedAt) < AloneWait &&
+			outside != nil && outside(j):
+			why = fmt.Sprintf(reasonShortAlone, memgate.FormatGB(j.Bytes), memgate.FormatGB(free),
+				int(AloneWait/time.Minute))
 		}
 		if why != "" {
 			blocked = true
@@ -552,11 +576,17 @@ func (q *Queue) evaluate(ctx context.Context) {
 	} else if !q.pausedUntil(now).IsZero() {
 		mode = ModeOff
 	}
-	start, reason := plan(jobs, clampSlots(q.cfg.Slots()), q.cpus(), mode, available, pressure, now)
+	slots := clampSlots(q.cfg.Slots())
+	q.mu.Unlock()
+	// planned outside the lock: Outside reads the agent roster, which must not hold up Acquire, Release or Snapshot.
+	// Whatever changes the queue meanwhile runs an evaluate of its own after this one (evalMu), which plans it
+	start, reason := plan(jobs, slots, q.cpus(), mode, available, pressure, now, q.outside(ctx, jobs))
+	q.mu.Lock()
 	var started []*entry
 	for _, id := range start {
 		for _, e := range q.entries {
-			if e.Id == id {
+			// a job that left the queue since it was planned (skipped, given up) is not found
+			if e.Id == id && !e.Running {
 				e.Running = true
 				e.StartedAt = now
 				e.Position = 0
@@ -621,6 +651,23 @@ func (q *Queue) evaluate(ctx context.Context) {
 		q.lastSnap.Bypassed != snap.Bypassed) {
 		q.lastSnap = snap
 		q.cfg.OnChange(snap)
+	}
+}
+
+// outside is plan's question to Config.Outside about a head short of RAM with no heavy job running, the sources of
+// every job still queued beside it; nil with no Config.Outside.
+func (q *Queue) outside(ctx context.Context, jobs []Job) func(Job) bool {
+	if q.cfg.Outside == nil {
+		return nil
+	}
+	return func(head Job) bool {
+		var waiting []Source
+		for _, j := range jobs {
+			if !j.Running {
+				waiting = append(waiting, j.Source)
+			}
+		}
+		return q.cfg.Outside(ctx, head.Source, waiting)
 	}
 }
 

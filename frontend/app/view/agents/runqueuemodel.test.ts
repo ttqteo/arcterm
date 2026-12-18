@@ -2,7 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { queuedMeta, queuedRoute, queuedRows, queuedTooltip, queueProject, runLanded } from "./runqueuemodel";
+import {
+    atLabel,
+    queuedMeta,
+    queuedRoute,
+    queuedRows,
+    queuedTooltip,
+    queueProject,
+    runLanded,
+    type QueuedRow,
+} from "./runqueuemodel";
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -182,50 +191,51 @@ describe("queuedRows", () => {
 });
 
 describe("queuedMeta", () => {
+    const meta = (r: QueuedRow) => queuedMeta(r, NOW);
     const row = (e: RunQueueEntry, runTitles: Record<string, string> = {}, others: RunQueueEntry[] = []) =>
         queuedRows([...others, e], runTitles).find((r) => r.entry.id === e.id)!;
 
     it("reads Queued #N for an entry waiting for room", () => {
-        expect(queuedMeta(row(entry("q-b"), {}, [entry("q-a")]))).toBe("Queued #2");
+        expect(meta(row(entry("q-b"), {}, [entry("q-a")]))).toBe("Queued #2");
     });
 
     it("reads Queued · after <title> for an entry whose After is unmet", () => {
-        expect(queuedMeta(row(entry("q-b", { after: ["run-1"] }), { "run-1": "Learned additions" }))).toBe(
+        expect(meta(row(entry("q-b", { after: ["run-1"] }), { "run-1": "Learned additions" }))).toBe(
             "Queued · after Learned additions"
         );
-        expect(
-            queuedMeta(row(entry("q-b", { after: ["q-a"] }), {}, [entry("q-a", { title: "Brainstorm ideas" })]))
-        ).toBe("Queued · after Brainstorm ideas");
+        expect(meta(row(entry("q-b", { after: ["q-a"] }), {}, [entry("q-a", { title: "Brainstorm ideas" })]))).toBe(
+            "Queued · after Brainstorm ideas"
+        );
     });
 
     it("reads Queued · after <title>, <title> for an entry that waits on two runs", () => {
         const e = entry("q-b", { after: ["run-1", "run-2"] });
         const titles = { "run-1": "run A", "run-2": "run B" };
-        expect(queuedMeta(row(e, titles))).toBe("Queued · after run A, run B");
+        expect(meta(row(e, titles))).toBe("Queued · after run A, run B");
         // one landed and one not: it still waits, and still names both
-        expect(queuedMeta(queuedRows([e], titles, new Set(["run-1"]))[0])).toBe("Queued · after run A, run B");
+        expect(meta(queuedRows([e], titles, new Set(["run-1"]))[0])).toBe("Queued · after run A, run B");
         // both landed: only room is left to wait for
-        expect(queuedMeta(queuedRows([e], titles, new Set(["run-1", "run-2"]))[0])).toBe("Queued #1");
+        expect(meta(queuedRows([e], titles, new Set(["run-1", "run-2"]))[0])).toBe("Queued #1");
     });
 
     it("falls back to the short ids of two runs whose titles are not known", () => {
         const e = entry("q-b", { after: ["4f2a9c1e-7b3d", "9c1d0b7e-5a4f"] });
-        expect(queuedMeta(row(e))).toBe("Queued · after 4f2a9c1e, 9c1d0b7e");
+        expect(meta(row(e))).toBe("Queued · after 4f2a9c1e, 9c1d0b7e");
     });
 
     it("reads Queued #N for an entry whose After run has landed: only room is left to wait for", () => {
         const e = entry("q-b", { after: ["run-1"] });
         const [first, second] = queuedRows([entry("q-a"), e], { "run-1": "Learned additions" }, new Set(["run-1"]));
-        expect(queuedMeta(first)).toBe("Queued #1");
-        expect(queuedMeta(second)).toBe("Queued #2");
+        expect(meta(first)).toBe("Queued #1");
+        expect(meta(second)).toBe("Queued #2");
     });
 
     it("reads Queued · after <title> for an entry whose After run is still going, held or not landed", () => {
         const e = entry("q-b", { after: ["run-1"] });
-        expect(queuedMeta(queuedRows([e], { "run-1": "Learned additions" }, new Set())[0])).toBe(
+        expect(meta(queuedRows([e], { "run-1": "Learned additions" }, new Set())[0])).toBe(
             "Queued · after Learned additions"
         );
-        expect(queuedMeta(queuedRows([e], { "run-1": "Learned additions" }, new Set(["run-2"]))[0])).toBe(
+        expect(meta(queuedRows([e], { "run-1": "Learned additions" }, new Set(["run-2"]))[0])).toBe(
             "Queued · after Learned additions"
         );
     });
@@ -236,27 +246,27 @@ describe("queuedMeta", () => {
             {},
             new Set(["q-a"])
         );
-        expect(queuedMeta(rows[1])).toBe("Queued · after Brainstorm ideas");
+        expect(meta(rows[1])).toBe("Queued · after Brainstorm ideas");
     });
 
     it("falls back to a short id when the title of what it waits on is not known", () => {
-        expect(queuedMeta(row(entry("q-b", { after: ["4f2a9c1e-7b3d-4e5a-8c6f-1a2b3c4d5e6f"] })))).toBe(
+        expect(meta(row(entry("q-b", { after: ["4f2a9c1e-7b3d-4e5a-8c6f-1a2b3c4d5e6f"] })))).toBe(
             "Queued · after 4f2a9c1e"
         );
     });
 
     it("reads Blocked · <reason> for a blocked entry, even one that has an After", () => {
-        expect(queuedMeta(row(entry("q-b", { state: "blocked", reason: "Learned additions was held" })))).toBe(
+        expect(meta(row(entry("q-b", { state: "blocked", reason: "Learned additions was held" })))).toBe(
             "Blocked · Learned additions was held"
         );
         expect(
-            queuedMeta(
+            meta(
                 row(entry("q-b", { state: "blocked", reason: "Setup was cancelled", after: ["run-1"] }), {
                     "run-1": "Setup",
                 })
             )
         ).toBe("Blocked · Setup was cancelled");
-        expect(queuedMeta(row(entry("q-b", { state: "blocked" })))).toBe("Blocked");
+        expect(meta(row(entry("q-b", { state: "blocked" })))).toBe("Blocked");
     });
 });
 
@@ -321,5 +331,63 @@ describe("queuedTooltip", () => {
         expect(tip.name).toBe("Plan q-a");
         expect(tip.dir).toBeUndefined();
         expect(tip.age).toBe("Queued just now");
+    });
+});
+
+describe("atLabel", () => {
+    // Friday 2026-12-18 20:00 on the local clock: the labels read the local clock, whatever zone the test runs in
+    const now = new Date(2026, 11, 18, 20, 0).getTime();
+    const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+
+    it("reads the time alone on now's day", () => {
+        expect(atLabel(at(18, 22), now)).toBe("22:00");
+        expect(atLabel(at(18, 9, 5), now)).toBe("09:05");
+    });
+
+    it("names the day within six days of now, either side", () => {
+        expect(atLabel(at(19, 2), now)).toBe("Sat 02:00");
+        expect(atLabel(at(24, 22), now)).toBe("Thu 22:00");
+        expect(atLabel(at(17, 22), now)).toBe("Thu 22:00");
+    });
+
+    it("names the date past that", () => {
+        expect(atLabel(at(25, 22), now)).toBe("Fri Dec 25 22:00");
+    });
+});
+
+describe("queuedMeta with a time", () => {
+    const now = new Date(2026, 11, 18, 20, 0).getTime();
+    const tonight = new Date(2026, 11, 18, 22, 0).getTime();
+    const saturday = new Date(2026, 11, 19, 22, 0).getTime();
+
+    it("reads Queued · at <time> before its time, with the day when it is not today", () => {
+        expect(queuedMeta(queuedRows([entry("q-a", { at: tonight })], {})[0], now)).toBe("Queued · at 22:00");
+        expect(queuedMeta(queuedRows([entry("q-a", { at: saturday })], {})[0], now)).toBe("Queued · at Sat 22:00");
+    });
+
+    it("reads Queued #N once its time has come, like any entry", () => {
+        const rows = queuedRows([entry("q-a"), entry("q-b", { at: tonight })], {});
+        expect(queuedMeta(rows[1], tonight)).toBe("Queued #2");
+        expect(queuedMeta(rows[1], tonight + MIN)).toBe("Queued #2");
+    });
+
+    it("names both its time and its After while both are ahead", () => {
+        const e = entry("q-b", { at: tonight, after: ["run-1"] });
+        expect(queuedMeta(queuedRows([e], { "run-1": "Learned additions" })[0], now)).toBe(
+            "Queued · at 22:00 · after Learned additions"
+        );
+        // the After landed: only the time is left
+        expect(queuedMeta(queuedRows([e], { "run-1": "Learned additions" }, new Set(["run-1"]))[0], now)).toBe(
+            "Queued · at 22:00"
+        );
+        // the time came: only the After is left
+        expect(queuedMeta(queuedRows([e], { "run-1": "Learned additions" })[0], tonight)).toBe(
+            "Queued · after Learned additions"
+        );
+    });
+
+    it("reads a missed entry as blocked with its reason", () => {
+        const e = entry("q-a", { at: now - 60 * MIN, state: "blocked", reason: "Missed 19:00" });
+        expect(queuedMeta(queuedRows([e], {})[0], now)).toBe("Blocked · Missed 19:00");
     });
 });

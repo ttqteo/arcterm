@@ -122,6 +122,7 @@ import brainstormRailScenarios from "./scenarios-brainstorm-rail.mjs";
 import brainstormRunScenarios from "./scenarios-brainstorm-run.mjs";
 import runStartChoiceScenarios from "./scenarios-run-start-choice.mjs";
 import runQueueRecheckScenarios from "./scenarios-run-queue-recheck.mjs";
+import runStartAtScenarios from "./scenarios-run-start-at.mjs";
 import bugReportBoxScenarios from "./scenarios-bug-report-box.mjs";
 import bugReportJarvisScenarios from "./scenarios-bug-report-jarvis.mjs";
 import briefActScenarios from "./scenarios-brief-act.mjs";
@@ -75302,6 +75303,11 @@ const BQ_QUEUED_N = `(() => {
 })()`;
 // the fill run's live card in Activity: it carries no run id, so it is found by its goal
 const BQ_FILL_CARD = `[...document.querySelectorAll('[data-jarvis-brief-region="activity"] [data-jarvis-activity-card="run"]')].find((r) => (r.innerText ?? "").includes(${JSON.stringify(BQ_FILL_GOAL)}))`;
+// the live card of the run E became once Start now started it, found by its goal the same way
+const BQ_E_CARD = `[...document.querySelectorAll('[data-jarvis-brief-region="activity"] [data-jarvis-activity-card="run"]')].find((r) => (r.innerText ?? "").includes(${JSON.stringify(BQ_GOALS.e)}))`;
+// how long after the sheet follows a started entry into its run that run's card may take to reach Activity. The queue's
+// start makes no re-read of the ~14 s snapshot: the card is drawn from the live run (startedRunRows, briefingmodel.ts)
+const BQ_ROW_LAG_MS = 2000;
 // the open queue sheet's place in the queue, as its step reads it (`n / N`); null when the queue holds one plan
 const BQ_SHEET_STEP = `(() => {
     const m = /(\\d+)\\s*\\/\\s*(\\d+)/.exec(document.querySelector('[data-jarvis-brief-sheet="queued"] [data-queue-sheet-step]')?.textContent ?? "");
@@ -75772,7 +75778,9 @@ const briefRunQueueScenario = {
                 JSON.stringify({ open8b, nextClicked, first, placed, f8b, step8b })
             );
 
-            // 9. Start now on E: the sheet follows it into its run, which remembers what it was queued after
+            // 9. Start now on E: the sheet follows it into its run, which remembers what it was queued after; the run's card
+            // reaches Activity within BQ_ROW_LAG_MS of that (it is drawn from the live run, not from a snapshot re-read),
+            // shows once the sheet is closed, and opens E's run sheet, which step 10 closes
             const open9 = await openQueued(e, "e");
             const startClicked = await bqClick(h, '[data-queue-sheet-act="start"]');
             const queuedAfter = await bqPoll(
@@ -75783,14 +75791,29 @@ const briefRunQueueScenario = {
                 })()`,
                 15000
             );
+            // the card is in the page under the sheet's scrim: timed from the moment the sheet followed E into its run
+            const followedAt = Date.now();
+            const eRow = (await bqPoll(h, `${BQ_E_CARD} != null`, 15000)) === true;
+            const rowLagMs = eRow ? Date.now() - followedAt : null;
             ctx.eRunId = await h.ev(BQ_SHEET_RUN);
             const queuedSheet9 = await h.ev(`document.querySelector('[data-jarvis-brief-sheet="queued"]') != null`);
             await h.shot("cdp-shots/brief-run-queue-9-started.png");
             const afterClicked = queuedAfter != null && (await bqClick(h, "[data-run-queued-after]"));
             const backOnFill = await polishWaitFor(h, `${BQ_SHEET_RUN} === ${JSON.stringify(ctx.fillId)} && document.querySelector("[data-run-queued-after]") == null`, 15000);
             await h.shot("cdp-shots/brief-run-queue-9-after.png");
+            // the sheet closed (by its button: step 10 is the Escape check), E's card is on screen, and a click on it opens
+            // E's run sheet, as the fill run's card does in step 4
+            const closed9 = await bqCloseSheet(h);
+            await h.ev(`${BQ_E_CARD}?.scrollIntoView({ block: "center" })`);
+            const eRowShown = await h.ev(`(() => {
+                const r = ${BQ_E_CARD}?.getBoundingClientRect();
+                return r != null && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight;
+            })()`);
+            await h.shot("cdp-shots/brief-run-queue-9-row.png");
+            const eRowClicked = eRow && (await bqClickExpr(h, BQ_E_CARD));
+            const eSheetUp = eRowClicked && ctx.eRunId != null && (await runSheetUp(ctx.eRunId, 15000));
             rec(
-                "9. Start now on E turns its sheet into its run's sheet, which reads queued after the fill run (its id and goal); a click on that opens the fill run's sheet",
+                `9. Start now on E turns its sheet into its run's sheet, which reads queued after the fill run (its id and goal), and a click on that opens the fill run's sheet; E's run has its own card in Activity within ${BQ_ROW_LAG_MS} ms of the sheet following it, on screen once the sheet closes, and that card opens E's run sheet`,
                 open9 &&
                     startClicked &&
                     queuedAfter?.id === ctx.fillId &&
@@ -75799,8 +75822,13 @@ const briefRunQueueScenario = {
                     ctx.eRunId !== ctx.fillId &&
                     !queuedSheet9 &&
                     afterClicked &&
-                    backOnFill,
-                JSON.stringify({ open9, startClicked, queuedAfter, eRunId: ctx.eRunId, queuedSheet9, afterClicked, backOnFill })
+                    backOnFill &&
+                    eRow &&
+                    rowLagMs <= BQ_ROW_LAG_MS &&
+                    closed9 &&
+                    eRowShown &&
+                    eSheetUp,
+                JSON.stringify({ open9, startClicked, queuedAfter, eRunId: ctx.eRunId, queuedSheet9, afterClicked, backOnFill, eRow, rowLagMs, closed9, eRowShown, eRowClicked, eSheetUp })
             );
 
             // 10. Escape closes the sheet; E is gone from the queue, and the Queued line counts it no more
@@ -78736,20 +78764,28 @@ const LQ_TREE_READ = `(() => {
     }
     return out;
 })()`;
-// the sheet's reading, its status strip (the verb and what follows it) and the dock's land lines
+// the sheet's reading, its status strip (the verb and what follows it) and the dock's land lines. A done run draws its
+// report or evidence where Tasks would draw the next line, so the dock draws it, right under the land line it follows (a
+// held land's reason, or its conflicts when it lists them)
 const LQ_SHEET_READ = `(() => {
     const flat = (el) => (el?.innerText ?? "").replace(/\\s+/g, " ").trim();
     const sheet = document.querySelector("[data-run-sheet]");
     if (!sheet) return null;
     const verb = sheet.querySelector("[data-run-sheet-verb]");
     const line = sheet.querySelector("[data-run-sheet-land-line]");
+    const held = sheet.querySelector("[data-run-sheet-land-held]");
+    const conflicts = sheet.querySelector("[data-run-sheet-land-conflicts]");
+    const next = sheet.querySelector("[data-run-sheet-dock] [data-run-sheet-land-next]");
+    const above = line ?? conflicts ?? held;
     return {
         verb: flat(verb),
         sub: flat(verb?.nextElementSibling),
         line: line ? flat(line) : null,
         lineKind: line?.getAttribute("data-run-sheet-land-line") ?? null,
-        held: flat(sheet.querySelector("[data-run-sheet-land-held]")) || null,
-        conflicts: flat(sheet.querySelector("[data-run-sheet-land-conflicts]")) || null,
+        held: flat(held) || null,
+        conflicts: flat(conflicts) || null,
+        next: next ? flat(next) : null,
+        nextUnderLine: next != null && above != null && next.previousElementSibling === above,
         landAgain: sheet.querySelector("[data-run-sheet-land-again]") != null,
     };
 })()`;
@@ -78877,9 +78913,11 @@ const landQueueScenario = {
             const queued = await h.ev(LQ_SHEET_READ);
             await h.shot("cdp-shots/land-queue-2-queued-sheet.png");
             rec(
-                "2. the queued run's sheet reads In line to land: #2, and its strip says Landing, in line",
+                "2. the queued run's sheet reads In line to land: #2, with next: lands by itself when its turn comes under it, and its strip says Landing, in line",
                 ctx.queuedOpened?.ok === true &&
                     (queued?.line ?? "").startsWith("In line to land: #2") &&
+                    queued?.next === "next: lands by itself when its turn comes" &&
+                    queued?.nextUnderLine === true &&
                     queued?.verb === "Landing" &&
                     (queued?.sub ?? "").includes(`#2 in line to merge wave/${byKey.queued.id}`),
                 { opened: ctx.queuedOpened, ...queued }
@@ -78891,10 +78929,12 @@ const landQueueScenario = {
             const resolving = await h.ev(LQ_SHEET_READ);
             await h.shot("cdp-shots/land-queue-3-resolving-sheet.png");
             rec(
-                "3. the resolving run's sheet reads A resolver is merging … CHANGELOG.md, and its strip says Landing",
+                "3. the resolving run's sheet reads A resolver is merging … CHANGELOG.md, with next: lands by itself once the resolver has merged under it, and its strip says Landing",
                 ctx.resolvingOpened?.ok === true &&
                     (resolving?.line ?? "").includes("A resolver is merging") &&
                     (resolving?.line ?? "").includes("CHANGELOG.md") &&
+                    resolving?.next === "next: lands by itself once the resolver has merged" &&
+                    resolving?.nextUnderLine === true &&
                     resolving?.verb === "Landing" &&
                     (resolving?.sub ?? "").includes(`wave/${byKey.resolving.id}`),
                 { opened: ctx.resolvingOpened, ...resolving }
@@ -78906,10 +78946,12 @@ const landQueueScenario = {
             const held = await h.ev(LQ_SHEET_READ);
             await h.shot("cdp-shots/land-queue-4-held-sheet.png");
             rec(
-                "4. the held run's sheet lists docs/open-issues.md as its conflicts, under the reason, with Land again",
+                "4. the held run's sheet lists docs/open-issues.md as its conflicts, under the reason, then next: Land again once the reason is cleared, with Land again",
                 ctx.heldOpened?.ok === true &&
                     (held?.conflicts ?? "").includes("docs/open-issues.md") &&
                     (held?.held ?? "").includes("Not merged back") &&
+                    held?.next === "next: Land again once the reason is cleared" &&
+                    held?.nextUnderLine === true &&
                     held?.landAgain === true,
                 { opened: ctx.heldOpened, ...held }
             );
@@ -86096,6 +86138,7 @@ export const SCENARIOS = [
     ...brainstormRunScenarios(BS_KIT),
     ...runStartChoiceScenarios(RUN_START_KIT),
     ...runQueueRecheckScenarios(RUN_START_KIT),
+    ...runStartAtScenarios(RUN_START_KIT),
     ...bugReportBoxScenarios(RUN_START_KIT),
     ...bugReportJarvisScenarios(RUN_START_KIT),
     canvasTabsScenario,

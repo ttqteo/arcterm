@@ -545,14 +545,19 @@ func SessionIdOf(harness, path string) string {
 // those tokens are real, but they are Wave's maintenance work rather than the user's agent activity. The real
 // projects root brings its archive along (sessionarchive moves engine workers' and temp folders' sessions there).
 func walkClaudeFiles(root string, cutoff time.Time) []scanFile {
-	files := walkClaudeRoot(root, cutoff)
+	return walkClaudeFilesSince(root, cutoff, cutoff)
+}
+
+// walkClaudeFilesSince is walkClaudeFiles with a cutoff of its own for subagent files (those under a subagents dir)
+func walkClaudeFilesSince(root string, cutoff, subagentCutoff time.Time) []scanFile {
+	files := walkClaudeRoot(root, cutoff, subagentCutoff)
 	if archive := sessionarchive.ArchiveOf(root); archive != "" {
-		files = append(files, walkClaudeRoot(archive, cutoff)...)
+		files = append(files, walkClaudeRoot(archive, cutoff, subagentCutoff)...)
 	}
 	return files
 }
 
-func walkClaudeRoot(root string, cutoff time.Time) []scanFile {
+func walkClaudeRoot(root string, cutoff, subagentCutoff time.Time) []scanFile {
 	var files []scanFile
 	headlessSlug := agentobserve.HeadlessAgentSlug()
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -568,7 +573,11 @@ func walkClaudeRoot(root string, cutoff time.Time) []scanFile {
 		if !strings.HasSuffix(path, ".jsonl") {
 			return nil
 		}
-		if inWindow(path, cutoff) {
+		fileCutoff := cutoff
+		if _, sub := claudeSessionOf(path); sub {
+			fileCutoff = subagentCutoff
+		}
+		if inWindow(path, fileCutoff) {
 			transcript := sessionTranscript(root, path)
 			files = append(files, scanFile{path: path, kind: scanClaude, session: SessionIdOf(scanClaude.harness(), transcript), metaPath: transcript})
 		}
