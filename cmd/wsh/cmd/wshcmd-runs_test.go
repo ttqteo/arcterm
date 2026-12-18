@@ -722,6 +722,39 @@ func TestRunsLandCarryNeedsForce(t *testing.T) {
 	}
 }
 
+// the Land anyway line pastes back for any file name: each row is the list a hold names, the --carry text the line
+// prints, the word a POSIX shell makes of that text, and what --force --carry <word> reads back
+func TestRunsLandCarryPrintedCommandPastesBack(t *testing.T) {
+	cases := []struct {
+		files   []string
+		printed string
+		word    string
+	}{
+		{[]string{"src/app.ts"}, `src/app.ts`, `src/app.ts`},
+		{[]string{"src/app.ts", "src/b.ts"}, `src/app.ts,src/b.ts`, `src/app.ts,src/b.ts`},
+		{[]string{"docs/My File.md"}, `"docs/My File.md"`, `docs/My File.md`},
+		{[]string{"a,b.txt", "c.txt"}, `"\"a,b.txt\",c.txt"`, `"a,b.txt",c.txt`},
+		{[]string{`q"uote.txt`}, `"\"q\"\"uote.txt\""`, `"q""uote.txt"`},
+		{[]string{"a$b.txt"}, `"a\$b.txt"`, `a$b.txt`},
+	}
+	for _, c := range cases {
+		run := &waveobj.Run{ID: "r-1", Land: &waveobj.RunLand{State: "held", Dirty: true, Reason: "held", Overlap: c.files}}
+		wantLine := "         land anyway: wsh runs land r-1 --force --carry " + c.printed
+		if got := runsLandLines(run, nil); !slices.Contains(got, wantLine) {
+			t.Errorf("%q: land lines:\n%s\nwant the line %q", c.files, strings.Join(got, "\n"), wantLine)
+		}
+
+		cmd := landFlagsCmd(t)
+		if err := cmd.ParseFlags([]string{"--force", "--carry", c.word}); err != nil {
+			t.Fatalf("%q: parse: %v", c.files, err)
+		}
+		force, carry, err := runsLandFlags(cmd)
+		if err != nil || !force || !slices.Equal(carry, c.files) {
+			t.Errorf("--force --carry %s read back %v (force %v, err %v), want %q", c.word, carry, force, err, c.files)
+		}
+	}
+}
+
 func TestRunsLandSendsTheCarryList(t *testing.T) {
 	req := fakeRunsRpc(t, func() error {
 		_, err := runsLand("ch-1", "r-1", true, []string{"src/app.ts", "docs/b.md"})

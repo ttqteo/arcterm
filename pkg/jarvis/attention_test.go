@@ -763,6 +763,48 @@ func TestLandHeldItemCarriesTheOverlap(t *testing.T) {
 	}
 }
 
+// a file name with a space is one shell word and a comma inside a name must not split it into two files, so the
+// printed --carry value is CSV (what the slice flag reads) inside POSIX quotes; ordinary names stay bare
+func TestCarryArgRoundTrips(t *testing.T) {
+	cases := []struct {
+		files []string
+		want  string
+	}{
+		{[]string{"src/app.ts"}, `src/app.ts`},
+		{[]string{"src/app.ts", "src/b.ts"}, `src/app.ts,src/b.ts`},
+		{[]string{"docs/My File.md"}, `"docs/My File.md"`},
+		{[]string{"a,b.txt", "c.txt"}, `"\"a,b.txt\",c.txt"`},
+		{[]string{`q"uote.txt`}, `"\"q\"\"uote.txt\""`},
+		{[]string{"a$b.txt"}, `"a\$b.txt"`},
+	}
+	for _, c := range cases {
+		if got := CarryArg(c.files); got != c.want {
+			t.Errorf("CarryArg(%q) = %s, want %s", c.files, got, c.want)
+		}
+	}
+	// the common case prints exactly as the plain comma join did
+	for _, files := range [][]string{{"src/app.ts"}, {"src/app.ts", "src/b.ts"}} {
+		if got := CarryArg(files); got != strings.Join(files, ",") {
+			t.Errorf("CarryArg(%q) = %s, want the bare comma join", files, got)
+		}
+	}
+}
+
+// a name with a space is printed quoted in the held land's why, so the pasted command carries the file whole
+func TestLandHeldItemQuotesTheCarryList(t *testing.T) {
+	items := BuildAttention(AttentionInput{Channels: []AttentionChannel{{OID: "c1", Name: "alpha", Runs: []*waveobj.Run{
+		finishedRun("r-space", nil, &waveobj.RunLand{State: "held", Dirty: true, Reason: "the checkout has unstaged edits to files the run changes", Overlap: []string{"docs/My File.md", "src/app.ts"}}),
+	}}}})
+	held := itemsOfKind(items, AttentionRunLandHeld)
+	if len(held) != 1 {
+		t.Fatalf("run-land-held items = %+v, want 1", held)
+	}
+	want := "The work is on wave/r-space. It lands by itself once those edits are committed; Land anyway (`wsh runs land r-space --force --carry \"docs/My File.md,src/app.ts\"`) lands it now and keeps them on top."
+	if held[0].Why != want {
+		t.Fatalf("why = %q, want %q", held[0].Why, want)
+	}
+}
+
 func TestGoalHeadline(t *testing.T) {
 	long := strings.Repeat("é", 100)
 	cases := []struct{ goal, want string }{
