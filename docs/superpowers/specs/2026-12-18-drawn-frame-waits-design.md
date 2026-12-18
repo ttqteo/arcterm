@@ -280,7 +280,7 @@ in 2 frames there; the slow-window case rests on the measurement above.
   person's own account. The header's slot at the scenario's 1560 px fell from 919 to 634 px, under its 720 px
   breakpoint. The app stays as the person asked; the scenario pins the quota to no reading (`pinQuotaOut`) and step 0
   fails if it is still drawn. How the header fits in less room stays Small's and Width-1 to Width-5's.
-- chat-pair-worker 3 (failing since 2026-12-16): its scroll put your prompt back in view, where Chat pins no band, and
-  `bandStill` took the band of step 2's place, still leaving, for a still one; the list opened on it went with it. The
-  step now scrolls into the gap between your prompt and the first judge reply, and `bandStill` counts only a band whose
-  card is fully shown.
+- chat-pair-worker 3, as main had it after chunk 4's change (96c6774, which passed in run 35d6beaa's own runs): in this
+  Final's window its scroll put your prompt back in view, where Chat pins no band, and `bandStill` took the band of step
+  2's place, still leaving, for a still one; the list opened on it went with it. The step now scrolls into the gap
+  between your prompt and the first judge reply, and `bandStill` counts only a band whose card is fully shown.
