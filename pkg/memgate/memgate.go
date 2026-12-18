@@ -30,6 +30,10 @@ type Job struct {
 // DevBytes is a dev app's peak (task dev, tauri dev); the engine's Final, which starts one, claims it too.
 const DevBytes = 3 * gib
 
+// DockerBytes is what Docker's work claims: its builds and containers run in its daemon (on Windows and macOS a VM),
+// outside any process tree a meter reads, so this is the floor of a command seen to drive it as well.
+const DockerBytes = 2 * gib
+
 // the peaks, rounded up, of each job on an 8 GB Apple silicon Mac. The Vite build is capped at a 4 GB
 // heap (NODE_OPTIONS in AGENTS.md); tauri:build runs it, then a release cargo build.
 var (
@@ -61,11 +65,11 @@ var (
 	jobAstroBuild = Job{"astro build", 2 * gib}
 	// docker's work runs in its daemon (on Windows and macOS a VM), outside the CLI's process tree, so these are the
 	// table's figures for good: jobmeter cannot measure them (Measurable)
-	jobDockerBuild       = Job{"docker build", 2 * gib}
-	jobDockerBuildx      = Job{"docker buildx build", 2 * gib}
-	jobDockerComposeUp   = Job{"docker compose up -d", 2 * gib}
-	jobDockerComposeBld  = Job{"docker compose build", 2 * gib}
-	jobDockerComposeUpFg = Job{"docker compose up", 2 * gib}
+	jobDockerBuild       = Job{"docker build", DockerBytes}
+	jobDockerBuildx      = Job{"docker buildx build", DockerBytes}
+	jobDockerComposeUp   = Job{"docker compose up -d", DockerBytes}
+	jobDockerComposeBld  = Job{"docker compose build", DockerBytes}
+	jobDockerComposeUpFg = Job{"docker compose up", DockerBytes}
 )
 
 // dockerJobs are the jobs whose peak runs outside the process tree jobmeter reads
@@ -191,6 +195,7 @@ func workSteps(command string, out []workStep) []workStep {
 // pattern, so one heavy push made each `git status` there wait for the push's peak (2026-11-27).
 var valueFlags = map[string][]string{
 	"git": {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"},
+	"sh":  shellValueFlags, "bash": shellValueFlags, "zsh": shellValueFlags,
 	"make": {"-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile", "--include-dir", "--old-file",
 		"--assume-old", "--new-file", "--assume-new", "--what-if"},
 }
@@ -367,7 +372,7 @@ func classifyProgram(name string, args []string, learned map[string]bool) (job J
 			job, heavy = pytest(args[i+2:])
 		}
 	case "sh", "bash", "zsh":
-		job, heavy = classifyShell(args, learned)
+		return classifyShell(args, learned)
 	case "npx":
 		if len(args) > 0 {
 			job, heavy = classifyTool(path.Base(args[0]), args[1:])
@@ -414,16 +419,42 @@ func shellOperand(args []string) (operand string, dashC bool) {
 	return "", false
 }
 
-func classifyShell(args []string, learned map[string]bool) (Job, bool) {
+// classifyShell reads a shell step as classifyProgram does: -c runs the command line it is given, which memgate reads
+// in its place; no operand reads a script from stdin, and -n only parses its script, both light. A script run by name
+// is classifyToolRule's: one named e2e or smoke is heavy, any other is unknown, so the meter can learn it heavy like
+// any program memgate has no rule for. Ruling every other script light kept run 40bd8364's render.sh, a test harness
+// that starts Docker containers, from ever taking a slot (2026-11-28).
+func classifyShell(args []string, learned map[string]bool) (job Job, heavy, ruled bool) {
 	operand, dashC := shellOperand(args)
 	switch {
 	case dashC:
-		return ClassifyWith(operand, learned)
-	case operand == "":
-		return Job{}, false
+		job, heavy = ClassifyWith(operand, learned)
+		return job, heavy, true
+	case operand == "" || shellNoExec(args):
+		return Job{}, false, true
 	}
-	// a script run by name
-	return classifyTool(path.Base(operand), nil)
+	return classifyToolRule(path.Base(operand), nil)
+}
+
+// shellNoExec says the shell's options ask it to parse its script without running it: -n, alone or among short options
+// (-xn), before the script's name.
+func shellNoExec(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case has(shellValueFlags, a):
+			i++
+		case strings.HasPrefix(a, "--"):
+		case strings.HasPrefix(a, "-"):
+			if strings.Contains(a[1:], "n") {
+				return true
+			}
+		case strings.HasPrefix(a, "+"):
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func classifyTask(args []string) (Job, bool) {
@@ -526,7 +557,7 @@ func classifyTool(name string, args []string) (Job, bool) {
 }
 
 // classifyToolRule is classifyTool, and whether memgate has a rule for the name at all: ruled is false for any
-// program that is none of the tools below and no *.sh script.
+// program that is none of the tools below, a *.sh script not named e2e or smoke included.
 func classifyToolRule(name string, args []string) (job Job, heavy, ruled bool) {
 	switch name {
 	case "vitest":
@@ -554,10 +585,11 @@ func classifyToolRule(name string, args []string) (job Job, heavy, ruled bool) {
 			// light, and ruled so it is never learned
 			return Job{}, false, true
 		}
-		// a shell script run by name: scripts/e2e.sh, run-smoke.sh
+		// a shell script run by name: scripts/e2e.sh, run-smoke.sh drive a browser; any other one is unknown
 		if stem, ok := strings.CutSuffix(name, ".sh"); ok {
-			job, heavy = browserScript(stem)
-			return job, heavy, true
+			if job, heavy = browserScript(stem); heavy {
+				return job, true, true
+			}
 		}
 		return Job{}, false, false
 	}
