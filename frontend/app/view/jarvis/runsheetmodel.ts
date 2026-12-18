@@ -33,6 +33,7 @@ import {
 import type { TaskWorkerView } from "../orchestrate/taskcorrelate";
 import { workerSortKey } from "../orchestrate/workertasksort";
 import { landNeedsForce } from "./attentionact";
+import type { LandOutcome } from "./landrun";
 import {
     routeLabel,
     workersLabel,
@@ -309,6 +310,25 @@ export function landDock(run: Pick<Run, "id" | "land" | "basebranch">, place?: L
             };
     }
     return null;
+}
+
+/** Pure: the sheet's next line when the dock draws it, under its land line. Tasks draws that line, and a done run draws
+ *  its report or evidence in Tasks' place (doneBody), so a done run's line is drawn here: a land in line or with a
+ *  resolver lands by itself, a held one says what moves it. Null for a run whose Tasks draws it, so the line shows once,
+ *  and for a dock with no land line, whose run has no next move to state. */
+export function dockNext(
+    run: Pick<Run, "status" | "report" | "reported">,
+    land: LandDock | null,
+    next: string | null
+): string | null {
+    return land != null && doneBody(run) != null ? next : null;
+}
+
+/** Pure: whether the dock still shows a press's result. A Land again that put the land in line or handed it to a resolver
+ *  (pending) says what the land line and its next line say once the run reads that land, and is stale once it has landed,
+ *  so it shows only while the run still reads held, before its object catches up with the press. */
+export function dockShowsResult(result: LandOutcome | null, land: RunLand | null | undefined): boolean {
+    return result != null && (result.pending !== true || land?.state === "held");
 }
 
 function cancelledStatus(read: SheetRead): SheetStatus {
