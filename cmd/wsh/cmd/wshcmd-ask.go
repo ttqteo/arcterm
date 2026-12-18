@@ -4,11 +4,14 @@
 package cmd
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"time"
+	"unicode/utf16"
 
 	"github.com/spf13/cobra"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
@@ -20,6 +23,7 @@ var askClear bool
 var askWait bool
 var askProse bool
 var askQuestionsJson string
+var askQuestionsFile string
 
 // askWaitTimeout is the RPC ceiling for a blocked ask; the pi tool's own abort path
 // (signal -> killed child -> ctx cancel) covers the "user gave up" case before this.
@@ -46,6 +50,8 @@ func init() {
 	askCmd.Flags().BoolVar(&askWait, "wait", false, "block until answered and print the answers as JSON (pi ask bridge)")
 	askCmd.Flags().BoolVar(&askProse, "prose", false, "mark the ask as a projected prose question (pi prose bridge)")
 	askCmd.Flags().StringVar(&askQuestionsJson, "questions-json", "", "questions container as inline JSON instead of stdin (pi ask bridge; pi.exec stdin is ignored)")
+	// a shell can mangle inline JSON: Windows PowerShell 5.1 drops the double quotes of an argument to a native exe
+	askCmd.Flags().StringVar(&askQuestionsFile, "questions-file", "", "file holding the questions container as JSON, instead of stdin (codex workers)")
 	rootCmd.AddCommand(askCmd)
 }
 
@@ -74,14 +80,7 @@ func askRun(cmd *cobra.Command, args []string) (rtnErr error) {
 		return wshclient.AgentAskClearCommand(RpcClient, oref.String(), &wshrpc.RpcOpts{Timeout: 5000})
 	}
 
-	raw, err := io.ReadAll(os.Stdin)
-	if err != nil {
-		return fmt.Errorf("reading stdin: %w", err)
-	}
-	if askQuestionsJson != "" {
-		raw = []byte(askQuestionsJson)
-	}
-	questions, err := parseAskQuestions(raw)
+	questions, err := readAskQuestions(os.Stdin)
 	if err != nil {
 		return err
 	}
@@ -113,6 +112,53 @@ func formatAskResult(rtn wshrpc.AskRtnData) ([]byte, error) {
 	}{Answers: rtn.Answers, Cancelled: rtn.Cancelled})
 }
 
+// readAskQuestions reads the questions container from --questions-json, --questions-file or else stdin. Stdin is read
+// only when no flag gives the questions: a shell tool that leaves it open would hold the ask unsent, since a child of
+// powershell.exe reads the stdin pipe its parent holds.
+func readAskQuestions(stdin io.Reader) ([]baseds.AgentAskQuestion, error) {
+	var raw []byte
+	var source string
+	switch {
+	case askQuestionsJson != "" && askQuestionsFile != "":
+		return nil, fmt.Errorf("--questions-json and --questions-file are mutually exclusive")
+	case askQuestionsJson != "":
+		raw, source = []byte(askQuestionsJson), "--questions-json"
+	case askQuestionsFile != "":
+		b, err := os.ReadFile(askQuestionsFile)
+		if err != nil {
+			return nil, fmt.Errorf("reading --questions-file: %w", err)
+		}
+		raw, source = textWithoutBOM(b), askQuestionsFile
+	default:
+		b, err := io.ReadAll(stdin)
+		if err != nil {
+			return nil, fmt.Errorf("reading stdin: %w", err)
+		}
+		raw, source = textWithoutBOM(b), "stdin"
+	}
+	questions, err := parseAskQuestions(raw)
+	if err != nil {
+		return nil, fmt.Errorf("questions from %s: %w", source, err)
+	}
+	return questions, nil
+}
+
+// textWithoutBOM gives UTF-8 text without a byte order mark. Windows PowerShell 5.1 writes one: Set-Content -Encoding
+// utf8 and a pipe into a native exe lead with the UTF-8 BOM, Out-File and > write UTF-16 LE.
+func textWithoutBOM(b []byte) []byte {
+	switch {
+	case bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}):
+		return b[3:]
+	case bytes.HasPrefix(b, []byte{0xFF, 0xFE}):
+		u := make([]uint16, (len(b)-2)/2)
+		for i := range u {
+			u[i] = binary.LittleEndian.Uint16(b[2+2*i:])
+		}
+		return []byte(string(utf16.Decode(u)))
+	}
+	return b
+}
+
 func parseAskQuestions(raw []byte) ([]baseds.AgentAskQuestion, error) {
 	// unwrap the Claude Code hook envelope if present; else treat raw as the questions container
 	payload := raw
@@ -136,7 +182,7 @@ func parseAskQuestions(raw []byte) ([]baseds.AgentAskQuestion, error) {
 		} `json:"questions"`
 	}
 	if err := json.Unmarshal(payload, &in); err != nil {
-		return nil, fmt.Errorf("no questions on stdin: %w", err)
+		return nil, fmt.Errorf("not a questions JSON: %w", err)
 	}
 	if len(in.Questions) == 0 {
 		return nil, fmt.Errorf("no questions provided")
