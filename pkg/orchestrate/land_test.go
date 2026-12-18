@@ -465,7 +465,7 @@ func TestLandKeepsUncommittedEdits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if hold := landPrecheck(f.ctx, run); hold != nil {
+		if hold := landPrecheck(f.ctx, run, nil); hold != nil {
 			t.Fatalf("landPrecheck = %+v, want no hold for a copy of the branch's version", hold)
 		}
 		if land := f.landRun(t, false); land.State != LandState_Landed {
@@ -496,7 +496,7 @@ func TestLandKeepsUncommittedEdits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if hold := landPrecheck(f.ctx, run); hold != nil {
+		if hold := landPrecheck(f.ctx, run, nil); hold != nil {
 			t.Fatalf("landPrecheck = %+v, want no hold for an edit the land carries", hold)
 		}
 		if land := f.landRun(t, false); land.State != LandState_Landed || len(land.Notes) > 0 {
