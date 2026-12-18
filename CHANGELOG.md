@@ -58,6 +58,10 @@ and a picture given to a line that is not big.
 - The left side is lighter. The icon rail has no border or divider lines, so beside the agent list it reads as one
   panel. An agent whose second line held only its project now takes one line, with the project at the right of its
   name; a row with a model, a branch, figures or anything else keeps its two lines.
+- In New agent, the Claude account has its own label before the model label, so switching account is one click. It
+  was hidden in the model menu.
+- In New agent, a busy machine no longer holds the agent: Launch agent always starts it now. Amber `CPU busy` (or
+  `RAM high`) words in the button row warn you, and their tooltip says why.
 
 ### Fixed
 
