@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **A folder pill in Chat is a folder** (`useMentionIsDir` in `mentionlabel.tsx`, `openFolderInPanel`;
+  typecheck only). Send a message with `@D:\…\some-folder` (no closing slash, as a drop or paste writes it): the pill in
+  the box and in your bubble shows a folder icon. A click opens the rail's Files tree with that folder open and its row
+  selected; a folder outside the agent's worktree opens in Explorer. Show in Explorer on its right-click works too.
+  Commit: fix(agents) a folder pill shows a folder and opens it in the tree.
 - [ ] (arcterm) **A fold opened at Chat's end grows down** (`opensInPlace` in `openinplace.ts`, read by
   `useStickToBottom`; unit tests only). In a Chat stuck at its end, open the last Task card (or a Show more): its head
   stays where you clicked and the result grows below, with the ↓ pill. Scrolling back to the end follows new turns

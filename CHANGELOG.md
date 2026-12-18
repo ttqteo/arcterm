@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
   works. The fold used to hide it and the subagent with it.
 - An agent whose turn ended while a subagent it started still works reads as working in the Agent tree. It used to
   read idle until the subagent ended.
+- A folder you mention in Chat (`@D:\x\snapshots`, dropped or pasted without its closing slash) shows a folder icon,
+  and a click on it opens that folder in the Files tree. It used to show a file icon and say "File not found".
 
 ## 1.19.14 — 2026-12-18
 

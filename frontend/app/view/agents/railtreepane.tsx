@@ -74,6 +74,7 @@ import {
     railListingAtom,
     railMadeDirsForAtom,
     railTree,
+    railTreeRevealAtom,
     railTreeStateAtom,
     reloadTree,
 } from "./railtreestore";
@@ -188,6 +189,26 @@ export function RailTreePane({
         globalStore.set(stateAtom, followShown(globalStore.get(stateAtom), shownRel));
         followedRow.current = shownRel;
     }, [fileOpen, shownRel, stateAtom]);
+
+    // A folder a path link asked for (openFolderInPanel): opened, its row under the cursor and scrolled to as a followed
+    // file's is. After the follow above, so a pane mounting with a file open lands on the folder, not the file.
+    const revealAbs = useAtomValue(railTreeRevealAtom(owner));
+    useEffect(() => {
+        if (revealAbs == null) {
+            return;
+        }
+        globalStore.set(railTreeRevealAtom(owner), null);
+        if (!isUnderRoot(cwd, revealAbs)) {
+            return;
+        }
+        const rel = toRel(cwd, revealAbs).replace(/\/+$/, "");
+        if (rel === "") {
+            return;
+        }
+        setQuery("");
+        globalStore.set(stateAtom, openToDir(revealRow(globalStore.get(stateAtom), rel), rel));
+        followedRow.current = rel;
+    }, [revealAbs, owner, cwd, stateAtom]);
 
     // the keys move the cursor, which may be off-screen; a pinned file or the filter's Esc jumps it, to the middle
     // (treescroll.ts)

@@ -17,14 +17,14 @@ import { searchInCode } from "@/app/view/code/codestore";
 import { homeFromInfo } from "@/app/view/jarvis/projectpicker";
 import { fireAndForget } from "@/util/util";
 import { resolveCwd } from "./agentcwdresolve";
-import { openFileInPanel, openRefInCode } from "./agentrailstore";
+import { openFileInPanel, openFolderInPanel, openRefInCode } from "./agentrailstore";
 import type { FileRef } from "./agentrailtabs";
 import type { AgentsViewModel, SurfaceKey } from "./agents";
 import type { AgentEntry, AgentVM } from "./agentsviewmodel";
 import { liveEntriesFor } from "./livetranscriptatoms";
 import { knownPathMatches, knownPathTail, matchListedPath, resolvePath, transcriptCwds } from "./pathlinks";
 import { boardOwnerKey, boardRoot } from "./railowner";
-import { railStateAtom } from "./railstore";
+import { railCwdsAtom, railStateAtom } from "./railstore";
 import { projectorFor } from "./transcriptregistry";
 import { projectRootsAtom } from "./worktreegonestore";
 
@@ -298,13 +298,45 @@ async function listedMatch(cwd: string, path: string): Promise<string | null> {
     }
 }
 
-// a transcript's link: resolved against the agent's working directory, checked, then opened in its panel
+// whether `abs` is a folder on the disk, asked once per path: a file pill asks it for its icon on every draw
+const dirAsks = new Map<string, Promise<boolean>>();
+
+export function pathIsDir(abs: string): Promise<boolean> {
+    let ask = dirAsks.get(abs);
+    if (ask == null) {
+        ask = RpcApi.FileInfoCommand(TabRpcClient, { info: { path: abs } }).then(
+            (info) => info != null && !info.notfound && !!info.isdir,
+            () => false
+        );
+        dirAsks.set(abs, ask);
+    }
+    return ask;
+}
+
+// the folder a link names, resolved against the agent's working directory (`@snapshots/`, `D:\x\snapshots`), or null
+async function agentFolder(cwd: string | null, path: string): Promise<string | null> {
+    const abs = resolvePath(cwd, path.replace(/[\\/]+$/, "") || path, await homeDir());
+    return abs != null && (await pathIsDir(abs)) ? abs : null;
+}
+
+// a transcript's link: resolved against the agent's working directory, checked, then opened in its panel. A folder opens
+// in the panel's Files tree when the tree lists it, else in the file manager
 export async function openAgentPath(agent: AgentVM, path: string, line?: number): Promise<void> {
     const model = boundModel;
     if (model == null) {
         return;
     }
     const cwd = await resolveCwd(agent.transcriptPath, agent.blockId);
+    const dir = await agentFolder(cwd, path);
+    if (dir != null) {
+        const root = globalStore.get(railCwdsAtom)[agent.id] ?? cwd;
+        if (root != null && isUnderRoot(root, dir)) {
+            openFolderInPanel(model, agent.id, dir);
+        } else {
+            getApi().revealPath(dir);
+        }
+        return;
+    }
     const abs = await locateAgentPath(agent, cwd, path);
     if (abs == null) {
         pushToast({ title: `File not found: ${path}`, message: "", level: "warn" });
@@ -316,7 +348,7 @@ export async function openAgentPath(agent: AgentVM, path: string, line?: number)
 // a transcript link's Show in Explorer: the file it names, found as a click finds it, selected in the file manager
 export async function revealAgentPath(agent: AgentVM, path: string): Promise<void> {
     const cwd = await resolveCwd(agent.transcriptPath, agent.blockId);
-    const abs = await locateAgentPath(agent, cwd, path);
+    const abs = (await agentFolder(cwd, path)) ?? (await locateAgentPath(agent, cwd, path));
     if (abs == null) {
         pushToast({ title: `File not found: ${path}`, message: "", level: "warn" });
         return;

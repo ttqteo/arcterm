@@ -44,6 +44,7 @@ import { jumpToAgent } from "./channelsprimitives";
 import { isBoardOwner } from "./railowner";
 import { railVisibleAtom } from "./railstore";
 import { showTalkQuestion, TALK_TAB_START, type TalkTabState } from "./railtalktab";
+import { railTreeRevealAtom } from "./railtreestore";
 
 // the tab an agent not seen yet opens on: the last one chosen. Files and Transcript are never stored (a new agent has no
 // file open, and may have no worktree or transcript); panelFor opens Overview for a value an earlier build stored
@@ -291,6 +292,18 @@ function showInPanel(model: AgentsViewModel, owner: string, ref: FileRef, open: 
 // from the file on show, which moves that tab to it, with Back to return.
 export function openFileInPanel(model: AgentsViewModel, owner: string, ref: FileRef, follow = false): void {
     showInPanel(model, owner, ref, (p) => (follow ? followFile(p, ref) : openFile(p, ref)));
+}
+
+// Shows a folder (`abs`, under the owner's tree root) in the owner's Files tree: Files on show with its tree, the folder
+// opened and its row under the cursor (the tree pane takes railTreeRevealAtom)
+export function openFolderInPanel(model: AgentsViewModel, owner: string, abs: string): void {
+    globalStore.set(railTreeRevealAtom(owner), abs);
+    globalStore.set(railFilesTreeAtom, true);
+    update(owner, (p) => selectTab(p, "tree", { ...RAIL_HAS_NONE, tree: true }));
+    globalStore.set(railVisibleAtom, true);
+    if (!isBoardOwner(owner)) {
+        jumpToAgent(model, owner);
+    }
 }
 
 // A click on a file in the tree: opens it in the panel's preview tab, which the next such click replaces

@@ -10,7 +10,8 @@ import { atom, useAtomValue, type Atom } from "jotai";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AgentVM } from "./agentsviewmodel";
 import { mentionLabel, type MentionLabel } from "./filementiontokens";
-import { homeDir, knownHomeDir } from "./pathlinkroute";
+import { homeDir, knownHomeDir, pathIsDir } from "./pathlinkroute";
+import { resolvePath } from "./pathlinks";
 import { projectsAtom } from "./projectsstore";
 
 const MentionRootsContext = createContext<readonly string[]>([]);
@@ -47,4 +48,35 @@ export function useMentionLabel(path: string): MentionLabel {
         };
     }, [home]);
     return mentionLabel(path, roots, home);
+}
+
+// a last segment with an extension (`a.ts`, `notes.md`) is taken for a file without asking the disk
+const HAS_EXT = /\.[A-Za-z0-9]{1,8}$/;
+
+/** Whether the pill for `path` stands for a folder: one written with its closing separator (`@src/`), or one the disk
+ *  says is a folder (`@D:\x\snapshots`, dropped or pasted without the separator), a relative path read under the first
+ *  of the agent's folders. A name with an extension is a file, with no ask. */
+export function useMentionIsDir(path: string): boolean {
+    const roots = useContext(MentionRootsContext);
+    const slashed = /[\\/]$/.test(path);
+    const ask = !slashed && !HAS_EXT.test(path);
+    const [found, setFound] = useState<{ path: string; dir: boolean } | null>(null);
+    const root = roots[0];
+    useEffect(() => {
+        if (!ask) {
+            return;
+        }
+        let live = true;
+        homeDir().then((h) => {
+            const abs = resolvePath(root ?? null, path, h);
+            if (abs == null) {
+                return;
+            }
+            return pathIsDir(abs).then((dir) => live && setFound({ path, dir }));
+        });
+        return () => {
+            live = false;
+        };
+    }, [ask, path, root]);
+    return slashed || (ask && found?.path === path && found.dir);
 }
