@@ -181,6 +181,7 @@ import { RailAppIcon } from "./railiconpicker";
 import { RAIL_ICON } from "./railicons";
 import { RailInitiativePane } from "./railinitiativepane";
 import { RailJarvisSlot } from "./railjarvisslot";
+import { RailMeters } from "./railmeters";
 import { RAIL_ROW, RAIL_ROW_ACTION } from "./railrow";
 import { clearRailSectionRequest, railSectionRequestAtom } from "./railsection";
 import { ServersSection, ServerStopButton } from "./railservers";
@@ -220,12 +221,6 @@ import { pickAndAttach } from "./uploadsingest";
 import { uploadsAtom } from "./uploadsstore";
 import { fmt } from "./usagestats";
 import { verifyTile } from "./verifymodel";
-
-const GAUGE_FILL: Record<"ok" | "warn" | "hot", string> = {
-    ok: "bg-accent",
-    warn: "bg-warning",
-    hot: "bg-error",
-};
 
 const GAUGE_TEXT: Record<"ok" | "warn" | "hot", string> = {
     ok: "text-accent",
@@ -453,54 +448,30 @@ function ResetActions({ onReset }: { onReset: (cmd: string) => void }) {
     );
 }
 
-// RailStrip is the collapsed rail: the expand chevron, a badge for questions waiting on you, and the context
-// window as a vertical gauge, so both read without opening the rail.
-function RailStrip({ needs, ctxPct, ctxMax }: { needs: number; ctxPct?: number; ctxMax?: number }) {
-    const level = ctxPct != null ? contextLevel(ctxPct, ctxMax) : "ok";
-    const reduce = useReducedMotion();
-    const tween = (props: string[]) =>
-        reduce ? undefined : props.map((p) => `${p} ${MOTION.durMacro}s ${easeFluidCss}`).join(", ");
+// RailStrip is the collapsed rail's expand control: the chevron and a badge for questions waiting on you. The context
+// window is not drawn here: the Chat's status bar shows it, and the strip's meters under it (railmeters.tsx) are the
+// machine's and the account's.
+function RailStrip({ needs }: { needs: number }) {
     return (
-        <>
-            <span className="relative block h-[18px] w-[18px]">
-                <span className="flex h-[18px] w-[18px] items-center justify-center">
-                    <ChevronLeft size={18} aria-hidden />
-                </span>
-                <AnimatePresence initial={false}>
-                    {needs > 0 ? (
-                        <motion.span
-                            key="needs"
-                            variants={popoverReveal}
-                            initial="initial"
-                            animate="animate"
-                            exit="exit"
-                            className="absolute -right-[8px] -top-[6px] flex h-[16px] min-w-[16px] items-center justify-center rounded-[8px] border-2 border-surface bg-warning px-[3px] text-[10.5px] font-bold tabular-nums leading-none text-on-warning"
-                        >
-                            {needs}
-                        </motion.span>
-                    ) : null}
-                </AnimatePresence>
+        <span className="relative block h-[18px] w-[18px]">
+            <span className="flex h-[18px] w-[18px] items-center justify-center">
+                <ChevronLeft size={18} aria-hidden />
             </span>
-            {ctxPct != null ? (
-                <>
-                    <span className="relative block h-[44px] w-[4px] overflow-hidden rounded-[2px] bg-border">
-                        <span
-                            className={cn("absolute inset-x-0 bottom-0", GAUGE_FILL[level])}
-                            style={{
-                                height: `${Math.min(100, Math.max(0, ctxPct))}%`,
-                                transition: tween(["height", "background-color"]),
-                            }}
-                        />
-                    </span>
-                    <span
-                        className={cn("text-[10.5px] font-semibold tabular-nums", GAUGE_TEXT[level])}
-                        style={{ transition: tween(["color"]) }}
+            <AnimatePresence initial={false}>
+                {needs > 0 ? (
+                    <motion.span
+                        key="needs"
+                        variants={popoverReveal}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                        className="absolute -right-[8px] -top-[6px] flex h-[16px] min-w-[16px] items-center justify-center rounded-[8px] border-2 border-surface bg-warning px-[3px] text-[10.5px] font-bold tabular-nums leading-none text-on-warning"
                     >
-                        {Math.round(ctxPct)}%
-                    </span>
-                </>
-            ) : null}
-        </>
+                        {needs}
+                    </motion.span>
+                ) : null}
+            </AnimatePresence>
+        </span>
     );
 }
 
@@ -2085,11 +2056,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         ...planned.slice(statusAt + 1),
     ];
 
-    const stripTitle = [
-        "Agent details",
-        ctxPct != null ? `context ${Math.round(ctxPct)}%` : "",
-        yours.length > 0 ? `${yours.length} waiting on you` : "",
-    ]
+    const stripTitle = ["Agent details", yours.length > 0 ? `${yours.length} waiting on you` : ""]
         .filter(Boolean)
         .join(" · ");
 
@@ -2377,10 +2344,11 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                     : []),
             ]}
             foot={<RailJarvisSlot onScreen={surface === "agent"} />}
+            stripFoot={<RailMeters model={model} />}
             strip={{
                 content: (
                     <>
-                        <RailStrip needs={yours.length} ctxPct={sub ? undefined : ctxPct} ctxMax={usage?.contextmax} />
+                        <RailStrip needs={yours.length} />
                         <KeyTip id="agent:toggle-rail-alt" className="-right-[2px] -top-[2px]" />
                     </>
                 ),

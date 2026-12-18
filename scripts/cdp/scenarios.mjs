@@ -106,6 +106,7 @@ import chatJudgeCardScenarios from "./scenarios-chat-judge-card.mjs";
 import chatReadPictureScenarios from "./scenarios-chat-read-picture.mjs";
 import chatWebResultsScenarios from "./scenarios-chat-web-results.mjs";
 import chatTableScenarios from "./scenarios-chat-table.mjs";
+import agentRailMetersScenarios from "./scenarios-agent-rail-meters.mjs";
 import agentSubagentsScenarios from "./scenarios-agent-subagents.mjs";
 import agentSubagentsTranscriptScenarios from "./scenarios-agent-subagents-transcript.mjs";
 import brainstormBoardPickScenarios from "./scenarios-brainstorm-board-pick.mjs";
@@ -61098,10 +61099,14 @@ const appBarNarrow = {
     async arrange(h) {
         const prevRate = await h.ev(`localStorage.getItem("wave:ratelimits")`);
         await h.ev(`localStorage.setItem("wave:ratelimits", ${JSON.stringify(JSON.stringify(appBarRates(Date.now(), 80, 40)))})`);
+        // the agent rail open at both widths: folded, it draws the Claude quota itself and the bar leaves Claude out
+        // (railmeters.tsx), which the agent-rail-meters scenario reads
+        const prevRail = await h.ev(`[localStorage.getItem("agent.rail.visible"), localStorage.getItem("agent.rail.narrowVisible")]`);
+        await h.ev(`localStorage.setItem("agent.rail.visible", "true"); localStorage.setItem("agent.rail.narrowVisible", "true")`);
         // the snapshot seeds an atom at module load
         await ahReload(h);
         await h.cdp("Emulation.setDeviceMetricsOverride", APP_BAR_NARROW);
-        return { prevRate };
+        return { prevRate, prevRail };
     },
     async teardown(h, ctx) {
         // the pinned readings go with the reload too; these first, in case the reload fails
@@ -61109,6 +61114,8 @@ const appBarNarrow = {
         await h.ev(`window.__resmonFixture?.clear()`).catch(() => {});
         await h.ev(`window.__jobQueueInject?.({ slots: 1, jobs: [] })`).catch(() => {});
         await h.ev(restoreStorageKey("wave:ratelimits", ctx.prevRate));
+        await h.ev(restoreStorageKey("agent.rail.visible", ctx.prevRail?.[0]));
+        await h.ev(restoreStorageKey("agent.rail.narrowVisible", ctx.prevRail?.[1]));
         await ahReload(h);
     },
     async assert(h) {
@@ -85703,6 +85710,7 @@ export const SCENARIOS = [
     ...chatReadPictureScenarios(RT_KIT),
     ...chatWebResultsScenarios(RT_KIT),
     ...chatTableScenarios(RT_KIT),
+    ...agentRailMetersScenarios(RT_KIT),
     ...agentSubagentsScenarios(RT_KIT),
     ...agentSubagentsTranscriptScenarios(RT_KIT),
     ...modalFocusHomeScenarios(RT_KIT),
