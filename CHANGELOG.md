@@ -48,6 +48,8 @@ and a picture given to a line that is not big.
 - The agent's header is quieter: the state word, the model and the context are gone (the dot shows the state, its
   tooltip says it, and the details rail has the rest), and so are the Verify chip and the Ship and Close buttons. Ship
   and Close stay in the ⋯ menu and on `Alt+S` and `Alt+W`; Verify stays in the details rail.
+- A message's right-click menu in Chat is smaller: no icons, shorter rows, and the hint for Fork from here sits under it
+  instead of beside it, so the menu is about half as wide.
 
 ### Fixed
 

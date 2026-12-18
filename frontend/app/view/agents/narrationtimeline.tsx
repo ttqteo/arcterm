@@ -12,7 +12,6 @@ import {
     Check,
     ChevronDown,
     ChevronRight,
-    Copy,
     Layers,
     Loader2,
     MessageSquare,
@@ -995,10 +994,11 @@ export function NarrationTimeline({
     const copyMenu = (text: string) => (e: React.MouseEvent) =>
         ContextMenuModel.getInstance().showContextMenu(
             [
-                { label: "Copy text", icon: <Copy size={15} />, click: () => void navigator.clipboard.writeText(text) },
-                { label: "Copy conversation", icon: <Copy size={15} />, click: () => void navigator.clipboard.writeText(conversationText(entries)) },
+                { label: "Copy text", click: () => void navigator.clipboard.writeText(text) },
+                { label: "Copy conversation", click: () => void navigator.clipboard.writeText(conversationText(entries)) },
             ],
-            e
+            e,
+            { compact: true }
         );
 
     let lastMessageIdx = -1;
