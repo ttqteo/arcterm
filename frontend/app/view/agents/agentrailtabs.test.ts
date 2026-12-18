@@ -17,6 +17,7 @@ import {
     fileRel,
     filesTreeFits,
     filesTreeShown,
+    fileTabFolder,
     fileTabLabel,
     fileViews,
     followFile,
@@ -310,6 +311,14 @@ describe("the open files", () => {
         const log = { abs: "C:/tmp/tasks/bwwscwi9k.output", root: null, live: true };
         expect(fileTabLabel(log)).toBe("bwwscwi9k.output");
         expect(fileTabLabel({ ...log, title: ":8100 uvicorn app.main:app" })).toBe(":8100 uvicorn app.main:app");
+    });
+
+    it("gives the ⌄ menu a file's folder, none at the root and none for a titled file", () => {
+        expect(fileTabFolder(a)).toBe("src");
+        expect(fileTabFolder({ abs: "D:/repo/evopov/scripts/run.py", root: "D:/repo" })).toBe("evopov/scripts");
+        expect(fileTabFolder({ abs: "C:/elsewhere/x.go", root: "D:/repo" })).toBe("C:/elsewhere");
+        expect(fileTabFolder({ abs: "D:/repo/AGENTS.md", root: "D:/repo" })).toBeNull();
+        expect(fileTabFolder({ abs: "C:/tmp/tasks/b.output", root: null, title: ":8100 uvicorn" })).toBeNull();
     });
 
     it("labels a file by its path under the root, else by its absolute path", () => {

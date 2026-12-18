@@ -44906,6 +44906,8 @@ const RWF_KEYS = [
 const RWF_TREE_PX = 250;
 const RWF_FILE_MIN_PX = 360;
 const RWF_BORDER_PX = 1;
+// RAIL_WIDE_MIN_PX (agentrailtabs.ts), mirrored: the narrowest the Files view's panel goes
+const RWF_PANEL_MIN_PX = 360;
 const RWF_TREE_MIN_PANEL_PX = RWF_TREE_PX + RWF_FILE_MIN_PX + RWF_BORDER_PX;
 // TREE_TOO_NARROW_TITLE (railfilesmode.ts), mirrored
 const RWF_TOO_NARROW = "The panel is too narrow to show the file tree";
@@ -45505,6 +45507,60 @@ const agentRailWorktreeFiles = {
                 "7e. Files: in the open-files row → and ← move between the files (wrapping at the ends), Home and End go to the first and last, and the focus goes with the selection",
                 focusOn && walk7e.every((w, i) => w.on === want7e[i] && w.focused) && surface7e === "Agent",
                 { focusOn, walk7e, want7e, surface7e }
+            );
+
+            // --- 7f. the ⌄ menu of a row that does not fit -------------------------------------------------------------------
+            // five files in a 360px panel overflow the row: the ⌄ lists them all with their folders, its × closes one and keeps
+            // the list open, a row shows its file and closes the list; at 780px the four left fit and the ⌄ is gone
+            const setWidth7f = (px) => rwfStore(h, `globalStore.set(R.railFilesWidthAtom, ${px}); return true;`);
+            const MENU7F = `document.querySelector("[data-rail-files-menu]")`;
+            const menu7f = () =>
+                h.ev(`(() => {
+                    const m = ${MENU7F};
+                    if (!m) return null;
+                    return [...m.querySelectorAll("[data-rail-files-menu-row]")].map((r) => {
+                        const b = r.querySelector('[role="menuitemradio"]');
+                        const spans = b?.querySelectorAll("span > span") ?? [];
+                        return { name: spans[0]?.textContent?.trim() ?? null, folder: spans[1]?.textContent?.trim() ?? null, on: b?.getAttribute("aria-checked") === "true" };
+                    });
+                })()`);
+            // util.ts left the row in 7c; the fifth is a file 7c's preview tab is not
+            const extra7f = ["docs/my notes.md", ".gitignore"].find((rel) => rel.split("/").pop() !== name7c);
+            const extraName7f = extra7f.split("/").pop();
+            await rwfOpenFile(h, RWF_AGENT_A, join(ctx.repo, "src", "util.ts"), ctx.repo);
+            await rwfOpenFile(h, RWF_AGENT_A, join(ctx.repo, ...extra7f.split("/")), ctx.repo);
+            const five7f = await rwfFileShown(h, extra7f);
+            const noneWide7f = await h.ev(`!${RWF_ASIDE}?.querySelector("[data-rail-files-all]")`);
+            await setWidth7f(RWF_PANEL_MIN_PX);
+            const all7f = await polishWaitFor(h, `!!${RWF_ASIDE}?.querySelector("[data-rail-files-all]")`, 5000);
+            const tabs7f = (await rwfView(h)).tabs;
+            await h.ev(`${RWF_ASIDE}?.querySelector("[data-rail-files-all]")?.click()`);
+            const opened7f = await polishWaitFor(h, `!!${MENU7F}`, 3000);
+            await polishNap(250);
+            const rows7f = await menu7f();
+            await shot("7f-files-menu");
+            await h.ev(`${MENU7F}?.querySelector('[data-rail-files-menu-close="util.ts"]')?.click()`);
+            await polishNap(300);
+            const rowsClosed7f = await menu7f();
+            const tabsClosed7f = (await rwfView(h)).tabs.map((t) => t.name);
+            await h.ev(`[...(${MENU7F}?.querySelectorAll("[data-rail-files-menu-row]") ?? [])].find((r) => r.textContent.trim() === "README.md")?.querySelector('[role="menuitemradio"]')?.click()`);
+            const gone7f = await polishWaitFor(h, `!${MENU7F}`, 3000);
+            const readme7f = await rwfFileShown(h, "README.md");
+            await setWidth7f(780);
+            const fits7f = await polishWaitFor(h, `!${RWF_ASIDE}?.querySelector("[data-rail-files-all]")`, 5000);
+            // the row as 7e left it, for what follows: the three files, 7c's preview tab on show
+            await h.ev(`${RWF_ASIDE}?.querySelector(${JSON.stringify(`[data-rail-file-close="${extraName7f}"]`)})?.click()`);
+            await polishWaitFor(h, `${RWF_ASIDE}?.querySelectorAll("[data-rail-file-tab]").length === 3`, 3000);
+            await tabClick(name7c);
+            rec(
+                "7f. Files: with five files in a 360px panel the row shows ⌄, which lists every open file in the row's order with its folder under it and the one on show checked; its × closes util.ts and keeps the list open, a click on README.md shows it and closes the list; at 780px the four left fit and the ⌄ is gone",
+                five7f && noneWide7f && all7f && opened7f && rows7f != null && rows7f.length === 5 &&
+                    rows7f.map((r) => r.name).join("|") === tabs7f.map((t) => t.name).join("|") &&
+                    rows7f.find((r) => r.on)?.name === extraName7f && rows7f.filter((r) => r.on).length === 1 &&
+                    rows7f.find((r) => r.name === "main.ts")?.folder === "src/app" && rows7f.find((r) => r.name === "README.md")?.folder == null &&
+                    rowsClosed7f != null && rowsClosed7f.length === 4 && !rowsClosed7f.some((r) => r.name === "util.ts") && !tabsClosed7f.includes("util.ts") &&
+                    gone7f && readme7f && fits7f,
+                { five7f, noneWide7f, all7f, opened7f, tabs7f, rows7f, rowsClosed7f, tabsClosed7f, gone7f, readme7f, fits7f }
             );
 
             // --- 8. Hide file tree ---------------------------------------------------------------------------------------------
@@ -48875,7 +48931,7 @@ const agentSleep = {
             })()`);
             const up = await polishWaitFor(h, `!!${CA_MENU_PANEL}`, 3000);
             const labels = up
-                ? await h.ev(`[...${CA_MENU_PANEL}.querySelectorAll("span.flex-1")].map((s) => s.textContent.trim())`)
+                ? await h.ev(`[...${CA_MENU_PANEL}.querySelectorAll("[data-menu-item]")].map((r) => r.getAttribute("data-menu-item"))`)
                 : [];
             return { up, labels };
         };
@@ -59220,7 +59276,7 @@ const ALF_BOARD_KEY = `${ALF_BOARD.project}/${ALF_BOARD.id}`;
 const ALF_LONE_KEY = `${ALF_LONE_BOARD.project}/${ALF_LONE_BOARD.id}`;
 const ALF_RUN = { lead: "alf-lead-run", worker: "alf-worker-run", dag: "alf-dag", projectpath: "C:/arc-verify/arcterm" };
 const ALF_PIN_TRANSCRIPT = "C:/arc-verify/arc-verify-alf-pinned.jsonl";
-const ALF_LS = ["agent.tree.mode", "agent.tree.order", "board.bubbles", "agent.openboards"];
+const ALF_LS = ["agent.tree.mode", "agent.tree.order", "board.bubbles", "agent.openboards", "agent.row.fields"];
 // the hand-set order the scenario starts from: the gold agent last of the unpinned items
 const ALF_ORDER = [
     `agent:${ALF.pin}`,
@@ -59498,6 +59554,56 @@ const agentListFlat = {
                     flat1.boardProject == null &&
                     flat1.runProject === "arcterm",
                 { up, ...flat1 }
+            );
+
+            // 1c. OneLine: with the model, branch and figures off, a row whose second line held only its project takes
+            // one line, the project at the right of its name; a bubble keeps its second line for its board link
+            const setFields = (on) =>
+                AC.agentPage(
+                    h,
+                    `const F = await mod("app/view/agents/rowfieldsstore.ts"); for (const f of ["model", "branch", "ram", "tokens", "age"]) globalStore.set(F.rowFieldsAtom, f, ${on}); return true;`
+                );
+            await setFields(false);
+            await polishWaitFor(h, `!!document.querySelector('[data-agent-row="${ALF.gold}"] [data-tree-where-inline]')`, 3000);
+            const oneLine = await h.ev(`(() => {
+                const inline = (id) => {
+                    const row = document.querySelector('[data-agent-row="' + id + '"]');
+                    const where = row?.querySelector('[data-tree-where="' + id + '"]');
+                    const name = row?.querySelector("[data-agent-name-box]");
+                    if (row == null || where == null || name == null) return null;
+                    const w = where.getBoundingClientRect();
+                    const n = name.getBoundingClientRect();
+                    return {
+                        text: where.textContent.trim(),
+                        inSlot: where.closest("[data-tree-where-inline]") != null,
+                        sameLine: w.top < n.bottom && w.bottom > n.top,
+                        rowH: Math.round(row.getBoundingClientRect().height),
+                    };
+                };
+                return {
+                    gold: inline(${q(ALF.gold)}),
+                    home: inline(${q(ALF.home)}),
+                    homeFaint: document.querySelector('[data-tree-where="${ALF.home}"] span')?.classList.contains("text-ink-faint") ?? false,
+                    bubbles: [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => {
+                        const where = document.querySelector('[data-tree-where="' + id + '"]');
+                        return where == null ? null : { inline: where.closest("[data-tree-where-inline]") != null, board: where.querySelector("[data-tree-where-board]")?.textContent?.trim() ?? null };
+                    }),
+                };
+            })()`);
+            await h.shot(ALF_SHOT("1c", "OneLine"));
+            await setFields(true);
+            rec(
+                "1c. OneLine: with model, branch, RAM, tokens and age off, the gold agent and the no-folder agent each take one line, the project at the right of the name (no folder still fainter); each bubble keeps its second line with › and its board",
+                oneLine.gold?.text === "portfolio-journal" &&
+                    oneLine.gold.inSlot &&
+                    oneLine.gold.sameLine &&
+                    oneLine.gold.rowH < 40 &&
+                    oneLine.home?.text === "no folder" &&
+                    oneLine.home.inSlot &&
+                    oneLine.home.sameLine &&
+                    oneLine.homeFaint &&
+                    oneLine.bubbles.every((b) => b != null && !b.inline && b.board === ALF_BOARD.name),
+                oneLine
             );
 
             // 2. ByProject: the Settings row's Segmented, then the folders; the board row is its name alone
@@ -62000,8 +62106,8 @@ const caDialogHead = (scope) => `(() => {
 const CA_MENU_PANEL = `document.querySelector('[class*="z-[1000]"][tabindex="-1"]')`;
 const caMenuRow = (label) => `(() => {
     const panel = ${CA_MENU_PANEL};
-    const span = panel && [...panel.querySelectorAll("span.flex-1")].find((s) => s.textContent.trim() === ${JSON.stringify(label)});
-    return span?.parentElement ?? null;
+    // by the row's data-menu-item (its label), not its text: a row with a note under the label reads both
+    return panel ? [...panel.querySelectorAll("[data-menu-item]")].find((r) => r.getAttribute("data-menu-item") === ${JSON.stringify(label)}) ?? null : null;
 })()`;
 const caMenuHas = (label) => `!!${caMenuRow(label)}`;
 const caMenuClick = (label) => `(() => {
@@ -84241,7 +84347,7 @@ const projectOverviewHistory = {
 
             // 7. a row opens its view: a session, a council, a run (its sheet, on the Jarvis surface), and Older opens Conversation History
             // a Claude session row's right-click menu offers Fork, after Resume and Open asleep (projecthistory.tsx sessionMenu)
-            const menuLabels7 = `[...(document.querySelector('[class*="z-[1000]"][tabindex="-1"]')?.querySelectorAll("span.flex-1") ?? [])].map((s) => s.textContent.trim())`;
+            const menuLabels7 = `[...(document.querySelector('[class*="z-[1000]"][tabindex="-1"]')?.querySelectorAll("[data-menu-item]") ?? [])].map((r) => r.getAttribute("data-menu-item"))`;
             await h.ev(`(() => {
                 const el = document.querySelector('[data-history-kind="session"]');
                 const r = el.getBoundingClientRect();
