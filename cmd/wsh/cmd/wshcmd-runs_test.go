@@ -723,7 +723,7 @@ func TestRunsLandAndAckSendTheirRpcs(t *testing.T) {
 	var data wshrpc.CommandLandRunData
 	b, _ := json.Marshal(req.Data)
 	json.Unmarshal(b, &data)
-	if req.Command != "landrun" || data != (wshrpc.CommandLandRunData{ChannelId: "ch-1", RunId: "r-1", Force: true}) {
+	if req.Command != "landrun" || !reflect.DeepEqual(data, wshrpc.CommandLandRunData{ChannelId: "ch-1", RunId: "r-1", Force: true}) {
 		t.Fatalf("request = %s %+v, want landrun for r-1 with force", req.Command, data)
 	}
 	if land == nil || land.State != "landed" || land.Commit != "abc" {
