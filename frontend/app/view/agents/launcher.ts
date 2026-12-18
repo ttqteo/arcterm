@@ -460,8 +460,10 @@ export interface LauncherKeyCtx {
     stepShown?: boolean;
     // the Project column's search box is open: Escape closes it, with its filter, before it closes the dialog
     projectSearchOpen?: boolean;
-    // the agent has past sessions here: Alt+R opens the resume step on the latest
+    // the agent has past sessions here: Alt+R, or ↑ in the empty Task box, opens the resume step on the latest
     resumeOffered?: boolean;
+    // the Task box holds no text: ↑ there has no line to go to, so it opens the resume step
+    taskEmpty?: boolean;
     // the pick has a Task box (an agent that takes one) or a Goal box (a run started from a goal)
     textField: boolean;
 }
@@ -570,7 +572,12 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
     }
     // The Task (or Goal) box is where the dialog opens: Enter launches and Shift+Enter is its newline, as in a chat box.
     // The project is a Tab away, in its chips.
+    // ↑ in the empty Task box goes back in time, as a shell's history does: the resume step on the latest session.
+    // With text in the box ↑ is the cursor's.
     if (zone === "task") {
+        if (k.key === "ArrowUp" && !k.shift && !k.mod) {
+            return ctx.taskEmpty && ctx.resumeOffered && !ctx.stepShown ? { kind: "resume-step" } : NONE;
+        }
         return k.key === "Enter" && !k.shift && !k.mod ? { kind: "launch" } : NONE;
     }
     if (k.mod) {
