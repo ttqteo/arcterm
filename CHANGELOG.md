@@ -40,6 +40,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- The Agent panel no longer narrows when you switch tabs while it stays open: Overview, Decided, Initiative and Study,
+  or a tab whose own width is smaller, keep the width the panel had, and a tab with a larger width still widens it.
+  Folding the panel or showing another agent lets the width go back to the tab's own.
 - The run a brainstorm's Approve starts now sits under that brainstorm's agent in the Agent tree, one level in, instead of
   as a separate row elsewhere in the list. The agent's row then shows its model and branch again, since the run's own
   rows say where it stands. The run moves back to the top level once the agent's tab is closed.

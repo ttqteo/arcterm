@@ -497,7 +497,8 @@ export function wideWidthMax(windowWidth: number, navWidth: number, treeWidth = 
 // the panel tabs that take a dragged width: Files (a file beside the tree), Transcript (the conversation), Brainstorm
 // (the question being answered) and App (a pinned app's page), each its own remembered width in the store, though Transcript shares "wide" with
 // Council, Ask, Summary and Changes (wideTabOf). "wide" is the width File had before it joined Files: its storage key
-// (agent.rail.wideWidth) stays, so a width the person dragged survives. Overview and the rest are fixed at Overview's
+// (agent.rail.wideWidth) stays, so a width the person dragged survives. Overview and the rest have Overview's fixed width
+// as their own, though the open panel holds a wider width across a tab switch (holdRailWidth)
 export type ResizableTab = "wide" | "files" | "transcript" | "brainstorm" | "app";
 
 export const RAIL_WIDTHS: Record<ResizableTab, { min: number; def: number }> = {
@@ -508,8 +509,8 @@ export const RAIL_WIDTHS: Record<ResizableTab, { min: number; def: number }> = {
     app: { min: RAIL_WIDE_MIN_PX, def: RAIL_APP_DEFAULT_PX },
 };
 
-// the dragged width a shown tab takes, or null for one fixed at Overview's width (Initiative, Decided and Study
-// included). Files and Brainstorm keep a width of their own, so dragging either leaves the shared one as it was.
+// the dragged width a shown tab takes, or null for one whose own width is Overview's fixed one (Initiative, Decided and
+// Study included; holdRailWidth may still show it wider). Files and Brainstorm keep a width of their own, so dragging either leaves the shared one as it was.
 // Council and Ask (chats), Summary (a long page) and Changes (every file's diff) read long, so they widen with the shared
 // "wide" grip and width
 export function wideTabOf(tab: RailTab): ResizableTab | null {
@@ -552,6 +553,33 @@ export function clampWideWidth(value: number, max: number, tab: ResizableTab = "
         return Math.min(def, hi);
     }
     return Math.min(hi, Math.max(min, value));
+}
+
+// The width the open panel shows, held across tab switches so a switch never makes it narrower: a fixed tab (Overview,
+// Decided, Initiative, Study) opened from a wider tab keeps the wider width, and so does a resizable tab whose own width
+// is smaller; a tab whose own width is larger still widens it. `own` is the shown tab's own width (RAIL_OVERVIEW_PX for a
+// fixed one), `max` what the window leaves (wideWidthMax), which caps the held width so Chat keeps its min width. On the
+// same tab a change of `own` (a drag of the grip, its keys, the window clamping it) is followed, down as well. The hold
+// ends with the panel hidden (`open` false: null) or another owner shown, where the tab's own width applies again.
+export interface HeldRailWidth {
+    owner: string;
+    tab: RailTab;
+    own: number;
+    width: number;
+}
+
+export function holdRailWidth(
+    prev: HeldRailWidth | null,
+    next: { owner: string; tab: RailTab; own: number; max: number; open: boolean }
+): HeldRailWidth | null {
+    const { owner, tab, own, max, open } = next;
+    if (!open) {
+        return null;
+    }
+    if (prev == null || prev.owner !== owner || (prev.tab === tab && prev.own !== own)) {
+        return { owner, tab, own, width: own };
+    }
+    return { owner, tab, own, width: Math.max(own, Math.min(prev.width, max)) };
 }
 
 export function nextTab<T>(tabs: T[], current: T, key: "ArrowLeft" | "ArrowRight" | "Home" | "End"): T {
