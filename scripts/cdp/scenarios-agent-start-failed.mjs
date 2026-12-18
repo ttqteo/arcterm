@@ -93,11 +93,14 @@ const headerState = `(() => {
     if (!hd) return null;
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
     const pill = hd.querySelector("[data-agent-state-pill]");
+    const dot = hd.querySelector("[data-header-dot]");
     const err = hd.querySelector("[data-agent-start-error]");
     return {
         text: flat(hd),
         runtime: ["Claude Code", "Unknown"].find((t) => (hd.querySelector("[data-header-name]")?.getAttribute("title") ?? "").endsWith(" · " + t)) ?? null,
         pill: flat(pill),
+        // the state the dot stands for: the row draws the word only for a failed start
+        dot: dot?.getAttribute("data-header-dot") ?? null,
         pillError: pill?.classList.contains("text-error") ?? false,
         error: err ? flat(err) : null,
     };
@@ -820,7 +823,7 @@ export default function (kit) {
                 // an agent opens in Chat; this step reads Terminal's header, which carries the Alt+C keycap too
                 await setMode(h, ctx.bootingId, "terminal");
                 await polishWaitFor(h, `(${HEADER}?.textContent ?? "").includes("start-booting-")`, ROSTER_WAIT_MS);
-                await polishWaitFor(h, `!!${HEADER}?.querySelector("[data-agent-state-pill]")`, ROSTER_WAIT_MS);
+                await polishWaitFor(h, `!!${HEADER}?.querySelector("[data-header-dot]")`, ROSTER_WAIT_MS);
                 const booting = await h.ev(headerState);
                 const bootingRow = await h.ev(treeRow(ctx.bootingId));
                 await h.shot("cdp-shots/agent-start-failed-1-booting.png");
@@ -828,7 +831,7 @@ export default function (kit) {
                     "1. a booting launch's header names its runtime, not Unknown, and reads working",
                     booting != null &&
                         booting.runtime === "Claude Code" &&
-                        booting.pill === "working" &&
+                        booting.dot === "working" &&
                         booting.error == null,
                     JSON.stringify(booting)
                 );
