@@ -16,8 +16,10 @@ import (
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/wavetermdev/waveterm/pkg/jobpeaks"
 	"github.com/wavetermdev/waveterm/pkg/jobqueue"
+	"github.com/wavetermdev/waveterm/pkg/keepawake"
 	"github.com/wavetermdev/waveterm/pkg/memgate"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -145,6 +147,44 @@ func (ws *WshServer) JobSlotCommand(ctx context.Context, data wshrpc.CommandJobS
 		}
 	}()
 	return ch
+}
+
+// JobQueueOutside is the job queue's Config.Outside: whether an agent outside head's own run is working with no job
+// waiting in the queue, so its work can end and give RAM back. Head's run is the orchestrator run its agent works for
+// (consumerOwnerRun, as the Consumers panel groups agents), else its agent alone. An agent of that run, or one with a
+// job waiting, gives nothing back while head waits: it waits on head, or with it. A head with no tab, or a roster
+// that cannot be read, has no outside work, so it starts as it did before the wait existed.
+func JobQueueOutside(ctx context.Context, head jobqueue.Source, waiting []jobqueue.Source) bool {
+	if head.TabId == "" {
+		return false
+	}
+	facts, err := loadAgentRosterFacts(ctx)
+	if err != nil {
+		log.Printf("jobqueue: reading the agent roster for work outside %s's run: %v", head.TabId, err)
+		return false
+	}
+	dags := map[string]*waveobj.TaskGroup{}
+	runOf := func(tabId string) string {
+		run := ownerRun(facts.Runs, tabId)
+		id, _ := consumerOwnerRun(run, consumerLoadRunDag(ctx, dags, run), facts.Runs)
+		return id
+	}
+	headRun := runOf(head.TabId)
+	blocked := map[string]bool{head.TabId: true}
+	for _, s := range waiting {
+		blocked[s.TabId] = true
+	}
+	now := time.Now()
+	for _, tf := range facts.Tabs {
+		if !tf.ShellRunning || blocked[tf.Tab.OID] || !keepawake.Working(tf.Status.State, tf.Status.Ts, now) {
+			continue
+		}
+		if headRun != "" && runOf(tf.Tab.OID) == headRun {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // holdPids are the processes Protect slots were handed to by JobSlotHold, by job id, for as long as their stream lives

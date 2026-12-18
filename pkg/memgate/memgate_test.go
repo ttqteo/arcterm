@@ -309,6 +309,11 @@ func TestPattern(t *testing.T) {
 		{"sh -c 'make build 2>&1 | tail -5'", "make build", false, true},
 		{"bash -o pipefail -c 'make build'", "make build", false, true},
 		{`bash -c "bash -c 'make build'"`, "make build", false, true},
+		// a script run by name that is not an e2e or smoke script: the shell and the script as written, past its options
+		{"sh scripts/deploy.sh", "sh scripts/deploy.sh", false, true},
+		{"cd k8s && sh test/render.sh 2>&1 | tail -20", "sh test/render.sh", false, true},
+		{"bash -o pipefail -x scripts/deploy.sh", "bash scripts/deploy.sh", false, true},
+		{"./run.sh", "run.sh", false, true},
 		// a command in the table: the table's name
 		{"task check:ts", "task check:ts", true, true},
 		{"cd frontend && npx vitest", "vitest (all)", true, true},
@@ -347,9 +352,9 @@ func TestPattern(t *testing.T) {
 		{"py -m pytest foo.py", "", false, false},
 		{"pytest -k x", "", false, false},
 		{"uv run make build", "", false, false},
-		{"sh scripts/deploy.sh", "", false, false},
-		{"./run.sh", "", false, false},
-		{"bash scripts/deploy.sh", "", false, false},
+		{"sh -n scripts/deploy.sh", "", false, false},
+		{"bash -xn scripts/deploy.sh", "", false, false},
+		{"bash", "", false, false},
 		{"vite", "", false, false},
 		{"sh -c 'go test -run X'", "", false, false},
 		{"cd x && go test -run X && make build", "", false, false},
@@ -383,11 +388,40 @@ func TestPatternKnownNameIsTheTablesJobName(t *testing.T) {
 func TestPatternNeverLearnsAProgramTheClassifierHasARuleFor(t *testing.T) {
 	for _, command := range []string{
 		"task x", "npm x", "pnpm x", "uv x", "python x", "python3 x", "py x", "npx x", "node x.mjs", "cargo x", "go x",
-		"vitest x", "vite x", "tsc x", "tauri x", "pytest x", "py.test x", "astro x", "playwright x", "x.sh",
-		"sh x", "bash x", "zsh x",
+		"vitest x", "vite x", "tsc x", "tauri x", "pytest x", "py.test x", "astro x", "playwright x", "e2e.sh",
+		"sh smoke.sh", "sh -n x.sh", "bash", "zsh -s",
 	} {
 		if name, known, ok := Pattern(command); ok && !known {
 			t.Errorf("Pattern(%q) = %q, an unknown pattern for a program memgate has a rule for", command, name)
+		}
+	}
+}
+
+// Run 40bd8364's render.sh (2026-11-28), a test harness that starts Docker containers, was ruled light as a script
+// not named e2e or smoke, so no measured run could ever make it take a slot. A script run by name is now a program
+// like any other memgate has no rule for: light until a measured run proves its pattern heavy, then heavy however the
+// line is wrapped. A syntax check (-n) runs nothing and stays light.
+func TestAScriptRunByNameIsLearnedHeavy(t *testing.T) {
+	learned := map[string]bool{"sh test/render.sh": true, "run.sh": true}
+	for _, c := range []struct {
+		command string
+		heavy   bool
+	}{
+		{"sh test/render.sh", true},
+		{"cd k8s && sh test/render.sh 2>&1 | tail -20", true},
+		{"sh -x test/render.sh", true},
+		{"bash test/render.sh", false}, // another shell is another pattern, as for any program
+		{"timeout 1500 sh test/render.sh > render.log 2>&1", true},
+		{"./run.sh", true},
+		{"sh -n test/render.sh", false},
+		{"sh test/verify.sh", false},
+	} {
+		job, heavy := ClassifyWith(c.command, learned)
+		if heavy != c.heavy || heavy && job.Bytes != LearnedBytes {
+			t.Errorf("ClassifyWith(%q) = %+v, %v; want heavy %v", c.command, job, heavy, c.heavy)
+		}
+		if _, heavy := Classify(c.command); heavy {
+			t.Errorf("Classify(%q) is heavy with nothing learned", c.command)
 		}
 	}
 }
