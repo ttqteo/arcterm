@@ -51,6 +51,15 @@ export function backgroundActivity(
     return running.every(onlyWatches) ? "waiting" : "working";
 }
 
+/** Pure: `activity` (backgroundActivity) lifted to "working" while one of `subagents` still works: a subagent spawned to
+ *  run in the background keeps going after its parent's turn ends, as a command at work does. */
+export function withSubagents(
+    activity: "working" | "waiting" | null,
+    subagents: readonly { state: string }[] | undefined
+): "working" | "waiting" | null {
+    return (subagents ?? []).some((s) => s.state === "working") ? "working" : activity;
+}
+
 /** Pure: the state to draw: an idle agent takes its background activity, a working or asking one keeps its own. */
 export function shownState(state: AgentState, activity: "working" | "waiting" | null): ShownState {
     return state === "idle" && activity != null ? activity : state;
@@ -74,8 +83,10 @@ export function busyInBackground<A extends { id: string; state: AgentState; star
                 a.state === "idle" &&
                 a.startError == null &&
                 paused?.(a) !== true &&
-                ((tasksById[a.id] != null && backgroundActivity(tasksById[a.id], servers) === "working") ||
-                    (a.sleeping == null && (subagentsById[a.id] ?? []).some((s) => s.state === "working")))
+                withSubagents(
+                    tasksById[a.id] != null ? backgroundActivity(tasksById[a.id], servers) : null,
+                    a.sleeping == null ? subagentsById[a.id] : undefined
+                ) === "working"
         )
         .map((a) => a.id);
 }
