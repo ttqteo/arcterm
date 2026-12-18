@@ -28,6 +28,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-19
+- [ ] (arcterm) **A heavy command short of RAM waits for another agent's work** (`jobqueue.plan` with
+  `JobQueueOutside`; unit tests only, never run against a live queue). With little RAM free, no heavy job running, and
+  an agent of another run working, have an agent run a heavy command whose figure does not fit (a docker-driven e2e,
+  4 GB): the Jobs popover lists it with "needs … free; waits up to 5 min for other agents' work to end". It starts
+  when that agent goes idle or after 5 minutes, and at once when only its own run's agents are working. In
+  `jobpeaks.json`, a run of a script that called `docker` or `kind` is kept at 2 GB or more.
 - [ ] (arcterm) **A run started from the queue reaches Brief's Activity at once** (`startedRunRows` in
   `briefingmodel.ts`, `queueStartedRunsAtom`; unit tests and typecheck only, the run had no CDP). Run
   `task verify:ui -- brief-run-queue`: step 9 passes, its `rowLagMs` is under 2000, and `brief-run-queue-9-row.png`
