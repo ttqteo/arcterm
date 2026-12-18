@@ -162,6 +162,7 @@ export function CollapsibleRail({
     hideWhenCollapsed,
     forceCollapsed,
     strip,
+    stripFoot,
     width,
     tabs,
     tabsWrap,
@@ -190,6 +191,9 @@ export function CollapsibleRail({
     // what the collapsed strip's expand control shows instead of the first section's icon: a caller that
     // wants the rail's key figures readable while it is closed. The title is the control's tooltip.
     strip?: { content: ReactNode; title: string };
+    // drawn under the collapsed strip's controls, in the height they leave (the agent rail's meters); the strip then fills
+    // the rail down to its foot
+    stripFoot?: ReactNode;
     // the open width; 300 when absent. A change of it while the rail stays open snaps (railslide.ts)
     width?: number;
     // a tab strip in place of the bare collapse row: the 44px band and rule of a titled header, the collapse chevron
@@ -333,7 +337,10 @@ export function CollapsibleRail({
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             transition={{ duration: MOTION.durMacro, ease: MOTION.easeFluid }}
-                            className="flex flex-col items-center gap-1 pt-3"
+                            className={cn(
+                                "flex flex-col items-center gap-1 pt-3",
+                                stripFoot != null && "min-h-0 flex-1"
+                            )}
                         >
                             {stripTabs?.map((t) => (
                                 <button
@@ -387,6 +394,7 @@ export function CollapsibleRail({
                             {extraIcons?.map((ei) => (
                                 <ExtraIcon key={ei.key} ei={ei} />
                             ))}
+                            {stripFoot}
                         </motion.div>
                     )}
                 </AnimatePresence>
