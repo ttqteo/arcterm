@@ -48,6 +48,10 @@ and a picture given to a line that is not big.
 - The agent's header is quieter: the state word, the model and the context are gone (the dot shows the state, its
   tooltip says it, and the details rail has the rest), and so are the Verify chip and the Ship and Close buttons. Ship
   and Close stay in the ⋯ menu and on `Alt+S` and `Alt+W`; Verify stays in the details rail.
+- In New agent, the Claude account has its own label before the model label, so switching account is one click. It
+  was hidden in the model menu.
+- In New agent, a busy machine no longer holds the agent: Launch agent always starts it now. Amber `CPU busy` (or
+  `RAM high`) words in the button row warn you, and their tooltip says why.
 
 ### Fixed
 
