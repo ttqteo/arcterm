@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// the store's first load (50 modules: 370 ms cold, 25 ms warm) runs while vitest collects the file, which nothing
+// times, so each beforeEach's fresh copy re-runs modules the server has already transformed: the first one no longer
+// pays the cold transform under its 10 s hook timeout in a loaded Verify
+import "./sessionideasstore";
 
 const handlers = vi.hoisted(() => [] as Array<() => void>);
 const get = vi.hoisted(() => vi.fn());
