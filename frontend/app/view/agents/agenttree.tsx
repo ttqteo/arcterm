@@ -2134,6 +2134,9 @@ function ParentRow({
     // a sleeping row steps back to the faintest ink, so it reads apart from an idle one at a glance; being chosen or
     // holding unread turns brings its name back
     const dim = agent.sleeping != null && !selected;
+    // a sleeping row with no mark takes no room for one: its name starts where a glyph would. Select mode keeps the slot,
+    // since the checkbox stands in it
+    const sleepCollapsed = agent.sleeping != null && conductorView == null && mark == null && !picks?.mode;
     // m4: one-shot settle when this agent reaches idle (working/asking -> idle)
     const settling = useSettle(shown === "idle" && startError == null);
 
@@ -2493,7 +2496,7 @@ function ParentRow({
                                         className={cn("flex-none", LEAD_MARK_CLASS[mark.tone], mark.pulse && PULSE)}
                                     />
                                 ) : agent.sleeping ? (
-                                    <SleepGlyph id={agent.id} runtime={agent.agent} />
+                                    <SleepGlyph id={agent.id} runtime={agent.agent} collapsed={sleepCollapsed} />
                                 ) : (
                                     <RuntimeGlyph runtime={agent.agent} state={shown} error={startError} />
                                 )}
@@ -2501,7 +2504,10 @@ function ParentRow({
                         </DigitHint>
                         {/* the name's own box holds a sleeping agent's ×, so the × covers the name's end and never the
                             marks after it (pane tag, pin, unread count) */}
-                        <span data-agent-name-box className="relative flex min-w-0 flex-1">
+                        <span
+                            data-agent-name-box
+                            className={cn("relative flex min-w-0 flex-1", sleepCollapsed && SLEEP_NAME_PULL)}
+                        >
                             <span
                                 className={cn(
                                     "min-w-0 flex-1 truncate text-[13px]",
@@ -3417,12 +3423,24 @@ export function RuntimeGlyph({ runtime, state, error }: { runtime: string; state
 }
 
 // a sleeping agent's glyph slot stays empty: neither its runtime nor a moon (the person cares about neither there), so
-// only the rows doing something carry a mark. The slot keeps its width so titles still line up, and data-agent-sleeping
-// stays on it: the CDP scenarios find a sleeping row by it
-export function SleepGlyph({ id, runtime }: { id: string; runtime: string }) {
+// only the rows doing something carry a mark. `collapsed`, the slot takes no width and the row pulls its name back over
+// the gap after it (SLEEP_NAME_PULL), so the name starts where the glyph would; else it keeps its width so titles line
+// up. data-agent-sleeping stays on it either way: the CDP scenarios find a sleeping row by it
+export function SleepGlyph({ id, runtime, collapsed }: { id: string; runtime: string; collapsed?: boolean }) {
     const label = `${runtimeMeta(runtime).label} · sleeping`;
-    return <span title={label} aria-label={label} data-agent-sleeping={id} className="min-w-[12px] flex-none" />;
+    return (
+        <span
+            title={label}
+            aria-label={label}
+            data-agent-sleeping={id}
+            data-agent-sleeping-collapsed={collapsed ? "" : undefined}
+            className={cn("flex-none", collapsed ? "w-0" : "min-w-[12px]")}
+        />
+    );
 }
+
+// what the name after a collapsed SleepGlyph is pulled back by: the 6px gap of the row's head line
+const SLEEP_NAME_PULL = "-ml-[6px]";
 
 const GLYPH_COLOR: Record<ShownState, string> = {
     working: "text-working",
@@ -4280,7 +4298,7 @@ function SplitCell({
                 {terminal ? (
                     <ToolGlyph name={toolIcon(tools.find((t) => t.id === vm.toolId))} className="text-muted" />
                 ) : vm.sleeping ? (
-                    <SleepGlyph id={vm.id} runtime={vm.agent} />
+                    <SleepGlyph id={vm.id} runtime={vm.agent} collapsed />
                 ) : (
                     <RuntimeGlyph
                         runtime={vm.agent}
@@ -4295,6 +4313,7 @@ function SplitCell({
                     title={name}
                     className={cn(
                         "min-w-0 flex-1 truncate text-[12px]",
+                        !terminal && vm.sleeping && SLEEP_NAME_PULL,
                         selected || unreadCount > 0 ? "text-primary" : "text-secondary",
                         unreadCount > 0 && "font-semibold"
                     )}
