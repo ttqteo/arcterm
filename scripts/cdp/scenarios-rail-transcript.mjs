@@ -11,6 +11,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { PAGE_LIB } from "./agent-page-fixtures.mjs";
 import { SURFACE_LABEL } from "./attach.mjs";
+import { waitDrawn } from "./drawn.mjs";
 import { openLibraryTab } from "./scenarios-library.mjs";
 
 const AGENT = "fx-rail-transcript";
@@ -334,6 +335,8 @@ export default function (kit) {
                 const t0 = Date.now();
                 const opened1 = await openTab(h);
                 const readMs = Date.now() - t0;
+                // the rail's width snaps on a drawn frame (motion)
+                await waitDrawn(h, ASIDE, ASIDE_WIDTH);
                 const w1 = await h.ev(ASIDE_WIDTH);
                 // the first read is the last FIRST_LINES lines; the fill after it brings the window to FILL_LINES
                 const filled1 = await polishWaitFor(h, `Number(${SCROLLER}?.dataset.loadedLines ?? 0) >= ${FILL_LINES}`, 90000);
@@ -352,6 +355,7 @@ export default function (kit) {
                 await h.ev(`[...${ROOT}.querySelectorAll("[data-path-link]")].find((b) => b.dataset.pathLink.endsWith("notes.txt"))?.click()`);
                 const fileOpen = await polishWaitFor(h, `!!${ASIDE}?.querySelector("[data-rail-file]")`, 10000);
                 await polishNap(700);
+                await waitDrawn(h, ASIDE, ASIDE_WIDTH);
                 const w1f = await h.ev(ASIDE_WIDTH);
                 // Files has a width of its own (780 by default), so the file does not take the Transcript's remembered one; the
                 // widest the window leaves is the Files grip's own aria-valuemax
@@ -575,6 +579,8 @@ export default function (kit) {
                 await h.shot("cdp-shots/rail-transcript-tab-appended.png");
                 const held0 = await h.ev(`(() => { const s = ${SCROLLER}; s.scrollTop = Math.max(0, s.scrollTop - 1500); return s.scrollTop; })()`);
                 await polishNap(600);
+                // the scroll event that releases the stick comes with a frame: the append below must come after it
+                await waitDrawn(h, SCROLLER);
                 const held1 = await h.ev(`${SCROLLER}.scrollTop`);
                 appendFileSync(ctx.transcript, turnText(ctx.cwd, Date.now(), "B"));
                 const shownB = await polishWaitFor(h, `(${SCROLLER}?.textContent ?? "").includes("APPEND-REPLY-B")`, 10000);
@@ -656,6 +662,7 @@ export default function (kit) {
                 const drawn11a = await h.ev(`${ITEMS}?.length ?? 0`);
                 await h.ev(`(() => { const s = ${SCROLLER}; s.scrollTop = s.scrollHeight; })()`);
                 await polishNap(600);
+                await waitDrawn(h, SCROLLER);
                 let shown11 = true;
                 for (const label of ["C", "D", "E"]) shown11 = (await appendBurst(h, ctx, label, BURST_TURNS)) && shown11;
                 await polishNap(700);
@@ -674,6 +681,7 @@ export default function (kit) {
                 // 12. scrolled up, an append trims nothing and the place read holds
                 const before12 = await h.ev(`(() => { const s = ${SCROLLER}; s.scrollTop = Math.max(0, s.scrollTop - 3000); return { top: Math.round(s.scrollTop), n: ${ITEMS}.length }; })()`);
                 await polishNap(600);
+                await waitDrawn(h, SCROLLER);
                 const held12a = await h.ev(`Math.round(${SCROLLER}.scrollTop)`);
                 const shown12 = await appendBurst(h, ctx, "F", BURST_TURNS);
                 await polishNap(700);
@@ -704,6 +712,7 @@ export default function (kit) {
                 // (compactwindow.ts), which would move the first drawn item whatever the read does
                 await h.ev(`(() => { const s = ${SESSION_SCROLL}; if (s) s.scrollTop = Math.round((s.scrollHeight - s.clientHeight) / 2); })()`);
                 await polishNap(700);
+                await waitDrawn(h, SESSION_SCROLL);
                 const FIRST13 = `(() => { const f = ${SESSION_DRAWN}[0]; return f ? { key: f.dataset.compactKey ?? null, text: (f.textContent ?? "").slice(0, 160) } : null; })()`;
                 const first13 = await h.ev(FIRST13);
                 const drawn13a = await h.ev(`${SESSION_DRAWN}.length`);

@@ -21,6 +21,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const NAME_A = "later linked";
 const NAME_B = "later free";
@@ -85,6 +86,10 @@ export default function (kit) {
         `([...document.querySelectorAll("[data-notification-toast]")].find((t) => (t.textContent || "").includes(${JSON.stringify(text)})) ?? null)`;
     const toastButton = (text, sel) => `(${toastBody(text)}?.parentElement?.querySelector(${JSON.stringify(sel)}) ?? null)`;
     const pickerSel = (title) => `[data-initiative-picker][aria-label=${JSON.stringify(title)}]`;
+    // the box of the element `expr` names, rounded to 0.1 px, or null: waitDrawn's `still` for what scales or slides in on a
+    // spring run by JS frames. It never throws
+    const boxOf = (expr) =>
+        `(() => { const r = (${expr})?.getBoundingClientRect(); return r ? [r.top, r.left, r.width, r.height].map((n) => Math.round(n * 10) / 10) : null; })()`;
     // the picker's row of an initiative, as an expression
     const rowOf = (ref) => `document.querySelector(${JSON.stringify(`[data-initiative-picker] [data-picker-row="${ref}"]`)})`;
     const oref = (oid) => `effort:${oid}`;
@@ -322,6 +327,9 @@ export default function (kit) {
             const pickerUp = async (title) => {
                 const up = await polishWaitFor(h, `!!document.querySelector(${JSON.stringify(pickerSel(title) + " [data-picker-row]")})`, 8000);
                 await polishNap(500);
+                // the picker scales in from 0.96 on frames: its box is read once the page has drawn it and it holds still
+                const root = `document.querySelector(${JSON.stringify(pickerSel(title))})`;
+                if (up) await waitDrawn(h, root, boxOf(root));
                 return { up, picker: up ? await readPicker(h, title) : null };
             };
             try {
@@ -412,7 +420,10 @@ export default function (kit) {
                     const pressed = m.up ? await pressElement(h, laterItem) : null;
                     const toast = pressed != null && (await polishWaitFor(h, `!!${toastBody(`Saved for later in ${TITLE.first}`)}`, 8000));
                     const chunk = await savedChunk(O.first, P2);
-                    const opened = toast ? await pressElement(h, toastButton(`Saved for later in ${TITLE.first}`, "[data-notification-action]")) : null;
+                    // the toast's slot opens on a height spring: the button is pressed where it stands once it holds still
+                    const openButton = toastButton(`Saved for later in ${TITLE.first}`, "[data-notification-action]");
+                    if (toast) await waitDrawn(h, toastBody(`Saved for later in ${TITLE.first}`), boxOf(openButton));
+                    const opened = toast ? await pressElement(h, openButton) : null;
                     const sheet = await polishWaitFor(
                         h,
                         `(document.querySelector('[data-jarvis-brief-sheet="effort"] [data-jarvis-initiative-sheet-title]')?.textContent ?? "").includes(${JSON.stringify(TITLE.first)})`,

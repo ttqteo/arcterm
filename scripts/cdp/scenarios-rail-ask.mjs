@@ -42,6 +42,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const WAIT_MS = 15000;
 const SHORT_MS = 5000;
@@ -283,6 +284,14 @@ const QUOTE_FOLD = `(() => {
         bodyHeight: Math.round(q.querySelector("[data-rail-ask-quote-body]")?.getBoundingClientRect().height ?? 0),
         breaks: (q.textContent ?? "").split("\\n").length,
     };
+})()`;
+// the quote and, for waitDrawn's `still`, its box and its body's (rounded to 0.1 px): the fold opens and closes on a height
+// spring run by JS frames, which getAnimations cannot see. It never throws
+const QUOTE_EL = `${PANE}?.querySelector("[data-rail-ask-quote]")`;
+const QUOTE_STILL = `(() => {
+    const q = ${QUOTE_EL};
+    const px = (el) => (el == null ? null : Math.round(el.getBoundingClientRect().height * 10) / 10);
+    return [px(q), px(q?.querySelector("[data-rail-ask-quote-body]"))];
 })()`;
 
 const QUOTE_ABOVE_BOX = `(() => {
@@ -630,15 +639,11 @@ export default function (kit) {
             const box = () => h.ev(BOX);
             // Ask is a wide tab (wideTabOf), so the rail springs between Overview's 300px and the wide width when the
             // tab changes: a measure taken right after a click catches it mid-way. Read until it stops moving.
+            // The page has to draw it: two equal reads 40 ms apart are also what a window that draws nothing gives, so the
+            // wait is for frames, and for the width to be the same on the last three of them.
             const width = async () => {
-                let prev = -1;
-                for (let i = 0; i < 60; i++) {
-                    const w = await h.ev(ASIDE_WIDTH);
-                    if (w === prev) return w;
-                    prev = w;
-                    await polishNap(40);
-                }
-                return prev;
+                await waitDrawn(h, ASIDE, ASIDE_WIDTH);
+                return h.ev(ASIDE_WIDTH);
             };
             const push = (msgid, state, extra, startAgo) => h.ev(PUSH(msgid, state, extra, startAgo));
             const asked = () => h.ev(`window.${FAKE_KEY}.asked`);
@@ -1466,10 +1471,12 @@ export default function (kit) {
                 await shot(h, "8-folded");
                 const press1 = await press();
                 await polishNap(600);
+                await waitDrawn(h, QUOTE_EL, QUOTE_STILL);
                 const open = await h.ev(QUOTE_FOLD);
                 await shot(h, "8-open");
                 await press();
                 await polishNap(600);
+                await waitDrawn(h, QUOTE_EL, QUOTE_STILL);
                 const refolded = await h.ev(QUOTE_FOLD);
                 rec(
                     `${name}: the staged passage keeps its own line breaks, folds to three lines (${QUOTE_FOLD_PX}px) under a chevron, opens to its whole height when the block is pressed (aria-expanded), and folds back to the same three lines. The title names the press; the app's own tip host borrows that attribute while the pointer rests on it, so only the first read checks it`,
@@ -1525,6 +1532,13 @@ export default function (kit) {
                         minWidth: Math.min(...[...strip.querySelectorAll("[data-rail-ask-tab]")].map((t) => Math.round(t.getBoundingClientRect().width))),
                     };
                 })()`;
+                // The tabs' widths are on a spring and the strip is scrolled in onAnimationComplete, so the STRIP read is taken
+                // once the page has drawn it and it holds still. A throw in it reads as null here: the read below throws as it did.
+                await waitDrawn(
+                    h,
+                    `${PANE}?.querySelector('[role="tablist"]')`,
+                    `(() => { try { return ${STRIP}; } catch { return null; } })()`
+                );
                 const tabEl = (id, inner) => `${PANE}?.querySelector('[data-rail-ask-tab="${id}"] ${inner}')`;
                 const end = await scroll();
                 const endStrip = await h.ev(STRIP);

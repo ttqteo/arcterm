@@ -25,6 +25,7 @@ import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const NAME = "chat-switch-back";
 const LONG = "switch back long";
@@ -44,6 +45,20 @@ const SCROLLED_MIN_PX = 100; // what step 7 must have moved in all (6 x 20 = 120
 const WAIT_MS = 20_000;
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
+
+// what waitDrawn holds still on (it must not throw): the rule's and the pinned prompt's band's place, the geometry the
+// step then reads against each other
+const stillOf = (id) => `(() => {
+    const layer = ${layerOf(id)};
+    const at = (el) => {
+        const b = el?.getBoundingClientRect();
+        return b == null ? null : [b.top, b.bottom];
+    };
+    return {
+        rule: at(layer?.querySelector("[data-chat-unread-rule]")),
+        band: at(layer?.querySelector("[data-chat-conversation] > [data-pinned-prompt] > *")),
+    };
+})()`;
 
 // what the long agent's Chat shows, read in one call
 const seen = (id) => `(() => {
@@ -372,6 +387,8 @@ export default function (kit) {
                     }
                     await toEnd();
                     await polishNap(800);
+                    // the place kept as "at the end" is written one frame after the scroll, and step 2 leaves the agent after it
+                    await waitDrawn(h, `${layerOf(id)}?.querySelector("[data-chat-scroller]")`);
                     const s = await h.ev(seen(id));
                     drawn = s.questions;
                     rec(`${name}: Show earlier ${PRESSES} times draws more turns than the kept lines hold (over 40), and the view is at the end`, s.questions > 40 && s.atEnd, s);
@@ -400,6 +417,7 @@ export default function (kit) {
                     await until(`s.rule === 1`);
                     await until(`s.questions >= ${drawn}`);
                     await polishNap(1_500);
+                    await waitDrawn(h, layerOf(id), stillOf(id));
                     const s = await h.ev(seen(id));
                     const log = await h.ev("window.__switchBackLog.slice(-40)");
                     await h.shot("cdp-shots/chat-switch-back-3-one-new.png");

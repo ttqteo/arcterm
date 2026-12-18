@@ -13,6 +13,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { waitDrawn } from "./drawn.mjs";
 
 const NAME = "chat-unread-unfocused";
 const AGENT_NAME = "unread unfocused";
@@ -22,6 +23,21 @@ const PARAGRAPHS = 40; // per reply: taller than the view
 const WAIT_MS = 15_000;
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
+
+// what waitDrawn holds still on (it must not throw): the geometry seen() then reads, the scroller's scrollTop, the rule's
+// and the pinned prompt's band's place
+const stillOf = (id) => `(() => {
+    const layer = ${layerOf(id)};
+    const at = (el) => {
+        const b = el?.getBoundingClientRect();
+        return b == null ? null : [b.top, b.bottom];
+    };
+    return {
+        top: layer?.querySelector("[data-chat-scroller]")?.scrollTop ?? null,
+        rule: at(layer?.querySelector("[data-chat-unread-rule]")),
+        band: at(layer?.querySelector("[data-chat-conversation] > [data-pinned-prompt] > *")),
+    };
+})()`;
 
 const seen = (id) => `(async () => {
     ${AC.PAGE_LIB}
@@ -159,6 +175,7 @@ export default function (kit) {
                     const blurred = await h.ev(seen(id));
                     await setFocus(h, true);
                     await polishNap(800);
+                    await waitDrawn(h, layerOf(id), stillOf(id));
                     const s = await h.ev(seen(id));
                     await h.shot("cdp-shots/chat-unread-unfocused-a.png");
                     rec(
@@ -181,6 +198,7 @@ export default function (kit) {
                     await h.goto("agent");
                     await AC.focusAgent(h, id);
                     await polishNap(1200);
+                    await waitDrawn(h, layerOf(id), stillOf(id));
                     const s = await h.ev(seen(id));
                     await h.shot("cdp-shots/chat-unread-unfocused-b.png");
                     rec(
@@ -217,6 +235,7 @@ export default function (kit) {
                     await AC.focusAgent(h, id);
                     await until(`s.rule != null`);
                     await polishNap(600);
+                    await waitDrawn(h, layerOf(id), stillOf(id));
                     const s = { ...(await h.ev(seen(id))), away };
                     await h.shot("cdp-shots/chat-unread-unfocused-c.png");
                     rec(
