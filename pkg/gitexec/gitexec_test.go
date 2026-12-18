@@ -409,6 +409,46 @@ func TestGitsOwnNonZeroAnswerIsReused(t *testing.T) {
 	}
 }
 
+// A git killed at its run's deadline exits 1 on Windows. On 2026-12-18 a log read killed so reached the Diff surface as
+// "exit status 1": the caller that joined the run still had time, so nothing above gitexec could tell it was a kill.
+func TestReadKilledAtTheDeadlineIsNotAnExitStatus(t *testing.T) {
+	f := newFake(t)
+	SetReuseWindow(time.Minute)
+	exitErr := helperExitError(t)
+	runFn = func(ctx context.Context, args []string) (string, error) {
+		f.mu.Lock()
+		f.runs[strings.Join(args, " ")]++
+		f.mu.Unlock()
+		f.started <- strings.Join(args, " ")
+		<-ctx.Done()
+		return "", exitErr // what Windows gives a git killed at the deadline
+	}
+	short, cancel := context.WithTimeout(display, 500*time.Millisecond)
+	defer cancel()
+	go func() { _, _ = Output(short, revParse...) }()
+	waitStarted(t, f)
+	joiner := make(chan error, 1)
+	go func() {
+		_, err := Output(display, revParse...) // joins with no deadline of its own
+		joiner <- err
+	}()
+	waitJoined(t, 1)
+	err := <-joiner
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		t.Fatalf("a read killed at the deadline came back as git's exit status %d", ee.ExitCode())
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "did not answer in time") {
+		t.Fatalf("got %v, want it to say git did not answer in time", err)
+	}
+	again, cancelAgain := context.WithTimeout(display, 50*time.Millisecond)
+	defer cancelAgain()
+	_, _ = Output(again, revParse...)
+	if n := f.count(revParse...); n != 2 {
+		t.Fatalf("a killed ref read was reused: %d runs, want 2", n)
+	}
+}
+
 // helperExitError is a real *exec.ExitError: this test binary run again as a child that exits 1.
 func helperExitError(t *testing.T) error {
 	t.Helper()

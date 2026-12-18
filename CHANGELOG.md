@@ -48,6 +48,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- When a slow disk makes a git read run out of time, the Diff surface's commits list now says git did not answer in
+  time, in place of a bare "exit status 1".
 - A file dragged from Explorer onto New agent's or Chat's box now attaches by its own path. It used to fail with
   "Could not read the dropped files' paths", and a file dropped beside a box opened in place of arcterm.
 - A file pill from outside the project keeps its folder (`~\Downloads\…`) when the file name is long; the name is cut
