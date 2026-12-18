@@ -12,11 +12,18 @@ import (
 
 // codexAskTool is the shell form a codex worker asks with: codex has no ask tool the cockpit sees, so it runs
 // `wsh ask --wait`, which goes through the same AskCommand RPC as pi's bridge (the engine routes the question to
-// the lead, then the human). The ask blocks for as long as they take, up to wsh ask's 30-minute ceiling, and
+// the lead, then the human). The ask blocks for as long as they take, up to wsh ask's ceiling (askWaitCeiling), and
 // codex's shell tool gives a command a short default timeout and may hand back a still-running session, so the
-// text says how to survive both.
-const codexAskTool = "the shell command `wsh ask --wait --questions-json '{\"questions\":[{\"question\":\"<the question>\",\"header\":\"<a short label>\",\"options\":[{\"label\":\"<an option>\",\"description\":\"<what it means>\"}]}]}'` " +
-	"(it blocks until the lead or the human answers, then prints the answers as JSON; run it with the shell tool's timeout set to 1800000 ms, " +
+// text says how to survive both. The questions go in a file, never inline: on Windows without PowerShell 7 codex's
+// shell is Windows PowerShell 5.1, which drops the double quotes of an argument it passes to a native exe, so inline
+// JSON reached wsh as {questions:...}, and an apostrophe ended its single-quoted string
+// (TestCodexAskWorksThroughWindowsPowerShell). The edit tool writes the file, since 5.1's Set-Content writes the ANSI
+// code page by default and loses non-English text.
+const codexAskTool = "the shell command `wsh ask --wait --questions-file <that file>` " +
+	"(first write the questions with your file-editing tool, not the shell, to a new file in the system temp directory, as the JSON " +
+	"`{\"questions\":[{\"question\":\"<the question>\",\"header\":\"<a short label>\",\"options\":[{\"label\":\"<an option>\",\"description\":\"<what it means>\"}]}]}`; " +
+	"never type the JSON into the command, since Windows PowerShell drops its double quotes; " +
+	"the command blocks until the lead or the human answers, then prints the answers as JSON; run it with the shell tool's timeout set to 1800000 ms, " +
 	"and if the tool returns while the command still runs, keep reading that session until it prints the answers JSON; never start a second ask)"
 
 // AskTool names the structured question tool a runtime's agent calls. A question asked in plain text
