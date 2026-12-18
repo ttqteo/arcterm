@@ -126,6 +126,7 @@ import { councilEndedOnce, councilReports, placeCouncilCards } from "./chatcounc
 import { ChatCouncilCard, ChatCouncilEnded, ChatCouncilSummary } from "./chatcouncilcard";
 import { useChatCouncils, useCouncilsEndedOnce } from "./chatcouncilstore";
 import { ChatDocReviewCard, ChatDocReviewDone } from "./chatdocreviewcard";
+import { useChatDriftWatch } from "./chatdriftwatch";
 import { earlierAction, readerScrolls } from "./chatearlier";
 import { ChatFileCards } from "./chatfilecards";
 import { splitAttachments } from "./chatfiles";
@@ -2596,6 +2597,8 @@ export function ChatConversation({
             cancelAnimationFrame(frame);
         };
     }, [placeId]);
+    // a diagnostic: logs the view moving far with no input (chatdriftwatch.ts)
+    useChatDriftWatch(rootRef, placeId);
 
     // Both read what is current when they are used, never what the render that made them saw: an item's element is kept
     // while the item is unchanged (drawnItems below), so the handlers inside it outlive the render that created them.
