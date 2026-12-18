@@ -396,9 +396,9 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
 - [ ] (arcterm) **The first subagent after a quiet stretch is priced from measured costs.** After an hour or more of
   agents working with no subagent spawned, have an agent start one Agent call: the Token burn note or card says "going
   by the cost of N finished … subagents", not "about 1.5M tokens (rough)", and its line in
-  `~/.arc/tokengate/estimates.jsonl` names the session and has no `fallback`. Right after a wavesrv restart it may
-  still fall back, with `"fallback":"wavesrv's first read of the transcripts was still under way"`. Only unit tests
-  cover it. e41d78c6f.
+  `~/.arc/tokengate/estimates.jsonl` names the session and has no `fallback`. Right after a wavesrv restart it is
+  priced from the saved rows (hand-check of 2026-12-19); only a first start with no saved rows falls back, with
+  `"fallback":"wavesrv's first read of the transcripts was still under way"`. Only unit tests cover it. e41d78c6f.
 - [ ] (arcterm) **A to-both message reaches the judge after a tool-only worker turn.** In a live pair, send a message
   to both that the worker answers only with tool calls (no text): the judge gets the message and replies to it, instead
   of the judge side sitting idle until the worker writes something. Only `TestPersonToBothGoesToTheJudgeAfterAWorker…`
