@@ -4,8 +4,9 @@
 package study
 
 // Hooks: the corrections and summaries a Claude agent's own claude works out (the arc mod, `wsh study begin/end`), so
-// Chat's ask for a note is answered without starting a claude of its own (RunHeadless: 3-4 s and ~470 MB, where the mod's
-// completion runs in a process already up). The pattern of pkg/chatsuggest/hook.go, smaller: a call is named by its
+// Chat's ask for a note is answered without starting a claude of its own (RunHeadless: ~4-7 s and ~60 MB private,
+// ~185 MB working set a note, measured 2026-12-18 in docs/open-issues.md's RAM watch; the mod's completion runs in a
+// process already up). The pattern of pkg/chatsuggest/hook.go, smaller: a call is named by its
 // message's (session, key) and keeps one slot, so two blocks that send the same text never share a call.
 //
 // Begin registers the call the mod is about to make and answers the key it ends it with; End brings back what the model

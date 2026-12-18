@@ -36,8 +36,7 @@ type CommandCreateRunData struct {
 	Goal        string `json:"goal"`
 	Runtime     string `json:"runtime"`         // the harness that runs every phase and child run; immutable after Start
 	Model       string `json:"model,omitempty"` // exact model id; empty = runtime default
-	// Reasoning is the claude lead's --effort level (baseds.EffortLevels); empty = jarvis.LeadEffort for an
-	// orchestrator's lead, the person's own default for a quick run's agent
+	// Reasoning is the run's own claude agent's --effort level (baseds.EffortLevels); empty = the person's own default
 	Reasoning     string            `json:"reasoning,omitempty"`
 	WorkerRoute   *waveobj.RoutePin `json:"workerroute,omitempty"`   // B1b default worker route (nil = inherit lead)
 	ReviewerPicks *bool             `json:"reviewerpicks,omitempty"` // Reviewer picks; nil = the profile's workers setting, non-nil = the caller owns it and a nil WorkerRoute means Same as lead

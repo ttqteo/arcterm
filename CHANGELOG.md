@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- An orchestrator run's Claude Code lead thinks at your own default effort again, like its workers and reviewers: at
+  xhigh it used about twice the tokens and cut no fix rounds or failed Verify runs. `wsh runs start --reasoning xhigh`
+  still sets it for one run.
+
 ## 1.19.11 — 2026-12-18
 
 ### Added

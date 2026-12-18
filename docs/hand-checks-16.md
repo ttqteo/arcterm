@@ -38,9 +38,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   to Cockpit while a drawing lands on the open board: coming back marks it read only once you see it; with arcterm
   behind another app it stays marked until you come back. Restart arcterm with a mark left: it is still there.
   Commit: feat(boards) unread drawings.
-- [ ] (arcterm) **An orchestrator run's Claude lead works at xhigh** (`jarvis.LeadEffort`, 79f74e000). Start an
-  orchestrator run with a Claude Code lead: the lead's Chat shows effort xhigh on its turns, and a task worker's shows
-  your default. Close the lead's tab mid-run and resume it: the new tab is still at xhigh.
 - [ ] (arcterm) **Fewer git processes, and the kernel token leak in the paging log** (`pkg/gitexec`,
   `machinestats/pooltags.go`). After installing, with a few agents working: count new git processes for 30 s
   (2026-12-11 saw ~170, each launched twice through `cmd\git.exe`): far fewer, and no git whose parent is another git
