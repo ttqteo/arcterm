@@ -91,9 +91,9 @@ export function needLabel(kind: string, retry = false): string {
 
 /**
  * A Jarvis row's buttons, from the tray peek's row for the same item (petpeekmodel.queueRows): the act that settles it
- * (Accept, Approve, Retry, Land again, Work on, Start now), the options of a question one key answers, then the rest
- * (Dismiss, the Open escort). A learned rule has none there: its Accept and Dismiss are the Needs you strip's
- * (LearnDecideCommand), named `<key>:learn-accept` and `<key>:learn-dismiss`.
+ * (Accept, Approve, Retry, Land again or Land anyway, Work on, Start now), the options of a question one key answers,
+ * then the rest (Dismiss, the Open escort). A learned rule has none there: its Accept and Dismiss are the Needs you
+ * strip's (LearnDecideCommand), named `<key>:learn-accept` and `<key>:learn-dismiss`.
  */
 export function needActsOf(row: PeekRow | undefined, item: AttentionItem | undefined): SidecarNeedAct[] {
     if (item?.kind === "learn-proposal" && item.learnid) {

@@ -141,8 +141,10 @@ async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | v
         }
         case "land-run":
         case "force-land": {
-            // a held answer is not an rpc error, so it throws here and the feedback reads the reason rather than "Landed"
-            const outcome = await landAgain(row.channelId, row.runId!, act.kind === "force-land");
+            // a held answer is not an rpc error, so it throws here and the feedback reads the reason rather than "Landed".
+            // A Land anyway on a hold made by unsaved edits carries the files the row names (the confirm named them too)
+            const force = act.kind === "force-land";
+            const outcome = await landAgain(row.channelId, row.runId!, force, force ? row.overlap : undefined);
             if (outcome.failed) {
                 throw new Error(outcome.text);
             }
@@ -251,7 +253,9 @@ export async function runAttentionAct(
         return false;
     }
     if (act.kind === "force-land") {
-        confirmForceLand(row.source || row.title, () => fireAndForget(() => settleAct(act, row, feedback)));
+        confirmForceLand(row.source || row.title, row.overlap, () =>
+            fireAndForget(() => settleAct(act, row, feedback))
+        );
         return false;
     }
     if (act.kind === "conductor-stop") {

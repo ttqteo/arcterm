@@ -19,6 +19,8 @@ its lines. Lines in an older part are ticked and removed where they are; a part 
 list (its number is not reused).
 
 Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) ·
+[part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) ·
+[part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
 [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) ·
 [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
 [part 9](hand-checks-9.md) · [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) ·
@@ -26,6 +28,16 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-18
+- [ ] (arcterm) **Land anyway on a run held by another agent's unsaved edits** (`LandRunCarrying`, `wsh runs land
+  --carry`, `landNeedsForce`; Go tests on a temp repo, vitest, and the `land-anyway-dirty` scenario that draws a
+  fixture hold, never a live one). Make a live dirty hold: let an orchestrator run finish while another agent has an
+  unsaved edit, in the same checkout, to a file the run also changes (different lines, so it merges cleanly). The run's
+  row reads Land anyway, not Land again. Press it: the confirm names the file and says the edit is put back on top of the
+  merged files. Confirm: the run lands, its notes name the file, and the other agent's edit is still in its file on top
+  of the landed version, unstaged and not in the land commit. Repeat with an edit on the same lines as the run: the land
+  holds again, names the file "(does not merge cleanly)", and the file is untouched. Then check the pet's peek and the
+  Sidecar on a dirty hold: each shows Land anyway on it, with the same confirm naming the files (no scenario draws
+  either; their model tests are the only check). Commit: the one adding `--carry` to `wsh runs land`.
 - [ ] (arcterm) **A tab switch no longer narrows the open Agent panel** (`holdRailWidth` in `agentrailtabs.ts`,
   `useHeldRailWidth` in `agentrailpanel.tsx`; unit tests and typecheck; the `rail-ask`, `agent-rail-tabs` and
   `rail-brainstorm-initiative` scenarios updated for Final, not run here). Open a file on Files (about 800px), then click

@@ -54,8 +54,21 @@ var inProgressOps = []struct{ path, what string }{
 // merge and gets nil. force lands a run whose final stage failed; it is the human's call only. Runs of one project
 // land one at a time: a run whose turn has not come gets a queued land back, and the land driver lands it later.
 func LandRun(ctx context.Context, channelID, runID string, force bool) (*waveobj.RunLand, error) {
+	return landPress(ctx, channelID, runID, force, nil)
+}
+
+// LandRunCarrying is the land of a Land anyway press on a hold made by another session's unsaved edits: a forced land
+// that also carries the named files. Each named file whose unsaved edit in the checkout merges cleanly onto the run's
+// version is set aside, the run merges, and the edit is put back on top; an overlapping file the press did not name,
+// or an edit that clashes, holds the land and the hold names it. The list belongs to this press only: LandRun, the
+// engine's own retry of a dirty hold, the land line and the resolver carry nothing, even though they reuse force.
+func LandRunCarrying(ctx context.Context, channelID, runID string, carry []string) (*waveobj.RunLand, error) {
+	return landPress(ctx, channelID, runID, true, carry)
+}
+
+func landPress(ctx context.Context, channelID, runID string, force bool, carry []string) (*waveobj.RunLand, error) {
 	landLocks.Lock(runID)
-	land, err := landRunLocked(ctx, channelID, runID, force, false)
+	land, err := landRunLocked(ctx, channelID, runID, force, carry, false)
 	landLocks.Unlock(runID)
 	// after the unlock: the driver cannot start a land whose lock is held, and the turn may have come free since this
 	// land queued, with only this land waiting for it
@@ -66,8 +79,15 @@ func LandRun(ctx context.Context, channelID, runID string, force bool) (*waveobj
 }
 
 // landRunLocked is LandRun under the run's land lock. haveTurn is the driver landing a queued land whose project's
-// turn it holds; the land then carries its own force. Otherwise the land takes the turn itself, or queues.
-func landRunLocked(ctx context.Context, channelID, runID string, force, haveTurn bool) (*waveobj.RunLand, error) {
+// turn it holds; the land then carries its own force, and the list its press left in memory while the land waited
+// (pressCarry). Otherwise the land takes the turn itself, or queues, and carry is the press's own list. The list is
+// dropped as soon as the land is no longer queued: landed, held, resolving, or an error.
+func landRunLocked(ctx context.Context, channelID, runID string, force bool, carry []string, haveTurn bool) (land *waveobj.RunLand, err error) {
+	defer func() {
+		if err != nil || land == nil || land.State != LandState_Queued {
+			dropPressCarry(runID)
+		}
+	}()
 	run, err := wstore.GetRun(ctx, channelID, runID)
 	if err != nil {
 		return nil, fmt.Errorf("loading run: %w", err)
@@ -89,8 +109,10 @@ func landRunLocked(ctx context.Context, channelID, runID string, force, haveTurn
 		if run.Land == nil || run.Land.State != LandState_Queued {
 			return run.Land, nil // asked again, and answered, since the driver listed it
 		}
-		force = run.Land.Force
+		force, carry = run.Land.Force, queuedPressCarry(runID)
 	} else {
+		// every press writes the list, so one without a list clears what an earlier press left
+		rememberPressCarry(runID, carry)
 		if !takeLineTurn(ctx, run) {
 			// LandRun drives the line once it lets go of this land's lock
 			return queueLand(ctx, run, force, queuedTs(run))
@@ -115,7 +137,7 @@ func landRunLocked(ctx context.Context, channelID, runID string, force, haveTurn
 	if err := saveLand(ctx, channelID, runID, &waveobj.RunLand{State: LandState_Pending, Force: force, ResolverTried: tried}); err != nil {
 		return nil, err
 	}
-	land := landRun(ctx, run, g, force)
+	land = landRunCarrying(ctx, run, g, force, carry)
 	land.ResolverTried = land.ResolverTried || tried
 	switch land.State {
 	case LandState_Held:
@@ -155,7 +177,7 @@ func landRunLocked(ctx context.Context, channelID, runID string, force, haveTurn
 // (finalHoldLifted); the land driver lands it in its turn. The engine waits for that work to be committed,
 // stashed, finished or aborted instead of asking anyone to retry.
 // The watchdog calls it every tick. A dismissed hold is the human's to retry, and a run whose land is already under
-// way is skipped.
+// way is skipped, as is a fixture land (the land driver leaves those alone too, and a retry would rewrite one).
 func retryHeldLands(ctx context.Context) {
 	runs, err := wstore.GetRunsByLandState(ctx, LandState_Held)
 	if err != nil {
@@ -163,7 +185,7 @@ func retryHeldLands(ctx context.Context) {
 		return
 	}
 	for _, run := range runs {
-		if run.Land.Dismissed || !(run.Land.Dirty || finalHoldLifted(ctx, run)) || !landLocks.TryLock(run.ID) {
+		if run.Land.Fixture || run.Land.Dismissed || !(run.Land.Dirty || finalHoldLifted(ctx, run)) || !landLocks.TryLock(run.ID) {
 			continue
 		}
 		goStage("land retry "+run.ID, func() {
@@ -176,21 +198,50 @@ func retryHeldLands(ctx context.Context) {
 
 // requeueCleanedLand puts a held run's land in line once the hold is gone and its checkout check passes, and says
 // whether it did. It releases the land lock retryHeldLands took, and reads the run again under it: a human's land may
-// have ended since the listing.
+// have ended since the listing. The retry carries nothing: its precheck takes no press's list, so a file only a press
+// could carry holds it here. A dirty hold whose precheck still holds has its saved reason and overlap brought up to
+// date (refreshDirtyHold).
 func requeueCleanedLand(ctx context.Context, listed *waveobj.Run) bool {
 	defer landLocks.Unlock(listed.ID)
 	run, err := wstore.GetRun(ctx, listed.ChannelOID, listed.ID)
 	if err != nil || run.Land == nil || run.Land.State != LandState_Held || run.Land.Dismissed || !(run.Land.Dirty || finalHoldLifted(ctx, run)) {
 		return false
 	}
-	if mergedCommit(ctx, run) == "" && landPrecheck(ctx, run) != nil {
-		return false
+	if mergedCommit(ctx, run) == "" {
+		if hold := landPrecheck(ctx, run, nil); hold != nil {
+			refreshDirtyHold(ctx, run, hold)
+			return false
+		}
 	}
 	if _, err := queueLand(ctx, run, run.Land.Force, time.Now().UnixMilli()); err != nil {
 		log.Printf("run %s: queueing its land again: %v", run.ID, err)
 		return false
 	}
 	return true
+}
+
+// refreshDirtyHold saves the precheck's current reason and overlap on run's dirty hold when the overlap is no longer
+// the saved one, so the UI names the files the checkout holds the land on now, and a run held before the overlap was
+// saved gets it on the next tick. Dirty, Force and the rest stay as they were; a hold that is not dirty (a failed
+// final stage) is never rewritten.
+func refreshDirtyHold(ctx context.Context, run *waveobj.Run, hold *waveobj.RunLand) {
+	if !run.Land.Dirty || slices.Equal(hold.Overlap, run.Land.Overlap) {
+		return
+	}
+	if err := wstore.UpdateRun(ctx, run.ChannelOID, run.ID, func(r *waveobj.Run) error {
+		if r.Land == nil || r.Land.State != LandState_Held || !r.Land.Dirty {
+			return nil
+		}
+		updated := *r.Land
+		updated.Reason, updated.Overlap = hold.Reason, hold.Overlap
+		r.Land = &updated
+		return nil
+	}); err != nil {
+		log.Printf("run %s: saving what its dirty hold waits on: %v", run.ID, err)
+		return
+	}
+	wcore.SendWaveObjUpdate(waveobj.MakeORef(waveobj.OType_Run, run.ID))
+	wcore.SendWaveObjUpdate(waveobj.MakeORef(waveobj.OType_Channel, run.ChannelOID))
 }
 
 // finalHoldLifted says whether a run held by its failed final stage now has a final stage that lets it land: the
@@ -250,21 +301,27 @@ func againHint(run *waveobj.Run, runHint string) string {
 }
 
 // landPrecheck is the hold the land would meet in the checkout now, nil when there is none: the cheap checks that
-// need neither Check nor Verify. The run-finished wake and the dirty-hold retry ask it too.
-func landPrecheck(ctx context.Context, run *waveobj.Run) *waveobj.RunLand {
+// need neither Check nor Verify. The run-finished wake and the dirty-hold retry ask it too, with no carry. carry is
+// the files a Land anyway press named: their unsaved edits are not an overlap when they go on top cleanly.
+func landPrecheck(ctx context.Context, run *waveobj.Run, carry []string) *waveobj.RunLand {
 	if run.BaseBranch == "" {
 		return heldLand(fmt.Sprintf("the run started on a detached HEAD, so wave/%s has no branch to merge into", run.ID))
 	}
-	if reason, dirty := checkoutHold(ctx, run); reason != "" {
-		return &waveobj.RunLand{State: LandState_Held, Reason: reason, Dirty: dirty}
+	if reason, dirty, overlap := checkoutHold(ctx, run, carry); reason != "" {
+		return &waveobj.RunLand{State: LandState_Held, Reason: reason, Dirty: dirty, Overlap: overlap}
 	}
 	return nil
 }
 
 // landRun makes the merge, or says why it may not. The cheap checks on the checkout run before the re-run of
 // Check and Verify, so a held reason the human can fix at once is not minutes away, and again under the checkout
-// claim, since the checkout can change while they run.
+// claim, since the checkout can change while they run. It carries nothing from the checkout: landRunCarrying does.
 func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force bool) *waveobj.RunLand {
+	return landRunCarrying(ctx, run, g, force, nil)
+}
+
+// landRunCarrying is landRun for a land that also carries the unsaved edits to the files carry names (LandRunCarrying).
+func landRunCarrying(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force bool, carry []string) *waveobj.RunLand {
 	if reason := landingTreeHold(ctx, run); reason != "" {
 		return heldLand(reason)
 	}
@@ -287,7 +344,7 @@ func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force 
 		}
 		return hold
 	}
-	if hold := landPrecheck(ctx, run); hold != nil {
+	if hold := landPrecheck(ctx, run, carry); hold != nil {
 		return hold
 	}
 	project, branch := run.ProjectPath, "wave/"+run.ID
@@ -316,7 +373,7 @@ func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force 
 		return heldLand(err.Error())
 	}
 	defer releaseProject(project, claim)
-	if hold := landPrecheck(ctx, run); hold != nil {
+	if hold := landPrecheck(ctx, run, carry); hold != nil {
 		return hold
 	}
 	drafts, draftNote, reason := clearUntrackedCopies(ctx, run)
@@ -329,25 +386,36 @@ func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force 
 		putBackDrafts(drafts)
 		return heldLand("finding the checkout's repo root: " + err.Error())
 	}
-	carried, reason, dirty := clearEditedCopies(ctx, top, branch, unionMergePaths(ctx, project, run.BaseBranch))
+	carried, reason, dirty, overlap := clearEditedCopies(ctx, top, branch, unionMergePaths(ctx, project, run.BaseBranch), carry)
 	if reason != "" {
 		putBackDrafts(drafts)
-		return &waveobj.RunLand{State: LandState_Held, Reason: reason, Dirty: dirty}
+		return &waveobj.RunLand{State: LandState_Held, Reason: reason, Dirty: dirty, Overlap: overlap}
 	}
 	pre, err := ProjectHeadCommit(ctx, project)
 	if err != nil {
 		putBackDrafts(drafts)
 		return heldLand("reading the checkout's head: " + err.Error())
 	}
-	aside, err := setAsideEdits(ctx, top, run.ID, carried)
+	aside, changed, err := setAsideEdits(ctx, top, run.ID, carried)
 	if err != nil {
 		putBackDrafts(drafts)
 		return heldLand("setting aside the checkout's edits to " + carriedPaths(carried) + ": " + err.Error())
 	}
+	if len(changed) > 0 {
+		// written since the land read them: nothing was reset, and the engine retries the hold by itself
+		putBackDrafts(drafts)
+		return &waveobj.RunLand{State: LandState_Held, Reason: overlapReason(changed, nil) + " (they changed while the land set them aside, so it left them as they are)", Dirty: true, Overlap: changed}
+	}
 	title := landTitle(run, g, branchSubjects(ctx, project, pre, branch, run.BaseCommit))
 	if _, err := git(ctx, project, "merge", "--no-ff", "-m", title, "-m", "Arc-Run: "+run.ID, branch); err != nil {
 		reason := mergeRefusal(ctx, project, run.BaseBranch, err)
-		restoreEdits(carried, top, aside)
+		// the context may be what killed the merge, and the edits must still go back (restoreEdits asks git)
+		rctx, cancel := cleanupContext(ctx)
+		notes := restoreEdits(rctx, carried, top, aside, pre)
+		cancel()
+		if len(notes) > 0 {
+			reason += "; " + strings.Join(notes, "; ")
+		}
 		putBackDrafts(drafts)
 		return heldLand(reason)
 	}
@@ -479,16 +547,18 @@ func finalHold(g *waveobj.TaskGroup) string {
 // git operation, has staged changes the merge commit would sweep in, has unstaged edits the merge would overwrite,
 // or has an untracked file where the branch adds a different one. dirty is set when only another session's or the
 // human's work in the checkout stands in the way: uncommitted changes, or a merge, rebase or cherry-pick it stopped
-// in the middle of. Nothing of the engine's touches it: the land retries by itself once it is gone (retryHeldLands). The exception is an edit to a file .arc/union-merge lists
-// that goes on top of the run's version: the land carries it across the merge (carriedEdit).
-func checkoutHold(ctx context.Context, run *waveobj.Run) (reason string, dirty bool) {
+// in the middle of. Nothing of the engine's touches it: the land retries by itself once it is gone (retryHeldLands).
+// The exception is an edit to a file .arc/union-merge lists, or one a Land anyway press named (carry), that goes on top
+// of the run's version: the land carries it across the merge (carriedEdit). overlap is set only on the hold made by
+// unstaged edits to files the run changes, and names those files; every other hold leaves it empty.
+func checkoutHold(ctx context.Context, run *waveobj.Run, carry []string) (reason string, dirty bool, overlap []string) {
 	project, branch := run.ProjectPath, "wave/"+run.ID
 	cur, err := git(ctx, project, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
-		return "reading the checkout's branch: " + err.Error(), false
+		return "reading the checkout's branch: " + err.Error(), false, nil
 	}
 	if cur != run.BaseBranch {
-		return fmt.Sprintf("the checkout is on %s, not %s", cur, run.BaseBranch), false
+		return fmt.Sprintf("the checkout is on %s, not %s", cur, run.BaseBranch), false, nil
 	}
 	args := []string{"rev-parse"}
 	for _, op := range inProgressOps {
@@ -496,7 +566,7 @@ func checkoutHold(ctx context.Context, run *waveobj.Run) (reason string, dirty b
 	}
 	out, err := git(ctx, project, args...)
 	if err != nil {
-		return "reading the checkout's git state: " + err.Error(), false
+		return "reading the checkout's git state: " + err.Error(), false, nil
 	}
 	for i, p := range strings.Split(out, "\n") {
 		p = strings.TrimSpace(p)
@@ -504,36 +574,50 @@ func checkoutHold(ctx context.Context, run *waveobj.Run) (reason string, dirty b
 			p = filepath.Join(project, p)
 		}
 		if _, err := os.Stat(p); err == nil && i < len(inProgressOps) {
-			return "the checkout is stopped mid-operation: " + inProgressOps[i].what, true
+			return "the checkout is stopped mid-operation: " + inProgressOps[i].what, true, nil
 		}
 	}
 	clean, err := IndexClean(ctx, project)
 	if err != nil {
-		return err.Error(), false
+		return err.Error(), false, nil
 	}
 	if !clean {
-		return "the checkout has staged changes", true
+		return "the checkout has staged changes", true, nil
 	}
 	// git names the run's changes from the repo root, which a project in a subfolder of its repo is not
 	top, _, err := repoTop(ctx, project)
 	if err != nil {
-		return "finding the checkout's repo root: " + err.Error(), false
+		return "finding the checkout's repo root: " + err.Error(), false, nil
 	}
-	overlap, _, _, err := unstagedOverlap(ctx, top, branch, unionMergePaths(ctx, project, run.BaseBranch))
+	overlap, _, _, clashed, err := unstagedOverlap(ctx, top, branch, unionMergePaths(ctx, project, run.BaseBranch), carry)
 	if err != nil {
-		return err.Error(), false
+		return err.Error(), false, nil
 	}
 	if len(overlap) > 0 {
-		return "the checkout has unstaged edits to files the run changes: " + strings.Join(overlap, ", "), true
+		return overlapReason(overlap, clashed), true, overlap
 	}
 	_, _, differs, err := untrackedCopies(ctx, project, branch, runDocs(ctx, run))
 	if err != nil {
-		return err.Error(), false
+		return err.Error(), false, nil
 	}
 	if differs != "" {
-		return untrackedDiffersReason(differs), true
+		return untrackedDiffersReason(differs), true, nil
 	}
-	return "", false
+	return "", false, nil
+}
+
+// overlapReason is the reason of a hold made by unstaged edits to files the run changes. A file a press named whose
+// edit could not be carried (clashed) reads "(does not merge cleanly)", so a second press is not tried on a clash
+// that is still there; any other file keeps its bare name.
+func overlapReason(overlap, clashed []string) string {
+	names := make([]string, len(overlap))
+	for i, p := range overlap {
+		names[i] = p
+		if slices.Contains(clashed, p) {
+			names[i] += " (does not merge cleanly)"
+		}
+	}
+	return "the checkout has unstaged edits to files the run changes: " + strings.Join(names, ", ")
 }
 
 // unstagedOverlap names the checkout's unstaged edits to files the run's branch changes, which git merge refuses
@@ -541,23 +625,27 @@ func checkoutHold(ctx context.Context, run *waveobj.Run) (reason string, dirty b
 // that is already the branch's version is a copy, not an overlap: a generated file every build rewrites (the
 // embedded claude-mod), synced from a source the run committed, held run ee18a780 with nobody's work at stake. An
 // edit to a file union lists (.arc/union-merge) that goes on top of the run's version is carried, not an overlap:
-// another session's line in CHANGELOG.md or docs/open-issues.md held lands that appended lines there too. project is
-// the repo's root: git lists the paths from there, and they are joined onto it and handed to git run in it.
-func unstagedOverlap(ctx context.Context, project, branch string, union []string) (overlap, copies []string, carried []*carriedEdit, err error) {
+// another session's line in CHANGELOG.md or docs/open-issues.md held lands that appended lines there too. So is an
+// edit to a file a Land anyway press named (carry) whose 3-way merge onto the run's version has no conflict: the
+// add-only resolve stays for listed files, since it can duplicate or misplace code. carry only filters git's own
+// listing, so a path in a request never reaches the filesystem by itself. clashed is the named files whose edit could
+// not be carried; they are in overlap too. project is the repo's root: git lists the paths from there, and they are
+// joined onto it and handed to git run in it.
+func unstagedOverlap(ctx context.Context, project, branch string, union, carry []string) (overlap, copies []string, carried []*carriedEdit, clashed []string, err error) {
 	edited, err := git(ctx, project, "diff", "--name-only", "--no-renames", "-z")
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("listing the checkout's unstaged edits: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("listing the checkout's unstaged edits: %w", err)
 	}
 	if edited == "" {
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 	base, err := git(ctx, project, "merge-base", "HEAD", branch)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("finding where the run's branch forked: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("finding where the run's branch forked: %w", err)
 	}
 	changed, err := git(ctx, project, "diff", "--name-only", "--no-renames", "-z", base, branch)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("listing what the run changes: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("listing what the run changes: %w", err)
 	}
 	theirs := strings.Split(changed, "\x00")
 	for _, p := range strings.Split(edited, "\x00") {
@@ -568,19 +656,24 @@ func unstagedOverlap(ctx context.Context, project, branch string, union []string
 			copies = append(copies, p)
 			continue
 		}
-		if slices.Contains(union, p) {
-			c, err := carryableEdit(ctx, project, branch, p)
+		listed, named := slices.Contains(union, p), slices.Contains(carry, p)
+		if listed || named {
+			c, err := carryableEdit(ctx, project, branch, p, !listed)
 			if err != nil {
-				return nil, nil, nil, fmt.Errorf("reading the checkout's edit to %s: %w", p, err)
+				return nil, nil, nil, nil, fmt.Errorf("reading the checkout's edit to %s: %w", p, err)
 			}
 			if c != nil {
+				c.named = named
 				carried = append(carried, c)
 				continue
+			}
+			if named {
+				clashed = append(clashed, p)
 			}
 		}
 		overlap = append(overlap, p)
 	}
-	return overlap, copies, carried, nil
+	return overlap, copies, carried, clashed, nil
 }
 
 // sameAsBranch says whether the checkout's file p holds the branch's version of it, a missing file matching one the
@@ -599,23 +692,24 @@ func sameAsBranch(ctx context.Context, project, branch, p string) bool {
 
 // clearEditedCopies puts back the checkout's unstaged copies of the branch's version, which git merge would refuse
 // to overwrite. Nothing is lost: the branch holds the same content, and the merge takes it in. It reads them again
-// under the checkout claim, so an edit made since the precheck holds the land instead, as a dirty hold. carried is
-// the edits the land sets aside and puts back on top of the merge.
-func clearEditedCopies(ctx context.Context, project, branch string, union []string) (carried []*carriedEdit, reason string, dirty bool) {
-	overlap, copies, carried, err := unstagedOverlap(ctx, project, branch, union)
+// under the checkout claim, so an edit made since the precheck holds the land instead, as a dirty hold, and overlap
+// names its files. carried is the edits the land sets aside and puts back on top of the merge; carry is the files a
+// Land anyway press named.
+func clearEditedCopies(ctx context.Context, project, branch string, union, carry []string) (carried []*carriedEdit, reason string, dirty bool, overlap []string) {
+	overlap, copies, carried, clashed, err := unstagedOverlap(ctx, project, branch, union, carry)
 	if err != nil {
-		return nil, err.Error(), false
+		return nil, err.Error(), false, nil
 	}
 	if len(overlap) > 0 {
-		return nil, "the checkout has unstaged edits to files the run changes: " + strings.Join(overlap, ", "), true
+		return nil, overlapReason(overlap, clashed), true, overlap
 	}
 	if len(copies) == 0 {
-		return carried, "", false
+		return carried, "", false, nil
 	}
 	if _, err := git(ctx, project, append([]string{"checkout", "--"}, copies...)...); err != nil {
-		return nil, "putting back the checkout's copies of what the run changes: " + err.Error(), false
+		return nil, "putting back the checkout's copies of what the run changes: " + err.Error(), false, nil
 	}
-	return carried, "", false
+	return carried, "", false, nil
 }
 
 // syncBase merges the base branch into wave/<run> in the landing tree before the land, so Check and Verify run on,

@@ -21,14 +21,24 @@ export interface AttentionActInput {
     oref?: string;
     projectPath?: string;
     reason?: string; // why a run-land-held item is held (AttentionItem.reason, the run's RunLand.Reason)
+    // the files whose unsaved edits hold a run-land-held item (AttentionItem.overlap, the run's RunLand.Overlap): empty
+    // for every other hold. Land anyway names them in its confirm and carries them (landrun.ts)
+    overlap?: string[];
 }
 
 // mirrors orchestrate.finalFailedHold, the reason a land is held with when the final stage failed
 export const FINAL_FAILED_HOLD = "the final stage failed";
 
-/** Pure: a held land only a forced land moves: the final stage failed, and Land again re-reads that same failure. */
-export function landNeedsForce(reason: string | null | undefined): boolean {
-    return reason === FINAL_FAILED_HOLD;
+/** Pure: a held land Land again cannot move, so its button is Land anyway (the forced land). Two holds are such:
+ *  - the final stage failed, and Land again re-reads that same failure;
+ *  - unsaved edits to files the run changes hold it (an overlap): the engine lands it by itself once they are committed,
+ *    and Land anyway lands it now and keeps them on top.
+ *  Staged changes, a stopped git operation, the wrong branch and a differing untracked file name no overlap, so they keep
+ *  Land again. `land` is the item or the run's land, whichever the caller holds. */
+export function landNeedsForce(
+    land: { reason?: string | null; overlap?: string[] | null } | null | undefined
+): boolean {
+    return land?.reason === FINAL_FAILED_HOLD || (land?.overlap?.length ?? 0) > 0;
 }
 
 const ORPHAN_TAB_PREFIX = "tab:";
@@ -135,9 +145,10 @@ export function attentionAct(x: AttentionActInput): AttentionAct {
         return { label: "Accept", kind: "ack-run" };
     }
     // a held land: the retry `wsh runs land` makes, once the human has cleared the reason the row names. A failed
-    // final stage is a reason no retry clears, so there it is the forced land (`--force`), which asks first
+    // final stage is a reason no retry clears, and unsaved edits to the run's files clear on their own only when their
+    // agent commits, so there it is the forced land (`--force`, with `--carry <files>` on the edits), which asks first
     if (x.wireKind === "run-land-held" && x.channelId !== "" && x.runId != null) {
-        return landNeedsForce(x.reason)
+        return landNeedsForce({ reason: x.reason, overlap: x.overlap })
             ? { label: "Land anyway", kind: "force-land" }
             : { label: "Land again", kind: "land-run" };
     }

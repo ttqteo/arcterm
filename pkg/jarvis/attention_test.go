@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -721,6 +722,86 @@ func TestHeldLandOnAFailedFinalNamesTheFailingStep(t *testing.T) {
 		if !strings.Contains(it.Why, "wsh runs land "+it.RunId+" --force") || strings.Contains(it.Why, "Clear the reason") {
 			t.Fatalf("%s why = %q, want the forced land named and no clear-the-reason advice", it.RunId, it.Why)
 		}
+	}
+}
+
+// the held land's item carries the overlap the UI reads to offer Land anyway, and its why names the forced land with
+// the files; a failed-final item and a staged-changes item read as they did
+func TestLandHeldItemCarriesTheOverlap(t *testing.T) {
+	overlapReason := "the checkout has unstaged edits to files the run changes: src/app.ts, docs/b.md"
+	stagedReason := "the checkout has staged changes: a.go"
+	items := BuildAttention(AttentionInput{Channels: []AttentionChannel{{OID: "c1", Name: "alpha", Runs: []*waveobj.Run{
+		finishedRun("r-overlap", nil, &waveobj.RunLand{State: "held", Dirty: true, Reason: overlapReason, Overlap: []string{"src/app.ts", "docs/b.md"}}),
+		finishedRun("r-staged", nil, &waveobj.RunLand{State: "held", Dirty: true, Reason: stagedReason}),
+		finishedRun("r-final", nil, &waveobj.RunLand{State: "held", Reason: "the final stage failed"}),
+	}}}})
+	byRun := map[string]wshrpc.AttentionItem{}
+	for _, it := range itemsOfKind(items, AttentionRunLandHeld) {
+		byRun[it.RunId] = it
+	}
+	if len(byRun) != 3 {
+		t.Fatalf("run-land-held items = %+v, want 3", byRun)
+	}
+
+	got := byRun["r-overlap"]
+	wantWhy := "The work is on wave/r-overlap. It lands by itself once those edits are committed; Land anyway (`wsh runs land r-overlap --force --carry src/app.ts,docs/b.md`) lands it now and keeps them on top."
+	if !slices.Equal(got.Overlap, []string{"src/app.ts", "docs/b.md"}) || got.Why != wantWhy || got.Reason != overlapReason {
+		t.Fatalf("overlap item = overlap %v, why %q, reason %q; want the overlap and the new why", got.Overlap, got.Why, got.Reason)
+	}
+	if got.Text != "The run's branch was not merged back: "+overlapReason {
+		t.Fatalf("overlap item text = %q, want the plain reason", got.Text)
+	}
+
+	staged := byRun["r-staged"]
+	if staged.Overlap != nil || staged.Why != "The work is on wave/r-staged. It lands by itself once the checkout is clear (changes committed, stashed or moved aside, a merge, rebase or cherry-pick finished or aborted); `wsh runs land r-staged` tries now." {
+		t.Fatalf("staged item = overlap %v, why %q, want no overlap and today's why", staged.Overlap, staged.Why)
+	}
+
+	final := byRun["r-final"]
+	if final.Overlap != nil || !strings.Contains(final.Why, "Land anyway (`wsh runs land r-final --force`) lands it as it is") {
+		t.Fatalf("failed-final item = overlap %v, why %q, want no overlap and today's why", final.Overlap, final.Why)
+	}
+}
+
+// a file name with a space is one shell word and a comma inside a name must not split it into two files, so the
+// printed --carry value is CSV (what the slice flag reads) inside POSIX quotes; ordinary names stay bare
+func TestCarryArgRoundTrips(t *testing.T) {
+	cases := []struct {
+		files []string
+		want  string
+	}{
+		{[]string{"src/app.ts"}, `src/app.ts`},
+		{[]string{"src/app.ts", "src/b.ts"}, `src/app.ts,src/b.ts`},
+		{[]string{"docs/My File.md"}, `"docs/My File.md"`},
+		{[]string{"a,b.txt", "c.txt"}, `"\"a,b.txt\",c.txt"`},
+		{[]string{`q"uote.txt`}, `"\"q\"\"uote.txt\""`},
+		{[]string{"a$b.txt"}, `"a\$b.txt"`},
+	}
+	for _, c := range cases {
+		if got := CarryArg(c.files); got != c.want {
+			t.Errorf("CarryArg(%q) = %s, want %s", c.files, got, c.want)
+		}
+	}
+	// the common case prints exactly as the plain comma join did
+	for _, files := range [][]string{{"src/app.ts"}, {"src/app.ts", "src/b.ts"}} {
+		if got := CarryArg(files); got != strings.Join(files, ",") {
+			t.Errorf("CarryArg(%q) = %s, want the bare comma join", files, got)
+		}
+	}
+}
+
+// a name with a space is printed quoted in the held land's why, so the pasted command carries the file whole
+func TestLandHeldItemQuotesTheCarryList(t *testing.T) {
+	items := BuildAttention(AttentionInput{Channels: []AttentionChannel{{OID: "c1", Name: "alpha", Runs: []*waveobj.Run{
+		finishedRun("r-space", nil, &waveobj.RunLand{State: "held", Dirty: true, Reason: "the checkout has unstaged edits to files the run changes", Overlap: []string{"docs/My File.md", "src/app.ts"}}),
+	}}}})
+	held := itemsOfKind(items, AttentionRunLandHeld)
+	if len(held) != 1 {
+		t.Fatalf("run-land-held items = %+v, want 1", held)
+	}
+	want := "The work is on wave/r-space. It lands by itself once those edits are committed; Land anyway (`wsh runs land r-space --force --carry \"docs/My File.md,src/app.ts\"`) lands it now and keeps them on top."
+	if held[0].Why != want {
+		t.Fatalf("why = %q, want %q", held[0].Why, want)
 	}
 }
 

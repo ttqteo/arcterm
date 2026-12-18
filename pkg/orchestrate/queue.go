@@ -87,7 +87,7 @@ func landBlockerLines(ctx context.Context, run *waveobj.Run) string {
 		return ""
 	}
 	var lines []string
-	if hold := landPrecheck(ctx, run); hold != nil {
+	if hold := landPrecheck(ctx, run, nil); hold != nil {
 		switch {
 		case hold.Dirty:
 			lines = append(lines, fmt.Sprintf("The land will hold: %s. That is not yours: it belongs to another session or the human. Do not commit, stash, restore, delete, continue or abort anything in the checkout; say in your report that the land waits on it. The engine lands the run by itself once it is gone.", hold.Reason))

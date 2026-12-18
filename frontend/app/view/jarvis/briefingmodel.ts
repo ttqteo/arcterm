@@ -183,6 +183,8 @@ export interface QueueRow {
     agentOpen?: boolean;
     // why a held land is held: a failed final stage makes its button Land anyway (attentionact.ts)
     reason?: string;
+    // the files whose unsaved edits hold a held land: they make its button Land anyway too, and its press carries them
+    overlap?: string[];
     // the bug-reports row's three forms ride on these two (attentionact.ts): "agent:<tab>" while an agent holds the
     // reports, and the repo's path (none while no arcterm repo is known); an orphaned worker's row carries its tab here,
     // "tab:<id>", for its Acknowledge
@@ -345,8 +347,10 @@ export function buildAttentionQueue(input: {
             taskId: a.taskid ?? "",
             retry: a.retry === true,
             queueId: a.queueid,
-            // a held land whose final stage failed offers Land anyway (attentionact.ts)
+            // a held land whose final stage failed, or that unsaved edits to the run's files hold, offers Land anyway
+            // (attentionact.ts)
             reason: a.kind === "run-land-held" ? a.reason : undefined,
+            overlap: a.kind === "run-land-held" ? a.overlap : undefined,
             // Work on links the agent it starts to the initiative; while that agent is open the button goes to it
             agentOpen: dueORef != null && !!a.effortoid && openAgentFor(a.effortoid, input.roster ?? []) != null,
             ...(bugs ? { oref: a.oref ?? "", projectPath: a.projectpath ?? "" } : {}),

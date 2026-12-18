@@ -185,7 +185,7 @@ describe("runAttentionAct", () => {
         const fb = feedback();
         const r = row({ wireKind: "run-land-held", taskId: "" });
         await expect(runAttentionAct(attentionAct(r), r, fb)).resolves.toBe(true);
-        expect(landAgain).toHaveBeenCalledWith("ch1", "r1", false);
+        expect(landAgain).toHaveBeenCalledWith("ch1", "r1", false, undefined);
         expect(fb.done).toHaveBeenCalledWith("Landed · ship the thing");
         expect(confirmForceLand).not.toHaveBeenCalled();
     });
@@ -198,10 +198,47 @@ describe("runAttentionAct", () => {
         const r = row({ wireKind: "run-land-held", taskId: "", reason: "the final stage failed" });
         await expect(runAttentionAct(attentionAct(r), r, fb)).resolves.toBe(false);
         expect(landAgain).not.toHaveBeenCalled();
-        expect(confirmForceLand).toHaveBeenCalledWith("ship the thing", expect.any(Function));
-        confirmForceLand.mock.calls[0][1]();
+        // no overlap: today's confirm, and a press that carries nothing
+        expect(confirmForceLand).toHaveBeenCalledWith("ship the thing", undefined, expect.any(Function));
+        confirmForceLand.mock.calls[0][2]();
         await vi.waitFor(() => expect(fb.done).toHaveBeenCalledWith("Landed · ship the thing"));
-        expect(landAgain).toHaveBeenCalledWith("ch1", "r1", true);
+        expect(landAgain).toHaveBeenCalledWith("ch1", "r1", true, undefined);
+    });
+
+    // a hold made by unsaved edits: the confirm names the files, and the press that follows carries the same list
+    it("lands an overlap hold anyway only once the person confirms, carrying the files the confirm named", async () => {
+        landAgain.mockResolvedValue({ failed: false, text: "Landed." });
+        loadAttention.mockResolvedValue(undefined);
+        const fb = feedback();
+        const overlap = ["src/app.ts", "src/util.ts"];
+        const r = row({
+            wireKind: "run-land-held",
+            taskId: "",
+            reason: "the checkout has unstaged edits to files the run changes: src/app.ts, src/util.ts",
+            overlap,
+        });
+        expect(attentionAct(r)).toEqual({ label: "Land anyway", kind: "force-land" });
+        await expect(runAttentionAct(attentionAct(r), r, fb)).resolves.toBe(false);
+        expect(landAgain).not.toHaveBeenCalled();
+        expect(confirmForceLand).toHaveBeenCalledWith("ship the thing", overlap, expect.any(Function));
+        confirmForceLand.mock.calls[0][2]();
+        await vi.waitFor(() => expect(fb.done).toHaveBeenCalledWith("Landed · ship the thing"));
+        expect(landAgain).toHaveBeenCalledWith("ch1", "r1", true, overlap);
+    });
+
+    // a clash holds the land again: the feedback carries the reason, never "Landed"
+    it("reports a Land anyway that held on a clash as a failure carrying the reason", async () => {
+        landAgain.mockResolvedValue({
+            failed: true,
+            text: "Still held: the checkout has unstaged edits to files the run changes: src/app.ts (does not merge cleanly)",
+        });
+        const fb = feedback();
+        const r = row({ wireKind: "run-land-held", taskId: "", reason: "x", overlap: ["src/app.ts"] });
+        await runAttentionAct(attentionAct(r), r, fb);
+        confirmForceLand.mock.calls[0][2]();
+        await vi.waitFor(() => expect(fb.fail).toHaveBeenCalledTimes(1));
+        expect(fb.fail.mock.calls[0][0]).toMatch(/does not merge cleanly/);
+        expect(fb.done).not.toHaveBeenCalled();
     });
 
     // the server queues a land behind another of its project: the retry went through, but nothing landed yet
