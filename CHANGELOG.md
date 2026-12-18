@@ -33,6 +33,14 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A run started from the queue (Start now, or the queue starting it on its own) shows in the Brief's Activity at once.
+  It used to wait for the next visit to the Brief or a Refresh.
+- The Brief tries its read again when it fails, and reads again when the app's link to its server comes back. A failed
+  first read used to leave the error banner and old runs in Activity until you pressed Refresh.
+- A queued plan's sheet says when it couldn't read the cap. It used to show the plan waiting with no cap at all.
+
 ## 1.19.15 — 2026-12-18
 
 ### Added
