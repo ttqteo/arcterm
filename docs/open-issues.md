@@ -273,6 +273,45 @@ Orchestrator:
   an incremental cache per tree (an unchanged rerun ~10 s; a changed export or a fresh tree still ~50 s);
   `check-mods.mjs` writes its configs per checkout (two trees could overwrite each other's; read in the code, never
   seen). Revive if a run-worktree check holds its slot past 11 min with nothing heavy beside it.
+- **(arcterm) An orchestrator lead at xhigh** (2026-12-18, initiative 20af3592 chunk 22) — **verdict: it cut no fix
+  rounds or Verify failures, cost about twice the lead's tokens, and is not why runs feel slow. `LeadEffort` is
+  dropped: a lead runs at the person's default again (`wsh runs start --reasoning xhigh` still sets one run's).** Read
+  from the transcripts on disk (`~/.claude/projects`, and `~/.arc/archive/claude-sessions`, where a cleaned run tree's
+  transcripts go) and each run's dag record. Every reply of the 52 arcterm leads after 79f74e000 (12-11 16:15 to 12-18)
+  ran at xhigh (6,105), every one of the 59 before it from 12-01 at high (4,783).
+  - **Outcomes**, the 28 runs after that built a dag and finished, against the 32 from 12-01 (the last 10 in brackets):
+    the plan passed its review 13/28 against 5/32 (2/10); the Final passed in round 1 1/28 against 7/32 (1/10); fix
+    tasks after round 1, mean 1.7 against 1.3 (1.5); fix rounds 1.3 against 0.9 (0.8); a Verify failed at a merge in 2
+    runs against 6 (3), in the final stage in 9 against 3 (2). Plan-review rounds cannot move: 1 on the fast track, 2
+    on the full one. The plan's rise does not line up with the switch: the first 8 runs at xhigh (to 12-15 02:18)
+    passed 1/8, and the rise came with the small fast-track chunk runs from 12-15 (8/9 passed). Fix rounds rose with
+    the third final round (106a8f096, 12-15); the 8 runs before it matched the before set (0.9).
+  - **Tokens** (Input+CacheRead+CacheCreation+Output), median: a dag run's lead 22.5M against 9.4M (14.9M), 3.3M a
+    task against 1.6M; a bounded run's lead 17.6M against 9.9M. Over the same days a lead session grew 9.6M to 20.8M
+    (+116 %), a sonnet worker (xhigh on both sides) 3.95M to 5.2M (+32 %) and an opus reviewer 0.66M to 0.99M
+    (+50 %): about 1.5× beyond the trend, with 26 % more output a call (workers −3 %). Planning holds 56–58 % of a
+    lead's tokens on both sides, so xhigh for planning only would have kept most of the cost.
+  - **Speed** (the 12-16 recipe: a call's wait runs from the last user record to its first record, gaps over 900 s
+    dropped): a lead's median wait went 2.9 to 3.0 s a call (mean 5.5 to 6.9, p90 10.4 to 15.8), so by the note speed
+    is no reason to drop it. Its model time per dag run went 11 to 19 min, while a dag run's median wall time went 139
+    to 120 min. Run 18c8647a (12-17 15:24–18:14, 170 min, 8 tasks, 3 final rounds), each second counted once: Verify
+    and Final steps 38 min (22 %), the lead's calls 16 min (10 %), workers' and reviewers' calls 67 min (39 %), job
+    queue wait 43 s, check:ts holding a queue slot 12 min (7 %), other tool calls 28 min (17 %), engine and idle 9
+    min (5 %). Its two fix rounds took 62 of the 170 min. Sonnet workers ran at xhigh throughout (the person's
+    `modelSettings`): median 2.4–3.1 s a call every day from 12-01, mean 4.9–6.7 s on every day but 12-11 (8.6 s,
+    352 calls) and 5.7–6.3 on each of 12-13 to 12-17, flat, so not what changed. Opus reviewers ran at xhigh from
+    12-14 17:00 to 12-15 15:50: mean 5.0–5.4 s against 3.4–3.8 at high on the same days, the same median, p90
+    9.5–12.2 against 6.4–7.0.
+  - **The person's call:** sonnet's mean wait sits above the note's ~5 s on 5+ days, so the note says to try
+    `modelSettings.claude-sonnet-5-5.effortLevel` at high in `~/.claude/settings.json`. Going by the opus reviewers,
+    expect the mean and the tail to shrink (about 1.5 s a call), not the median.
+  - **What the numbers cannot carry:** the waits were taken on the person's shared machine under whatever ran then, and
+    carry the API's own load by hour; they rest on 111 leads, 622 sonnet and 671 opus sessions. The outcome rates rest
+    on 28 and 32 runs, under an engine that changed in between (the third final round, a growing Final, e7b78efd4 on
+    12-18). The 12-16 baseline's sonnet figures were means over the few transcripts then in `~/.claude/projects` (its
+    12-14 and 12-15 values reproduce exactly); its lead "out/step" does not reproduce as output a call (763).
+
+  Revive if the plans of leads at the default fail review clearly more often than 13/28, or their fix rounds rise.
 
 Memory hygiene:
 

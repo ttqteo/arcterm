@@ -220,29 +220,16 @@ type RunWorkerOptions struct {
 	// person talks to: a claude one is launched with CLAUDE_CODE_ENTRYPOINT=EngineEntrypoint, which keeps it out
 	// of Claude Desktop's Import of CLI sessions.
 	EngineSession bool
-	// Effort, when set, launches a claude session with --effort at that level (LeadEffort for an orchestrator's
-	// lead). Other runtimes name effort their own way and get nothing.
+	// Effort, when set, launches a claude session with --effort at that level (a run's Reasoning for its own agent).
+	// Other runtimes name effort their own way and get nothing.
 	Effort string
 }
 
-// LeadEffort is the reasoning effort an orchestrator run's claude lead works at, above the person's own default:
-// the lead writes the spec and the plan every worker follows, so a gap it misses costs a whole round of fix tasks
-// and a new Verify. Workers and reviewers keep the person's default.
-const LeadEffort = "xhigh"
-
-// LeadOptions is the launch options of an orchestrator run's lead beyond those every run worker shares.
-func LeadOptions(opts RunWorkerOptions) RunWorkerOptions {
-	opts.Effort = LeadEffort
-	return opts
-}
-
-// RunAgentOptions is opts for a run's own agent (an orchestrator's lead, a quick run's agent): LeadOptions for a lead,
-// then the run's Reasoning, when it names one, as the effort it launches at. A quick run without one keeps the
-// person's default, which their per-model settings can set below what the run needs.
+// RunAgentOptions is opts for a run's own agent (an orchestrator's lead, a quick run's agent): the run's Reasoning,
+// when it names one, as the effort it launches at. Without one the agent keeps the person's default, a lead too: a
+// lead at xhigh (2026-12-11 to 12-18) used about twice the tokens and cut no fix rounds or Verify failures
+// (docs/open-issues.md, "(arcterm) An orchestrator lead at xhigh").
 func RunAgentOptions(run *waveobj.Run, opts RunWorkerOptions) RunWorkerOptions {
-	if run.Mode == RunMode_Orchestrator {
-		opts = LeadOptions(opts)
-	}
 	if run.Reasoning != "" {
 		opts.Effort = run.Reasoning
 	}
