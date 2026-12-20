@@ -296,6 +296,10 @@ and a picture given to a line that is not big.
   other places that named it by its folder.
 - An initiative's chunk count on the agent header, a split cell and the rail no longer counts deferred chunks as done:
   the rail reads `10/17 · 6 deferred` where it read 16/17.
+### Changed
+
+- In Chat, a "Pasted" card you open now draws a pasted note as it should look: bold, titles, lists and tables. Pasted
+  code and logs still show as plain text.
 
 ## 1.19.7 — 2026-12-17
 

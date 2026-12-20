@@ -52922,6 +52922,32 @@ const agentChat = {
                 { tagged63, closed63, opened63, open63 }
             );
 
+            // 63a. A pasted note beside typed words: its open card draws the markdown (bold, heading, table), not its marks; a
+            // pasted log's card stays mono, as it came
+            const note63a = "**The note's answer.** More words.\n\n## Expected result\n\n| Arm | Guess |\n|---|---|\n| A | 3 |";
+            const log63a = "2026-12-17 10:00:01 start\n2026-12-17 10:00:02 ERROR: **no port**";
+            const paste63a = (body) => `<pasted_content from="chat">\n${body}\n</pasted_content>`;
+            acAppend(ctx.files.main, AC.userText(`Is this note right\n\n${paste63a(note63a)}\n\n${paste63a(log63a)}`, sentBy));
+            const you63a = acYouWith(A, "Is this note right");
+            const drawn63a = await polishWaitFor(h, `!!(${you63a})`, 15000);
+            await h.ev(`(${you63a})?.querySelectorAll('[data-chat-tag="pasted_content"] > button').forEach((b) => b.click())`);
+            await polishWaitFor(h, `(${you63a})?.querySelectorAll("[data-chat-tag-body]").length === 2`, 3000);
+            await acScrollTo(h, you63a);
+            await polishNap(1200);
+            const open63a = await h.ev(`(() => {
+                const [note, log] = (${you63a})?.querySelectorAll("[data-chat-tag-body]") ?? [];
+                return note && log
+                    ? { bold: note.querySelector("strong")?.textContent ?? null, heading: note.querySelector("h1,h2,h3")?.textContent ?? null, table: note.querySelectorAll("table td").length, marks: /\\*\\*|##|\\|---/.test(note.textContent), logMd: log.querySelector(".agent-md") != null, log: log.textContent }
+                    : null;
+            })()`);
+            await h.shot("cdp-shots/agent-chat-63a-paste-markdown.png");
+            rec(
+                "63a. the open card of a pasted note draws its bold, heading and table with no markdown marks; the open card of a pasted log shows it as it came",
+                drawn63a && open63a?.bold === "The note's answer." && open63a.heading === "Expected result" && open63a.table === 2 &&
+                    !open63a.marks && !open63a.logMd && open63a.log.includes("**no port**"),
+                { drawn63a, open63a }
+            );
+
             // 63b. A message that is only a paste Chat folded (from="chat") reads as its text, clamped with Show more, not as
             // a Pasted card; Show more opens the whole of it
             const lone63b = Array.from({ length: 21 }, (_, i) => (i === 0 ? "Lone paste key, the first line." : `- Point ${i} of the pasted note.`)).join("\n");
