@@ -4,13 +4,12 @@
 // Sidecar's resource charts: the whole machine's CPU, RAM and GPU over the last 5 minutes, as small multiples on one
 // 0-100% scale (one series each, named by its title, so no legend), like Task Manager's Performance tab. A Mac's swap in
 // use rides on RAM's figure, not a chart of its own. A hover shows a crosshair and the reading under it, in a label laid
-// over the plot, so the title row keeps its size and nothing around it moves. Wears the HUD skin (spec 2026-11-18-sidecar-hud-design.md): the line is a
-// GlowPath, the gridline and the ground `hud-*` tokens, the figures mono. Runs on the slim page: only the types, the pure
-// models and React.
+// over the plot, so the title row keeps its size and nothing around it moves. In arcterm's own colours (spec
+// 2026-12-17-sidecar-simple-design.md, "Look"): the line is one `accent` stroke with no halo, the gridline `muted` and the
+// ground the theme's, the sans face with tabular figures. Runs on the slim page: only the types, the pure models and React.
 
 import { cn } from "@/util/util";
 import { useState, type MouseEvent } from "react";
-import { GlowPath, HudLabel } from "./sidecarhud";
 import { HISTORY_MS } from "./sidecarresources";
 import { formatBytes } from "./sidecarstrainmodel";
 import type { SidecarResourcePoint } from "./sidecartypes";
@@ -63,10 +62,10 @@ function Chart(props: { title: string; figure: string; detail?: string; series: 
     return (
         <div data-sidecar-chart={props.title.toLowerCase()} className="flex min-w-0 flex-col gap-1">
             <div className="flex items-baseline gap-2">
-                <HudLabel>{props.title}</HudLabel>
+                <span className="text-[11.5px] font-medium text-muted">{props.title}</span>
                 <span className="flex-1" />
-                <span className="truncate whitespace-nowrap font-mono text-[11.5px] tabular-nums text-hud-muted">
-                    <b className="text-[14px] font-medium text-hud-text">{props.figure}</b>
+                <span className="truncate whitespace-nowrap text-[11.5px] tabular-nums text-muted">
+                    <b className="text-[14px] font-medium text-foreground">{props.figure}</b>
                     {props.detail != null ? ` · ${props.detail}` : ""}
                 </span>
             </div>
@@ -77,7 +76,7 @@ function Chart(props: { title: string; figure: string; detail?: string; series: 
                     preserveAspectRatio="none"
                     role="img"
                     aria-label={`${props.title}, the last 5 minutes: ${props.figure}`}
-                    className="h-[56px] w-full cursor-crosshair overflow-visible rounded-sm bg-hud-bg"
+                    className="h-[56px] w-full cursor-crosshair overflow-visible rounded-sm bg-surface-raised"
                     onMouseMove={onMove}
                     onMouseLeave={() => setHover(null)}
                 >
@@ -88,17 +87,20 @@ function Chart(props: { title: string; figure: string; detail?: string; series: 
                         y1={H / 2}
                         y2={H / 2}
                         vectorEffect="non-scaling-stroke"
-                        className="stroke-hud-line"
+                        className="stroke-muted/30"
                         strokeWidth={1}
                         strokeDasharray="2 3"
                     />
-                    {area !== "" && <path d={area} className="fill-hud-glow/10" />}
+                    {area !== "" && <path d={area} className="fill-accent/10" />}
+                    {/* the line: one stroke, no halo */}
                     {series.length > 1 && (
-                        <GlowPath
+                        <path
+                            data-sidecar-chart-line=""
                             d={line}
-                            width={1.5}
+                            fill="none"
+                            strokeWidth={1.5}
                             vectorEffect="non-scaling-stroke"
-                            className="stroke-hud-glow"
+                            className="stroke-accent"
                             strokeLinejoin="round"
                             strokeLinecap="round"
                         />
@@ -110,14 +112,14 @@ function Chart(props: { title: string; figure: string; detail?: string; series: 
                             y1={0}
                             y2={H}
                             vectorEffect="non-scaling-stroke"
-                            className="stroke-hud-muted"
+                            className="stroke-muted"
                             strokeWidth={1}
                         />
                     )}
                 </svg>
                 {shown != null && (
-                    <span className="pointer-events-none absolute left-1 top-0.5 whitespace-nowrap rounded-sm bg-hud-bg/80 px-1 font-mono text-[11px] tabular-nums text-hud-muted">
-                        <b className="font-medium text-hud-text">{shown.v}%</b> · {agoText(end - shown.t)}
+                    <span className="pointer-events-none absolute left-1 top-0.5 whitespace-nowrap rounded-sm bg-background/80 px-1 text-[11px] tabular-nums text-muted">
+                        <b className="font-medium text-foreground">{shown.v}%</b> · {agoText(end - shown.t)}
                     </span>
                 )}
             </div>
@@ -150,7 +152,7 @@ export function SidecarResourceCharts(props: {
             <Chart title="RAM" figure={pct(last?.mem)} detail={memDetail} series={mem} end={end} />
             {/* the GPU counters need two readings of their own: past a few, none means this machine has none to read */}
             {history.length >= 3 && gpu.length === 0 ? (
-                <div data-sidecar-chart="gpu" className="text-[11.5px] text-hud-muted">
+                <div data-sidecar-chart="gpu" className="text-[11.5px] text-muted">
                     GPU: this machine has no GPU counters to read.
                 </div>
             ) : (

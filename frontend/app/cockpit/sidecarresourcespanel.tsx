@@ -1,21 +1,21 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Sidecar's resources, Task Manager's way, in two frames from the same parts: on the wall a band across the bottom of the
-// dashboard (charts, arcterm's rows, the other apps, side by side); in the small form the title bar's machine figures,
-// clicked, switch the body under the bar to a view of the same parts stacked, as a tab does. Either shows the machine's CPU, RAM and GPU charts, then
-// what Sidecar itself, the rest of arcterm and each agent take, then the processes outside arcterm holding at least
-// 200 MB, from the snapshot's `resources` (sidecarresources.ts builds it in the main window). Each row leads with its
-// mark, as Task Manager's do: the arcterm mark, an agent's runtime logo, an app's own icon (pkg/resmon reads it from the
-// executable). Both wear the HUD skin (spec 2026-11-18-sidecar-hud-design.md): the band a `hud-panel` ground with corner
-// brackets, the small form's view the window's own ground, `HudLabel` titles, circuit dividers, mono figures. It runs on the slim page: only the types,
+// Sidecar's resources, Task Manager's way: the title bar's machine figures, clicked, switch the body under the bar to this
+// view and back, as a tab does, in both forms of the window. It shows the machine's CPU, RAM and GPU charts, then what
+// Sidecar itself, the rest of arcterm and each agent take, then the processes outside arcterm holding at least 200 MB,
+// from the snapshot's `resources` (sidecarresources.ts builds it in the main window). Each row leads with its mark, as
+// Task Manager's do: the arcterm mark, an agent's runtime logo, an app's own icon (pkg/resmon reads it from the
+// executable). The full window passes `wide`: charts, arcterm and other apps stand as three columns side by side, each
+// scrolling on its own, with no box round them; the small form stacks the same parts and scrolls them as one. Above the
+// body stand the notices (why the window's frame is up, what waits on the person): each a button back to the dashboard.
+// In arcterm's own colours (spec 2026-12-17-sidecar-simple-design.md, "Look"). It runs on the slim page: only the types,
 // the pure models and React.
 
 import { ArctermMark } from "@/app/element/arctermmark";
 import { runtimeLogo } from "@/app/view/agents/runtimelogo";
 import { cn } from "@/util/util";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { HudBrackets, HudDivider, HudLabel } from "./sidecarhud";
 import { SidecarResourceCharts } from "./sidecarresourcecharts";
 import { formatBytes } from "./sidecarstrainmodel";
 import type { SidecarResourceRow, SidecarResources } from "./sidecartypes";
@@ -27,14 +27,14 @@ function cpuText(cpu: number | undefined): string {
     return cpu < 0.1 ? "0%" : `${cpu.toFixed(1).replace(/\.0$/, "")}%`;
 }
 
-// a figure: JetBrains Mono, tabular, so the columns line up
-const NUM = "shrink-0 text-right font-mono text-[12px] tabular-nums";
+// a figure: the sans face, tabular, so the columns line up
+const NUM = "shrink-0 text-right text-[12px] tabular-nums";
 const MARK = "flex size-4 shrink-0 items-center justify-center";
 
 // a row's mark where it has no icon of its own: a window for an app, a prompt for a command an agent or run started
 function Glyph({ kind }: { kind: "app" | "command" }) {
     return (
-        <span data-sidecar-resource-mark="glyph" className={cn(MARK, "text-hud-muted")}>
+        <span data-sidecar-resource-mark="glyph" className={cn(MARK, "text-muted")}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                 <rect x="3" y="4" width="18" height="16" rx="2" />
                 {kind === "app" ? <path d="M3 9h18" /> : <path d="M7 10l3 2.5L7 15M12 15h5" />}
@@ -47,7 +47,7 @@ function Glyph({ kind }: { kind: "app" | "command" }) {
 function RowMark({ row }: { row: SidecarResourceRow }) {
     if (row.kind === "sidecar" || row.kind === "arcterm") {
         return (
-            <span data-sidecar-resource-mark="arcterm" className={cn(MARK, "text-hud-glow")}>
+            <span data-sidecar-resource-mark="arcterm" className={cn(MARK, "text-accent")}>
                 <ArctermMark width={15} height={11} />
             </span>
         );
@@ -86,7 +86,7 @@ function EndButton({ row, onAsk }: { row: SidecarResourceRow; onAsk: () => void 
             aria-label={`End ${row.label}`}
             onClick={onAsk}
             onKeyDown={(e) => e.stopPropagation()}
-            className="flex size-4 shrink-0 items-center justify-center rounded-sm text-hud-muted opacity-0 hover:bg-errorbg hover:text-error focus-visible:opacity-100 group-hover:opacity-100"
+            className="flex size-4 shrink-0 items-center justify-center rounded-sm text-muted opacity-0 hover:bg-errorbg hover:text-error focus-visible:opacity-100 group-hover:opacity-100"
         >
             <svg width="9" height="9" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
                 <path d="M2 2l6 6M8 2l-6 6" />
@@ -125,7 +125,7 @@ function ConfirmRow({ row, task }: { row: SidecarResourceRow; task: EndTask }) {
                     task.ask(null);
                     task.end(row.label);
                 }}
-                className={cn(ACTION, "bg-error text-hud-bg hover:opacity-90")}
+                className={cn(ACTION, "bg-error text-background hover:opacity-90")}
             >
                 End
             </button>
@@ -133,7 +133,7 @@ function ConfirmRow({ row, task }: { row: SidecarResourceRow; task: EndTask }) {
                 type="button"
                 data-sidecar-end-no
                 onClick={() => task.ask(null)}
-                className={cn(ACTION, "text-hud-muted hover:text-hud-text")}
+                className={cn(ACTION, "text-muted hover:text-foreground")}
             >
                 Cancel
             </button>
@@ -148,27 +148,28 @@ function Row({ row, task }: { row: SidecarResourceRow; task?: EndTask }) {
     }
     const endable = task != null && row.kind === "other" && row.endable === true;
     return (
-        <div data-sidecar-resource={row.key} className={cn("group rounded-sm px-2 py-[3px]", own && "bg-hud-line")}>
+        <div
+            data-sidecar-resource={row.key}
+            className={cn("group rounded-sm px-2 py-[3px]", own && "bg-surface-raised")}
+        >
             <div className="flex items-center gap-3">
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                     <RowMark row={row} />
                     <span
                         className={cn(
                             "min-w-0 flex-1 truncate text-[12.5px]",
-                            own ? "font-semibold text-hud-text" : "text-hud-text/80"
+                            own ? "font-semibold text-foreground" : "text-foreground/80"
                         )}
                         title={row.label}
                     >
                         {row.label}
-                        {row.count != null && row.count > 1 ? (
-                            <span className="text-hud-muted"> ({row.count})</span>
-                        ) : null}
+                        {row.count != null && row.count > 1 ? <span className="text-muted"> ({row.count})</span> : null}
                     </span>
                     {endable && <EndButton row={row} onAsk={() => task.ask(row.key)} />}
                 </span>
-                <span className={cn(NUM, "w-11 text-hud-muted")}>{cpuText(row.cpu)}</span>
-                <span className={cn(NUM, "w-9 text-hud-muted")}>{row.gpu != null ? `${row.gpu}%` : "—"}</span>
-                <span className={cn(NUM, "w-16 text-hud-text")}>{row.mem != null ? formatBytes(row.mem) : "—"}</span>
+                <span className={cn(NUM, "w-11 text-muted")}>{cpuText(row.cpu)}</span>
+                <span className={cn(NUM, "w-9 text-muted")}>{row.gpu != null ? `${row.gpu}%` : "—"}</span>
+                <span className={cn(NUM, "w-16 text-foreground")}>{row.mem != null ? formatBytes(row.mem) : "—"}</span>
             </div>
             {row.note != null && (
                 <div data-sidecar-end-note className="truncate pl-6 text-[11px] text-warning" title={row.note}>
@@ -179,17 +180,19 @@ function Row({ row, task }: { row: SidecarResourceRow; task?: EndTask }) {
     );
 }
 
-// the section's title (CSS uppercases it) and the table's column heads, under a circuit-line divider where it follows
-// another section
+// the section's title and the table's column heads, under a hairline where it follows another section
 function Heading({ children, divider = true, title }: { children: string; divider?: boolean; title?: string }) {
     return (
         <>
-            {divider && <HudDivider className="mx-2 mt-2.5" />}
-            <div className="flex items-baseline gap-3 px-2 pb-1 pt-1.5" title={title}>
-                <HudLabel className="min-w-0 flex-1 truncate">{children}</HudLabel>
-                <HudLabel className="w-11 text-right">CPU</HudLabel>
-                <HudLabel className="w-9 text-right">GPU</HudLabel>
-                <HudLabel className="w-16 text-right">RAM</HudLabel>
+            {divider && <div aria-hidden="true" className="mx-2 mt-2.5 h-px shrink-0 bg-border" />}
+            <div
+                className="flex items-baseline gap-3 px-2 pb-1 pt-1.5 text-[11.5px] font-medium text-muted"
+                title={title}
+            >
+                <span className="min-w-0 flex-1 truncate">{children}</span>
+                <span className="w-11 text-right">CPU</span>
+                <span className="w-9 text-right">GPU</span>
+                <span className="w-16 text-right">RAM</span>
             </div>
         </>
     );
@@ -197,9 +200,7 @@ function Heading({ children, divider = true, title }: { children: string; divide
 
 function Unsupported() {
     return (
-        <div className="px-2 py-2 text-[12.5px] text-hud-muted">
-            Process figures are read on Windows and macOS only.
-        </div>
+        <div className="px-2 py-2 text-[12.5px] text-muted">Process figures are read on Windows and macOS only.</div>
     );
 }
 
@@ -229,14 +230,14 @@ function ArctermRows({ resources, divider }: { resources: SidecarResources | und
                     Can't read: {resources.failed}. Retrying…
                 </div>
             ) : resources == null || resources.rows.length === 0 ? (
-                <div className="px-2 py-1 text-[12px] text-hud-muted">Measuring…</div>
+                <div className="px-2 py-1 text-[12px] text-muted">Measuring…</div>
             ) : null}
         </>
     );
 }
 
-// "Other apps" alone: with the floor in it ("Other apps over 200 MB") the uppercase title was cut at the small form's
-// 340 px, beside the three column heads. The floor is in its tooltip and in the note under the view.
+// "Other apps" alone: with the floor in it ("Other apps over 200 MB") the title was cut at the small form's 340 px,
+// beside the three column heads. The floor is in its tooltip and in the note under the view.
 function OtherRows(props: { resources: SidecarResources | undefined; divider?: boolean; task?: EndTask }) {
     const { resources, divider, task } = props;
     if (resources == null || resources.others.length === 0) {
@@ -294,8 +295,8 @@ function useEndTask(send: ((name: string) => void) | undefined): EndTask | undef
     return { confirming, ask: setConfirming, end: send };
 }
 
-// a column of the band: it scrolls on its own, so a long list never pushes the others
-function BandCol({ children, name }: { children: ReactNode; name: string }) {
+// a column: it scrolls on its own, so a long list never pushes the others
+function Col({ children, name }: { children: ReactNode; name: string }) {
     return (
         <div data-sidecar-resources-col={name} className="flex min-h-0 min-w-0 flex-col overflow-y-auto">
             {children}
@@ -303,10 +304,27 @@ function BandCol({ children, name }: { children: ReactNode; name: string }) {
     );
 }
 
+/** The three columns side by side: the machine's charts, arcterm's rows, the other apps. */
+function Columns(props: { resources: SidecarResources | undefined; task?: EndTask }) {
+    const { resources, task } = props;
+    return (
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)] gap-6">
+            <Col name="charts">
+                <Charts resources={resources} className="px-1 pt-1" />
+            </Col>
+            <Col name="arcterm">
+                <ArctermRows resources={resources} divider={false} />
+            </Col>
+            <Col name="others">
+                <OtherRows resources={resources} divider={false} task={task} />
+            </Col>
+        </div>
+    );
+}
+
 /**
- * The wall's Resources band, across the bottom of the dashboard: a rounded `hud-panel` box with a `hud-line` border and
- * corner brackets, its title and the note on one line, then three columns side by side: the machine's charts, arcterm's
- * rows, the other apps. The brackets sit on the box, which never scrolls; each column scrolls inside it.
+ * The Resources band the orbit dashboard still draws across its bottom: the title and a short note on one line, then the
+ * three columns. It goes with the orbit (sidecar-simple plan, Task 3); until then it takes the panel's parts and colours.
  */
 export function SidecarResourcesBand(props: {
     resources: SidecarResources | undefined;
@@ -320,48 +338,61 @@ export function SidecarResourcesBand(props: {
             data-sidecar-resources="band"
             data-state={state}
             aria-label="Resources"
-            className="relative mx-6 mb-4 flex min-h-0 flex-[2_1_0%] flex-col gap-2 overflow-hidden rounded-lg border border-hud-line bg-hud-panel px-5 py-3"
+            className="mx-6 mb-4 flex min-h-0 flex-[2_1_0%] flex-col gap-2 overflow-hidden rounded-lg border border-border bg-surface-raised px-5 py-3"
         >
-            <HudBrackets size={18} radius={12} />
             <div className="flex shrink-0 items-center gap-[18px]">
-                <HudLabel className="shrink-0 text-[12px]">Resources</HudLabel>
-                <HudDivider className="min-w-0 flex-1" />
-                <span
-                    className="min-w-0 truncate text-[11px] text-hud-muted"
-                    title={noteText(state, resources?.othersMin)}
-                >
+                <span className="shrink-0 text-[12px] font-medium text-muted">Resources</span>
+                <span className="h-px min-w-0 flex-1 bg-border" />
+                <span className="min-w-0 truncate text-[11px] text-muted" title={noteText(state, resources?.othersMin)}>
                     RAM: private working set · CPU: share of the machine
                 </span>
             </div>
-            {state === "unsupported" ? (
-                <Unsupported />
-            ) : (
-                <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)] gap-6">
-                    <BandCol name="charts">
-                        <Charts resources={resources} className="px-1 pt-1" />
-                    </BandCol>
-                    <BandCol name="arcterm">
-                        <ArctermRows resources={resources} divider={false} />
-                    </BandCol>
-                    <BandCol name="others">
-                        <OtherRows resources={resources} divider={false} task={task} />
-                    </BandCol>
-                </div>
-            )}
+            {state === "unsupported" ? <Unsupported /> : <Columns resources={resources} task={task} />}
         </section>
     );
 }
 
-/** The small form's Resources view: the title bar's figures switch the body under the bar to it, as a tab does, and
- * back; the band's parts stacked. */
+/** A line above the Resources body that says why the person might want the dashboard back. */
+export interface ResourcesNotice {
+    key: "alert" | "needs";
+    tone: "error" | "warning";
+    text: string;
+}
+
+// the view covers the dashboard that shows the frame and the waiting number, so each notice says it here and switches back
+function Notice({ notice, onClose }: { notice: ResourcesNotice; onClose: () => void }) {
+    return (
+        <button
+            type="button"
+            data-sidecar-resources-notice={notice.key}
+            data-tone={notice.tone}
+            onClick={onClose}
+            title={`${notice.text}. Back to the dashboard`}
+            className={cn(
+                "flex w-full shrink-0 items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[12.5px]",
+                notice.tone === "error" ? "bg-errorbg text-error" : "bg-askingbg text-warning"
+            )}
+        >
+            <span className="shrink-0">⚠</span>
+            <span className="min-w-0 flex-1 truncate">{notice.text}</span>
+            <span className="shrink-0 text-[11.5px] opacity-80">Show</span>
+        </button>
+    );
+}
+
+/**
+ * The Resources view: the title bar's figures switch the body under the bar to it, as a tab does, and back. `wide` (the
+ * full window) draws the charts, arcterm and the other apps as three columns, each scrolling on its own; otherwise they
+ * stack and scroll as one. `notices` stand above the body, each a button that calls `onClose`.
+ */
 export function SidecarResourcesPanel(props: {
     resources: SidecarResources | undefined;
+    wide: boolean;
+    notices: ResourcesNotice[];
     onClose: () => void;
     onEnd?: (name: string) => void;
-    // why the window's alert frame is up: the view covers the dashboard that shows it
-    alert?: { tone: "error" | "warning"; text: string } | null;
 }) {
-    const { resources, onClose, alert } = props;
+    const { resources, wide, notices, onClose } = props;
     const state = resources?.state ?? "measuring";
     const task = useEndTask(props.onEnd);
 
@@ -379,49 +410,47 @@ export function SidecarResourcesPanel(props: {
         return () => window.removeEventListener("keydown", onKey, true);
     }, [onClose]);
 
+    const note = (
+        <div className="shrink-0 px-2 pb-0.5 pt-2.5 text-[11px] leading-[1.4] text-muted">
+            {noteText(state, resources?.othersMin)}
+        </div>
+    );
+
     return (
         <div
             data-sidecar-resources="panel"
+            data-wide={wide}
             data-state={state}
             role="region"
             aria-label="Resources"
             // the whole body under the title bar, on the window's own ground: a view switched to, not a box over the
-            // dashboard, so no border, corner brackets or shadow
-            className="absolute inset-0 z-40 flex flex-col overflow-hidden bg-hud-bg"
+            // dashboard, so no border, shadow or panel
+            className="absolute inset-0 z-40 flex flex-col overflow-hidden bg-background"
         >
-            {alert != null && (
-                // the frame stays up over this view: this says why, and switches back to the dashboard that shows it
-                <button
-                    type="button"
-                    data-sidecar-resources-alert={alert.tone}
-                    onClick={onClose}
-                    title={`${alert.text}. Back to the dashboard`}
-                    className={cn(
-                        "mx-2.5 mt-2.5 flex shrink-0 items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[12px]",
-                        alert.tone === "error" ? "bg-errorbg text-error" : "bg-askingbg text-warning"
-                    )}
-                >
-                    <span className="shrink-0">⚠</span>
-                    <span className="min-w-0 flex-1 truncate">{alert.text}</span>
-                    <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.14em] opacity-80">
-                        Show
-                    </span>
-                </button>
+            {notices.length > 0 && (
+                <div className={cn("flex shrink-0 flex-col gap-1.5 pt-2.5", wide ? "px-6" : "px-2.5")}>
+                    {notices.map((n) => (
+                        <Notice key={n.key} notice={n} onClose={onClose} />
+                    ))}
+                </div>
             )}
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5 py-3">
-                {state === "unsupported" ? (
+            {state === "unsupported" ? (
+                <div className={cn("min-h-0 flex-1 overflow-y-auto py-3", wide ? "px-6" : "px-2.5")}>
                     <Unsupported />
-                ) : (
-                    <>
-                        <Charts resources={resources} className="px-2 pb-1 pt-1.5" />
-                        <ArctermRows resources={resources} />
-                        <OtherRows resources={resources} task={task} />
-                        <div className="px-2 pb-0.5 pt-2.5 text-[11px] leading-[1.4] text-hud-muted">
-                            {noteText(state, resources?.othersMin)}
-                        </div>
-                    </>
-                )}
-            </div>
+                </div>
+            ) : wide ? (
+                <div className="flex min-h-0 flex-1 flex-col px-6 pb-4 pt-3">
+                    <Columns resources={resources} task={task} />
+                    {note}
+                </div>
+            ) : (
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5 py-3">
+                    <Charts resources={resources} className="px-2 pb-1 pt-1.5" />
+                    <ArctermRows resources={resources} />
+                    <OtherRows resources={resources} task={task} />
+                    {note}
+                </div>
+            )}
         </div>
     );
 }
