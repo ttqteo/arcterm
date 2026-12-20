@@ -3,7 +3,7 @@
 //
 // The roster → SidecarSnapshot rule (spec 2026-11-13-sidecar-design.md, sections 2 and 3). Pure: the bridge passes in
 // what it read from the stores. The tile order, the counts, a tile's state and what it asks, which agents the list holds
-// and in what order, are decided here; how the dashboard draws them is sidecarorbitmodel.ts's.
+// and in what order, are decided here; how the dashboard draws them is sidecarpagemodel.ts's.
 
 import {
     askSentKey,

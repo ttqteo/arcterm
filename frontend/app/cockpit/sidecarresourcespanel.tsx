@@ -322,36 +322,6 @@ function Columns(props: { resources: SidecarResources | undefined; task?: EndTas
     );
 }
 
-/**
- * The Resources band the orbit dashboard still draws across its bottom: the title and a short note on one line, then the
- * three columns. It goes with the orbit (sidecar-simple plan, Task 3); until then it takes the panel's parts and colours.
- */
-export function SidecarResourcesBand(props: {
-    resources: SidecarResources | undefined;
-    onEnd?: (name: string) => void;
-}) {
-    const { resources } = props;
-    const state = resources?.state ?? "measuring";
-    const task = useEndTask(props.onEnd);
-    return (
-        <section
-            data-sidecar-resources="band"
-            data-state={state}
-            aria-label="Resources"
-            className="mx-6 mb-4 flex min-h-0 flex-[2_1_0%] flex-col gap-2 overflow-hidden rounded-lg border border-border bg-surface-raised px-5 py-3"
-        >
-            <div className="flex shrink-0 items-center gap-[18px]">
-                <span className="shrink-0 text-[12px] font-medium text-muted">Resources</span>
-                <span className="h-px min-w-0 flex-1 bg-border" />
-                <span className="min-w-0 truncate text-[11px] text-muted" title={noteText(state, resources?.othersMin)}>
-                    RAM: private working set · CPU: share of the machine
-                </span>
-            </div>
-            {state === "unsupported" ? <Unsupported /> : <Columns resources={resources} task={task} />}
-        </section>
-    );
-}
-
 /** A line above the Resources body that says why the person might want the dashboard back. */
 export interface ResourcesNotice {
     key: "alert" | "needs";

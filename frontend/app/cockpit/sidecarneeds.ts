@@ -1,10 +1,10 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// What waits on you in Sidecar (spec 2026-11-17-sidecar-orbit-dashboard-design.md, "What waits on you"): the asks the
+// What waits on you in Sidecar (spec 2026-12-17-sidecar-simple-design.md, "What is urgent"): the asks the
 // snapshot carries, a finished agent whose last message ends in a question (a heuristic: never a 1-9 answer), and what
 // Jarvis holds for you (attentionAtom's jarvis half). One list, oldest first; a row that can wait says so (`slow`, from
-// `isUrgentKind`) and the page splits the list (sidecarorbitmodel.ts splitNeeds). Pure.
+// `isUrgentKind`) and the page splits the list (sidecarpagemodel.ts splitNeeds). Pure.
 
 import { IDLE_GRACE_MS, type AgentEntry } from "@/app/view/agents/agentsviewmodel";
 import { kindWord } from "@/app/view/jarvis/briefingmodel";

@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Which of Sidecar's two layouts the window shows, and what the S and pin buttons ask of the host (spec
-// 2026-11-13-sidecar-design.md, section 1a; spec 2026-11-17-sidecar-orbit-dashboard-design.md): the width that splits the
-// full window (P, "wall") from the small form (Q), and the two buttons' changes. Pure; the page and the title bar use it.
+// 2026-11-13-sidecar-design.md, section 1a; spec 2026-12-17-sidecar-simple-design.md): the width that splits the full
+// window ("wall") from the small form, and the two buttons' changes. Pure; the page and the title bar use it.
 
 import type { SidecarForm } from "./sidecartypes";
 
-/** From this window width (CSS px) the full window (P) shows; narrower, the small form (Q). */
+/** From this window width (CSS px) the full window shows; narrower, the small form. */
 export const SMALL_BREAK_PX = 1100;
 /** A window this close to its screen's whole width (CSS px) fills it: maximized or full screen. */
 export const FILL_SLACK_PX = 16;
