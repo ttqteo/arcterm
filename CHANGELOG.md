@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- An agent that proposed chunks for its initiative shows an amber "N to review" on its sidebar row; a click opens
+  Plan to review on the rail. Its Close ✓ waits until the plan is decided.
+
 ## 1.19.16 — 2026-12-20
 
 ### Fixed

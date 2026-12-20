@@ -22,6 +22,26 @@ export function planReviewAgent(item: AttentionItem, roster: ReadonlyArray<Agent
     return byProposer ?? openAgentFor(item.effortoid, [...roster]);
 }
 
+/** Pure: how many chunks wait for a decision on each live agent's plan, by agent id, for the agent tree's "N to review"
+ *  chip. Each plan-review item goes to the agent planReviewAgent names, so one row carries it, the row the Needs you
+ *  strip opens; an agent on two initiatives with plans adds them up. The count is the item's own ("3 proposed"); an
+ *  item whose text names none counts 1, so the chip still shows. */
+export function planReviewsByAgent(
+    items: ReadonlyArray<AttentionItem>,
+    roster: ReadonlyArray<AgentVM>
+): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const item of items ?? []) {
+        const agent = planReviewAgent(item, roster);
+        if (agent == null) {
+            continue;
+        }
+        const n = Number(/^(\d+) proposed/.exec(item.text ?? "")?.[1] ?? 1) || 1;
+        out.set(agent.id, (out.get(agent.id) ?? 0) + n);
+    }
+    return out;
+}
+
 /** Pure: the oref a plan-review item opens: `agent:<id>` when its agent is still open, else the item's own (the
  *  initiative). */
 export function planReviewORef(item: AttentionItem, roster: ReadonlyArray<AgentVM>): string {

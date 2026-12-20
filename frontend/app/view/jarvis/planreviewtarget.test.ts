@@ -3,7 +3,7 @@
 
 import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { describe, expect, it } from "vitest";
-import { planReviewAgent, planReviewORef } from "./planreviewtarget";
+import { planReviewAgent, planReviewORef, planReviewsByAgent } from "./planreviewtarget";
 
 const plan = (over: Partial<AttentionItem> = {}): AttentionItem =>
     ({
@@ -63,5 +63,27 @@ describe("planReviewORef", () => {
 
     it("opens the initiative when its agent is gone", () => {
         expect(planReviewORef(plan(), [])).toBe("effort:e1");
+    });
+});
+
+describe("planReviewsByAgent", () => {
+    it("puts each plan's count on the row of the agent it opens", () => {
+        const roster = [agent({ id: "a", effortId: "e1" }), agent({ id: "b", effortId: "e2" })];
+        const items = [
+            plan(),
+            plan({ key: "plan-review:e2", effortoid: "e2", oref: "effort:e2", text: "1 proposed" }),
+            plan({ key: "plan-review:e3", effortoid: "e3", oref: "effort:e3" }),
+            plan({ kind: "chunk-due", key: "due:e1" }),
+        ];
+        expect([...planReviewsByAgent(items, roster)]).toEqual([
+            ["a", 2],
+            ["b", 1],
+        ]);
+    });
+
+    it("adds up the plans of one agent, and counts one where the text names no number", () => {
+        const roster = [agent({ id: "a", effortId: "e1" })];
+        const items = [plan(), plan({ key: "plan-review:e2", effortoid: "e2", proposeroref: "agent:a", text: "" })];
+        expect(planReviewsByAgent(items, roster).get("a")).toBe(3);
     });
 });

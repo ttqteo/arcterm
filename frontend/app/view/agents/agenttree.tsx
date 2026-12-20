@@ -155,6 +155,7 @@ import {
     syncBlockLinks,
 } from "./agentgroupstore";
 import { moreMenuItems } from "./agentmoremenu";
+import { openRailInitiative } from "./agentrailstore";
 import { agentOwnRamAtom, agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
 import { shortTabId } from "./agentrowmodel";
 import type { AgentsViewModel } from "./agents";
@@ -296,6 +297,7 @@ import { PeerBlocks } from "./peerblockview";
 import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
 import { canPin, PIN_CAP, pinCount, pinnedAgentIds, pinRefusedMessage, type PinMarks } from "./pinmodel";
 import { pinMarksAtom, setPinned } from "./pinstore";
+import { planReviewCountAtom } from "./planreviewstore";
 import { collapsedBlocksAtom, collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { projectLabelsAtom, projectsAtom } from "./projectsstore";
 import {
@@ -2040,6 +2042,9 @@ function ParentRow({
     const drafted = useAtomValue(draftAgentIdsAtom).has(agent.id);
     const asking = agent.state === "asking";
     const review = asking ? parseDocReview(agent.ask) : null;
+    // the chunks it proposed for its initiative that wait for your Accept (the Needs you list's plan-review item, on the
+    // row of the agent that item opens): an amber "N to review" beside the columns, which opens the rail's Plan to review
+    const planCount = useAtomValue(useMemo(() => planReviewCountAtom(model.agentsAtom, agent.id), [model, agent.id]));
     // the roster overlay already turned a question the file asks, or a design waiting on confirms, into state "asking";
     // waitsOnUser says the wait is the brainstorm's, not a permission prompt
     const brainstorm = useAtomValue(brainstormAtom(agent.id));
@@ -2380,10 +2385,31 @@ function ParentRow({
                     review
                     <ArrowUpRight size={10} strokeWidth={2.2} aria-hidden />
                 </button>
-            ) : asking || startError != null ? null : queued ? (
+            ) : null}
+            {planCount > 0 ? (
+                // its click is its own, as the review button's: it selects the agent and opens Plan to review on the
+                // rail, never the row's plain selection alone
+                <button
+                    type="button"
+                    data-agent-plan-review={planCount}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        selectAgentRow(model, agent.id);
+                        if (agent.effortId != null) {
+                            openRailInitiative(agent.id, "plan");
+                        }
+                    }}
+                    title={`${planCount} proposed ${planCount === 1 ? "chunk waits" : "chunks wait"} for your Accept. Open Plan to review`}
+                    className="flex flex-none cursor-pointer items-center whitespace-nowrap rounded-[5px] border border-warning/45 px-[6px] py-[1px] text-[10.5px] font-semibold tabular-nums text-warning hover:border-warning"
+                >
+                    {planCount} to review
+                </button>
+            ) : null}
+            {review ? null : asking || startError != null ? null : queued ? (
                 <QueuedJobTag job={queued} short />
-            ) : done ? (
-                // the chip's click is its own: it must not select the row it closes
+            ) : done && planCount === 0 ? (
+                // the chip's click is its own: it must not select the row it closes. Not while a plan it proposed waits
+                // on you: closing it would leave that plan with no agent to open
                 <button
                     type="button"
                     data-agent-done={agent.id}
@@ -2441,8 +2467,9 @@ function ParentRow({
             tasks: tasksChip != null,
             inCouncil: !!inCouncil,
             review: review != null,
+            plan: planCount > 0,
             queued: badgeShown && queued != null,
-            done: badgeShown && !queued && !!done,
+            done: badgeShown && !queued && !!done && planCount === 0,
             cols: colCells.length > 0,
         });
 

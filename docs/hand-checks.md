@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-20
+- [ ] (arcterm) **A proposed plan shows on the agent's sidebar row** (`planReviewsByAgent`, the `data-agent-plan-review`
+  chip in `agenttree.tsx` ParentRow; unit tests and the typecheck only). Have an agent linked to an initiative run
+  `wsh effort chunk add <effort> "x" --proposed`: within a poll its row's second line reads an amber `1 to review` left of
+  the columns, and no Close ✓. A click selects the agent and opens the rail's Initiative tab on Plan to review; Accept or
+  Drop it and the chip goes at the next poll.
 - [ ] (arcterm) **A finished task worker's transcript draws the council card and row** (`councilModel` in
   `endedtranscript.tsx`; `chat-council` step 11 stages a subagent's interior, which goes through the same prop, but no
   scenario stages an ended worker: it needs a fixture run). Open the ended worker (a done task, `ended:<run>:<task>`) of
