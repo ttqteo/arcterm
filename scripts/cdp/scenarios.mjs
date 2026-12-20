@@ -6843,7 +6843,7 @@ const diffLogTab = {
     },
     async assert(h, ctx) {
         const steps = [];
-        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const rec = (step, ok, detail, list) => steps.push({ step, ok, detail, ...(list ? { checks: list } : {}) });
         if (ctx.arrangeError != null) {
             return [{ step: "0. the repo, its project, the fixture agent and the roster", ok: false, detail: ctx.arrangeError }];
         }
@@ -7146,6 +7146,107 @@ const diffLogTab = {
             label8,
             Math.abs(w1 - w0 - 100) <= 4 && storedW != null && storedW !== ctx.prev.width && h1 > h0 && storedS != null && storedS !== ctx.prev.split,
             JSON.stringify({ w0, w1, storedW, h0, h1, storedS })
+        );
+
+        // 9. the Log at the panel's narrowest (chunk 13 of initiative dcaa6f03; loglayout.ts). At 280px the author and
+        //    path chips left the filter field "/ Filt", and a row with a long ref chip and a +N left its subject one
+        //    character (run 5f45f226's diff-sync-280-publish.png). The top commit gets a long branch checked out on it, so
+        //    its row carries that chip and a +1, as there. At the 340px default nothing changes; at 280px the field takes
+        //    its own line and its placeholder fits, and the row drops its author mark while the chip shrinks so the
+        //    subject keeps its 64px.
+        const LONG9 = "log-at-280-with-a-long-name";
+        const logRead = () =>
+            ev(`(() => {
+                const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect();
+                    return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
+                const panel = document.querySelector('[data-diff-panel="open"]');
+                const input = document.querySelector("[data-history-filter]");
+                const field = input?.parentElement;
+                const cs = input ? getComputedStyle(input) : null;
+                const pen = document.createElement("canvas").getContext("2d");
+                if (cs) pen.font = cs.fontStyle + " " + cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
+                const chips = [...document.querySelectorAll("[data-history-filter-chip]")];
+                const chip = [...document.querySelectorAll("[data-history-ref]")].find((e) => e.textContent.trim() === ${JSON.stringify(LONG9)});
+                const row = chip?.closest("button");
+                const subject = row?.querySelector("[data-history-subject]");
+                const when = row?.lastElementChild;
+                const scroll = document.querySelector("[data-history-scroll]");
+                return {
+                    panel: box(panel),
+                    width: panel ? Math.round(panel.getBoundingClientRect().width) : 0,
+                    field: box(field),
+                    placeholder: input?.placeholder ?? null,
+                    placeholderNeeds: cs ? Math.ceil(pen.measureText(input.placeholder).width) : null,
+                    inputRoom: cs ? Math.floor(input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) : null,
+                    chips: chips.map((c) => ({ ...box(c), label: c.dataset.historyFilterChip, cut: c.scrollWidth > c.clientWidth + 1 })),
+                    row: box(row),
+                    subject: subject ? { ...box(subject), text: subject.textContent, w: Math.round(subject.getBoundingClientRect().width), minWidth: subject.style.minWidth } : null,
+                    ref: chip ? { ...box(chip), title: chip.title, shrink: getComputedStyle(chip).flexShrink, cut: chip.scrollWidth > chip.clientWidth + 1 } : null,
+                    plus: chip?.nextElementSibling?.textContent?.trim() ?? null,
+                    when: box(when),
+                    authors: document.querySelectorAll("[data-history-author]").length,
+                    sideways: scroll ? scroll.scrollWidth > scroll.clientWidth + 1 : null,
+                };
+            })()`);
+        await blur();
+        gitAt(ctx.repo, new Date().toISOString(), "checkout", "-q", "-b", LONG9);
+        await press("r", "KeyR", 82);
+        const chip9 = await wait(
+            `[...document.querySelectorAll("[data-history-ref]")].some((e) => e.textContent.trim() === ${JSON.stringify(LONG9)})`,
+            12000
+        );
+        // the handle's double-click puts the panel back at its 340px default, exactly
+        await ev(`document.querySelector("[data-panel-resize]")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
+        await nap(400);
+        const usual9 = await logRead();
+        await h.shot("cdp-shots/diff-log-340.png");
+        await drag("[data-panel-resize]", 280 - usual9.width - 60, 0);
+        await nap(400);
+        const narrow9 = await logRead();
+        await h.shot("cdp-shots/diff-log-280.png");
+        gitAt(ctx.repo, new Date().toISOString(), "checkout", "-q", "feature");
+        gitAt(ctx.repo, new Date().toISOString(), "branch", "-q", "-D", LONG9);
+        await press("r", "KeyR", 82);
+
+        const c9 = checks();
+        const mid = (b) => (b ? (b.top + b.bottom) / 2 : null);
+        c9.is("the long branch's chip is on the top row", chip9);
+        // at the default: as before this change
+        c9.eq("340: the panel at its default", usual9.width, 340);
+        c9.is(
+            "340: the filter field and its chips share one line",
+            usual9.chips.length === 2 && usual9.chips.every((c) => Math.abs(mid(c) - mid(usual9.field)) <= 3),
+            { field: usual9.field, chips: usual9.chips }
+        );
+        c9.is("340: the rows draw their author marks", usual9.authors > 0, usual9.authors);
+        c9.eq("340: the ref chip keeps its width", usual9.ref?.shrink, "0");
+        c9.eq("340: the subject has no floor", usual9.subject?.minWidth, "");
+        // at the narrowest: the field and the subject keep their room
+        c9.eq("280: the panel at its narrowest", narrow9.width, 280);
+        c9.is(
+            "280: the filter field has a line of its own, the chips under it",
+            narrow9.chips.length === 2 && narrow9.chips.every((c) => c.top >= narrow9.field?.bottom),
+            { field: narrow9.field, chips: narrow9.chips }
+        );
+        c9.is("280: the field is inside the panel", narrow9.field?.right <= narrow9.panel?.right, { field: narrow9.field, panel: narrow9.panel });
+        c9.is(
+            "280: the field's placeholder reads in full",
+            narrow9.placeholderNeeds != null && narrow9.placeholderNeeds <= narrow9.inputRoom,
+            { placeholder: narrow9.placeholder, needs: narrow9.placeholderNeeds, room: narrow9.inputRoom }
+        );
+        c9.eq("280: no chip's words are cut", narrow9.chips.filter((c) => c.cut || c.right > narrow9.panel?.right).map((c) => c.label), []);
+        c9.eq("280: the row keeps its +1", narrow9.plus, "+1");
+        c9.is("280: the subject keeps its 64px", narrow9.subject?.w >= 63, narrow9.subject);
+        c9.is("280: the chip comes after the subject", narrow9.ref?.left >= narrow9.subject?.right, { subject: narrow9.subject, ref: narrow9.ref });
+        c9.eq("280: the chip names its branch in its title", narrow9.ref?.title, LONG9);
+        c9.is("280: the time is inside the row", narrow9.when?.right <= narrow9.row?.right, { when: narrow9.when, row: narrow9.row });
+        c9.eq("280: no row draws an author mark", narrow9.authors, 0);
+        c9.eq("280: the history does not scroll sideways", narrow9.sideways, false);
+        rec(
+            "9. at 280px the Log's filter field reads its placeholder in full on its own line, and a row with a long ref chip and a +1 keeps 64px of its subject (the chip shrinks, the author mark goes); at the 340px default both draw as before",
+            c9.ok,
+            JSON.stringify({ chip9, usual9, narrow9 }),
+            c9.list
         );
     },
     async teardown(h, ctx) {

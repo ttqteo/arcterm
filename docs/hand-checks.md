@@ -27,6 +27,13 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-20
+- [ ] (arcterm) **The Log's filter row under the panel's default width, with a filter set** (`loglayout.ts`,
+  `historyfilterrow.tsx`; `diff-log-tab` step 9 measures the unset chips only). On the Diff surface's Log tab drag the
+  panel to its narrowest. Click AUTHOR and type a long name, then do the same in PATH: the message field keeps its own
+  line with "Filter by message" whole, the chips wrap under it, and nothing scrolls sideways. Hover a shrunk branch chip
+  on a history row: its full name shows.
+
 ## 2026-12-19
 - [ ] (arcterm) **chat-redesign step 16 judges only the frames the machine left alone** (`scripts/cdp/frametiming.mjs`;
   unit tests only, the step itself first runs in a Final). Run `task verify:ui -- chat-redesign` on a quiet machine:

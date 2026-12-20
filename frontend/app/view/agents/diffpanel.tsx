@@ -79,6 +79,7 @@ import { GitFailureColumn } from "./gitstatepanels";
 import { HistoryPane } from "./historypane";
 import { countLabel } from "./historyquery";
 import { commitCount, paneCaption, worktreeHeading } from "./historyrows";
+import { logLayout } from "./loglayout";
 import { RefPicker } from "./refpicker";
 import { SourcePicker } from "./sourcepicker";
 import { SyncBar, SyncFailure } from "./syncbar";
@@ -440,6 +441,7 @@ export function DiffPanel({
                                             // a filtered set mostly lacks its own parents, so lane assignment would
                                             // sprawl to the fold limit and draw edges to commits that are not there
                                             graphOn={graphOn && !historyFiltered}
+                                            layout={logLayout(width)}
                                             loading={historyRows == null}
                                             countLabel={countLabel(
                                                 historyFilters,
