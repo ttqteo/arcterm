@@ -61,6 +61,7 @@ and a picture given to a line that is not big.
   keeps saying "In line to land" once the run has landed.
 - Sidecar's title bar and its Resources chart no longer show two different CPU figures at once (69% beside 61%). While
   Resources is open the bar shows the chart's reading; closed, it shows the machine's as before.
+
 ### Added
 
 - `wsh runs start --at 22:00` queues a run to start at a clock time (also `sat 22:00`, `2026-12-20T22:00`, `+2h`),
