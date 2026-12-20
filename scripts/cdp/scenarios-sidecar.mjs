@@ -67,8 +67,20 @@ const MB = 1024 * 1024;
 const GIB = 1024 ** 3;
 const ON_MAC = process.platform === "darwin";
 const NOT_RUN = "Not run (fixture)"; // the note a Stop or Sleep act leaves on its row while __sidecarHeavy is set
-// the host gives Sidecar its own AppUserModelID (src-tauri/src/sidecar.rs): <identifier>.sidecar, the dev identifier here
-const APP_ID = "dev.arc.app-dev.sidecar";
+// the host gives Sidecar its own AppUserModelID (src-tauri/src/sidecar.rs, sidecar_app_id): <identifier>-dev.sidecar in a dev
+// build. The identifier is the one the dev app runs with, read from its Tauri config and not written here: `identifier` of
+// src-tauri/tauri.conf.json, replaced by the platform file's when that file has one (tauri.windows.conf.json sets
+// dev.arcterm.app, tauri.macos.conf.json none), as Tauri merges them
+const tauriConf = (name) => {
+    const url = new URL(`../../src-tauri/${name}`, import.meta.url);
+    return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : {};
+};
+const appIdOf = () => {
+    const platformFile = { win32: "tauri.windows.conf.json", darwin: "tauri.macos.conf.json", linux: "tauri.linux.conf.json" }[process.platform];
+    const identifier = tauriConf("tauri.conf.json").identifier;
+    return `${(platformFile && tauriConf(platformFile).identifier) || identifier}-dev.sidecar`;
+};
+const APP_ID = appIdOf();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // polls an async check until it is truthy, false past ms (attach.mjs waitFor, which takes an expression, over a function)
@@ -620,6 +632,7 @@ const DASH_READ = `(() => {
         }),
         agents: all("[data-sidecar-agent]").map((a) => {
             const st = q("[data-sidecar-agent-state]", a);
+            const ageEl = q("[data-sidecar-agent-age]", a);
             const name = q("[data-sidecar-agent-name]", a);
             const heavy = q("[data-sidecar-heavy-line]", a);
             const runBar = q("[data-sidecar-run-bar]", a);
@@ -631,8 +644,9 @@ const DASH_READ = `(() => {
                 name: txt(name),
                 nameSize: name == null ? null : parseFloat(getComputedStyle(name).fontSize),
                 state: txt(st),
-                // the full form's age is the span after the state; the small form's is in the state's own text
-                age: full && st?.nextElementSibling != null ? txt(st.nextElementSibling) : null,
+                // both forms put the age in a span of its own (data-sidecar-agent-age); null when the line has none (the small
+                // form draws no age span while the age is empty)
+                age: ageEl == null ? null : txt(ageEl),
                 heavy: heavy == null ? null : txt(heavy),
                 title: a.getAttribute("title"),
                 run:
@@ -647,7 +661,9 @@ const DASH_READ = `(() => {
                           },
                 rect: rect(a),
                 nameRect: rect(name),
-                stateRect: rect(st),
+                // the full form's state span; the small form's is the line under the name that holds the state and the age (the
+                // state span's parent), so a line drawn under it is measured against the line's box
+                stateRect: rect(full ? st : st?.parentElement),
                 heavyRect: rect(heavy),
             };
         }),
@@ -768,8 +784,6 @@ const setSeams = (h, { machine, heavy }) =>
 const refresh = (h) => h.ev("window.__sidecarRefresh()");
 const setAttention = (h, items) => h.ev(`window.__sidecarAttention(${JSON.stringify(items)})`);
 const setLineage = (h, lineage) => h.ev(`window.__sidecarLineage(${JSON.stringify(lineage)})`);
-// the strain track started over, so a band the red level is holding steps down at once instead of after 60 s
-const resetStrain = (h) => h.ev("window.__sidecarFeed([])");
 // 27 readings 5 s apart ending now, every one at 95% CPU: the strain model's 120 s CPU streak with no wait. The machine seam
 // is set first, with the same CPU and a normal pressure, so no poll between the feed and the refresh reads another one
 const feedCpu = (h) =>
@@ -806,11 +820,20 @@ async function applyState(h, ctx, name) {
         await loadRoster(h, rosterOf(ctx.rosterNow, `${ctx.tag}${ctx.epoch}`, spec.roster));
         ctx.rosterKey = key;
     }
-    // the track starts over first: a held red band would not step down for a minute
-    await resetStrain(h);
-    if (spec.strain === "amber") await setSeams(h, { machine: MACHINE_AMBER, heavy: heavyFixture() });
-    else if (spec.strain === "red") await setSeams(h, { machine: MACHINE_RED, heavy: heavyOne() });
-    else await setSeams(h, { machine: MACHINE_CALM, heavy: null });
+    // The state's machine and heavy seams and the strain track started over go in one evaluation, the seams first: the bridge's
+    // 5 s machine poll cannot run between them, so it never takes the previous state's seam (F-critical's red one) into the
+    // emptied track, where the red level would hold for 30 s per level. A held red band would not step down for a minute
+    const { machine, heavy } =
+        spec.strain === "amber"
+            ? { machine: MACHINE_AMBER, heavy: heavyFixture() }
+            : spec.strain === "red"
+              ? { machine: MACHINE_RED, heavy: heavyOne() }
+              : { machine: MACHINE_CALM, heavy: null };
+    await h.ev(`(() => {
+        window.__sidecarMachine = ${JSON.stringify(machine)};
+        window.__sidecarHeavy = ${JSON.stringify(heavy)};
+        window.__sidecarFeed([]);
+    })()`);
     await setLineage(h, lineageOf(spec.lineage, ctx.rosterNow - 94 * MIN));
     await setAttention(h, spec.attention.map((k) => ATTENTION[k](ctx.rosterNow)));
     await refresh(h);
@@ -947,34 +970,70 @@ async function taskbarIdStep(rec, openedAt) {
     });
 }
 
-// the page's own window calls (capabilities/sidecar.json) work: leave full screen (a reopened window may be in it), ask for
-// 200x200, put the first size back. The page's innerWidth and innerHeight are logical px, read before any device override
-// pins them. Whether the host holds the 340x640 minimum against this call is recorded, not asserted: on Windows
-// `min_inner_size` clamps a person dragging an edge and not a programmatic set_size (a live run read 200x207 back), so the
-// minimum on a real drag is a hand check (docs/hand-checks.md)
+// the page's own window calls (capabilities/sidecar.json) work: leave full screen (a reopened window may be in it) and, when
+// the window opened maximized, leave that too, ask for 200x200, put the first size back, and maximize it again if it was.
+// With two screens Sidecar opens maximized on the other one, and there set_size changes what the host reports (inner_size) but
+// not the page's innerWidth and innerHeight, which stay at the maximized size: the size is only read once the window is
+// unmaximized, and the maximized window is put back at the end, so the steps after see it as it opened. The page's innerWidth
+// and innerHeight are logical px, read before any device override pins them, and read by polling (every 250 ms, up to 5 s)
+// until two reads in a row agree, not after a fixed wait. Whether the host holds the 340x640 minimum against this call is
+// recorded, not asserted: on Windows `min_inner_size` clamps a person dragging an edge and not a programmatic set_size (a
+// live run read 200x207 back), so the minimum on a real drag is a hand check (docs/hand-checks.md)
 async function windowCallsStep(side, rec) {
+    const isMaximized = () => windowCall(side, "is_maximized");
+    // the page's size has stopped changing: two reads 300 ms apart agree
+    const sizeHolds = async () => {
+        const a = await innerSize(side);
+        await sleep(300);
+        const b = await innerSize(side);
+        return a.w === b.w && a.h === b.h;
+    };
+    // polls the page's size until `ok` holds for it and the last two polls read the same size, then reads it (what it reads
+    // at the end of the 5 s when it never does is what the assertion judges)
+    const settledSize = async (ok) => {
+        let prev = null;
+        await until(async () => {
+            const s = await innerSize(side);
+            const held = prev != null && prev.w === s.w && prev.h === s.h;
+            prev = s;
+            return held && ok(s);
+        }, 5000);
+        return innerSize(side);
+    };
     const wasFullscreen = await isFullscreen(side);
     if (wasFullscreen) {
         await windowCall(side, "set_fullscreen", { value: false });
         await until(async () => !(await isFullscreen(side)), 5000);
         await sleep(700);
     }
+    const wasMaximized = (await isMaximized()) === true;
+    let leftMaximized = !wasMaximized;
+    if (wasMaximized) {
+        await windowCall(side, "toggle_maximize");
+        leftMaximized = await until(async () => (await isMaximized()) === false && (await sizeHolds()), 5000);
+    }
     const first = await innerSize(side);
+    // a window already at the minimum cannot get smaller where the host clamps
+    const atMin = first.w <= MIN_WINDOW.w && first.h <= MIN_WINDOW.h;
     await setLogicalSize(side, 200, 200);
-    await sleep(900);
-    const small = await innerSize(side);
+    const small = await settledSize((s) => atMin || s.w !== first.w || s.h !== first.h);
     // what the host itself reports (physical px) beside the page's logical read
     const smallPhysical = await windowCall(side, "inner_size");
     const dpr = await side.ev("window.devicePixelRatio");
     await setLogicalSize(side, first.w, first.h);
-    await sleep(900);
-    const back = await innerSize(side);
-    // a window already at the minimum cannot get smaller where the host clamps
-    const atMin = first.w <= MIN_WINDOW.w && first.h <= MIN_WINDOW.h;
+    const back = await settledSize((s) => Math.abs(s.w - first.w) <= 2 && Math.abs(s.h - first.h) <= 2);
+    let maximizedAgain = false;
+    if (wasMaximized) {
+        await windowCall(side, "toggle_maximize");
+        maximizedAgain = await until(async () => (await isMaximized()) === true && (await sizeHolds()), 5000);
+    }
     const resized = atMin || small.w < first.w || small.h < first.h;
     const restored = Math.abs(back.w - first.w) <= 2 && Math.abs(back.h - first.h) <= 2;
     rec("the page's own window calls work: it is out of full screen, set_size changes the window's size, and the first size comes back", (await isFullscreen(side)) === false && resized && restored, {
         wasFullscreen,
+        wasMaximized,
+        leftMaximized,
+        maximizedAgain,
         first,
         asked: { w: 200, h: 200 },
         small,
@@ -1567,7 +1626,7 @@ async function runStep(env) {
     const got = await readDash(side);
     await shot(side, shotName(env, "run"));
     const lead = line(got, LEAD_ID);
-    const stateOk = lead != null && (env.form === "full" ? lead.state === "run · 7 of 9" && /^1h \d+m$/.test(lead.age ?? "") : /^run · 7 of 9 · 1h \d+m$/.test(lead.state));
+    const stateOk = lead != null && lead.state === "run · 7 of 9" && /^1h \d+m$/.test(lead.age ?? "");
     rec(
         `${stepName(env, "run")}: a lead idle for 40 minutes stands with the working agents as \`run · 7 of 9\` with the run's age (1h 34m), nine segments (7 done, the 8th on, 1 to do) and the run's title (\`${RUN_TITLE}\`) on hover; its two working workers have no line and still count in \`working\` (3), and the lead is not among them (4 idle)`,
         settled &&

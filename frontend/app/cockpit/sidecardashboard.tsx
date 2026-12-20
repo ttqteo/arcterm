@@ -587,7 +587,6 @@ function AgentLine(props: {
     onOpen: () => void;
 }) {
     const { tile, row, small, selected } = props;
-    const stateText = small && row.age !== "" ? `${row.state} · ${row.age}` : row.state;
     return (
         <div
             role="option"
@@ -618,11 +617,14 @@ function AgentLine(props: {
                     {tile.name}
                 </span>
                 {small && (
-                    <span
-                        data-sidecar-agent-state
-                        className={cn("truncate text-[12px] leading-4 tabular-nums", TEXT[row.tone])}
-                    >
-                        {stateText}
+                    <span className={cn("truncate text-[12px] leading-4 tabular-nums", TEXT[row.tone])}>
+                        <span data-sidecar-agent-state>{row.state}</span>
+                        {row.age !== "" && (
+                            <>
+                                {" · "}
+                                <span data-sidecar-agent-age>{row.age}</span>
+                            </>
+                        )}
                     </span>
                 )}
                 {props.heavy !== "" && (
@@ -647,7 +649,10 @@ function AgentLine(props: {
                     >
                         {row.state}
                     </span>
-                    <span className="w-[4em] shrink-0 text-right text-[1.125em] tabular-nums text-muted">
+                    <span
+                        data-sidecar-agent-age
+                        className="w-[4em] shrink-0 text-right text-[1.125em] tabular-nums text-muted"
+                    >
                         {row.age}
                     </span>
                 </>
