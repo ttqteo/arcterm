@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    agentRow,
     coreLabel,
     coreTone,
     dashKey,
@@ -12,16 +13,20 @@ import {
     needButtons,
     needHow,
     needPings,
+    needsCount,
     nodeLine,
     nodeTone,
     orbitPoints,
     pings,
     ringDash,
+    runsElsewhere,
     runsLine,
     runsShown,
     screenState,
     selectionAfter,
+    splitNeeds,
     waitingIds,
+    waitingLine,
     type DashSel,
 } from "./sidecarorbitmodel";
 import type { SidecarNeed, SidecarRunBox, SidecarSnapshot, SidecarTile } from "./sidecartypes";
@@ -90,6 +95,20 @@ describe("screenState", () => {
     it("something waiting and no strain is normal", () => {
         expect(screenState({ needs: [ask("a")] })).toBe("normal");
     });
+
+    it("reads only the urgent needs: items that can wait leave it calm, with or without a strain", () => {
+        const slow = [need("due", { slow: true }), need("idea", { slow: true })];
+        expect(screenState({ needs: slow })).toBe("calm");
+        expect(screenState({ needs: slow, strain: strain("amber", "ram") })).toBe("high");
+        expect(screenState({ needs: [...slow, ask("a")] })).toBe("normal");
+        // a failed need is never slow, but a slow one that says failed does not frame the window
+        expect(screenState({ needs: [need("due", { slow: true, failed: true })] })).toBe("calm");
+    });
+
+    it("an ask whose answer went out is not counted: the screen is calm, and the card stays", () => {
+        expect(screenState({ needs: [ask("a", { sent: true })] })).toBe("calm");
+        expect(screenState({ needs: [ask("a", { sent: true }), ask("b")] })).toBe("normal");
+    });
 });
 
 describe("frameOf", () => {
@@ -129,6 +148,14 @@ describe("coreTone and coreLabel", () => {
         expect(coreTone({ needs: [] })).toBe("muted");
         expect(coreTone({})).toBe("muted");
         expect(coreTone({ needs: [ask("a")] })).toBe("warning");
+    });
+
+    it("reads only the urgent needs: slow ones alone are muted, a sent ask is not counted, a failed one is error", () => {
+        expect(coreTone({ needs: [need("due", { slow: true }), need("idea", { slow: true })] })).toBe("muted");
+        expect(coreTone({ needs: [need("due", { slow: true }), ask("a")] })).toBe("warning");
+        expect(coreTone({ needs: [ask("a", { sent: true })] })).toBe("muted");
+        expect(coreTone({ needs: [ask("a", { sent: true }), need("g", { failed: true })] })).toBe("error");
+        expect(coreTone({ needs: [need("due", { slow: true, failed: true })] })).toBe("muted");
     });
 
     it("names a RAM strain on the core's bottom line, and nothing else", () => {
@@ -274,9 +301,235 @@ describe("nodeTone and pings", () => {
         expect(needPings(need("f", { failed: true }))).toBe(true);
     });
 
+    it("a row that can wait never pings: it is not what the number says is waiting", () => {
+        expect(needPings(need("due", { slow: true }))).toBe(false);
+        expect(needPings(need("due", { slow: true, failed: true }))).toBe(false);
+    });
+
     it("waitingIds holds the agents with a question row", () => {
         expect([...waitingIds([ask("a"), question("q1"), need("g"), question("q2")])].sort()).toEqual(["q1", "q2"]);
         expect(waitingIds(undefined).size).toBe(0);
+    });
+});
+
+describe("splitNeeds and needsCount", () => {
+    const slow = (key: string, over: Partial<SidecarNeed> = {}) => need(key, { slow: true, ...over });
+
+    it("splits the list into the urgent and the slow, each in the list's order", () => {
+        const needs = [slow("due"), ask("a"), need("g"), slow("idea"), question("q")];
+        const { urgent, slow: later } = splitNeeds(needs);
+        expect(urgent.map((n) => n.key)).toEqual(["ask:a", "g", "q:q"]);
+        expect(later.map((n) => n.key)).toEqual(["due", "idea"]);
+    });
+
+    it("has nothing to split in no list", () => {
+        expect(splitNeeds(undefined)).toEqual({ urgent: [], slow: [] });
+        expect(splitNeeds([])).toEqual({ urgent: [], slow: [] });
+    });
+
+    it("counts the urgent needs whose answer has not gone out", () => {
+        expect(needsCount([ask("a"), question("q"), need("g"), need("f", { failed: true })])).toBe(4);
+        expect(needsCount(undefined)).toBe(0);
+        expect(needsCount([])).toBe(0);
+    });
+
+    it("never counts a slow need", () => {
+        expect(needsCount([slow("due"), slow("idea")])).toBe(0);
+        expect(needsCount([slow("due"), ask("a")])).toBe(1);
+    });
+
+    it("does not count a sent ask, which stays in the urgent list", () => {
+        const needs = [ask("a", { sent: true }), ask("b")];
+        expect(needsCount(needs)).toBe(1);
+        expect(splitNeeds(needs).urgent.map((n) => n.key)).toEqual(["ask:a", "ask:b"]);
+    });
+});
+
+describe("waitingLine", () => {
+    it("is the count and who has waited longest", () => {
+        const needs = [
+            ask("old", { since: NOW - 30 * MIN, who: "Writer" }),
+            need("g", { since: NOW - 20 * MIN, who: "Release run" }),
+            question("new"),
+        ];
+        expect(waitingLine(needs)).toEqual({ count: 3, who: "Writer" });
+    });
+
+    it("finds the oldest whatever the order of the list", () => {
+        const needs = [
+            need("g", { since: NOW - MIN, who: "Release run" }),
+            ask("a", { since: NOW - 9 * MIN, who: "a" }),
+        ];
+        expect(waitingLine(needs)).toEqual({ count: 2, who: "a" });
+    });
+
+    it("takes the first of two that waited the same", () => {
+        const at = NOW - 5 * MIN;
+        expect(waitingLine([ask("a", { since: at }), need("g", { since: at, who: "Release run" })])).toEqual({
+            count: 2,
+            who: "a",
+        });
+    });
+
+    it("leaves out a need that can wait and an ask already answered", () => {
+        const needs = [
+            need("due", { slow: true, since: NOW - 90 * MIN, who: "Nav rail" }),
+            ask("done", { sent: true, since: NOW - 60 * MIN }),
+            ask("a", { since: NOW - 2 * MIN, who: "Writer" }),
+        ];
+        expect(waitingLine(needs)).toEqual({ count: 1, who: "Writer" });
+    });
+
+    it("is none when nothing counted waits", () => {
+        expect(waitingLine(undefined)).toBeNull();
+        expect(waitingLine([])).toBeNull();
+        expect(waitingLine([need("due", { slow: true }), ask("a", { sent: true })])).toBeNull();
+    });
+});
+
+describe("agentRow", () => {
+    const none = new Set<string>();
+    const since = NOW - 3 * MIN;
+    const row = (t: SidecarTile, runs?: SidecarRunBox[], waiting = none) => agentRow(t, runs, waiting, NOW, 0);
+
+    it("a failed agent: failed, in error, pinging", () => {
+        expect(row(tile("f", { failed: true, since }))).toEqual({
+            state: "failed",
+            age: "3m",
+            tone: "error",
+            ping: true,
+        });
+    });
+
+    it("failed comes before asking, an answer that went out and a run", () => {
+        const asking = tile("f", { state: "asking", sent: true, failed: true, since });
+        expect(row(asking).state).toBe("failed");
+        expect(row(tile("lead", { failed: true, since }), [run()]).state).toBe("failed");
+    });
+
+    it("an asking agent: asks you, warning, pinging", () => {
+        expect(row(tile("a", { state: "asking", since }))).toEqual({
+            state: "asks you",
+            age: "3m",
+            tone: "warning",
+            ping: true,
+        });
+    });
+
+    it("a finished agent with a question row asks you too", () => {
+        const r = row(tile("q", { state: "review", since }), undefined, new Set(["q"]));
+        expect(r).toEqual({ state: "asks you", age: "3m", tone: "warning", ping: true });
+        expect(row(tile("q", { state: "idle", since }), undefined, new Set(["q"])).state).toBe("asks you");
+    });
+
+    it("an ask whose answer went out reads answered: muted, not pinging, still in its place", () => {
+        expect(row(tile("a", { state: "asking", sent: true, since }))).toEqual({
+            state: "answered",
+            age: "3m",
+            tone: "muted",
+            ping: false,
+        });
+    });
+
+    it("a run's lead reads run · done of total with the run's age, in the working tone", () => {
+        const lead = tile("lead", { state: "idle", since: NOW - 40 * MIN });
+        const r = row(lead, [run({ since: NOW - 94 * MIN })]);
+        expect(r).toEqual({
+            state: "run · 7 of 9",
+            age: "1h 34m",
+            tone: "success",
+            ping: false,
+            run: run({ since: NOW - 94 * MIN }),
+        });
+        // the run box has no since: no age
+        expect(row(lead, [run()]).age).toBe("");
+    });
+
+    it("a lead that asks or failed says that first and keeps its run", () => {
+        const r = run({ since: NOW - 94 * MIN });
+        const asking = row(tile("lead", { state: "asking", since }), [r]);
+        expect(asking).toMatchObject({ state: "asks you", age: "3m", tone: "warning", ping: true, run: r });
+        const failed = row(tile("lead", { state: "idle", failed: true, since }), [run({ failed: true })]);
+        expect(failed).toMatchObject({ state: "failed", tone: "error", ping: true, run: run({ failed: true }) });
+        const asked = row(tile("lead", { state: "review", since }), [r], new Set(["lead"]));
+        expect(asked).toMatchObject({ state: "asks you", run: r });
+        const sent = row(tile("lead", { state: "asking", sent: true, since }), [r]);
+        expect(sent).toMatchObject({ state: "answered", tone: "muted", ping: false, run: r });
+    });
+
+    it("sets run only on the lead of that run, and not for another run's lead", () => {
+        const runs = [run(), run({ id: "r2", leadId: "lead2", done: 1, total: 5 })];
+        expect(row(tile("lead"), runs).run?.id).toBe("r1");
+        expect(row(tile("lead2"), runs).state).toBe("run · 1 of 5");
+        expect(row(tile("w"), runs)).not.toHaveProperty("run");
+        expect(row(tile("w"), [run({ leadId: undefined })])).not.toHaveProperty("run");
+    });
+
+    it("a working agent: working, success, not pinging", () => {
+        expect(row(tile("w", { since }))).toEqual({ state: "working", age: "3m", tone: "success", ping: false });
+    });
+
+    it("a finished agent that changed lines keeps them, with its age beside", () => {
+        const done = tile("r", { state: "review", since, diff: { adds: 4005, dels: 755 } });
+        expect(row(done)).toEqual({ state: "finished · +4005 −755", age: "3m", tone: "muted", ping: false });
+        expect(row({ ...done, diff: undefined }).state).toBe("finished");
+        expect(row({ ...done, diff: { adds: 0, dels: 0 } }).state).toBe("finished");
+    });
+
+    it("a finished agent with no lines: finished and its age", () => {
+        expect(row(tile("i", { state: "idle", since }))).toEqual({
+            state: "finished",
+            age: "3m",
+            tone: "muted",
+            ping: false,
+        });
+        expect(row(tile("r", { state: "review", since })).state).toBe("finished");
+    });
+
+    it("a lead whose run box is gone is a finished agent: its land is held, nothing more", () => {
+        expect(row(tile("lead", { state: "idle", since }), [run({ leadId: "someone-else" })]).state).toBe("finished");
+    });
+
+    it("has no age without a since, and adds the time since the snapshot arrived", () => {
+        expect(row(tile("w")).age).toBe("");
+        expect(agentRow(tile("w", { since }), undefined, none, NOW, 2 * MIN).age).toBe("5m");
+        expect(agentRow(tile("lead"), [run({ since })], none, NOW, 2 * MIN).age).toBe("5m");
+    });
+
+    it("an asleep agent reads asleep, muted (it is never in the list)", () => {
+        expect(row(tile("s", { state: "asleep", since }))).toEqual({
+            state: "asleep",
+            age: "3m",
+            tone: "muted",
+            ping: false,
+        });
+    });
+});
+
+describe("runsElsewhere", () => {
+    const tiles = [tile("lead"), tile("w")];
+
+    it("counts a run whose lead has no line in the list", () => {
+        expect(runsElsewhere([run()], tiles)).toBe(0);
+        expect(runsElsewhere([run({ leadId: "gone" })], tiles)).toBe(1);
+        expect(
+            runsElsewhere([run(), run({ id: "r2", leadId: "gone" }), run({ id: "r3", leadId: "gone2" })], tiles)
+        ).toBe(2);
+    });
+
+    it("counts a run with no lead in the roster", () => {
+        expect(runsElsewhere([run({ leadId: undefined })], tiles)).toBe(1);
+        expect(runsElsewhere([run({ leadId: undefined })], [])).toBe(1);
+    });
+
+    it("counts a run whatever the reason its lead has no line: asleep, filtered out, sent to Background", () => {
+        // the list holds only the tiles the scope let through, so any such lead is simply not among them
+        expect(runsElsewhere([run({ leadId: "asleep-lead" })], tiles)).toBe(1);
+    });
+
+    it("is 0 with no runs", () => {
+        expect(runsElsewhere(undefined, tiles)).toBe(0);
+        expect(runsElsewhere([], tiles)).toBe(0);
     });
 });
 
@@ -403,88 +656,109 @@ describe("needAge and needButtons", () => {
 
 describe("dashKey", () => {
     const needs = [ask("a1"), question("q1"), need("g1")];
-    const nodes = [tile("n1"), tile("n2"), tile("n3")];
+    const agents = [tile("n1"), tile("n2"), tile("n3")];
     const inNeeds = (index: number): DashSel => ({ area: "needs", index, key: needs[index].key });
-    const inOrbit = (index: number): DashSel => ({ area: "orbit", index, key: nodes[index].id });
+    const inAgents = (index: number): DashSel => ({ area: "agents", index, key: agents[index].id });
+    const select = (sel: DashSel) => ({ kind: "select", sel });
 
-    it("down and up move through Needs you, from none to the first, and stop at the ends", () => {
-        expect(dashKey("ArrowDown", "orbit", null, needs, nodes)).toEqual({ kind: "select", sel: inNeeds(0) });
-        expect(dashKey("ArrowUp", "orbit", null, needs, nodes)).toEqual({ kind: "select", sel: inNeeds(0) });
-        expect(dashKey("ArrowDown", "orbit", inNeeds(0), needs, nodes)).toEqual({ kind: "select", sel: inNeeds(1) });
-        expect(dashKey("ArrowDown", "orbit", inNeeds(2), needs, nodes)).toEqual({ kind: "select", sel: inNeeds(2) });
-        expect(dashKey("ArrowUp", "orbit", inNeeds(1), needs, nodes)).toEqual({ kind: "select", sel: inNeeds(0) });
-        expect(dashKey("ArrowUp", "orbit", inNeeds(0), needs, nodes)).toEqual({ kind: "select", sel: inNeeds(0) });
+    it("with no selection, up and down take the first row", () => {
+        expect(dashKey("ArrowDown", null, needs, agents)).toEqual(select(inNeeds(0)));
+        expect(dashKey("ArrowUp", null, needs, agents)).toEqual(select(inNeeds(0)));
+        // no needs shown: the first row is the first agent
+        expect(dashKey("ArrowDown", null, [], agents)).toEqual(select(inAgents(0)));
+        expect(dashKey("ArrowUp", null, [], agents)).toEqual(select(inAgents(0)));
     });
 
-    it("up and down from a node go to the first row of Needs you; with no rows they are no one's", () => {
-        expect(dashKey("ArrowDown", "orbit", inOrbit(1), needs, nodes)).toEqual({ kind: "select", sel: inNeeds(0) });
-        expect(dashKey("ArrowDown", "orbit", null, [], nodes)).toBeNull();
+    it("down walks the needs, then the agents, and stops at the last agent", () => {
+        expect(dashKey("ArrowDown", inNeeds(0), needs, agents)).toEqual(select(inNeeds(1)));
+        expect(dashKey("ArrowDown", inNeeds(1), needs, agents)).toEqual(select(inNeeds(2)));
+        expect(dashKey("ArrowDown", inNeeds(2), needs, agents)).toEqual(select(inAgents(0)));
+        expect(dashKey("ArrowDown", inAgents(0), needs, agents)).toEqual(select(inAgents(1)));
+        expect(dashKey("ArrowDown", inAgents(2), needs, agents)).toEqual(select(inAgents(2)));
     });
 
-    it("up and down work on the compact window too", () => {
-        expect(dashKey("ArrowDown", "compact", inNeeds(0), needs, nodes)).toEqual({ kind: "select", sel: inNeeds(1) });
+    it("up walks back, from the first agent to the last need, and stops at the first need", () => {
+        expect(dashKey("ArrowUp", inAgents(2), needs, agents)).toEqual(select(inAgents(1)));
+        expect(dashKey("ArrowUp", inAgents(0), needs, agents)).toEqual(select(inNeeds(2)));
+        expect(dashKey("ArrowUp", inNeeds(1), needs, agents)).toEqual(select(inNeeds(0)));
+        expect(dashKey("ArrowUp", inNeeds(0), needs, agents)).toEqual(select(inNeeds(0)));
     });
 
-    it("left and right move through the orbit's nodes on P, wrapping; from none to the first", () => {
-        expect(dashKey("ArrowRight", "orbit", null, needs, nodes)).toEqual({ kind: "select", sel: inOrbit(0) });
-        expect(dashKey("ArrowLeft", "orbit", null, needs, nodes)).toEqual({ kind: "select", sel: inOrbit(0) });
-        expect(dashKey("ArrowRight", "orbit", inOrbit(0), needs, nodes)).toEqual({ kind: "select", sel: inOrbit(1) });
-        expect(dashKey("ArrowRight", "orbit", inOrbit(2), needs, nodes)).toEqual({ kind: "select", sel: inOrbit(0) });
-        expect(dashKey("ArrowLeft", "orbit", inOrbit(0), needs, nodes)).toEqual({ kind: "select", sel: inOrbit(2) });
-        expect(dashKey("ArrowRight", "orbit", inNeeds(1), needs, nodes)).toEqual({ kind: "select", sel: inOrbit(0) });
-        expect(dashKey("ArrowRight", "orbit", null, needs, [])).toBeNull();
+    it("with no needs shown the agents are the whole walk, and it stops at both ends", () => {
+        expect(dashKey("ArrowUp", inAgents(0), [], agents)).toEqual(select(inAgents(0)));
+        expect(dashKey("ArrowDown", inAgents(2), [], agents)).toEqual(select(inAgents(2)));
+        expect(dashKey("ArrowDown", inAgents(0), [], agents)).toEqual(select(inAgents(1)));
     });
 
-    it("left and right are not the compact window's", () => {
-        expect(dashKey("ArrowRight", "compact", inOrbit(0), needs, nodes)).toBeNull();
-        expect(dashKey("ArrowLeft", "compact", null, needs, nodes)).toBeNull();
+    it("with no agents the needs are the whole walk, and it stops at both ends", () => {
+        expect(dashKey("ArrowDown", inNeeds(2), needs, [])).toEqual(select(inNeeds(2)));
+        expect(dashKey("ArrowUp", inNeeds(0), needs, [])).toEqual(select(inNeeds(0)));
     });
 
-    it("Enter opens an ask's or a question's agent, a Jarvis row's need, a node's agent", () => {
-        expect(dashKey("Enter", "orbit", inNeeds(0), needs, nodes)).toEqual({ kind: "open", id: "a1" });
-        expect(dashKey("Enter", "orbit", inNeeds(1), needs, nodes)).toEqual({ kind: "open", id: "q1" });
-        expect(dashKey("Enter", "orbit", inNeeds(2), needs, nodes)).toEqual({ kind: "need", key: "g1" });
-        expect(dashKey("Enter", "orbit", inOrbit(1), needs, nodes)).toEqual({ kind: "open", id: "n2" });
+    it("with no rows at all up and down are no one's", () => {
+        expect(dashKey("ArrowDown", null, [], [])).toBeNull();
+        expect(dashKey("ArrowUp", { area: "needs", index: 0 }, [], [])).toBeNull();
+    });
+
+    it("a selection in an area that has no rows now takes the first row", () => {
+        expect(dashKey("ArrowDown", { area: "needs", index: 1, key: "gone" }, [], agents)).toEqual(select(inAgents(0)));
+        expect(dashKey("ArrowUp", { area: "agents", index: 1, key: "gone" }, needs, [])).toEqual(select(inNeeds(0)));
+    });
+
+    it("left and right do nothing, selected or not", () => {
+        for (const key of ["ArrowLeft", "ArrowRight"]) {
+            expect(dashKey(key, null, needs, agents)).toBeNull();
+            expect(dashKey(key, inNeeds(1), needs, agents)).toBeNull();
+            expect(dashKey(key, inAgents(1), needs, agents)).toBeNull();
+        }
+    });
+
+    it("Enter opens an ask's or a question's agent, a Jarvis row's need, a line's agent", () => {
+        expect(dashKey("Enter", inNeeds(0), needs, agents)).toEqual({ kind: "open", id: "a1" });
+        expect(dashKey("Enter", inNeeds(1), needs, agents)).toEqual({ kind: "open", id: "q1" });
+        expect(dashKey("Enter", inNeeds(2), needs, agents)).toEqual({ kind: "need", key: "g1" });
+        expect(dashKey("Enter", inAgents(1), needs, agents)).toEqual({ kind: "open", id: "n2" });
     });
 
     it("Enter with nothing selected, or a selection past the list, does nothing", () => {
-        expect(dashKey("Enter", "orbit", null, needs, nodes)).toBeNull();
-        expect(dashKey("Enter", "orbit", { area: "needs", index: 7 }, needs, nodes)).toBeNull();
-        expect(dashKey("Enter", "orbit", { area: "orbit", index: 7 }, needs, nodes)).toBeNull();
-        expect(dashKey("Enter", "compact", { area: "needs", index: 0 }, [], [])).toBeNull();
+        expect(dashKey("Enter", null, needs, agents)).toBeNull();
+        expect(dashKey("Enter", { area: "needs", index: 7 }, needs, agents)).toBeNull();
+        expect(dashKey("Enter", { area: "agents", index: 7 }, needs, agents)).toBeNull();
+        expect(dashKey("Enter", { area: "needs", index: 0 }, [], [])).toBeNull();
     });
 
     it("1-9 answers the selected ask with a 0-based option, naming its agent and its ask", () => {
-        expect(dashKey("1", "orbit", inNeeds(0), needs, nodes)).toEqual({
+        expect(dashKey("1", inNeeds(0), needs, agents)).toEqual({ kind: "answer", id: "a1", option: 0, key: "k-a1" });
+        expect(dashKey("2", inNeeds(0), needs, agents)).toEqual({ kind: "answer", id: "a1", option: 1, key: "k-a1" });
+    });
+
+    it("answers the ask the selection names by its key, not whichever ask is first", () => {
+        const two = [ask("a1"), ask("a2")];
+        expect(dashKey("1", { area: "needs", index: 1, key: "ask:a2" }, two, agents)).toEqual({
             kind: "answer",
-            id: "a1",
+            id: "a2",
             option: 0,
-            key: "k-a1",
-        });
-        expect(dashKey("2", "compact", inNeeds(0), needs, nodes)).toEqual({
-            kind: "answer",
-            id: "a1",
-            option: 1,
-            key: "k-a1",
+            key: "k-a2",
         });
     });
 
     it("1-9 answers only an answerable, unsent ask that has the option", () => {
-        expect(dashKey("3", "orbit", inNeeds(0), needs, nodes)).toBeNull(); // two options
+        expect(dashKey("3", inNeeds(0), needs, agents)).toBeNull(); // two options
         const sent = [ask("a1", { sent: true })];
-        expect(dashKey("1", "orbit", { area: "needs", index: 0 }, sent, nodes)).toBeNull();
+        expect(dashKey("1", { area: "needs", index: 0 }, sent, agents)).toBeNull();
         const plain = [ask("a1", { answerable: false })];
-        expect(dashKey("1", "orbit", { area: "needs", index: 0 }, plain, nodes)).toBeNull();
-        expect(dashKey("1", "orbit", inNeeds(1), needs, nodes)).toBeNull(); // a question
-        expect(dashKey("1", "orbit", inNeeds(2), needs, nodes)).toBeNull(); // a Jarvis row
-        expect(dashKey("1", "orbit", inOrbit(0), needs, nodes)).toBeNull(); // a node
-        expect(dashKey("1", "orbit", null, needs, nodes)).toBeNull();
+        expect(dashKey("1", { area: "needs", index: 0 }, plain, agents)).toBeNull();
+        expect(dashKey("1", inNeeds(1), needs, agents)).toBeNull(); // a question
+        expect(dashKey("1", inNeeds(2), needs, agents)).toBeNull(); // a Jarvis row
+        expect(dashKey("1", inAgents(0), needs, agents)).toBeNull(); // an agent's line
+        expect(dashKey("1", null, needs, agents)).toBeNull();
     });
 
     it("other keys are not its own", () => {
-        expect(dashKey("x", "orbit", inNeeds(0), needs, nodes)).toBeNull();
-        expect(dashKey("Escape", "orbit", inNeeds(0), needs, nodes)).toBeNull();
-        expect(dashKey("0", "orbit", inNeeds(0), needs, nodes)).toBeNull();
+        expect(dashKey("x", inNeeds(0), needs, agents)).toBeNull();
+        expect(dashKey("Escape", inNeeds(0), needs, agents)).toBeNull();
+        expect(dashKey("0", inNeeds(0), needs, agents)).toBeNull();
+        expect(dashKey("F11", inNeeds(0), needs, agents)).toBeNull();
     });
 });
 
@@ -502,9 +776,10 @@ describe("selectionAfter", () => {
         expect(selectionAfter(sel, n("b", "c"), [])).toEqual({ area: "needs", index: 0, key: "b" });
     });
 
-    it("follows the same node by id", () => {
-        const sel: DashSel = { area: "orbit", index: 0, key: "x" };
-        expect(selectionAfter(sel, [], t("y", "x"))).toEqual({ area: "orbit", index: 1, key: "x" });
+    it("follows the same agent by id", () => {
+        const sel: DashSel = { area: "agents", index: 0, key: "x" };
+        expect(selectionAfter(sel, [], t("y", "x"))).toEqual({ area: "agents", index: 1, key: "x" });
+        expect(selectionAfter(sel, n("a"), t("y", "x"))).toEqual({ area: "agents", index: 1, key: "x" });
     });
 
     it("a need that went: the row now at its index, clamped to the new list", () => {
@@ -513,9 +788,15 @@ describe("selectionAfter", () => {
         expect(selectionAfter(sel, n("a"), [])).toEqual({ area: "needs", index: 0, key: "a" });
     });
 
+    it("an agent that went: the line now at its index, clamped to the new list", () => {
+        const sel: DashSel = { area: "agents", index: 1, key: "b" };
+        expect(selectionAfter(sel, [], t("a", "c", "d"))).toEqual({ area: "agents", index: 1, key: "c" });
+        expect(selectionAfter(sel, [], t("a"))).toEqual({ area: "agents", index: 0, key: "a" });
+    });
+
     it("a selection with no key clamps by its index", () => {
-        expect(selectionAfter({ area: "orbit", index: 5 }, [], t("x", "y"))).toEqual({
-            area: "orbit",
+        expect(selectionAfter({ area: "agents", index: 5 }, [], t("x", "y"))).toEqual({
+            area: "agents",
             index: 1,
             key: "y",
         });
@@ -528,7 +809,7 @@ describe("selectionAfter", () => {
 
     it("an emptied list leaves no selection", () => {
         expect(selectionAfter({ area: "needs", index: 0, key: "a" }, [], t("x"))).toBeNull();
-        expect(selectionAfter({ area: "orbit", index: 0, key: "x" }, n("a"), [])).toBeNull();
+        expect(selectionAfter({ area: "agents", index: 0, key: "x" }, n("a"), [])).toBeNull();
     });
 });
 

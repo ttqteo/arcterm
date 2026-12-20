@@ -232,7 +232,7 @@ export const SidecarOrbit = memo(function SidecarOrbit({ snap, receivedAt, clock
         }
     });
     const selectedAgent =
-        cur == null ? null : cur.area === "orbit" ? (tiles[cur.index]?.id ?? null) : (needs[cur.index]?.id ?? null);
+        cur == null ? null : cur.area === "agents" ? (tiles[cur.index]?.id ?? null) : (needs[cur.index]?.id ?? null);
 
     // the key handler reads the latest of these without being re-registered on each snapshot
     const live = useRef({ needs, tiles, sel: cur, send });
@@ -243,7 +243,7 @@ export const SidecarOrbit = memo(function SidecarOrbit({ snap, receivedAt, clock
                 return;
             }
             const { needs, tiles, sel, send } = live.current;
-            const action = dashKey(e.key, "orbit", sel, needs, tiles);
+            const action = dashKey(e.key, sel, needs, tiles);
             if (action == null) {
                 return;
             }
@@ -265,7 +265,7 @@ export const SidecarOrbit = memo(function SidecarOrbit({ snap, receivedAt, clock
     // a double click does what Enter does on that row or node
     const open = useCallback((area: DashSel["area"], index: number) => {
         const { needs, tiles, send } = live.current;
-        const act = dashKey("Enter", "orbit", { area, index }, needs, tiles);
+        const act = dashKey("Enter", { area, index }, needs, tiles);
         if (act != null && act.kind !== "select") {
             send(act);
         }
@@ -290,8 +290,8 @@ export const SidecarOrbit = memo(function SidecarOrbit({ snap, receivedAt, clock
                     waiting={waiting}
                     selectedAgent={selectedAgent}
                     sinceArrived={sinceArrived}
-                    onSelect={(i) => select("orbit", i, tiles[i].id)}
-                    onOpen={(i) => open("orbit", i)}
+                    onSelect={(i) => select("agents", i, tiles[i].id)}
+                    onOpen={(i) => open("agents", i)}
                 />
                 <div data-sidecar-needs-col className="flex min-h-0 min-w-0 flex-col gap-3.5 pb-4 pr-6 pt-5">
                     {showBand && (
@@ -471,11 +471,6 @@ function OrbitCell(props: {
                     <span>
                         <b className="font-medium text-hud-text">{snap.counts.idle}</b> idle
                     </span>
-                    {snap.more != null && snap.more > 0 && (
-                        <span data-sidecar-more>
-                            <b className="font-medium text-hud-text">+{snap.more}</b> more
-                        </span>
-                    )}
                 </div>
                 {tiles.length === 0 && (
                     <div

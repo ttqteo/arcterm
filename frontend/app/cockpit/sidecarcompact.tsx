@@ -532,7 +532,7 @@ export const SidecarCompact = memo(function SidecarCompact({ snap, receivedAt, c
                 return;
             }
             const { sel, needs, tiles, send } = live.current;
-            const action = dashKey(e.key, "compact", sel, needs, tiles);
+            const action = dashKey(e.key, sel, needs, tiles);
             if (action == null) {
                 return;
             }
@@ -608,13 +608,7 @@ export const SidecarCompact = memo(function SidecarCompact({ snap, receivedAt, c
                             onSelect={() => setPicked({ area: "needs", index, key: need.key })}
                             send={send}
                             onOpen={() => {
-                                const action = dashKey(
-                                    "Enter",
-                                    "compact",
-                                    { area: "needs", index, key: need.key },
-                                    needs,
-                                    tiles
-                                );
+                                const action = dashKey("Enter", { area: "needs", index, key: need.key }, needs, tiles);
                                 if (action != null && action.kind !== "select") {
                                     send(action);
                                 }

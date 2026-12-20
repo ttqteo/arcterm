@@ -14,38 +14,24 @@ import {
 import type { SidecarTile } from "./sidecartypes";
 
 describe("moveSelection", () => {
-    // 10 items on 4 columns: rows of 4, 4, 2
-    it("left and right step by one, in reading order, and stop at the ends", () => {
-        expect(moveSelection(5, "ArrowRight", 4, 10)).toBe(6);
-        expect(moveSelection(5, "ArrowLeft", 4, 10)).toBe(4);
-        expect(moveSelection(3, "ArrowRight", 4, 10)).toBe(4);
-        expect(moveSelection(4, "ArrowLeft", 4, 10)).toBe(3);
-        expect(moveSelection(0, "ArrowLeft", 4, 10)).toBe(0);
-        expect(moveSelection(9, "ArrowRight", 4, 10)).toBe(9);
+    it("up and down step one row", () => {
+        expect(moveSelection(5, "ArrowUp", 10)).toBe(4);
+        expect(moveSelection(5, "ArrowDown", 10)).toBe(6);
+        expect(moveSelection(1, "ArrowDown", 3)).toBe(2);
+        expect(moveSelection(1, "ArrowUp", 3)).toBe(0);
     });
 
-    it("up and down step by one row", () => {
-        expect(moveSelection(5, "ArrowUp", 4, 10)).toBe(1);
-        expect(moveSelection(5, "ArrowDown", 4, 10)).toBe(9);
-        expect(moveSelection(0, "ArrowDown", 4, 10)).toBe(4);
+    it("stops at the first and the last row", () => {
+        expect(moveSelection(0, "ArrowUp", 10)).toBe(0);
+        expect(moveSelection(9, "ArrowDown", 10)).toBe(9);
+        expect(moveSelection(2, "ArrowDown", 3)).toBe(2);
     });
 
-    it("a move off the grid stays where it is", () => {
-        expect(moveSelection(2, "ArrowUp", 4, 10)).toBe(2);
-        // 6 is in column 2; below it the last row has only columns 0 and 1
-        expect(moveSelection(6, "ArrowDown", 4, 10)).toBe(6);
-        expect(moveSelection(9, "ArrowDown", 4, 10)).toBe(9);
-    });
-
-    it("one column is a list", () => {
-        expect(moveSelection(1, "ArrowDown", 1, 3)).toBe(2);
-        expect(moveSelection(2, "ArrowDown", 1, 3)).toBe(2);
-        expect(moveSelection(1, "ArrowUp", 1, 3)).toBe(0);
-    });
-
-    it("no items, or an index past the end, comes back inside the list", () => {
-        expect(moveSelection(0, "ArrowRight", 3, 0)).toBe(0);
-        expect(moveSelection(12, "ArrowLeft", 3, 5)).toBe(3);
+    it("no rows, or an index past the end, comes back inside the list", () => {
+        expect(moveSelection(0, "ArrowDown", 0)).toBe(0);
+        expect(moveSelection(12, "ArrowUp", 5)).toBe(3);
+        expect(moveSelection(12, "ArrowDown", 5)).toBe(4);
+        expect(moveSelection(-3, "ArrowDown", 5)).toBe(1);
     });
 });
 
@@ -85,9 +71,11 @@ describe("the age text", () => {
 });
 
 describe("keys", () => {
-    it("maps arrows, Enter and 1-9; anything else is not the dashboard's", () => {
-        expect(sidecarKey("ArrowLeft")).toEqual({ kind: "move", key: "ArrowLeft" });
+    it("maps up, down, Enter and 1-9; anything else is not the dashboard's, left and right included", () => {
+        expect(sidecarKey("ArrowUp")).toEqual({ kind: "move", key: "ArrowUp" });
         expect(sidecarKey("ArrowDown")).toEqual({ kind: "move", key: "ArrowDown" });
+        expect(sidecarKey("ArrowLeft")).toBeNull();
+        expect(sidecarKey("ArrowRight")).toBeNull();
         expect(sidecarKey("Enter")).toEqual({ kind: "open" });
         expect(sidecarKey("1")).toEqual({ kind: "answer", option: 0 });
         expect(sidecarKey("9")).toEqual({ kind: "answer", option: 8 });

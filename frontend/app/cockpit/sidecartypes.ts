@@ -35,6 +35,9 @@ export interface SidecarNeed {
     label?: string; // what kind of thing waits, in words: "Rule to approve", "Due", "Asks you" (needLabel)
     late?: boolean; // its age is how late it is (a chunk past its due day), not how long it has waited
     failed?: boolean; // a task that failed and can be retried
+    // jarvis rows: it can wait (isUrgentKind says no). Left out: urgent. Only urgent rows are counted in the number and
+    // open under it; the slow ones are the `can wait` count and open on a click. An ask or a question is never slow.
+    slow?: boolean;
     options?: string[]; // ask rows
     answerable?: boolean; // ask rows: 1-9 answers it here
     askKey?: string; // ask rows: SidecarAsk.key
@@ -53,7 +56,7 @@ export interface SidecarNeedAct {
 
 export interface SidecarRunBox {
     id: string;
-    leadId?: string; // the lead agent's tile id, whose node and lane carry the run
+    leadId?: string; // the lead agent's tile id (leadAgentOf), whose line in the list carries the run
     title: string;
     done: number;
     total: number;
@@ -118,10 +121,9 @@ export interface SidecarSnapshot {
     machine?: SidecarMachine;
     strain?: SidecarStrain;
     needs?: SidecarNeed[]; // what waits on the person, oldest first
-    runs?: SidecarRunBox[]; // every active orchestrator run: the failed first, then the newest (none: left out)
-    usage?: SidecarUsage; // the 5-hour and weekly plan rings
-    more?: number; // agents past the orbit's eight, for the core's "+N"
-    resources?: SidecarResources; // only while the page shows the resources (the wall's band, or the small form's panel)
+    runs?: SidecarRunBox[]; // every active orchestrator run, the newest first (none: left out)
+    usage?: SidecarUsage; // the 5-hour and weekly plan windows
+    resources?: SidecarResources; // only while the page shows the resources (the panel the title bar's figures open)
 }
 
 /** One row of the resource panel: a figure is left out where it could not be read (CPU before a second sample). */
