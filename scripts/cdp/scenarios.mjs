@@ -29186,7 +29186,7 @@ const launcherScenario = {
                 row.above != null &&
                 row.above >= -1 &&
                 onLine(row.attach) &&
-                (!hasFlags || onLine(row.flag)) &&
+                onLine(row.flag) &&
                 onLine(row.worktree) &&
                 onLine(row.command) &&
                 (row.label == null || onLine(row.label)) &&
@@ -29194,7 +29194,8 @@ const launcherScenario = {
                 row.expanded === "false" &&
                 !row.strip &&
                 row.cmd === null,
-            JSON.stringify({ hasFlags, ...row })
+            // like 18 and 18c, a card with no Add a flag button fails here and says so
+            hasFlags ? JSON.stringify({ hasFlags, ...row }) : `${noFlags} ${JSON.stringify(row)}`
         );
 
         // L-flags (boards FlagMenu): the flag list is a popover under its button, inside the window, and a tick keeps it open;
@@ -30598,7 +30599,6 @@ const launcherResumeState = `(() => {
         peekText: flat(d.querySelector('[data-launcher-peek]')),
         crumbs: [...d.querySelectorAll('[data-launcher-crumb]')].map((c) => flat(c)),
         back: !!d.querySelector('[data-launcher-back]'),
-        transcriptButton: !!d.querySelector('[data-launcher-transcript]'),
     };
 })()`;
 
@@ -31276,21 +31276,19 @@ const launcherResume = {
                 peekSession: d?.querySelector('[data-launcher-peek]')?.getAttribute('data-peek-session') ?? null,
                 back: !!d?.querySelector('[data-launcher-back]'),
                 asleep: !!d?.querySelector('[data-launcher-asleep], [data-peek-asleep]'),
-                transcript: !!d?.querySelector('[data-launcher-transcript]'),
                 primary: [...(d?.querySelectorAll('button') ?? [])].map((b) => flat(b)).find((t) => /^Resume agent/.test(t)) ?? null,
                 picked: d?.querySelector('[data-resume-id][aria-checked="true"]')?.getAttribute('data-resume-id') ?? null,
             };
         })()`);
         await h.shot("cdp-shots/launcher-resume-6-asleep-button.png");
         rec(
-            "6a. a picked Claude session reads in the resume step with its Quick look above the card, which holds Resume agent and Back; the dialog has no Open asleep or Transcript button (the session is opened asleep from a project Overview's History menu)",
+            "6a. a picked Claude session reads in the resume step with its Quick look above the card, which holds Resume agent and Back; the dialog has no Open asleep button (the session is opened asleep from a project Overview's History menu)",
             footer?.picked === ctx.sessionId &&
                 footer.peek === "Quick look" &&
                 footer.peekSession === ctx.sessionId &&
                 footer.back &&
                 footer.primary != null &&
-                !footer.asleep &&
-                !footer.transcript,
+                !footer.asleep,
             JSON.stringify(footer)
         );
         await launcherPress(h, "Escape");
@@ -31520,11 +31518,10 @@ const peekStateExpr = `(() => {
         rows: [...d.querySelectorAll('[data-launcher-resume] [data-resume-id]')].map((r) => r.getAttribute('data-resume-id')),
         picked: d.querySelector('[data-launcher-resume] [data-resume-id][aria-checked="true"]')?.getAttribute('data-resume-id') ?? null,
         newPicked: d.querySelector('[data-resume-new]')?.getAttribute('aria-checked') === 'true',
-        // the step's messages open with the step: no toggle, no close button, no Open asleep or Transcript button
+        // the step's messages open with the step: no toggle, no close button, no Open asleep button
         toggle: !!d.querySelector('[data-launcher-peek-toggle]'),
         closeButton: !!p?.querySelector('[data-peek-close]'),
         footerAsleep: !!d.querySelector('[data-launcher-asleep]'),
-        transcript: !!d.querySelector('[data-launcher-transcript]'),
         step: !!d.querySelector('[data-launcher-step="resume"]'),
         projectList: !!d.querySelector('[data-launcher-column="project"]'),
         open: !!p,
@@ -31753,7 +31750,7 @@ const launcherSessionPeek = {
         await h.shot("cdp-shots/launcher-session-peek-1-offered.png");
         const order = [A, B, C, D, E, F];
         rec(
-            "1. Resume… opens the step on A, the newest: the list is A to F, A's Quick look reads above the card with no toggle, close button, Open asleep or Transcript button",
+            "1. Resume… opens the step on A, the newest: the list is A to F, A's Quick look reads above the card with no toggle, close button or Open asleep button",
             beforeStep != null &&
                 !beforeStep.open &&
                 s?.picked === A &&
@@ -31764,8 +31761,7 @@ const launcherSessionPeek = {
                 s.peekBottom <= s.card.top + 2 &&
                 !s.toggle &&
                 !s.closeButton &&
-                !s.footerAsleep &&
-                !s.transcript,
+                !s.footerAsleep,
             JSON.stringify(s)
         );
 
@@ -60244,9 +60240,9 @@ const agentListFlat = {
 // listalldevservers is mocked the way consumers-popover mocks getconsumers, so the rows, owners and counts are known, and
 // stopdevserver is recorded, never run: nothing on the machine is stopped. Every other command passes through. The roster is
 // two fixture agents (the first ran the uvicorn command in the background, which is what gives its row a Log; the second is
-// somewhere to move focus from) and a real throwaway terminal tab, because the Agent surface docks only a live terminal: a
-// fixture entry for one is written back to the agent above it. Teardown puts the RPC client, the page stubs, the rail key and
-// the roster back, closes the tab and removes the temp dir.
+// somewhere to move focus from) and a real throwaway terminal tab, because the vite row's owner is that terminal and its
+// Log opens it and searches what its shell printed, which needs a real block. Teardown puts the RPC client, the page stubs,
+// the rail key and the roster back, closes the tab and removes the temp dir.
 const MS_MOCK_KEY = "__arcMachineServersMock";
 const MS_AGENT_ID = "fx-machine-servers";
 const MS_AGENT_BLOCK = "fx-blk-machine-servers";
@@ -62286,11 +62282,16 @@ const harnessUpdate = {
         const hooked = await h.ev(
             `["__setHarnessLatest", "__setHarnessUpdateRun", "__getHarnesses", "__setHarnesses"].every((k) => typeof window[k] === "function")`
         );
+        // the installed version, read before the stand-in release is injected, so step 1 checks the row against it and not
+        // against any x.y.z (999.0.0 would match that)
+        const installed = hooked
+            ? await h.ev(`window.__getHarnesses().find((x) => x.runtime === "claude")?.version ?? null`)
+            : null;
         if (hooked) {
             await h.ev(`window.__setHarnessLatest("claude", "999.0.0")`);
             await settle(300);
         }
-        return { hooked, rowLoaded };
+        return { hooked, rowLoaded, installed };
     },
     async assert(h, ctx) {
         const steps = [];
@@ -62313,10 +62314,12 @@ const harnessUpdate = {
         };
 
         const row = await readRow();
+        // version is what the CLI printed ("2.1.353 (Claude Code)"); the row shows its x.y.z
+        const installedVer = /\d+\.\d+\.\d+/.exec(ctx.installed ?? "")?.[0] ?? null;
         steps.push({
             step: "1. About lists Claude Code with its installed version",
-            ok: row != null && /\d+\.\d+\.\d+/.test(row.text),
-            detail: JSON.stringify({ rowLoaded: ctx.rowLoaded, row }),
+            ok: row != null && installedVer != null && row.text.includes(installedVer),
+            detail: JSON.stringify({ rowLoaded: ctx.rowLoaded, installed: ctx.installed, installedVer, row }),
         });
         steps.push({
             step: "2. a newer release shows as available with an Update button",
@@ -62378,26 +62381,34 @@ const harnessUpdate = {
         await h.ev(`(() => { window.__setHarnesses(window.__harnessUpdateSnapshot); return true; })()`);
         await settle(200);
 
-        // the toggle writes harness:updatecheck through SetConfig; read it back from the backend, then put it back
+        // the toggle writes harness:updatecheck through SetConfig; read it back from the backend, then put it back. Unset
+        // reads as on, so two clicks leave true where there was no key: a null through setconfig deletes it again
         const toggleSel = `[role="switch"][aria-label="Check for harness updates"]`;
         const readSetting = async () => {
             const cfg = await h.rpc("getfullconfig", null);
             return cfg?.settings?.["harness:updatecheck"];
         };
+        const beforeSetting = await readSetting();
         const before = await h.ev(`document.querySelector('${toggleSel}')?.getAttribute("aria-checked") ?? null`);
         await h.ev(`document.querySelector('${toggleSel}')?.click()`);
         await settle(600); // wait for SetConfigCommand to persist
         const flipped = await readSetting();
         await h.ev(`document.querySelector('${toggleSel}')?.click()`);
         await settle(600);
+        const clickedBack = await readSetting();
+        if (beforeSetting === undefined) {
+            await h.rpc("setconfig", { "harness:updatecheck": null });
+            await settle(300);
+        }
         const restored = await readSetting();
         steps.push({
-            step: "7. the Check for harness updates toggle writes harness:updatecheck and restores it",
+            step: "7. the Check for harness updates toggle writes harness:updatecheck and restores it (unset stays unset)",
             ok:
                 (before === "true" || before === "false") &&
                 flipped === (before !== "true") &&
-                restored === (before === "true"),
-            detail: JSON.stringify({ before, flipped, restored }),
+                clickedBack === (before === "true") &&
+                restored === beforeSetting,
+            detail: JSON.stringify({ before, beforeSetting: beforeSetting ?? "unset", flipped, clickedBack, restored: restored ?? "unset" }),
         });
         return steps;
     },
@@ -84170,7 +84181,7 @@ const OVH_GRAPH_READY = `(${ovHas('[data-graph-card] [data-graph-row="worktree"]
 // the top-level rows of History (a nested row names its parent)
 const OVH_TOP_ROWS = "[data-history-row]:not([data-history-parent])";
 // the keys of the rows, top to bottom
-const OVH_ROW_KEYS =`[...document.querySelectorAll("[data-history-row]")].map((r) => r.getAttribute("data-history-row"))`;
+const OVH_ROW_KEYS = `[...document.querySelectorAll("[data-history-row]")].map((r) => r.getAttribute("data-history-row"))`;
 // step 17's two ended pairs: the first worked in A's first session (which holds the council and the run too), the second in no session
 const OVH_PAIR = "ovh-pair-1";
 const OVH_PAIR_LOOSE = "ovh-pair-2";

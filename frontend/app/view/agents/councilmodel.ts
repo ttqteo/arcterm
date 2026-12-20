@@ -1368,7 +1368,8 @@ function runResult(run: CouncilRun, w: MatrixWords): string {
     return asExpected ? w.failedAsExpected : w.failedUnexpectedly;
 }
 
-// the badge under an idea's title; none where Go labelled nothing, and none in a Brainstorm, which asks for no evidence
+// the badge under an idea's title; none where Go labelled nothing, and none in a Brainstorm, whose ideas need no evidence
+// (it asks only for a cite on a claim about today's code)
 function checkBadge(c: Council, p: CouncilProposal, lang: CouncilLang, w: MatrixWords): CheckBadge | null {
     const label = checkLabelOf(p);
     if (label === "" || c.mode === "brainstorm") {
