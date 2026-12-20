@@ -12,6 +12,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { useAtomValue, type Atom } from "jotai";
 import { motion } from "motion/react";
 import { useEffect } from "react";
+import type { AgentsViewModel } from "./agents";
 import { ChatConversation } from "./chatconversation";
 import { startTranscriptStream, stopTranscriptStream } from "./livetranscript";
 import { entriesAtomFor } from "./livetranscriptatoms";
@@ -31,14 +32,16 @@ function SubagentFacts({ vm, nowAtom }: { vm: SubagentVM; nowAtom: Atom<number> 
     );
 }
 
+// `model`: the cockpit, whose 1 s clock the header's facts read and which a council card or row in the child's
+// conversation opens its room through (`councilModel`; nothing else of the chat is given it)
 export function SubagentInterior({
     sub,
     parentName,
-    nowAtom,
+    model,
 }: {
     sub: FocusSubagent;
     parentName: string;
-    nowAtom: Atom<number>;
+    model: AgentsViewModel;
 }) {
     const streamId = `sub:${sub.agentId}`;
     useEffect(() => {
@@ -92,7 +95,7 @@ export function SubagentInterior({
                         {vm.description}
                     </span>
                 ) : null}
-                {vm != null ? <SubagentFacts vm={vm} nowAtom={nowAtom} /> : null}
+                {vm != null ? <SubagentFacts vm={vm} nowAtom={model.nowAtom} /> : null}
             </div>
             <div className="relative min-h-0 flex-1">
                 <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto px-[22px] pb-[12px]">
@@ -102,6 +105,7 @@ export function SubagentInterior({
                             placeId={streamId}
                             active
                             working={working}
+                            councilModel={model}
                             isStuck={isStuck}
                         />
                     ) : (

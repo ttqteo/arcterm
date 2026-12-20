@@ -27,6 +27,15 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-20
+- [ ] (arcterm) **A finished task worker's transcript draws the council card and row** (`councilModel` in
+  `endedtranscript.tsx`; `chat-council` step 11 stages a subagent's interior, which goes through the same prop, but no
+  scenario stages an ended worker: it needs a fixture run). Open the ended worker (a done task, `ended:<run>:<task>`) of
+  an orchestrator run whose worker ran `wsh council start`: the council's ended card (`Done · N directions · M min`, the
+  answer, Open report) stands where its report reached the worker, a council that was still running reads its state with
+  Open council and no Stop or Continue, and the agent's summary of the report is plain prose with no council panel.
+  Open report shows the council's report.
+
 ## 2026-12-19
 - [ ] (arcterm) **chat-redesign step 16 judges only the frames the machine left alone** (`scripts/cdp/frametiming.mjs`;
   unit tests only, the step itself first runs in a Final). Run `task verify:ui -- chat-redesign` on a quiet machine:

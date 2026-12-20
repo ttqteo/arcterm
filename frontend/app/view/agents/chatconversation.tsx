@@ -1438,6 +1438,7 @@ export function ChatConversation({
     brainstorm,
     model,
     agent,
+    councilModel,
     ownTranscript,
     cwd,
     liveJudgeKey,
@@ -1486,6 +1487,10 @@ export function ChatConversation({
     // there is no live agent to fork (an ended session, a subagent's interior), and then no item offers a fork
     model?: AgentsViewModel;
     agent?: AgentVM;
+    // the cockpit a conversation drawn without `model` opens a council's room through (an ended session's transcript, a
+    // subagent's interior): it turns on the council card and row (and the report reads they sit by) and nothing else
+    // `model` gates. With `model` given, `model` is used and this is ignored
+    councilModel?: AgentsViewModel;
     // these entries are the agent's own transcript, not the one a fork resumes while its own holds no message
     // (chatfork.ts forkShowsSource): only then do its replies carry ⚖ Judge this reply, whose uuid wavesrv looks for in the
     // agent's transcript. Left out, no reply does
@@ -1736,11 +1741,13 @@ export function ChatConversation({
     // after the item its report reached the agent in, else after its call (placeCouncilCards `at`). Its
     // `wsh council start` call stays the tool line in the work, and the agent's summary of its report (councilReports)
     // draws in a council panel where it was written. The cards and the panel open the council's room
-    // through the cockpit (`model`), so a conversation drawn without one (an ended session's transcript, a subagent's
-    // interior) has none.
+    // through the cockpit (`councilVia`: `model`, else the `councilModel` an ended session's transcript and a subagent's
+    // interior pass, so those draw the council card and row and nothing else `model` gates), so a conversation drawn
+    // with neither has none.
+    const councilVia = model ?? councilModel;
     const councilAnchors = useMemo(
         () =>
-            model == null
+            councilVia == null
                 ? []
                 : stored.flatMap((item) =>
                       item.kind === "agent"
@@ -1758,7 +1765,7 @@ export function ChatConversation({
                             )
                           : []
                   ),
-        [stored, model]
+        [stored, councilVia]
     );
     // the prose that sums a council's report up, by part key (`<item key>#<part index>`), live reply included, and the
     // item where each council's report reached the agent, where its ended card stays
@@ -1768,17 +1775,17 @@ export function ChatConversation({
     // streamed into a long conversation, 2026-11-30).
     const storedReports = useMemo(
         () =>
-            model == null
+            councilVia == null
                 ? { summaries: new Map<string, string>(), reachedAt: new Map<string, string>() }
                 : councilReports(stored),
-        [stored, model]
+        [stored, councilVia]
     );
     const reports = useMemo(
         () =>
-            model == null || storedReports.reachedAt.size === 0 || items === stored
+            councilVia == null || storedReports.reachedAt.size === 0 || items === stored
                 ? storedReports
                 : councilReports(items),
-        [items, stored, storedReports, model]
+        [items, stored, storedReports, councilVia]
     );
     const summaryOf = reports.summaries;
     const councilIds = useMemo(
@@ -3190,12 +3197,12 @@ export function ChatConversation({
                 <ChatRunCard slot={{ runId }} model={model} live={!exited} ended={endedByRun.get(runId)} />
             </div>
         )),
-        ...(model != null
+        ...(councilVia != null
             ? placedCouncils
                   .filter((c) => c.at === key)
                   .map(({ id, anchor }) => (
                       <div key={`council:${id}`} data-chat-council-in-place className="flex flex-col">
-                          <ChatCouncilEnded councilId={id} anchor={anchor} model={model} />
+                          <ChatCouncilEnded councilId={id} anchor={anchor} model={councilVia} />
                       </div>
                   ))
             : []),
@@ -3541,13 +3548,13 @@ export function ChatConversation({
                         rowProps={endRow}
                     />
                 ))}
-                {model != null
+                {councilVia != null
                     ? tailCouncils.map(({ id, anchor, ended }) => (
                           <motion.div key={`council:${id}`} data-chat-council-tail {...endRow}>
                               {ended ? (
-                                  <ChatCouncilEnded councilId={id} anchor={anchor} model={model} />
+                                  <ChatCouncilEnded councilId={id} anchor={anchor} model={councilVia} />
                               ) : (
-                                  <ChatCouncilCard councilId={id} anchor={anchor} model={model} live={!exited} />
+                                  <ChatCouncilCard councilId={id} anchor={anchor} model={councilVia} live={!exited} />
                               )}
                           </motion.div>
                       ))

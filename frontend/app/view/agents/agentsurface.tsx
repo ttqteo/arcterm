@@ -1577,7 +1577,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                         ) : null}
                     </div>
                     {showSub && centerMode === "terminal" ? (
-                        <SubagentInterior sub={focusSub!} parentName={agent.name} nowAtom={model.nowAtom} />
+                        <SubagentInterior sub={focusSub!} parentName={agent.name} model={model} />
                     ) : null}
                     {centerMode !== "terminal" && !pairInStack ? (
                         <AgentCenterPane model={model} mode={centerMode} />
