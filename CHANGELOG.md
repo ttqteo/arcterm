@@ -67,6 +67,14 @@ and a picture given to a line that is not big.
 - A finished run's sheet now says, under "In line to land" or "A resolver is merging…", that the run lands by itself,
   so you can tell nothing waits on you. After Land again it no longer repeats that in a second line, and no longer
   keeps saying "In line to land" once the run has landed.
+- On the Study surface, the Words tab's keys (`Space` shows the answer, `1`-`4` grade, `W`, `V`) work right after you
+  click a tab. They used to do nothing until you clicked somewhere else.
+
+### Changed
+
+- On the Study surface, Learn them on the Today card opens the Words review on the day's words first, then the cards
+  that are due. Opening the Words tab any other way keeps the due cards first.
+
 - Study's words of the day no longer add a word list's "résumé" when your notebook already has "resume": a list word
   you have, spelled with or without accents, is skipped. Two words of yours that differ only in accents stay apart.
 - The first launch of arcterm on a machine no longer turns English only on at once inside the English hours (Mon–Fri

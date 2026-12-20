@@ -570,6 +570,29 @@ describe("the Study tour over the Study surface", () => {
         expect(picked("Escape")).not.toBe("study-tour:close");
         unbind();
     });
+
+    // a click on a Study tab leaves the focus there; the strip is data-owns-keys, so the context is editable, and the
+    // Words keys stood down until the person clicked elsewhere
+    it("keeps the Words keys live on a focused Study tab, and stands them down once the tour is up", () => {
+        const { picked, unbind } = setup();
+        vi.stubGlobal("document", {
+            activeElement: {
+                tagName: "BUTTON",
+                isContentEditable: false,
+                getAttribute: (name: string) => (name === "role" ? "tab" : null),
+                closest: (sel: string) => (sel === "[data-owns-keys]" || sel === "[data-study-surface]" ? {} : null),
+            },
+        });
+        expect(deriveKeyContext().editable).toBe(true);
+        expect(deriveKeyContext().modalOpen).toBe(false);
+        expect(picked(" ")).toBe("study:reveal");
+        expect(picked("1")).toBe("study:grade-1");
+        globalStore.set(studyTourAtom, 0);
+        expect(deriveKeyContext().modalOpen).toBe(true);
+        expect(picked(" ")).not.toBe("study:reveal");
+        expect(picked("1")).not.toBe("study:grade-1");
+        unbind();
+    });
 });
 
 describe("a Vietnamese input method rewriting keys outside a field", () => {

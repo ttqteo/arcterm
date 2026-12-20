@@ -369,9 +369,10 @@ async function land(
 // The Study surface has nothing to load: it reads its own feeds when it mounts. The tab is written before the surface
 // switches, so a surface that mounts on the switch draws the tab asked for on its first frame, as the Brief's ideas
 // region does. Opening Words this way starts the plain due queue, not a set the Overview named. Tips takes the tip to
-// scroll to and ring with it, written the same way.
+// scroll to and ring with it, written the same way. `dailyFirst` (Learn them) opens Words on the day's words first; it is
+// written before the switch too, so the first frame already has the right card on top.
 function selectStudy(model: AgentsViewModel, target: StudyTarget): OpenResult {
-    openStudyTab(target.tab, target.tip);
+    openStudyTab(target.tab, target.tip, target.dailyFirst);
     landOn(model.surfaceAtom, "study");
     return OK;
 }
