@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -535,6 +536,95 @@ func TestDailyMakesNoListWhenThereIsNothingToChoose(t *testing.T) {
 	}
 	if got := dailyWords(e.state(t)); !reflect.DeepEqual(got, []string{"a01"}) {
 		t.Errorf("Daily = %v, want a01", got)
+	}
+}
+
+// The word lists keep a loanword's accents (the interview list's "résumé"). A day's list skips a list word the notebook
+// has spelled without them, or with them where the list has none, and one the day's list already took the other way,
+// instead of adding it as a second card.
+func TestDailySkipsAListWordTheNotebookHasAccentsAside(t *testing.T) {
+	interview := testDeck("interview", 12)
+	interview.Words = append([]DeckWord{{Word: "résumé", Vi: "sơ yếu lý lịch"}, {Word: "naive", Vi: "ngây thơ"},
+		{Word: "café", Vi: "quán cà phê"}, {Word: "cafe", Vi: "quán cà phê"}}, interview.Words...)
+	e := newDailyEnv(t, []Deck{interview})
+	for _, w := range []string{"resume", "Naïve"} {
+		if err := e.vault.AddWords([]wshrpc.StudyWord{{Word: w}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.vault.Review(w, wshrpc.StudyGrade_Good); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := map[string]wshrpc.StudyWordEntry{}
+	for _, w := range e.vault.Words() {
+		before[w.Word] = w
+	}
+
+	want := []string{"café"}
+	for i := 1; i <= 9; i++ {
+		want = append(want, fmt.Sprintf("interview-%02d", i))
+	}
+	if got := dailyWords(e.state(t)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Daily = %v, want the list's words without résumé and naive, which the notebook has, and cafe, "+
+			"which the list took as café: %v", got, want)
+	}
+	words := e.words(t)
+	if len(words) != 12 {
+		t.Errorf("the notebook has %d words, want resume, Naïve and the 10 list words", len(words))
+	}
+	for _, w := range []string{"résumé", "naive", "cafe"} {
+		if _, have := words[w]; have {
+			t.Errorf("the list added %q beside the notebook's own spelling", w)
+		}
+	}
+	for _, w := range []string{"resume", "Naïve"} {
+		if got := words[w]; !reflect.DeepEqual(got, before[w]) {
+			t.Errorf("%s = %+v after the list was made, want it as it was: %+v", w, got, before[w])
+		}
+	}
+}
+
+// Accents are folded for that skip only: two notebook words that differ in nothing else ("resume" and "résumé") stay two
+// cards, each with its own place on a day's list, its own wait and its own due date.
+func TestDailyKeepsTwoNotebookWordsThatDifferOnlyInAccentsApart(t *testing.T) {
+	e := newDailyEnv(t, nil)
+	names := e.seed(t, "w", 9)
+	if err := e.vault.AddWords([]wshrpc.StudyWord{{Word: "resume"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := dailyWords(e.state(t)), append(slices.Clone(names), "resume"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Daily = %v, want %v", got, want)
+	}
+	// the other spelling comes in after the day's list was made: a card of its own, waiting behind the list
+	if err := e.vault.AddWords([]wshrpc.StudyWord{{Word: "résumé"}}); err != nil {
+		t.Fatal(err)
+	}
+	words := e.words(t)
+	if len(words) != 11 {
+		t.Fatalf("the notebook has %d words, want 11: resume and résumé are two cards", len(words))
+	}
+	if !words["résumé"].Waiting || words["resume"].Waiting {
+		t.Errorf("résumé waiting %v, resume waiting %v: want only résumé, which the list does not have, waiting",
+			words["résumé"].Waiting, words["resume"].Waiting)
+	}
+	if st := e.state(t); st.Due != 10 {
+		t.Errorf("Due = %d, want the ten of the list and not résumé", st.Due)
+	}
+	accented := words["résumé"]
+	if _, err := e.vault.Review("resume", wshrpc.StudyGrade_Good); err != nil {
+		t.Fatal(err)
+	}
+	words = e.words(t)
+	if got := words["resume"]; got.Reps != 1 {
+		t.Errorf("resume = %+v, want it reviewed once", got)
+	}
+	if got := words["résumé"]; !reflect.DeepEqual(got, accented) {
+		t.Errorf("résumé = %+v after a review of resume, want it untouched: %+v", got, accented)
+	}
+	// the next day's list takes résumé as the New notebook word it is, beside the carried words
+	e.clock.t = e.clock.t.Add(24 * time.Hour)
+	if got, want := dailyWords(e.state(t)), append(slices.Clone(names), "résumé"); !reflect.DeepEqual(got, want) {
+		t.Errorf("the next day's Daily = %v, want %v", got, want)
 	}
 }
 

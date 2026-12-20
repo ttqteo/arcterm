@@ -61,6 +61,10 @@ and a picture given to a line that is not big.
 - A finished run's sheet now says, under "In line to land" or "A resolver is merging…", that the run lands by itself,
   so you can tell nothing waits on you. After Land again it no longer repeats that in a second line, and no longer
   keeps saying "In line to land" once the run has landed.
+- Study's words of the day no longer add a word list's "résumé" when your notebook already has "resume": a list word
+  you have, spelled with or without accents, is skipped. Two words of yours that differ only in accents stay apart.
+- The first launch of arcterm on a machine no longer turns English only on at once inside the English hours (Mon–Fri
+  9:00–18:00 by default). The hours take over from their next start or end; a machine that ran them before is unchanged.
 ### Added
 
 - `wsh runs start --at 22:00` queues a run to start at a clock time (also `sat 22:00`, `2026-12-20T22:00`, `+2h`),
