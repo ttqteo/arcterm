@@ -1,17 +1,56 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Sidecar dashboard's page model (spec 2026-11-17-sidecar-orbit-dashboard-design.md): everything P (the full window,
-// sidecarorbit.tsx) and Q (the compact window, sidecarcompact.tsx) decide, so the two views only draw. The screen's
-// state and its alert frame, the core's tone and label, a node's tone and its one line, where the nodes sit on the
-// orbit, a ring's dash, a lane's bars, how a Needs you row is answered, and the keys with the selection they move.
+// The Sidecar dashboard's page model (spec 2026-12-17-sidecar-simple-design.md): everything the dashboard decides, so the
+// view only draws. The screen's state and its alert frame, which needs are urgent and which can wait, the number, one
+// line of the agents' list (its words, tone and ping), the runs whose lead has no line, how a Needs you row is answered,
+// and the keys with the selection they move. The orbit's geometry and the nodes' lines are still here for the two old
+// views (sidecarorbit.tsx, sidecarcompact.tsx), which the dashboard replaces.
 
 import { ageText, answerAct, canAnswer, moveSelection, sidecarKey } from "./sidecarkeys";
 import type { SidecarAct, SidecarNeed, SidecarRunBox, SidecarSnapshot, SidecarTile } from "./sidecartypes";
 
+// ---- What is urgent ----
+
+/**
+ * The needs split by whether they can wait (`SidecarNeed.slow`, from `isUrgentKind`), each part in the list's order,
+ * oldest first. The urgent ones open under the number; the slow ones open on a click on `can wait`.
+ */
+export function splitNeeds(needs: readonly SidecarNeed[] | undefined): { urgent: SidecarNeed[]; slow: SidecarNeed[] } {
+    const urgent: SidecarNeed[] = [];
+    const slow: SidecarNeed[] = [];
+    for (const n of needs ?? []) {
+        (n.slow === true ? slow : urgent).push(n);
+    }
+    return { urgent, slow };
+}
+
+// an ask whose answer went out is no longer waited on: it stays a quiet row until the agent moves on, and is not counted
+function counted(n: SidecarNeed): boolean {
+    return n.slow !== true && !(n.kind === "ask" && n.sent === true);
+}
+
+/** The number: the urgent needs whose answer has not gone out. A slow need is never in it; a failed one is. */
+export function needsCount(needs: readonly SidecarNeed[] | undefined): number {
+    return (needs ?? []).filter(counted).length;
+}
+
+/**
+ * The line over Resources while something waits: how many urgent needs there are and who has waited longest (the first
+ * of the oldest, by `since`). Null when none is counted. A slow need and a sent ask make no line.
+ */
+export function waitingLine(needs: readonly SidecarNeed[] | undefined): { count: number; who: string } | null {
+    const waiting = (needs ?? []).filter(counted);
+    if (waiting.length === 0) {
+        return null;
+    }
+    const oldest = waiting.reduce((a, b) => (b.since < a.since ? b : a));
+    return { count: waiting.length, who: oldest.who };
+}
+
 // ---- The screen ----
 
-/** The five states both layouts draw; `P-live` and `Q-compact-live` play them in turn. */
+/** The five states the dashboard draws; the CDP scenarios play them in turn. */
 export type ScreenState = "calm" | "normal" | "high" | "critical" | "failed";
 /** The edge drawn round the whole window: a 4 px `error` one, a 3 px `warning` one, or none. */
 export type AlertFrame = "none" | "warning" | "error";
@@ -19,12 +58,12 @@ export type AlertFrame = "none" | "warning" | "error";
 export type Tone = "warning" | "error" | "success" | "secondary" | "muted";
 
 /**
- * The state the screen is in: `failed` while any need failed (a task that failed and can be retried), else
- * `critical` at a red strain (RAM critical), else `high` at an amber one, else `calm` when nothing waits on you.
+ * The state the screen is in: `failed` while any urgent need failed (a task that failed and can be retried), else
+ * `critical` at a red strain (RAM critical), else `high` at an amber one, else `calm` when nothing counted waits on
+ * you: a need that can wait, and an ask whose answer went out, leave it calm.
  */
 export function screenState(snap: Pick<SidecarSnapshot, "needs" | "strain">): ScreenState {
-    const needs = snap.needs ?? [];
-    if (needs.some((n) => n.failed === true)) {
+    if ((snap.needs ?? []).some((n) => n.failed === true && n.slow !== true)) {
         return "failed";
     }
     if (snap.strain?.level === "red") {
@@ -33,7 +72,7 @@ export function screenState(snap: Pick<SidecarSnapshot, "needs" | "strain">): Sc
     if (snap.strain?.level === "amber") {
         return "high";
     }
-    return needs.length === 0 ? "calm" : "normal";
+    return needsCount(snap.needs) === 0 ? "calm" : "normal";
 }
 
 /** The alert frame of a state: RAM critical and a failed task frame the window red, RAM high amber, the rest not. */
@@ -69,13 +108,12 @@ export function frameReason(snap: Pick<SidecarSnapshot, "needs" | "strain">): st
         : `${what}: the machine is strained`;
 }
 
-/** The core's colour: `error` when a need failed, `muted` at 0 needs, else `warning`. */
+/** The number's colour: `error` when an urgent need failed, `muted` when none is counted, else `warning`. */
 export function coreTone(snap: Pick<SidecarSnapshot, "needs">): "error" | "muted" | "warning" {
-    const needs = snap.needs ?? [];
-    if (needs.some((n) => n.failed === true)) {
+    if ((snap.needs ?? []).some((n) => n.failed === true && n.slow !== true)) {
         return "error";
     }
-    return needs.length === 0 ? "muted" : "warning";
+    return needsCount(snap.needs) === 0 ? "muted" : "warning";
 }
 
 /**
@@ -186,9 +224,85 @@ export function pings(tile: SidecarTile, waiting: ReadonlySet<string>): boolean 
     return tone === "error" || (tone === "warning" && tile.sent !== true);
 }
 
-/** Whether a Needs you row's dot pings: the same rule as a node's, so a sent ask stops and a failed row keeps on. */
+/**
+ * Whether a Needs you row's dot pings: the same rule as an agent's, so a sent ask stops and a failed row keeps on. A row
+ * that can wait never pings: it is not what the number says is waiting.
+ */
 export function needPings(need: SidecarNeed): boolean {
-    return need.failed === true || need.sent !== true;
+    return need.slow !== true && (need.failed === true || need.sent !== true);
+}
+
+// ---- The agents' list ----
+
+/** One line of the agents' list: the words after the name, its age, the dot's tone, and whether the dot pings. */
+export interface AgentRow {
+    state: string; // `failed`, `asks you`, `answered`, `run · 7 of 9`, `working`, `finished · +4005 −755`, `finished`
+    age: string; // how long it has been so; a lead's `run · 7 of 9` carries the run's age; empty when there is no since
+    tone: "error" | "warning" | "success" | "muted";
+    ping: boolean; // it waits on you or failed
+    run?: SidecarRunBox; // whenever the tile leads a run, whatever it says first: the bar's one segment a task
+}
+
+/**
+ * What a line of the list says of an agent, by what is most urgent about it. `failed` and `asks you` (an ask, and a
+ * finished agent's question: `waiting` holds the agents with a question row, `waitingIds`) come first, each before
+ * anything else it is, and a lead that says one keeps its bar (`run`). An ask whose answer went out reads `answered`,
+ * muted and not pinging, in its place until the agent moves on. Then a run's lead reads `run · 7 of 9` with the run's
+ * age and the working dot (a lead idles between wakes), then `working`, `finished · +4005 −755` (a finished agent that
+ * changed lines; its age stays beside it) and `finished`. A finished lead whose run box is gone is just `finished`.
+ * Ages go through `ageText`, empty when the tile or the run has no `since`.
+ */
+export function agentRow(
+    tile: SidecarTile,
+    runs: readonly SidecarRunBox[] | undefined,
+    waiting: ReadonlySet<string>,
+    snapNow: number,
+    sinceArrivedMs: number
+): AgentRow {
+    const run = runs?.find((r) => r.leadId === tile.id);
+    const age = ageText(tile.since, snapNow, sinceArrivedMs);
+    const row = (state: string, tone: AgentRow["tone"], ping: boolean, rowAge: string = age): AgentRow => ({
+        state,
+        age: rowAge,
+        tone,
+        ping,
+        ...(run != null ? { run } : {}),
+    });
+    if (tile.failed === true) {
+        return row("failed", "error", true);
+    }
+    if (tile.state === "asking" && tile.sent === true) {
+        return row("answered", "muted", false);
+    }
+    if (tile.state === "asking" || waiting.has(tile.id)) {
+        return row("asks you", "warning", true);
+    }
+    if (run != null) {
+        return row(`run · ${run.done} of ${run.total}`, "success", false, ageText(run.since, snapNow, sinceArrivedMs));
+    }
+    switch (tile.state) {
+        case "working":
+            return row("working", "success", false);
+        case "review":
+            if (tile.diff != null && (tile.diff.adds > 0 || tile.diff.dels > 0)) {
+                return row(`finished · +${tile.diff.adds} −${tile.diff.dels}`, "muted", false);
+            }
+            return row("finished", "muted", false);
+        case "idle":
+            return row("finished", "muted", false);
+        default:
+            return row("asleep", "muted", false);
+    }
+}
+
+/**
+ * How many runs have no lead with a line in the list: the `1 run` count on the left, which opens the runs in Jarvis. A
+ * run whose lead is not in `tiles` counts, whatever the reason: no lead in the roster, the lead filtered out, sent to
+ * the Background lane or asleep.
+ */
+export function runsElsewhere(runs: readonly SidecarRunBox[] | undefined, tiles: readonly SidecarTile[]): number {
+    const shown = new Set(tiles.map((t) => t.id));
+    return (runs ?? []).filter((r) => r.leadId == null || !shown.has(r.leadId)).length;
 }
 
 // ---- Geometry ----
@@ -309,16 +423,13 @@ export function needButtons(need: SidecarNeed): NeedButton[] {
 
 // ---- Keys and the selection ----
 
-/** Which window the keys act in: P (`orbit`, the full one) or Q (`compact`). Left and right are P's alone. */
-export type DashLayout = "orbit" | "compact";
-
 /**
- * The selection: a row of Needs you or a node of the orbit, by its place in the list. `key` is the need's key or the
- * node's id: it lets the selection stay on the same row when the list changes (`selectionAfter`); one without it
+ * The selection: a row of the shown needs or a line of the agents' list, by its place in it. `key` is the need's key or
+ * the agent's id: it lets the selection stay on the same row when the lists change (`selectionAfter`); one without it
  * (a fresh `{ area, index }`) is held by its index.
  */
 export interface DashSel {
-    area: "needs" | "orbit";
+    area: "needs" | "agents";
     index: number;
     key?: string;
 }
@@ -329,57 +440,55 @@ export type DashKeyAction =
     | Extract<SidecarAct, { kind: "need" }>
     | Extract<SidecarAct, { kind: "answer" }>;
 
-function selectNeed(needs: readonly SidecarNeed[], index: number): DashKeyAction {
-    return { kind: "select", sel: { area: "needs", index, key: needs[index].key } };
+// the row at `flat` in the walk: the shown needs, then the agents
+function selectRow(needs: readonly SidecarNeed[], agents: readonly SidecarTile[], flat: number): DashKeyAction {
+    return flat < needs.length
+        ? { kind: "select", sel: { area: "needs", index: flat, key: needs[flat].key } }
+        : { kind: "select", sel: { area: "agents", index: flat - needs.length, key: agents[flat - needs.length].id } };
 }
 
-function selectNode(nodes: readonly SidecarTile[], index: number): DashKeyAction {
-    return { kind: "select", sel: { area: "orbit", index, key: nodes[index].id } };
+// where a selection stands in the walk, kept inside its own area; -1 when that area has no row
+function walkIndex(sel: DashSel, needsLen: number, agentsLen: number): number {
+    const len = sel.area === "needs" ? needsLen : agentsLen;
+    if (len === 0) {
+        return -1;
+    }
+    return (sel.area === "needs" ? 0 : needsLen) + Math.min(len - 1, Math.max(0, sel.index));
 }
 
 /**
- * What a key does, with `sel` selected (null: none). Up and down move through Needs you and stop at the ends; from
- * none, or from a node, they go to the first row. On P left and right move through the orbit's nodes, wrapping, and
- * from none go to the first; on Q they are not its own. Enter opens the selected ask's or question's agent or node's
- * agent (`open`), or a Jarvis row's target (`need`). 1-9 answers the selected row when it is an answerable, unsent
- * ask with that option (`option` 0-based: key 2 sends 1), by `answerAct`'s rules. Anything else is null.
+ * What a key does, with `sel` selected (null: none). `needs` are the needs shown (the urgent ones, and the slow ones
+ * while `can wait` is open) and `agents` the list's lines. Up and down walk the needs, then the agents, one row a press,
+ * and stop at both ends; with no selection they take the first row. Left and right do nothing. Enter opens the selected
+ * ask's or question's agent or a line's agent (`open`), or a Jarvis row's target (`need`). 1-9 answers the selected row
+ * when it is an answerable, unsent ask with that option (`option` 0-based: key 2 sends 1), by `answerAct`'s rules.
+ * Anything else is null.
  */
 export function dashKey(
     key: string,
-    layout: DashLayout,
     sel: DashSel | null,
     needs: readonly SidecarNeed[],
-    nodes: readonly SidecarTile[]
+    agents: readonly SidecarTile[]
 ): DashKeyAction | null {
     const action = sidecarKey(key);
     if (action == null) {
         return null;
     }
     if (action.kind === "move") {
-        if (action.key === "ArrowUp" || action.key === "ArrowDown") {
-            if (needs.length === 0) {
-                return null;
-            }
-            const index = sel?.area === "needs" ? moveSelection(sel.index, action.key, 1, needs.length) : 0;
-            return selectNeed(needs, index);
-        }
-        if (layout !== "orbit" || nodes.length === 0) {
+        const total = needs.length + agents.length;
+        if (total === 0) {
             return null;
         }
-        if (sel?.area !== "orbit") {
-            return selectNode(nodes, 0);
-        }
-        const at = Math.min(nodes.length - 1, Math.max(0, sel.index));
-        const step = action.key === "ArrowRight" ? 1 : -1;
-        return selectNode(nodes, (at + step + nodes.length) % nodes.length);
+        const at = sel == null ? -1 : walkIndex(sel, needs.length, agents.length);
+        return selectRow(needs, agents, at < 0 ? 0 : moveSelection(at, action.key, total));
     }
     if (sel == null) {
         return null;
     }
     if (action.kind === "open") {
-        if (sel.area === "orbit") {
-            const node = nodes[sel.index];
-            return node == null ? null : { kind: "open", id: node.id };
+        if (sel.area === "agents") {
+            const agent = agents[sel.index];
+            return agent == null ? null : { kind: "open", id: agent.id };
         }
         const need = needs[sel.index];
         if (need == null) {
@@ -398,18 +507,18 @@ export function dashKey(
 }
 
 /**
- * The selection after the lists changed: on the same need (by key) or node (by id) when it is still there, else on
+ * The selection after the lists changed: on the same need (by key) or agent (by id) when it is still there, else on
  * the row now at its index, clamped to the new list; null with no selection or an emptied list.
  */
 export function selectionAfter(
     sel: DashSel | null,
     needs: readonly SidecarNeed[],
-    nodes: readonly SidecarTile[]
+    agents: readonly SidecarTile[]
 ): DashSel | null {
     if (sel == null) {
         return null;
     }
-    const keys = sel.area === "needs" ? needs.map((n) => n.key) : nodes.map((n) => n.id);
+    const keys = sel.area === "needs" ? needs.map((n) => n.key) : agents.map((n) => n.id);
     if (keys.length === 0) {
         return null;
     }

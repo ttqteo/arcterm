@@ -11,7 +11,14 @@
 import type { SleepOutcome } from "@/app/view/agents/agentsleep";
 import type { DiffStats } from "@/app/view/agents/agentsviewmodel";
 import type { ProviderDonuts } from "@/app/view/agents/ratelimitstore";
-import { runFinished, runProgress, type RunInfo, type RunRole } from "@/app/view/agents/runlineage";
+import {
+    leadAgentOf,
+    runFinished,
+    runProgress,
+    taskAgentOf,
+    type Lineage,
+    type RunInfo,
+} from "@/app/view/agents/runlineage";
 import { strainBy, type MachineReading, type StrainState } from "./sidecarstrainmodel";
 import type {
     SidecarAct,
@@ -81,7 +88,8 @@ export function validateAct(raw: unknown, last: SidecarSnapshot | null): ActChec
             if (last == null) {
                 return { ok: false, reason: "open: no snapshot has gone out yet" };
             }
-            // an agent past the orbit's eight is no tile, but its ask or question row can still be opened
+            // an agent the list leaves out (a filter, the Background lane) is no tile, but its ask or question row can
+            // still be opened
             const id = raw.id;
             const known =
                 last.tiles.some((t) => t.id === id) ||
@@ -112,8 +120,8 @@ export function validateAct(raw: unknown, last: SidecarSnapshot | null): ActChec
             if (last == null) {
                 return { ok: false, reason: "answer: no snapshot has gone out yet" };
             }
-            // checked against the Needs you list, not the tiles: the orbit holds eight agents, and a ninth asking agent is
-            // still a row to answer
+            // checked against the Needs you list, not the tiles: an asking agent the list leaves out is still a row to
+            // answer
             const id = raw.id;
             const need = (last.needs ?? []).find((n) => n.kind === "ask" && n.id === id);
             if (need == null) {
@@ -267,8 +275,7 @@ export function sameSnapshot(a: SidecarSnapshot | null, b: SidecarSnapshot | nul
         same(a.needs, b.needs) &&
         same(a.runs, b.runs) &&
         same(a.usage, b.usage) &&
-        same(a.resources, b.resources) &&
-        a.more === b.more
+        same(a.resources, b.resources)
     );
 }
 
@@ -301,9 +308,9 @@ export function stampSince(
 }
 
 /**
- * Every orchestrator run that has not ended, for the Runs box, newest first. A quick run never plans, so it has no dag
- * to show; a run is over by `runFinished` (its dag's status or its own: done, cancelled). Newest by `createdTs` (none:
- * oldest), the lower run id on a tie so the order does not move between builds.
+ * Every orchestrator run that has not ended, newest first. A quick run never plans, so it has no dag to show; a run is
+ * over by `runFinished` (its dag's status or its own: done, cancelled). Newest by `createdTs` (none: oldest), the lower
+ * run id on a tie so the order does not move between builds.
  */
 export function activeRuns(runs: Readonly<Record<string, RunInfo>>): RunInfo[] {
     return Object.values(runs)
@@ -311,19 +318,6 @@ export function activeRuns(runs: Readonly<Record<string, RunInfo>>): RunInfo[] {
         .sort(
             (a, b) => (b.createdTs ?? 0) - (a.createdTs ?? 0) || (a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0)
         );
-}
-
-/** The run boxes with the failed ones first, each part keeping its order (newest first): a failed run is never cut. */
-export function failedFirst(boxes: readonly SidecarRunBox[]): SidecarRunBox[] {
-    return [...boxes.filter((b) => b.failed), ...boxes.filter((b) => !b.failed)];
-}
-
-/** The roster agent that leads a run: the one whose lineage role is lead of it. */
-export function runLeadId(roles: Readonly<Record<string, RunRole>>, runId: string): string | undefined {
-    return Object.keys(roles).find((id) => {
-        const role = roles[id];
-        return role.kind === "lead" && role.runId === runId;
-    });
 }
 
 /**
@@ -353,6 +347,56 @@ export function runBoxOf(run: RunInfo, o: { leadId?: string; failed: boolean }):
     };
 }
 
+/**
+ * The run boxes of every active run, newest first. Each carries the lead `leadAgentOf` finds in the roster: the tab the
+ * run names now before one a relaunch left behind, so the old tab never takes the run's line. A run with no lead in the
+ * roster has no `leadId` (the page counts it as `1 run`). `failed` is `runFailed`'s: a failed need names the run.
+ */
+export function runBoxesOf(
+    lineage: Lineage,
+    agents: { id: string }[],
+    needs: readonly SidecarNeed[],
+    items: ReadonlyMap<string, { runid?: string }>
+): SidecarRunBox[] {
+    return activeRuns(lineage.runs).map((info) =>
+        runBoxOf(info, {
+            leadId: leadAgentOf(lineage, agents, info.runId)?.id,
+            failed: runFailed(needs, items, info.runId),
+        })
+    );
+}
+
+/**
+ * The agents that failed: the lead of each failed run, and the worker of each failed task (`taskAgentOf`: the tab the
+ * task holds now before one an earlier attempt left). A failed task is a failed need whose attention item names its run
+ * and its task. Both say `failed` in the list and stand in it, whatever the filter or the lane.
+ */
+export function failedAgentIds(
+    runs: readonly SidecarRunBox[],
+    needs: readonly SidecarNeed[],
+    items: ReadonlyMap<string, { runid?: string; taskid?: string }>,
+    lineage: Lineage,
+    agents: { id: string; runId?: string }[]
+): Set<string> {
+    const ids = new Set<string>();
+    for (const r of runs) {
+        if (r.failed && r.leadId != null) {
+            ids.add(r.leadId);
+        }
+    }
+    for (const n of needs) {
+        const item = n.failed === true ? items.get(n.key) : undefined;
+        if (item?.runid == null || item.taskid == null) {
+            continue;
+        }
+        const worker = taskAgentOf(lineage, agents, item.runid, item.taskid);
+        if (worker != null) {
+            ids.add(worker.id);
+        }
+    }
+    return ids;
+}
+
 /** The plan rings: the claude provider's 5-hour and weekly windows in whole percents; a window with no reading is left out. */
 export function usageOf(donuts: readonly ProviderDonuts[]): SidecarUsage {
     const claude = donuts.find((d) => d.provider === "claude");
@@ -366,18 +410,19 @@ export function usageOf(donuts: readonly ProviderDonuts[]): SidecarUsage {
 }
 
 /**
- * The tiles with what only the bridge knows: a failed run's lead is `failed`, and a review tile carries the lines its
- * work added and removed (none when nothing changed). A tile it changes nothing on comes back as it was.
+ * The tiles with what only the bridge knows: an agent in `failed` (`failedAgentIds`: a failed run's lead, a failed
+ * task's worker) is `failed`, and a review tile carries the lines its work added and removed (none when nothing
+ * changed). A tile it changes nothing on comes back as it was.
  */
 export function decorateTiles(
     tiles: SidecarTile[],
-    o: { failedLeads?: ReadonlySet<string>; diffs: Readonly<Record<string, DiffStats | undefined>> }
+    o: { failed?: ReadonlySet<string>; diffs: Readonly<Record<string, DiffStats | undefined>> }
 ): SidecarTile[] {
     return tiles.map((t) => {
         const stats = t.state === "review" ? o.diffs[t.id] : undefined;
         const diff =
             stats != null && (stats.adds > 0 || stats.dels > 0) ? { adds: stats.adds, dels: stats.dels } : null;
-        const failed = o.failedLeads?.has(t.id) === true;
+        const failed = o.failed?.has(t.id) === true;
         if (!failed && diff == null) {
             return t;
         }

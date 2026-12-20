@@ -6,6 +6,7 @@ import { queueRows, type PeekRow } from "@/app/view/jarvis/petpeekmodel";
 import { describe, expect, it } from "vitest";
 import {
     endsInQuestion,
+    isUrgentKind,
     lastQuestion,
     learnActOf,
     needActsOf,
@@ -418,6 +419,111 @@ describe("needActsOf", () => {
         expect(needLabel("learn-proposal")).toBe("Rule to approve");
         expect(needLabel("session-ideas")).toBe("Ideas");
         expect(needLabel("something-new")).toBe("Waiting");
+    });
+});
+
+// What is urgent (the number on the left) and what can wait (`can wait`): one test per AttentionItem kind of
+// pkg/jarvis/attention.go and attentioninitiative.go, so a new kind that is not added there reads slow, not urgent.
+describe("isUrgentKind", () => {
+    it.each([
+        ["ask"],
+        ["escalation"],
+        ["dag-gate"],
+        ["dag-blocked"],
+        ["plan-review"],
+        ["run-unverified"],
+        ["run-land-held"],
+        ["run-queue-blocked"],
+    ])("%s is urgent: a run or an agent is stopped until you act", (kind) => {
+        expect(isUrgentKind(kind)).toBe(true);
+    });
+
+    it.each([
+        ["chunk-due"],
+        ["learn-proposal"],
+        ["session-ideas"],
+        ["council"],
+        ["bug-reports"],
+        ["clean-slate"],
+        ["worker-orphan"],
+        ["initiative-checkin"],
+        ["initiative-paused"],
+        ["initiative-done"],
+        ["initiative-review"],
+    ])("%s can wait", (kind) => {
+        expect(isUrgentKind(kind)).toBe(false);
+    });
+
+    it("reads a kind it does not know, and an initiative kind added later, as slow", () => {
+        expect(isUrgentKind("something-new")).toBe(false);
+        expect(isUrgentKind("initiative-stalled")).toBe(false);
+        expect(isUrgentKind("")).toBe(false);
+    });
+});
+
+describe("sidecarNeeds: urgent and slow", () => {
+    const kinds = [
+        "dag-gate",
+        "escalation",
+        "dag-blocked",
+        "plan-review",
+        "run-unverified",
+        "run-land-held",
+        "run-queue-blocked",
+        "chunk-due",
+        "learn-proposal",
+        "session-ideas",
+        "council",
+        "bug-reports",
+        "clean-slate",
+        "worker-orphan",
+        "initiative-checkin",
+        "initiative-paused",
+        "initiative-done",
+        "initiative-review",
+        "something-new",
+    ];
+
+    it("marks a Jarvis row slow exactly when its kind can wait, and leaves the field off an urgent one", () => {
+        const needs = sidecarNeeds(input({ jarvis: kinds.map((kind) => item({ key: kind, kind })) }));
+        for (const n of needs) {
+            if (isUrgentKind(n.key)) {
+                expect(n, n.key).not.toHaveProperty("slow");
+            } else {
+                expect(n.slow, n.key).toBe(true);
+            }
+        }
+        expect(needs).toHaveLength(kinds.length);
+        expect(needs.filter((n) => n.slow !== true).map((n) => n.key)).toEqual(kinds.filter(isUrgentKind));
+    });
+
+    it("never marks an ask or a question slow", () => {
+        const tiles = [
+            tile("a1", "asking", {
+                since: NOW - MIN,
+                sent: true,
+                ask: { question: "Q?", options: [], answerable: false },
+            }),
+            tile("r1", "review", { since: NOW - 2 * MIN }),
+        ];
+        const needs = sidecarNeeds(input({ tiles, entriesById: { r1: [say("Merge it?")] } }));
+        expect(needs.map((n) => n.kind).sort()).toEqual(["ask", "question"]);
+        expect(needs.some((n) => "slow" in n)).toBe(false);
+    });
+
+    it("keeps one list, oldest first, slow rows among the urgent ones: the page splits it", () => {
+        const needs = sidecarNeeds(
+            input({
+                jarvis: [
+                    item({ key: "due", kind: "chunk-due", waitingsince: NOW - 30 * MIN }),
+                    item({ key: "gate", kind: "dag-gate", waitingsince: NOW - 20 * MIN }),
+                ],
+            })
+        );
+        expect(needs.map((n) => [n.key, n.slow === true])).toEqual([
+            ["due", true],
+            ["gate", false],
+        ]);
     });
 });
 
