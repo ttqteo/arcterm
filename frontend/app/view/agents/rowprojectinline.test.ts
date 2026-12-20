@@ -19,6 +19,7 @@ const NONE: SecondLineParts = {
     tasks: false,
     inCouncil: false,
     review: false,
+    plan: false,
     queued: false,
     done: false,
     cols: false,

@@ -20,6 +20,7 @@ export type SecondLineParts = {
     tasks: boolean;
     inCouncil: boolean;
     review: boolean;
+    plan: boolean; // its "N to review" chip: chunks it proposed wait on you
     queued: boolean;
     done: boolean;
     cols: boolean;

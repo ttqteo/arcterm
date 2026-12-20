@@ -6,8 +6,12 @@
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { effortDetailAtom, loadEffortDetail } from "@/app/view/jarvis/effortstore";
-import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
+import { planReviewsByAgent } from "@/app/view/jarvis/planreviewtarget";
+import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
+import { selectAtom } from "jotai/utils";
 import { useEffect, useMemo } from "react";
+import type { AgentVM } from "./agentsviewmodel";
+import { attentionAtom } from "./attentionstore";
 import {
     addDecisions,
     planRows,
@@ -52,6 +56,24 @@ export function usePlanReview(effortId: string | undefined): PlanReviewView {
         const rows = planRows(effort?.chunks ?? [], decisions);
         return { oref, effort, rows, decisions, proposed: proposedCount(rows) };
     }, [oref, effort, decisions]);
+}
+
+// The agent tree's "N to review" chips: the Needs you list's plan-review items (polled, one per initiative), each on the
+// row of the agent it opens (planReviewsByAgent). One derived map per roster, so a row reads its own count from it
+// (planReviewCountAtom) and redraws only when that count changes.
+const byAgentAtoms = new WeakMap<Atom<AgentVM[]>, Atom<Map<string, number>>>();
+
+function planReviewsByAgentAtom(agentsAtom: Atom<AgentVM[]>): Atom<Map<string, number>> {
+    let a = byAgentAtoms.get(agentsAtom);
+    if (a == null) {
+        a = atom((get) => planReviewsByAgent(get(attentionAtom), get(agentsAtom)));
+        byAgentAtoms.set(agentsAtom, a);
+    }
+    return a;
+}
+
+export function planReviewCountAtom(agentsAtom: Atom<AgentVM[]>, agentId: string): Atom<number> {
+    return selectAtom(planReviewsByAgentAtom(agentsAtom), (m) => m.get(agentId) ?? 0);
 }
 
 // a fetch no cached entry can be fresh against (as the peek does)
