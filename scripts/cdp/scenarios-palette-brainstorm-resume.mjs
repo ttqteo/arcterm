@@ -197,10 +197,11 @@ export default function (kit) {
             if (!(await openPalette(h))) return [skipStep(NAME, "could not verify: the palette did not open")];
             // the input takes the keyboard a frame after it opens
             await polishWaitFor(h, `document.activeElement === ${PALETTE_INPUT}`, 2000);
-            // "c:" narrows to Commands. The query also leads the verb rows of the real sessions ("Resume · <session title>",
-            // command-palette.tsx's verbItems, from the sessions in ~/.claude, among them the one this run is driven from), and
-            // they can rank above the drill row: the drill row is arrowed to by its key and checked selected before Enter,
-            // never taken as whatever ranks first (Enter on a session row resumes that session)
+            // "c:" narrows to Commands. The query also leads the verb rows of the sessions the app lists ("Resume · <session
+            // title>", command-palette.tsx's verbItems). A Final's app has a Claude dir of its own (final-verify.mjs
+            // finalClaudeDir), but with --live they are the person's real ones, among them the one this run is driven from,
+            // and they can rank above the drill row: the drill row is arrowed to by its key and checked selected before
+            // Enter, never taken as whatever ranks first (Enter on a session row resumes that session)
             await h.cdp("Input.insertText", { text: "c:resume brainstorm" });
             let drillRead = await until(h, (r) => rowKeys(r).includes(DRILL_KEY));
             const listedKeys = rowKeys(drillRead);

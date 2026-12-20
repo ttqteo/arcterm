@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -54,21 +55,21 @@ func ResolvePaths(b *wshrpc.ContextBreakdown, cwd, home string) {
 	}
 	for i := range b.Skills {
 		resolve(&b.Skills[i],
-			func(n string) string { return filepath.Join(home, ".claude", "skills", n, "SKILL.md") },
+			func(n string) string { return filepath.Join(wavebase.ClaudeDir(home), "skills", n, "SKILL.md") },
 			func(n string) string { return filepath.Join(cwd, ".claude", "skills", n, "SKILL.md") },
 			func(pl, n string) string {
 				if pl == "arc" {
 					return filepath.Join(home, ".arc", "claude-mod", "skills", n, "SKILL.md")
 				}
-				return firstGlob(filepath.Join(home, ".claude", "plugins", "cache", "*", pl, "*", "skills", n, "SKILL.md"))
+				return firstGlob(filepath.Join(wavebase.ClaudeDir(home), "plugins", "cache", "*", pl, "*", "skills", n, "SKILL.md"))
 			})
 	}
 	for i := range b.Agents {
 		resolve(&b.Agents[i],
-			func(n string) string { return filepath.Join(home, ".claude", "agents", n+".md") },
+			func(n string) string { return filepath.Join(wavebase.ClaudeDir(home), "agents", n+".md") },
 			func(n string) string { return filepath.Join(cwd, ".claude", "agents", n+".md") },
 			func(pl, n string) string {
-				return firstGlob(filepath.Join(home, ".claude", "plugins", "cache", "*", pl, "*", "agents", n+".md"))
+				return firstGlob(filepath.Join(wavebase.ClaudeDir(home), "plugins", "cache", "*", pl, "*", "agents", n+".md"))
 			})
 	}
 }

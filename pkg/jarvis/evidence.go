@@ -904,6 +904,6 @@ func TranscriptPathForTab(tabId string) string {
 	if cwd == "" {
 		return ""
 	}
-	projectsRoot := filepath.Join(wavebase.GetHomeDir(), ".claude", "projects")
+	projectsRoot := filepath.Join(wavebase.ClaudeConfigDir(), "projects")
 	return agentobserve.ActiveTranscript(projectsRoot, cwd)
 }

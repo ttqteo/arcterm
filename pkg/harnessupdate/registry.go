@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
 const (
@@ -58,7 +60,7 @@ func LatestVersion(ctx context.Context, pkg, channel string) (string, error) {
 // claudeSettingsPath is a seam for tests.
 var claudeSettingsPath = func() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".claude", "settings.json")
+	return filepath.Join(wavebase.ClaudeDir(home), "settings.json")
 }
 
 // ClaudeChannel is the release channel Claude Code updates from: autoUpdatesChannel in ~/.claude/settings.json when it

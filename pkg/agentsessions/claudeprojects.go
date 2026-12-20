@@ -34,7 +34,7 @@ const cwdProbeLines = 40
 
 // ScanClaudeProjects lists the folders Claude Code has sessions for, newest first.
 func ScanClaudeProjects() []ClaudeProject {
-	return scanClaudeProjects(filepath.Join(wavebase.GetHomeDir(), ".claude", "projects"), agentobserve.HeadlessAgentSlug(), os.TempDir())
+	return scanClaudeProjects(filepath.Join(wavebase.ClaudeConfigDir(), "projects"), agentobserve.HeadlessAgentSlug(), os.TempDir())
 }
 
 // ClaudeProjectFolders is every folder Claude Code keeps a store folder for, with transcripts or without, newest first:
@@ -42,7 +42,7 @@ func ScanClaudeProjects() []ClaudeProject {
 // arcterm's session trash) keeps its memory and still names its folder: the name is matched against the disk, and the
 // store folder's newest file dates it.
 func ClaudeProjectFolders() []ClaudeProject {
-	return claudeProjectFolders(filepath.Join(wavebase.GetHomeDir(), ".claude", "projects"), agentobserve.HeadlessAgentSlug(), os.TempDir(), runtime.GOOS)
+	return claudeProjectFolders(filepath.Join(wavebase.ClaudeConfigDir(), "projects"), agentobserve.HeadlessAgentSlug(), os.TempDir(), runtime.GOOS)
 }
 
 func claudeProjectFolders(root, headlessSlug, tempDir, goos string) []ClaudeProject {

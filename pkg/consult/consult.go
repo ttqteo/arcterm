@@ -458,7 +458,7 @@ func HeadlessSpecForTier(tier Tier) (RuntimeSpec, bool) {
 // OperatorPrinciples returns the operator's global ~/.claude/CLAUDE.md, or "" if there is none. A
 // missing file is normal (not every operator keeps global principles); only a real read error propagates.
 func OperatorPrinciples() (string, error) {
-	path := filepath.Join(wavebase.GetHomeDir(), ".claude", "CLAUDE.md")
+	path := filepath.Join(wavebase.ClaudeConfigDir(), "CLAUDE.md")
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil

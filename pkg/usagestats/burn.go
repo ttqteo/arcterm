@@ -74,7 +74,7 @@ func (f subagentFile) finished(now time.Time) bool {
 }
 
 func claudeProjectsRoot() string {
-	return filepath.Join(wavebase.GetHomeDir(), ".claude", "projects")
+	return filepath.Join(wavebase.ClaudeConfigDir(), "projects")
 }
 
 // SubagentCosts is what the finished subagents of the last 30 days cost by type: the most sampled type first, the

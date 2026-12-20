@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
 const listTimeout = 5 * time.Second
@@ -86,7 +88,7 @@ func Remove(sessionId string) error {
 	if err != nil {
 		return fmt.Errorf("resolving home dir: %w", err)
 	}
-	return removeJobBySessionId(filepath.Join(home, ".claude", "jobs"), sessionId)
+	return removeJobBySessionId(filepath.Join(wavebase.ClaudeDir(home), "jobs"), sessionId)
 }
 
 // removeJobBySessionId finds the job dir whose state.json sessionId matches and removes it.

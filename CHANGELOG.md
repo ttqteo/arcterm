@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
   couldn't compare them instead of "Not a git repository."
 - Listen under a study reply in Chat tints the part it reads again after Chat redraws the conversation mid-reading (its
   transcript read again, or the agent moving to another transcript file); the tint used to stay gone until Stop.
+- With `CLAUDE_CONFIG_DIR` set, arcterm's session lists, resume, history, memory, usage and Claude settings read that
+  folder, as Claude Code does, instead of `~/.claude`.
 - In Diff, switching the source back to a project or agent finds its Log on the commit and file you left, View diff on
   an agent opens on its own changes, and a commit whose files are still loading says so instead of showing another
   read's files.
