@@ -49,6 +49,9 @@ const SCROLL_SETTLE_MS = 400;
 const SCROLL_SLACK_PX = 2;
 // short enough that the parent's Chat scrolls
 const SHORT_VIEW = { width: 1600, height: 520, deviceScaleFactor: 1, mobile: false };
+// the runner's pinned viewport (verify.mjs VERIFY_VIEWPORT): a step that changes the size puts this back, since a clear
+// would leave the real window's size, where the right rail is collapsed to its icon strip and has no Subagents rows
+const PINNED_VIEW = { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false };
 
 const S = SUBAGENTS;
 // the state each child correlates to while the parent works: the spawn's result or its notification says success
@@ -505,12 +508,18 @@ export default function (kit) {
                             { size, top, opened, hidden, back, after }
                         );
                     } finally {
-                        await h.cdp("Emulation.clearDeviceMetricsOverride").catch(() => {});
+                        await h.cdp("Emulation.setDeviceMetricsOverride", PINNED_VIEW).catch(() => {});
                     }
                 });
 
                 await run("8. stopped", async (name) => {
                     await toChat();
+                    // the pinned size is back from step 7, and the rail opens out again before its rows can be read
+                    await polishWaitFor(
+                        h,
+                        `((rows) => rows[${JSON.stringify(S.stopped.agentId)}]?.state === "stopped")(${railRows})`,
+                        VIEW_WAIT_MS
+                    );
                     const muted = await h.ev(MUTED);
                     const rows = await h.ev(railRows);
                     const rail = rows[S.stopped.agentId];

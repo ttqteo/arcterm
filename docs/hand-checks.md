@@ -21,13 +21,18 @@ list (its number is not reused).
 Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) ·
 [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) ·
 [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
-[part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) ·
-[part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
 [part 9](hand-checks-9.md) · [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) ·
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-20
+- [ ] (arcterm) **A finished task worker's transcript draws the council card and row** (`councilModel` in
+  `endedtranscript.tsx`; `chat-council` step 11 stages a subagent's interior, which goes through the same prop, but no
+  scenario stages an ended worker: it needs a fixture run). Open the ended worker (a done task, `ended:<run>:<task>`) of
+  an orchestrator run whose worker ran `wsh council start`: the council's ended card (`Done · N directions · M min`, the
+  answer, Open report) stands where its report reached the worker, a council that was still running reads its state with
+  Open council and no Stop or Continue, and the agent's summary of the report is plain prose with no council panel.
+  Open report shows the council's report.
 - [ ] (arcterm) **The Log's filter row under the panel's default width, with a filter set** (`loglayout.ts`,
   `historyfilterrow.tsx`; `diff-log-tab` step 9 measures the unset chips only). On the Diff surface's Log tab drag the
   panel to its narrowest. Click AUTHOR and type a long name, then do the same in PATH: the message field keeps its own

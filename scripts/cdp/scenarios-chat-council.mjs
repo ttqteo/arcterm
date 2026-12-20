@@ -36,6 +36,13 @@
 //
 // A sub-step (1b, 1c, 7a, 7b) has its own shot and its own assert, and starts by writing the state it needs, so a failed
 // step does not take the next with it.
+//
+// Step 11 reads a subagent's interior (docs/superpowers/specs/2026-12-20-council-cards-ended-subagent-design.md): a child
+// transcript of its own, written under the scenario's temp dir but outside <session>/subagents/ (so the parent's Subagents
+// listing never lists it), opened by setting focusSubagentAtom. The interior is [data-subagent-header]'s parent; it draws
+// the council card and the ended card static (no agent, so no Stop and no Continue) and no summary panel. The ended
+// session's transcript (endedtranscript.tsx) goes through the same prop and is not staged here: it needs a fixture run
+// with an ended worker (docs/hand-checks.md has its line).
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -65,6 +72,8 @@ const ID = {
     failed: "fx-council-chat-failed",
     notrun: "fx-council-chat-notrun",
     again: "fx-council-chat-again",
+    subdone: "fx-council-chat-subdone",
+    subrunning: "fx-council-chat-subrunning",
 };
 const FEATURE = "Rail apps";
 const HOLDER_FEATURE = "Sync retry policy";
@@ -104,6 +113,8 @@ const CHANGES_ANSWER = [
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 const scrollerOf = (id) => `document.querySelector('[data-agent-chat="${id}"] .overflow-y-auto')`;
+// a subagent's interior: the header's parent (subagentinterior.tsx), the root a card or row is read in there
+const INTERIOR = `document.querySelector("[data-subagent-header]")?.parentElement`;
 const FLAT = `((el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim())`;
 // helpers every reading shares: a node or one inside it, a button's text and off state, an attribute of either
 const HELP = `
@@ -268,10 +279,10 @@ export default function (kit) {
                 if (ends) ctx.idleSince = Date.now();
                 await AC.setRoster(h, rosterRows(ctx));
             };
-            // a click on an element of the layer: "clicked", "missing" or "disabled"
-            const click = (sel) =>
+            // a click on an element of the layer (or of `root`, an expression): "clicked", "missing" or "disabled"
+            const click = (sel, root = layerOf(A)) =>
                 h.ev(`(() => {
-                    const el = ${layerOf(A)}?.querySelector(${JSON.stringify(sel)});
+                    const el = (${root})?.querySelector(${JSON.stringify(sel)});
                     if (!el) return "missing";
                     if (el.disabled) return "disabled";
                     el.click();
@@ -360,11 +371,11 @@ export default function (kit) {
                 await noSel(TAIL, SHORT_MS);
             };
 
-            // the council card as it is drawn now
-            const readCard = (id) =>
+            // the council card as it is drawn now, in the agent's Chat layer or in `root` (an expression: a subagent's interior)
+            const readCard = (id, root = layerOf(A)) =>
                 h.ev(`(() => {
                     ${HELP}
-                    const layer = ${layerOf(A)};
+                    const layer = ${root};
                     const card = layer?.querySelector(${JSON.stringify(cardSel(id))});
                     const items = layer?.querySelectorAll("[data-chat-item]") ?? [];
                     const last = items[items.length - 1] ?? null;
@@ -398,10 +409,10 @@ export default function (kit) {
                 })()`);
             // the ended card of a council, where it sits: in a [data-chat-council-in-place] wrapper between items once it
             // is over, in a [data-chat-council-tail] wrapper after the last item while it runs again; never inside an item. `tag` is the header's state words, `mark` the glyph before them (the ✓ is an svg)
-            const readRow = (id) =>
+            const readRow = (id, root = layerOf(A)) =>
                 h.ev(`(() => {
                     ${HELP}
-                    const layer = ${layerOf(A)};
+                    const layer = ${root};
                     const row = layer?.querySelector(${JSON.stringify(rowSel(id))});
                     const items = layer?.querySelectorAll("[data-chat-item]") ?? [];
                     const last = items[items.length - 1] ?? null;
@@ -1142,6 +1153,144 @@ export default function (kit) {
                 );
             });
 
+            // 11. a subagent's interior draws the council card and row as the agent's own Chat does: the child runs
+            // `wsh council start` for a done council (the background wait, its notification, then the summary, as step 4) and
+            // then for a running one. Both draw static (the interior has no agent: no Stop, no Continue), the summary is plain
+            // prose (no council panel), and the agent's own Chat holds neither council
+            await run("11. council card and row in a subagent's interior", async (name) => {
+                await begin();
+                await putCouncil("done", ID.subdone, (c) => {
+                    c.summary.answer = ANSWER;
+                });
+                await putCouncil("round1", ID.subrunning);
+                // the child's transcript, the way Claude Code writes a subagent's: one file under the scenario's temp dir, outside
+                // <session>/subagents/ so the parent's Subagents listing never lists it
+                const child = [
+                    AC.userText("ask a council which rail changes come first", stamp(ctx)),
+                    AC.assistantText("Starting the rail apps council in the subagent.", stamp(ctx)),
+                    ...startCall("toolu_cc_sub_done", startedOut(ID.subdone)),
+                    AC.toolUse(
+                        "toolu_cc_sub_wait",
+                        "Bash",
+                        { command: `wsh council wait ${ID.subdone} --timeout 0`, description: "Wait for council to finish (background)", run_in_background: true },
+                        stamp(ctx)
+                    ),
+                    AC.toolResult("toolu_cc_sub_wait", "Command running in background with ID: bw11", stamp(ctx)),
+                    AC.assistantText("While it runs, I read the rail code.", stamp(ctx)),
+                    AC.taskNotification({
+                        taskId: "bw11",
+                        toolUseId: "toolu_cc_sub_wait",
+                        summary: 'Background command "Wait for council to finish (background)" completed (exit code 0)',
+                        ...stamp(ctx),
+                    }),
+                    AC.assistantText(SUMMARY, stamp(ctx)),
+                    AC.assistantText(AFTER_SUMMARY, stamp(ctx)),
+                    AC.assistantText("Starting a second council on the same rail.", stamp(ctx)),
+                    ...startCall("toolu_cc_sub_run", startedOut(ID.subrunning)),
+                    AC.assistantText("The second council is running.", stamp(ctx)),
+                ];
+                ctx.child = AC.writeTranscript(join(ctx.dir, "child-interior"), "agent-chat-council-sub", child);
+                await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/agents/subagentsstore.ts");
+                    globalStore.set(S.focusSubagentAtom, {
+                        parentId: ${JSON.stringify(A)},
+                        agentId: "chat-council-sub",
+                        transcriptPath: ${JSON.stringify(ctx.child)},
+                        label: "council-sub",
+                    });
+                    return true;`
+                );
+                const waitIn = (sel, ms = WAIT_MS) => polishWaitFor(h, `!!(${INTERIOR})?.querySelector(${JSON.stringify(sel)})`, ms);
+                const up = await polishWaitFor(h, `!!(${INTERIOR})`, WAIT_MS);
+                const upRow = await waitIn(rowSel(ID.subdone, "done"));
+                const upCard = await waitIn(cardSel(ID.subrunning));
+                await polishNap(600);
+                await h.ev(`(() => { const s = (${INTERIOR})?.querySelector(".overflow-y-auto"); if (s) s.scrollTop = s.scrollHeight; return true; })()`);
+                await polishNap(400);
+                const row = await readRow(ID.subdone, INTERIOR);
+                const card = await readCard(ID.subrunning, INTERIOR);
+                const prose = await h.ev(`(() => {
+                    ${HELP}
+                    const root = ${INTERIOR};
+                    return {
+                        text: flat(root),
+                        panels: root?.querySelectorAll("[data-chat-council-summary]").length ?? 0,
+                    };
+                })()`);
+                await shot("11-subagent-interior");
+                // Open report opens the council's report view, as it does from the agent's own Chat
+                const clicked = await click(`${rowSel(ID.subdone)} [data-chat-council-report]`, INTERIOR);
+                const shown = await polishWaitFor(h, `!!document.querySelector("[data-council-summary]")`, WAIT_MS);
+                const view = await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/agents/councilstore.ts");
+                    return { sel: globalStore.get(S.councilSelAtom), view: globalStore.get(S.councilViewAtom) };`
+                );
+                await polishNap(500);
+                await shot("11-subagent-report-open");
+                // back to the agent's own Chat: the interior closed, and neither council drawn there
+                await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/agents/subagentsstore.ts");
+                    const C = await mod("app/view/agents/agentcenter.ts");
+                    globalStore.set(S.focusSubagentAtom, null);
+                    C.showTerminal();
+                    return true;`
+                );
+                await AC.focusAgent(h, A);
+                const ownUp = await polishWaitFor(h, `!!${layerOf(A)}`, WAIT_MS);
+                await polishNap(500);
+                const own = await h.ev(`(() => {
+                    const layer = ${layerOf(A)};
+                    const ids = ${JSON.stringify([ID.subdone, ID.subrunning])};
+                    return {
+                        layer: !!layer,
+                        councils: ids.flatMap((id) => [...(layer?.querySelectorAll('[data-chat-council="' + id + '"], [data-chat-council-row="' + id + '"]') ?? [])]).length,
+                    };
+                })()`);
+                rec(
+                    `${name}: the interior draws the done council's ended card in [data-chat-council-in-place] (static, "Done · 4 directions · 11 min", "${FEATURE}", the answer "${ANSWER}", Open report), the running council's card in [data-chat-council-tail] after the last item (state running, static, Open council, no Stop, no Continue), "${SUMMARY}" and "${AFTER_SUMMARY}" as plain prose with no council panel, and neither council in the agent's own Chat; Open report shows the report view of the council`,
+                    up &&
+                        upRow &&
+                        upCard &&
+                        row.found &&
+                        row.inPlace &&
+                        !row.inTail &&
+                        !row.inItem &&
+                        row.state === "static" &&
+                        row.end === "done" &&
+                        row.head === "Council · review" &&
+                        row.tag === "Done · 4 directions · 11 min" &&
+                        row.title === FEATURE &&
+                        row.line === ANSWER &&
+                        row.report?.text === "Open report" &&
+                        row.open == null &&
+                        card.found &&
+                        card.inTail &&
+                        card.afterConversation === true &&
+                        card.tails === 1 &&
+                        card.cards === 2 &&
+                        card.state === "running" &&
+                        card.shell === "static" &&
+                        card.title === FEATURE &&
+                        card.open?.text === "Open council" &&
+                        card.stop == null &&
+                        card.cont == null &&
+                        prose.text.includes(SUMMARY) &&
+                        prose.text.includes(AFTER_SUMMARY) &&
+                        prose.panels === 0 &&
+                        clicked === "clicked" &&
+                        shown &&
+                        view.sel === ID.subdone &&
+                        view.view === "summary" &&
+                        ownUp &&
+                        own.layer &&
+                        own.councils === 0,
+                    { up, upRow, upCard, row, card, prose: { panels: prose.panels, summary: prose.text.includes(SUMMARY), after: prose.text.includes(AFTER_SUMMARY) }, clicked, shown, view, ownUp, own }
+                );
+            });
+
             return steps;
         },
 
@@ -1160,6 +1309,9 @@ export default function (kit) {
                         scopes: [`block:${ctx.tab.blockId}`],
                         data: { blockid: ctx.tab.blockId, shellprocstatus: "running", shellprocexitcode: 0 },
                     })
+                );
+                await step("close the subagent interior", () =>
+                    AC.agentPage(h, `const S = await mod("app/view/agents/subagentsstore.ts"); globalStore.set(S.focusSubagentAtom, null); return true;`)
                 );
                 await step("leave the review view", () =>
                     AC.agentPage(h, `const S = await mod("app/view/agents/docreviewstore.ts"); S.setDocReviewMode(${JSON.stringify(ctx.tab.tabId)}, "terminal", Date.now()); return true;`)

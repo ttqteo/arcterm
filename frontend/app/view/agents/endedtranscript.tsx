@@ -85,7 +85,12 @@ export function EndedTranscript({ model, agent }: { model: AgentsViewModel; agen
                     {entries.length > 0 ? (
                         <AgentPathLinks agent={agent}>
                             {chat ? (
-                                <ChatConversation entries={entries} placeId={placeId} isStuck={isStuck} />
+                                <ChatConversation
+                                    entries={entries}
+                                    placeId={placeId}
+                                    councilModel={model}
+                                    isStuck={isStuck}
+                                />
                             ) : (
                                 <CompactTranscript entries={entries} active={false} placeId={placeId} />
                             )}
