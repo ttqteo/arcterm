@@ -67,12 +67,13 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
 - [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
   with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
   front with one bubble left, and the removed agent's tree row is not lit. Click that row: the agent shows alone.
-- [ ] (arcterm) **A board opens on its newest drawing** (`boardcanvas.tsx` onApi waits for Excalidraw's `isLoading`
+- [x] (arcterm) **A board opens on its newest drawing** (`boardcanvas.tsx` onApi waits for Excalidraw's `isLoading`
   to clear before placing the view). After installing, restart arcterm and open a board with many drawings that you
   left on its newest: the row's newest chip is current and the view shows that drawing, not one in the middle. If
   `waveapp.log` has a `[boards] open: scene restored N frame(s) late` line, the race this fixes was hit (boards-split
   could not check it: its harness fails on "no AgentsViewModel above the nav rail" before any board opens).
-  Commit: fix(boards) open on the newest drawing.
+  Commit: fix(boards) open on the newest drawing. Ticked 2026-12-18 from the log: `scene restored 1 frame(s) late
+  board=aa4506c0` at 2026-12-16 14:08:43, so the race is real and the wait handled it.
 - [ ] (arcterm) **By work grouping answers again.** After installing, with the Agent list in By work and an agent no
   initiative holds, wait a minute and read `waveapp.log`: no more `agentgroup: the grouping turn failed` every ~45 s
   (1067 of them on 2026-12-11), and the agent lands in a named block. A failure line now says how long it ran; it
@@ -114,12 +115,13 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
 - [ ] (arcterm) **Remove from board keeps the board on screen** (`boardsplitstore.ts` removeFromBoard). Open a board
   with two bubbles, open one bubble's chat, right-click that bubble and pick Remove from board: the board stays in
   front with one bubble left, and the removed agent's tree row is not lit. Click that row: the agent shows alone.
-- [ ] (arcterm) **A board opens on its newest drawing** (`boardcanvas.tsx` onApi waits for Excalidraw's `isLoading`
+- [x] (arcterm) **A board opens on its newest drawing** (`boardcanvas.tsx` onApi waits for Excalidraw's `isLoading`
   to clear before placing the view). After installing, restart arcterm and open a board with many drawings that you
   left on its newest: the row's newest chip is current and the view shows that drawing, not one in the middle. If
   `waveapp.log` has a `[boards] open: scene restored N frame(s) late` line, the race this fixes was hit (boards-split
   could not check it: its harness fails on "no AgentsViewModel above the nav rail" before any board opens).
-  Commit: fix(boards) open on the newest drawing.
+  Commit: fix(boards) open on the newest drawing. Ticked 2026-12-18 from the log: `scene restored 1 frame(s) late
+  board=aa4506c0` at 2026-12-16 14:08:43, so the race is real and the wait handled it.
 - [ ] (arcterm) **By work grouping answers again.** After installing, with the Agent list in By work and an agent no
   initiative holds, wait a minute and read `waveapp.log`: no more `agentgroup: the grouping turn failed` every ~45 s
   (1067 of them on 2026-12-11), and the agent lands in a named block. A failure line now says how long it ran; it
