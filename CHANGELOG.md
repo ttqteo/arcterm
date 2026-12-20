@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.16 — 2026-12-20
+
 ### Fixed
 
 - A council an agent started with `wsh council start` shows its card in a subagent's interior and in a finished task
