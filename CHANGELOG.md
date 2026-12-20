@@ -35,6 +35,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A council an agent started with `wsh council start` shows its card in a subagent's interior and in a finished task
+  worker's transcript, as it does in the agent's own Chat. There the call used to be only a tool line, with no card or
+  Open report.
 - In Diff, comparing two branches answers sooner on a busy machine, and a compare that runs out of time says it
   couldn't compare them instead of "Not a git repository."
 - Listen under a study reply in Chat tints the part it reads again after Chat redraws the conversation mid-reading (its
