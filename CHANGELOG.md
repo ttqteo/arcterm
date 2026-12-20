@@ -35,6 +35,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In Diff, comparing two branches answers sooner on a busy machine, and a compare that runs out of time says it
+  couldn't compare them instead of "Not a git repository."
 - Listen under a study reply in Chat tints the part it reads again after Chat redraws the conversation mid-reading (its
   transcript read again, or the agent moving to another transcript file); the tint used to stay gone until Stop.
 - In Diff, switching the source back to a project or agent finds its Log on the commit and file you left, View diff on
