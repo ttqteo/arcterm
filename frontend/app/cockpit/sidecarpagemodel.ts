@@ -2,13 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Sidecar dashboard's page model (spec 2026-12-17-sidecar-simple-design.md): everything the dashboard decides, so the
-// view only draws. The screen's state and its alert frame, which needs are urgent and which can wait, the number, one
-// line of the agents' list (its words, tone and ping), the runs whose lead has no line, how a Needs you row is answered,
-// and the keys with the selection they move. The orbit's geometry and the nodes' lines are still here for the two old
-// views (sidecarorbit.tsx, sidecarcompact.tsx), which the dashboard replaces.
+// view (sidecardashboard.tsx, in both its forms) only draws. The screen's state and its alert frame, which needs are
+// urgent and which can wait, the number, one line of the agents' list (its words, tone and ping), the runs whose lead has
+// no line, how a Needs you row is answered, and the keys with the selection they move.
 
 import { ageText, answerAct, canAnswer, moveSelection, sidecarKey } from "./sidecarkeys";
-import type { SidecarAct, SidecarNeed, SidecarRunBox, SidecarSnapshot, SidecarTile } from "./sidecartypes";
+import { formatBytes } from "./sidecarstrainmodel";
+import type {
+    SidecarAct,
+    SidecarHeavy,
+    SidecarNeed,
+    SidecarRunBox,
+    SidecarSnapshot,
+    SidecarTile,
+} from "./sidecartypes";
 
 // ---- What is urgent ----
 
@@ -48,14 +55,17 @@ export function waitingLine(needs: readonly SidecarNeed[] | undefined): { count:
     return { count: waiting.length, who: oldest.who };
 }
 
+/** The words of that line: `1 needs you · Initial load question`, `3 need you · …` (who has waited longest). */
+export function waitingText(line: { count: number; who: string }): string {
+    return `${line.count} ${line.count === 1 ? "needs" : "need"} you · ${line.who}`;
+}
+
 // ---- The screen ----
 
 /** The five states the dashboard draws; the CDP scenarios play them in turn. */
 export type ScreenState = "calm" | "normal" | "high" | "critical" | "failed";
-/** The edge drawn round the whole window: a 4 px `error` one, a 3 px `warning` one, or none. */
+/** The edge drawn round the whole window: an `error` one, a `warning` one, or none (the full form's is 4 px and 3 px, the small one's 2 px). */
 export type AlertFrame = "none" | "warning" | "error";
-/** A colour token's name, the way the views map it to a class: `text-<tone>`, `bg-<tone>`. */
-export type Tone = "warning" | "error" | "success" | "secondary" | "muted";
 
 /**
  * The state the screen is in: `failed` while any urgent need failed (a task that failed and can be retried), else
@@ -116,20 +126,6 @@ export function coreTone(snap: Pick<SidecarSnapshot, "needs">): "error" | "muted
     return needsCount(snap.needs) === 0 ? "muted" : "warning";
 }
 
-/**
- * The core's line for a RAM strain, null for none and for a CPU one. The strain model only turns red at RAM critical
- * (`sidecarstrainmodel.ts`), so a red level is the critical one.
- */
-export function coreLabel(snap: Pick<SidecarSnapshot, "strain">): string | null {
-    const s = snap.strain;
-    if (s == null || s.by !== "ram") {
-        return null;
-    }
-    return s.level === "red" ? "⚠ RAM critical" : "⚠ RAM high";
-}
-
-// ---- A node ----
-
 /** The agents with a question row (a finished agent whose last message asks something): they wait on you as an ask does. */
 export function waitingIds(needs: readonly SidecarNeed[] | undefined): Set<string> {
     const ids = new Set<string>();
@@ -141,92 +137,9 @@ export function waitingIds(needs: readonly SidecarNeed[] | undefined): Set<strin
     return ids;
 }
 
-/** A node's question is cut to this many characters, the ellipsis included. */
-export const NODE_QUESTION_CHARS = 32;
-
-function cutQuestion(text: string): string {
-    const flat = text.replace(/\s+/g, " ").trim();
-    const chars = Array.from(flat);
-    return chars.length <= NODE_QUESTION_CHARS ? flat : `${chars.slice(0, NODE_QUESTION_CHARS - 1).join("")}…`;
-}
-
-function dot(...parts: string[]): string {
-    return parts.filter((p) => p !== "").join(" · ");
-}
-
 /**
- * The one line under a node's name. A failed agent says `failed · 4m` and an asking one `asks: merge into main? ·
- * 3m` (the question cut to 32 characters), each before anything else it is; a run's lead `run · 7 of 9 · 1h 34m` (the
- * run's age); otherwise `working · 11m`, `finished · +4005 −755` (a finished agent that changed lines) or `finished ·
- * 4m`. Ages go through `ageText`, left out when the tile or the run has no `since`.
- */
-export function nodeLine(
-    tile: SidecarTile,
-    runs: readonly SidecarRunBox[] | undefined,
-    snapNow: number,
-    sinceArrivedMs: number
-): string {
-    const age = ageText(tile.since, snapNow, sinceArrivedMs);
-    if (tile.failed === true) {
-        return dot("failed", age);
-    }
-    if (tile.state === "asking") {
-        const q = tile.ask == null ? "" : cutQuestion(tile.ask.question);
-        return dot(q === "" ? "asks" : `asks: ${q}`, age);
-    }
-    const run = runs?.find((r) => r.leadId === tile.id);
-    if (run != null) {
-        return dot("run", `${run.done} of ${run.total}`, ageText(run.since, snapNow, sinceArrivedMs));
-    }
-    switch (tile.state) {
-        case "working":
-            return dot("working", age);
-        case "review":
-            if (tile.diff != null && (tile.diff.adds > 0 || tile.diff.dels > 0)) {
-                return dot("finished", `+${tile.diff.adds} −${tile.diff.dels}`);
-            }
-            return dot("finished", age);
-        case "idle":
-            return dot("finished", age);
-        default:
-            return dot("asleep", age);
-    }
-}
-
-/**
- * A node's colour: `error` when it failed, `warning` when it asks or has a question row (`waiting`: the agents with
- * one, `waitingIds`), `success` working, `secondary` finished, `muted` asleep (never drawn in the orbit).
- */
-export function nodeTone(tile: SidecarTile, waiting: ReadonlySet<string>): Tone {
-    if (tile.failed === true) {
-        return "error";
-    }
-    if (tile.state === "asking" || waiting.has(tile.id)) {
-        return "warning";
-    }
-    switch (tile.state) {
-        case "working":
-            return "success";
-        case "review":
-        case "idle":
-            return "secondary";
-        default:
-            return "muted";
-    }
-}
-
-/**
- * Whether a node pings: while it waits on you (`warning`) or has failed (`error`). An ask whose answer went out
- * (`sent`) no longer waits, so it stops; a failed one keeps pinging.
- */
-export function pings(tile: SidecarTile, waiting: ReadonlySet<string>): boolean {
-    const tone = nodeTone(tile, waiting);
-    return tone === "error" || (tone === "warning" && tile.sent !== true);
-}
-
-/**
- * Whether a Needs you row's dot pings: the same rule as an agent's, so a sent ask stops and a failed row keeps on. A row
- * that can wait never pings: it is not what the number says is waiting.
+ * Whether a Needs you row's dot pings: while it waits on you or has failed, so a sent ask stops and a failed row keeps
+ * on. A row that can wait never pings: it is not what the number says is waiting.
  */
 export function needPings(need: SidecarNeed): boolean {
     return need.slow !== true && (need.failed === true || need.sent !== true);
@@ -305,29 +218,15 @@ export function runsElsewhere(runs: readonly SidecarRunBox[] | undefined, tiles:
     return (runs ?? []).filter((r) => r.leadId == null || !shown.has(r.leadId)).length;
 }
 
-// ---- Geometry ----
-
-export interface Point {
-    x: number;
-    y: number;
+/** What the list says when it has no line at all: the idle agents counted, or that none runs. */
+export function emptyListText(idle: number): string {
+    return idle > 0 ? `Nothing live · ${idle} idle` : "No agents running";
 }
 
-/** `n` points on the ellipse centred at (`cx`, `cy`), the first at the top, evenly spaced clockwise. */
-export function orbitPoints(n: number, cx: number, cy: number, rx: number, ry: number): Point[] {
-    const points: Point[] = [];
-    for (let i = 0; i < n; i++) {
-        const angle = -Math.PI / 2 + (2 * Math.PI * i) / n;
-        points.push({ x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) });
-    }
-    return points;
-}
-
-/** `stroke-dasharray` for a ring of radius `r` filled to `pct` (clamped to 0..100; none known: empty). */
-export function ringDash(pct: number | undefined, r: number): { dash: number; gap: number } {
-    const circumference = 2 * Math.PI * r;
-    const share = pct == null || !Number.isFinite(pct) ? 0 : Math.min(100, Math.max(0, pct));
-    const dash = (circumference * share) / 100;
-    return { dash, gap: circumference - dash };
+/** A heavy agent's weight and what Stop would end, as its line says it while the band shows: `4.2 GB · npm run build`. */
+export function heavyLine(h: SidecarHeavy): string {
+    const weight = h.ramBytes != null ? formatBytes(h.ramBytes) : h.cpuPct != null ? `${Math.round(h.cpuPct)}%` : "";
+    return [weight, h.process?.command ?? ""].filter((p) => p !== "").join(" · ");
 }
 
 // ---- Needs you ----
@@ -372,6 +271,17 @@ export function needHow(need: SidecarNeed): string {
         }
     }
     return "Enter: reply in the main window";
+}
+
+/** A question of up to this many characters is set at the board's size; a longer one smaller and cut (`needTextSize`). */
+const NEED_TEXT_BIG_CHARS = 90;
+
+/**
+ * How a card's text is set: `big` (the board's 30 px full, 18 px small) for up to 90 characters, `long` (22 px, 15 px, cut
+ * at 6 lines, 5 lines; the whole text in the card's `title`) for a longer one. Counted in characters, not UTF-16 units.
+ */
+export function needTextSize(text: string): "big" | "long" {
+    return Array.from(text).length <= NEED_TEXT_BIG_CHARS ? "big" : "long";
 }
 
 /** A row's age in words: how late a chunk past its due day is, how long anything else has waited. */
@@ -525,47 +435,4 @@ export function selectionAfter(
     const at = sel.key == null ? -1 : keys.indexOf(sel.key);
     const index = at >= 0 ? at : Math.min(keys.length - 1, Math.max(0, sel.index));
     return { area: sel.area, index, key: keys[index] };
-}
-
-/** The Runs box shows at most this many rows; the rest are one summary line. */
-export const RUNS_SHOWN = 3;
-
-/** What the summary line under the rows counts: the runs left out, how many of them failed and how many still work. */
-export interface RunsMore {
-    count: number;
-    failed: number;
-    working: number;
-}
-
-/**
- * The Runs box's rows and its summary line: the first `cap` runs (the snapshot puts the failed first, so a failed run
- * is cut only when more than `cap` failed), and the rest counted, never dropped without a word. No summary when every
- * run is shown.
- */
-export function runsShown(
-    runs: readonly SidecarRunBox[] | undefined,
-    cap: number = RUNS_SHOWN
-): { rows: SidecarRunBox[]; more: RunsMore | null } {
-    const all = runs ?? [];
-    const rows = all.slice(0, cap);
-    const rest = all.slice(cap);
-    if (rest.length === 0) {
-        return { rows, more: null };
-    }
-    const failed = rest.filter((r) => r.failed).length;
-    return { rows, more: { count: rest.length, failed, working: rest.length - failed } };
-}
-
-/**
- * The small form's one run line: one run reads `Run 7 of 9 · 1h 34m` (a failed one `failed` where its age would be,
- * the age left out when it has no `since`); several read `Runs 3`, with `· 1 failed` when any failed.
- */
-export function runsLine(runs: readonly SidecarRunBox[], firstAge: string): string {
-    if (runs.length === 1) {
-        const run = runs[0];
-        const tail = run.failed ? "failed" : firstAge;
-        return `Run ${run.done} of ${run.total}${tail === "" ? "" : ` · ${tail}`}`;
-    }
-    const failed = runs.filter((r) => r.failed).length;
-    return dot(`Runs ${runs.length}`, failed > 0 ? `${failed} failed` : "");
 }

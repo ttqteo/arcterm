@@ -4,31 +4,27 @@
 import { describe, expect, it } from "vitest";
 import {
     agentRow,
-    coreLabel,
     coreTone,
     dashKey,
+    emptyListText,
     frameOf,
     frameReason,
+    heavyLine,
     needAge,
     needButtons,
     needHow,
     needPings,
     needsCount,
-    nodeLine,
-    nodeTone,
-    orbitPoints,
-    pings,
-    ringDash,
+    needTextSize,
     runsElsewhere,
-    runsLine,
-    runsShown,
     screenState,
     selectionAfter,
     splitNeeds,
     waitingIds,
     waitingLine,
+    waitingText,
     type DashSel,
-} from "./sidecarorbitmodel";
+} from "./sidecarpagemodel";
 import type { SidecarNeed, SidecarRunBox, SidecarSnapshot, SidecarTile } from "./sidecartypes";
 
 const MIN = 60_000;
@@ -60,7 +56,7 @@ function question(id: string): SidecarNeed {
 }
 
 function run(over: Partial<SidecarRunBox> = {}): SidecarRunBox {
-    return { id: "r1", leadId: "lead", title: "Sidecar orbit", done: 7, total: 9, failed: false, ...over };
+    return { id: "r1", leadId: "lead", title: "Sidecar dashboard", done: 7, total: 9, failed: false, ...over };
 }
 
 const noStrain: Pick<SidecarSnapshot, "needs" | "strain"> = {};
@@ -128,12 +124,12 @@ describe("frameReason", () => {
     });
 
     it("names a failed task first, then the strain", () => {
-        const failed = need("j1", { failed: true, text: "Sidecar orbit held at Final" });
+        const failed = need("j1", { failed: true, text: "Sidecar dashboard held at Final" });
         expect(frameReason({ needs: [failed], strain: strain("red", "ram") })).toBe(
-            "Task failed: Sidecar orbit held at Final"
+            "Task failed: Sidecar dashboard held at Final"
         );
         expect(frameReason({ needs: [failed, need("j2", { failed: true })] })).toBe(
-            "Task failed (+1 more): Sidecar orbit held at Final"
+            "Task failed (+1 more): Sidecar dashboard held at Final"
         );
         expect(frameReason({ strain: strain("red", "ram") })).toBe(
             "RAM critical: the machine is about to run out of memory"
@@ -142,7 +138,7 @@ describe("frameReason", () => {
     });
 });
 
-describe("coreTone and coreLabel", () => {
+describe("coreTone", () => {
     it("error when a need failed, muted at 0 needs, else warning", () => {
         expect(coreTone({ needs: [ask("a"), need("g", { failed: true })] })).toBe("error");
         expect(coreTone({ needs: [] })).toBe("muted");
@@ -157,142 +153,9 @@ describe("coreTone and coreLabel", () => {
         expect(coreTone({ needs: [ask("a", { sent: true }), need("g", { failed: true })] })).toBe("error");
         expect(coreTone({ needs: [need("due", { slow: true, failed: true })] })).toBe("muted");
     });
-
-    it("names a RAM strain on the core's bottom line, and nothing else", () => {
-        expect(coreLabel({ strain: strain("red", "ram") })).toBe("⚠ RAM critical");
-        expect(coreLabel({ strain: strain("amber", "ram") })).toBe("⚠ RAM high");
-        expect(coreLabel({ strain: strain("amber", "cpu") })).toBeNull();
-        expect(coreLabel({})).toBeNull();
-    });
 });
 
-describe("nodeLine", () => {
-    const since = NOW - 3 * MIN;
-
-    it("an asking agent: its question and the age", () => {
-        const t = tile("a", {
-            state: "asking",
-            since,
-            ask: { question: "merge into main?", options: ["Yes"], answerable: true, key: "k" },
-        });
-        expect(nodeLine(t, undefined, NOW, 0)).toBe("asks: merge into main? · 3m");
-    });
-
-    it("cuts a long question to 32 characters, the ellipsis included, and joins its lines", () => {
-        const long = tile("a", {
-            state: "asking",
-            since,
-            ask: { question: "x".repeat(40), options: [], answerable: false },
-        });
-        expect(nodeLine(long, undefined, NOW, 0)).toBe(`asks: ${"x".repeat(31)}… · 3m`);
-        const exact = tile("a", {
-            state: "asking",
-            since,
-            ask: { question: "y".repeat(32), options: [], answerable: false },
-        });
-        expect(nodeLine(exact, undefined, NOW, 0)).toBe(`asks: ${"y".repeat(32)} · 3m`);
-        const lines = tile("a", {
-            state: "asking",
-            since,
-            ask: { question: "Merge it\n\n  now?", options: [], answerable: false },
-        });
-        expect(nodeLine(lines, undefined, NOW, 0)).toBe("asks: Merge it now? · 3m");
-    });
-
-    it("an asking agent with no ask still says it asks", () => {
-        expect(nodeLine(tile("a", { state: "asking", since }), undefined, NOW, 0)).toBe("asks · 3m");
-    });
-
-    it("working", () => {
-        expect(nodeLine(tile("w", { since: NOW - 11 * MIN }), undefined, NOW, 0)).toBe("working · 11m");
-    });
-
-    it("a run's lead: the run's progress and its age", () => {
-        const r = [run({ since: NOW - 94 * MIN })];
-        expect(nodeLine(tile("lead", { since }), r, NOW, 0)).toBe("run · 7 of 9 · 1h 34m");
-        expect(nodeLine(tile("lead", { since }), [run()], NOW, 0)).toBe("run · 7 of 9");
-    });
-
-    it("each run's lead reads its own run when several run", () => {
-        const runs = [run(), run({ id: "r2", leadId: "lead2", done: 1, total: 5 })];
-        expect(nodeLine(tile("lead", { since }), runs, NOW, 0)).toBe("run · 7 of 9");
-        expect(nodeLine(tile("lead2", { since }), runs, NOW, 0)).toBe("run · 1 of 5");
-    });
-
-    it("another agent while a run shows keeps its own line", () => {
-        expect(nodeLine(tile("w", { since }), [run({ since: NOW - 94 * MIN })], NOW, 0)).toBe("working · 3m");
-    });
-
-    it("a lead that asks or failed says so before the run", () => {
-        const r = [run({ since: NOW - 94 * MIN })];
-        const asks = tile("lead", { state: "asking", since, ask: { question: "ok?", options: [], answerable: false } });
-        expect(nodeLine(asks, r, NOW, 0)).toBe("asks: ok? · 3m");
-        expect(nodeLine(tile("lead", { since: NOW - 4 * MIN, failed: true }), r, NOW, 0)).toBe("failed · 4m");
-    });
-
-    it("failed", () => {
-        expect(nodeLine(tile("f", { failed: true, since: NOW - 4 * MIN }), undefined, NOW, 0)).toBe("failed · 4m");
-    });
-
-    it("finished: the lines it changed when there are some, else the age", () => {
-        const done = tile("d", { state: "review", since: NOW - 4 * MIN, diff: { adds: 4005, dels: 755 } });
-        expect(nodeLine(done, undefined, NOW, 0)).toBe("finished · +4005 −755");
-        expect(nodeLine({ ...done, diff: undefined }, undefined, NOW, 0)).toBe("finished · 4m");
-        expect(nodeLine({ ...done, diff: { adds: 0, dels: 0 } }, undefined, NOW, 0)).toBe("finished · 4m");
-        expect(nodeLine(tile("i", { state: "idle", since: NOW - 4 * MIN }), undefined, NOW, 0)).toBe("finished · 4m");
-    });
-
-    it("leaves the age out when the tile has no since", () => {
-        expect(nodeLine(tile("w"), undefined, NOW, 0)).toBe("working");
-        expect(nodeLine(tile("i", { state: "idle" }), undefined, NOW, 0)).toBe("finished");
-    });
-
-    it("adds the time since the snapshot arrived", () => {
-        expect(nodeLine(tile("w", { since }), undefined, NOW, 2 * MIN)).toBe("working · 5m");
-    });
-});
-
-describe("nodeTone and pings", () => {
-    const none = new Set<string>();
-
-    it("warning for an asking agent or one with a question row", () => {
-        expect(nodeTone(tile("a", { state: "asking" }), none)).toBe("warning");
-        expect(nodeTone(tile("q", { state: "review" }), new Set(["q"]))).toBe("warning");
-        expect(nodeTone(tile("q", { state: "review" }), none)).toBe("secondary");
-    });
-
-    it("error for a failed agent, success for a working one, secondary for a finished one", () => {
-        expect(nodeTone(tile("f", { failed: true }), none)).toBe("error");
-        expect(nodeTone(tile("f", { state: "asking", failed: true }), none)).toBe("error");
-        expect(nodeTone(tile("w"), none)).toBe("success");
-        expect(nodeTone(tile("r", { state: "review" }), none)).toBe("secondary");
-        expect(nodeTone(tile("i", { state: "idle" }), none)).toBe("secondary");
-    });
-
-    it("pings for warning and error only", () => {
-        expect(pings(tile("a", { state: "asking" }), none)).toBe(true);
-        expect(pings(tile("q", { state: "review" }), new Set(["q"]))).toBe(true);
-        expect(pings(tile("f", { failed: true }), none)).toBe(true);
-        expect(pings(tile("w"), none)).toBe(false);
-        expect(pings(tile("r", { state: "review" }), none)).toBe(false);
-    });
-
-    it("an ask whose answer went out stops pinging: it no longer waits", () => {
-        expect(pings(tile("a", { state: "asking", sent: true }), none)).toBe(false);
-        expect(pings(tile("q", { state: "review", sent: true }), new Set(["q"]))).toBe(false);
-        expect(nodeTone(tile("a", { state: "asking", sent: true }), none)).toBe("warning");
-    });
-
-    it("a failed agent pings whether or not its answer went out", () => {
-        expect(pings(tile("f", { state: "asking", sent: true, failed: true }), none)).toBe(true);
-        expect(pings(tile("f", { state: "asking", failed: true }), none)).toBe(true);
-    });
-
-    it("an ask not yet answered pings", () => {
-        expect(pings(tile("a", { state: "asking", sent: false }), none)).toBe(true);
-        expect(pings(tile("a", { state: "asking" }), none)).toBe(true);
-    });
-
+describe("needPings and waitingIds", () => {
     it("a Needs you row pings until its answer went out; a failed one pings", () => {
         expect(needPings(ask("a"))).toBe(true);
         expect(needPings(ask("a", { sent: true }))).toBe(false);
@@ -533,69 +396,54 @@ describe("runsElsewhere", () => {
     });
 });
 
-describe("orbitPoints", () => {
-    it("no points for none", () => {
-        expect(orbitPoints(0, 100, 100, 80, 60)).toEqual([]);
-    });
-
-    it("one point is at the top", () => {
-        const [p] = orbitPoints(1, 100, 100, 80, 60);
-        expect(p.x).toBeCloseTo(100, 0);
-        expect(p.y).toBeCloseTo(40, 0);
-    });
-
-    it("four points: top, right, bottom, left (clockwise)", () => {
-        const ps = orbitPoints(4, 100, 100, 80, 60);
-        const want = [
-            [100, 40],
-            [180, 100],
-            [100, 160],
-            [20, 100],
-        ];
-        expect(ps).toHaveLength(4);
-        ps.forEach((p, i) => {
-            expect(p.x).toBeCloseTo(want[i][0], 0);
-            expect(p.y).toBeCloseTo(want[i][1], 0);
-        });
-    });
-
-    it("eight points on an ellipse, 45 degrees apart from the top", () => {
-        const ps = orbitPoints(8, 100, 100, 80, 60);
-        const k = Math.SQRT1_2;
-        const want = [
-            [100, 40],
-            [100 + 80 * k, 100 - 60 * k],
-            [180, 100],
-            [100 + 80 * k, 100 + 60 * k],
-            [100, 160],
-            [100 - 80 * k, 100 + 60 * k],
-            [20, 100],
-            [100 - 80 * k, 100 - 60 * k],
-        ];
-        expect(ps).toHaveLength(8);
-        ps.forEach((p, i) => {
-            expect(p.x).toBeCloseTo(want[i][0], 0);
-            expect(p.y).toBeCloseTo(want[i][1], 0);
-        });
+describe("waitingText", () => {
+    it("says how many need you and who has waited longest", () => {
+        expect(waitingText({ count: 1, who: "Initial load question" })).toBe("1 needs you · Initial load question");
+        expect(waitingText({ count: 3, who: "arcterm" })).toBe("3 need you · arcterm");
     });
 });
 
-describe("ringDash", () => {
-    const c = 2 * Math.PI * 10;
+describe("emptyListText", () => {
+    it("counts the idle agents, or says none runs", () => {
+        expect(emptyListText(18)).toBe("Nothing live · 18 idle");
+        expect(emptyListText(0)).toBe("No agents running");
+    });
+});
 
-    it("the share of the circumference, and the rest as the gap", () => {
-        const half = ringDash(50, 10);
-        expect(half.dash).toBeCloseTo(c / 2, 6);
-        expect(half.gap).toBeCloseTo(c / 2, 6);
-        expect(ringDash(0, 10)).toEqual({ dash: 0, gap: c });
-        expect(ringDash(100, 10).gap).toBeCloseTo(0, 6);
+describe("heavyLine", () => {
+    const GB = 1024 ** 3;
+
+    it("a heavy agent's weight and what Stop would end", () => {
+        expect(
+            heavyLine({
+                id: "a",
+                name: "a",
+                ramBytes: 4.2 * GB,
+                process: { pid: 7, command: "npm run build" },
+            })
+        ).toBe("4.2 GB · npm run build");
     });
 
-    it("clamps to 0..100, and an unknown share is empty", () => {
-        expect(ringDash(150, 10).dash).toBeCloseTo(c, 6);
-        expect(ringDash(-5, 10)).toEqual({ dash: 0, gap: c });
-        expect(ringDash(undefined, 10)).toEqual({ dash: 0, gap: c });
-        expect(ringDash(Number.NaN, 10)).toEqual({ dash: 0, gap: c });
+    it("reads the CPU when there is no RAM figure, and leaves out what it does not have", () => {
+        expect(heavyLine({ id: "a", name: "a", cpuPct: 71.4, process: { pid: 7, command: "vitest" } })).toBe(
+            "71% · vitest"
+        );
+        expect(heavyLine({ id: "a", name: "a", ramBytes: 2 * GB })).toBe("2 GB");
+        expect(heavyLine({ id: "a", name: "a" })).toBe("");
+    });
+});
+
+describe("needTextSize", () => {
+    it("up to 90 characters has the board's size, a longer one is the smaller cut one", () => {
+        expect(needTextSize("Merge into main?")).toBe("big");
+        expect(needTextSize("x".repeat(90))).toBe("big");
+        expect(needTextSize("x".repeat(91))).toBe("long");
+        expect(needTextSize("x".repeat(400))).toBe("long");
+    });
+
+    it("counts characters, not UTF-16 units", () => {
+        expect(needTextSize("😀".repeat(90))).toBe("big");
+        expect(needTextSize("😀".repeat(91))).toBe("long");
     });
 });
 
@@ -810,40 +658,5 @@ describe("selectionAfter", () => {
     it("an emptied list leaves no selection", () => {
         expect(selectionAfter({ area: "needs", index: 0, key: "a" }, [], t("x"))).toBeNull();
         expect(selectionAfter({ area: "agents", index: 0, key: "x" }, n("a"), [])).toBeNull();
-    });
-});
-
-describe("runsShown", () => {
-    const runs = (n: number, failed = 0) =>
-        Array.from({ length: n }, (_, i) => run({ id: `r${i}`, failed: i < failed }));
-
-    it("shows every run up to the cap with no summary", () => {
-        expect(runsShown(undefined)).toEqual({ rows: [], more: null });
-        const two = runsShown(runs(2));
-        expect(two.rows.map((r) => r.id)).toEqual(["r0", "r1"]);
-        expect(two.more).toBeNull();
-        expect(runsShown(runs(3)).more).toBeNull();
-    });
-
-    it("past the cap shows three rows and counts the rest, the failed among them apart", () => {
-        const four = runsShown(runs(4, 1));
-        expect(four.rows.map((r) => r.id)).toEqual(["r0", "r1", "r2"]);
-        expect(four.more).toEqual({ count: 1, failed: 0, working: 1 });
-        // nine runs, four failed (failed first): three failed rows, and the summary holds the fourth
-        expect(runsShown(runs(9, 4)).more).toEqual({ count: 6, failed: 1, working: 5 });
-        expect(runsShown(runs(5), 1).more).toEqual({ count: 4, failed: 0, working: 4 });
-    });
-});
-
-describe("runsLine", () => {
-    it("one run reads its progress and age, or failed where the age would be", () => {
-        expect(runsLine([run()], "1h 34m")).toBe("Run 7 of 9 · 1h 34m");
-        expect(runsLine([run()], "")).toBe("Run 7 of 9");
-        expect(runsLine([run({ failed: true })], "1h 34m")).toBe("Run 7 of 9 · failed");
-    });
-
-    it("several runs read their count, and how many failed", () => {
-        expect(runsLine([run(), run({ id: "r2" })], "3m")).toBe("Runs 2");
-        expect(runsLine([run({ failed: true }), run({ id: "r2" }), run({ id: "r3" })], "3m")).toBe("Runs 3 · 1 failed");
     });
 });

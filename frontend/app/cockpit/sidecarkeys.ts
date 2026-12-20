@@ -3,7 +3,7 @@
 //
 // What the Sidecar dashboard's keys and ages are made of (spec 2026-12-17-sidecar-simple-design.md): the arrow keys' step
 // through the rows, a duration written the way the board writes it, the key a press means, and the answer an ask row
-// takes. Pure; sidecarorbitmodel.ts builds the page's keys from them (and keeps the selection across a snapshot,
+// takes. Pure; sidecarpagemodel.ts builds the page's keys from them (and keeps the selection across a snapshot,
 // `selectionAfter`) and the dashboard draws the ages.
 
 import type { SidecarAct, SidecarTile } from "./sidecartypes";

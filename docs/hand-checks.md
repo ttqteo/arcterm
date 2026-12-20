@@ -197,6 +197,35 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   covers both. When every failed test fails on the base too, the stage goes on and the run lists them as unverified.
 
 ## 2026-12-17
+- [ ] (arcterm) **Sidecar's names read from across the room, on a real second screen** (`sidecardashboard.tsx`'s root
+  size `clamp(14px, min(1.25vw, 2vh), 40px)`; the `sidecar-full` step `F-sizes` reads the computed sizes at 1100 × 700,
+  1920 × 1080 and 2560 × 1440, not a person at a distance). Put Sidecar on the second screen, full screen (`F11`), and
+  sit where you watch it from (about 2 m): the number on the left and the agents' names and states in the list read
+  without leaning in, at 1080p and at 4K. A question of over 90 characters is smaller and cut at 6 lines, the whole of it
+  in its tooltip; its buttons still read. Drag the window down to 1100 px: names stay readable and nothing scrolls
+  sideways. Commit: feat(sidecar) the dashboard in both forms, and the HUD goes
+- [ ] (arcterm) **A theme switch recolours Sidecar** (`useApplyCockpitTheme`; the dashboard uses `@theme` tokens only).
+  With Sidecar open in both forms (full, then S), pick a light theme and a dark one in the main window: the ground, the
+  number, the cards, the list, the strain band and Resources take the theme's colours at once with no reload, nothing
+  stays blue-black, the alert frame and the strain colours follow the theme's `warning` and `error`, and the ping's ring
+  keeps up. Commit: same.
+- [ ] (arcterm) **A real run with workers on Sidecar** (the scenarios feed a fixture lineage through `__sidecarLineage`).
+  Start an orchestrator run of 3 or more tasks and watch Sidecar from the start to the land: the lead stands in the list
+  as `run · N of M` with the run's age and one bar segment a task, and keeps its line after it has idled for over 5
+  minutes; the workers have no line while they work; a worker that asks gets a line (`asks you`) and a card, and loses
+  both once you answer it; a task that fails makes the number and the frame red and the lead and that task's worker say
+  `failed`; when the run lands the lead's line goes. Send the lead to Background: its run is the `1 run` at the bottom
+  and a click on it opens the runs in Jarvis. Commit: same.
+- [ ] (arcterm) **Sidecar's drawing on a Mac's WebKit** (Apple silicon, where there is no CDP: `task dev:browser`, or
+  the installed build). Open Sidecar in both forms: the full window's `em` sizes lay out as at 1280 × 800 (names, the
+  number, cards, buttons), a long question is cut at 6 lines, the alert frame follows the window's rounded corners, the
+  RAM and CPU figures open Resources and its three columns scroll on their own, and while Resources covers the dashboard
+  nothing of it is drawn under it. Commit: same.
+- [ ] (arcterm) **Sidecar's RAM on a release build, against 100 MB** (`docs/open-issues.md` "RAM watch", the row for the
+  simple dashboard; the dev-app reading is the Final's `F-light` step). `task tauri:build`, 12 agents, the full window on
+  screen for a day with Resources opened now and then: read Sidecar's renderer (private working set) and the GPU process's
+  share, as the part 3 row did. Under 100 MB and level after the first hour → write the figures into the new row and tick
+  this; over → a defect to fix before the next release. Commit: same.
 - [ ] (arcterm) **Locked or with the display off, the page stops drawing but keeps listening**
   (`src-tauri/src/pagevisible.rs`; unit tests only, Windows, needs a build). With a few claude agents working and one
   about to ask a question, lock the screen (Win+L): waveapp.log has `[tauri] main page hidden (screen locked)` (and the

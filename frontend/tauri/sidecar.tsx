@@ -7,11 +7,10 @@
 // them, and a second copy here would cost its RAM again. Spec 2026-11-13-sidecar-design.md, section 2.
 
 import { installSidecarCensus, noteSidecarSnapshot } from "@/app/cockpit/sidecarcensus";
-import { SidecarCompact } from "@/app/cockpit/sidecarcompact";
+import { SidecarDashboard } from "@/app/cockpit/sidecardashboard";
 import { layoutFor, type FormChange, type SidecarLayout } from "@/app/cockpit/sidecarlayout";
 import { SidecarMachineContext } from "@/app/cockpit/sidecarmachine";
-import { SidecarOrbit } from "@/app/cockpit/sidecarorbit";
-import { frameOf, frameReason, screenState } from "@/app/cockpit/sidecarorbitmodel";
+import { coreTone, frameOf, frameReason, screenState, waitingLine, waitingText } from "@/app/cockpit/sidecarpagemodel";
 import { barMachine, resourcesFor, resourcesLost } from "@/app/cockpit/sidecarresources";
 import { SidecarResourcesPanel, type ResourcesNotice } from "@/app/cockpit/sidecarresourcespanel";
 import { NATIVE_MAC_FRAME, SidecarTitleBar, toggleSidecarFullscreen } from "@/app/cockpit/sidecartitlebar";
@@ -56,8 +55,9 @@ interface Heard {
 const FULL_FORM: SidecarForm = { small: false, pinned: false };
 
 // The layout follows the window's width against its screen's (one pure rule, no hysteresis), so a drag across the line
-// just switches and nothing reloads: the same snapshot feeds P (the "wall" layout) and Q (the "small" one). The screen
-// is read again on each resize, since a move to a screen of another scale resizes the page.
+// just switches and nothing reloads: the same snapshot feeds the full form (the "wall" layout) and the small one, which
+// are one component and so keep one selection. The screen is read again on each resize, since a move to a screen of
+// another scale resizes the page.
 function readLayout(): SidecarLayout {
     return layoutFor(window.innerWidth, window.screen?.availWidth);
 }
@@ -210,10 +210,22 @@ function alertOf(snap: SidecarSnapshot): ResourcesNotice | null {
     return frame === "none" || text == null ? null : { key: "alert", tone: frame, text };
 }
 
-// the lines above Resources: the alert's, now; Task 3 adds `needs you` (waitingLine) after it
+// why the number says something waits, for the Resources view that covers it: `1 needs you · <who>`, the agent (or the
+// item's source) that has waited longest. A slow need and an ask already answered make no line; a failed need makes it red.
+function needsNoticeOf(snap: SidecarSnapshot): ResourcesNotice | null {
+    const line = waitingLine(snap.needs);
+    if (line == null) {
+        return null;
+    }
+    return { key: "needs", tone: coreTone(snap) === "error" ? "error" : "warning", text: waitingText(line) };
+}
+
+// the lines above Resources: the alert's, then `needs you`; two lines when both hold
 function noticesOf(snap: SidecarSnapshot | undefined): ResourcesNotice[] {
-    const alert = snap == null ? null : alertOf(snap);
-    return alert == null ? [] : [alert];
+    if (snap == null) {
+        return [];
+    }
+    return [alertOf(snap), needsNoticeOf(snap)].filter((n): n is ResourcesNotice => n != null);
 }
 
 function SidecarRoot() {
@@ -284,7 +296,7 @@ function SidecarRoot() {
 
     return (
         // the only motion is the dashboard's own (the spec's Motion section: a waiting item's ping, a row's reveal, the
-        // frame's and the ring's colour); the base layer's button transitions go, so a button never moves on its own.
+        // frame's and the number's colour); the base layer's button transitions go, so a button never moves on its own.
         // Nothing in Sidecar is text to copy (it has no input either), so no drag or Cmd+A paints a selection over it.
         <div className="relative flex h-screen w-screen select-none flex-col overflow-hidden bg-background font-sans text-primary [&_button]:transition-none">
             {/* while Resources is open the bar's CPU is the chart's own latest reading, so the two figures on screen match;
@@ -303,17 +315,23 @@ function SidecarRoot() {
             <div className="relative flex min-h-0 flex-1 flex-col">
                 {/* under the Resources view the dashboard is not drawn (visibility: hidden), only kept mounted: drawn, it
                     held a full-window layer of its own on a Retina screen, ~8 MB more of WebKit's graphics. Its alert
-                    frame sets itself visible, so it still shows over the view */}
+                    frame sets itself visible, so it still shows over the view. It takes no keys while covered
+                    (`active`): 1-9 must never answer a question the person cannot see. */}
                 <div className={cn("flex min-h-0 flex-1 flex-col", resourcesOpen && "invisible")}>
                     <SidecarMachineContext.Provider value={machine}>
                         {heard == null ? (
                             <div data-sidecar-waiting role="status" className="flex flex-1 items-center justify-center">
                                 <span className="text-[13px] text-muted">Waiting for arcterm…</span>
                             </div>
-                        ) : layout === "small" ? (
-                            <SidecarCompact snap={heard.snap} receivedAt={heard.at} clock={clock} send={send} />
                         ) : (
-                            <SidecarOrbit snap={heard.snap} receivedAt={heard.at} clock={clock} send={send} />
+                            <SidecarDashboard
+                                snap={heard.snap}
+                                receivedAt={heard.at}
+                                clock={clock}
+                                layout={layout}
+                                active={!resourcesOpen}
+                                send={send}
+                            />
                         )}
                     </SidecarMachineContext.Provider>
                 </div>
@@ -351,7 +369,7 @@ if (NATIVE_MAC_FRAME) {
         .then((r) => r != null && r > 0 && setCorner(`${r}px`))
         .catch((err) => console.error("sidecar: reading the window's corner failed", err));
 }
-// the window never scrolls: P is drawn to fit it, and Q's Needs you list scrolls inside itself
+// the window never scrolls: the dashboard is drawn to fit it, and its left side and its list scroll inside themselves
 document.body.classList.add("overflow-hidden");
 installSidecarCensus();
 createRoot(document.getElementById("sidecar")!).render(<SidecarRoot />);

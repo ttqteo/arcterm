@@ -254,8 +254,8 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   with that area in the thumb, Khoanh lại and Bỏ vùng. Send, then open the report's screen.png: the area has an accent
   frame, and report.json a `region`. The `bug-report-box` scenario's step 7 covers the flow on a drawn picture but was
   not run. Commit: feat/bug-region.
-- [ ] (arcterm) **Sidecar's Resources fills in after a restart.** Open Sidecar with its Resources showing (the wall's
-  band, or the small form's panel), quit arcterm and start it again so Sidecar comes back on its own: within a few
+- [ ] (arcterm) **Sidecar's Resources fills in after a restart.** Open Sidecar with its Resources showing (the title
+  bar's RAM and CPU figures, in either form), quit arcterm and start it again so Sidecar comes back on its own: within a few
   seconds the arcterm rows and the three charts fill in, not "Measuring…" for good. Same after a dev full reload of the
   main window. `sidecar.tsx` (`useResourcesPanel`, `resourcesLost`); the race was read from the log, not reproduced.
   Branch fix/sidecar-measuring.
@@ -318,12 +318,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   half its words with its old version is one `~` line, the dropped words struck in red right before the new ones in
   green, with spaces between them; a sentence with no close partner keeps its own − or + line. The
   `chat-brainstorm-review` scenario checks the lines' text, not how they look (feat(brainstorm): one-line word diff).
-- [ ] (arcterm) **Sidecar's Runs box lists every active run.** With two or more orchestrator runs going, open Sidecar:
-  a Runs box above Needs you shows one row per run (title, `done/total`, age, a segment per task), `RUNS 0N` in its
-  head; with four or more, three rows and a `+N more · … working` line. A failed run sorts first with a red `Failed`.
-  The box stays under the memory band when RAM is high. A click on a row opens that run in the main window; on the
-  `+N more` line, Jarvis. The small form reads `Runs N` (`· 1 failed`). The `sidecar-orbit` scenario's new P-runs steps
-  cover it but were not run (no dev app here). Commit: fix/sidecar-runs.
 - [ ] (arcterm) **Sidecar's Resources rows name agents by their task, and the arcterm mark reads evenly.** Open
   Sidecar → Resources with several agents in one project: each agent row shows its title (as in the Agent tree), not
   "arcterm"; a tab with no title yet still shows the tab's name. The Sidecar / arcterm rows' "t>" mark has strokes of
@@ -368,8 +362,9 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   them a few seconds later without moving them; a question with "hay"/"or" still waits for the model's answers. With
   several answers the row stays one line. CDP checked it with a fake model only (chat-redesign 18b, 18c2; 10ef7f7a9,
   2026-11-19);
-- [ ] (arcterm) **Sidecar's Needs you buttons.** With a learned rule, a due chunk and a run to check waiting, each row
-  in the small form (and on the wall) starts with its kind ("Rule to approve", "Due", "Run to check") and its age ("1d
+- [ ] (arcterm) **Sidecar's Needs you buttons.** With a learned rule, a due chunk and a run to check waiting, the run
+  to check is a card on the left in either form (the rule and the chunk can wait: open them with `can wait`), and each
+  starts with its kind ("Rule to approve", "Due", "Run to check") and its age ("1d
   20h ago", "9h 49m late"), and has buttons under its text: the rule's Accept takes it off the list, the run's Accept
   acknowledges it (`wsh runs attention` no longer lists it), Work on raises the main window with an agent on the
   initiative, Open raises the main window on the item. An agent's ask shows its options as buttons; pressing one
@@ -380,7 +375,7 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   chrome.exe (or any app you can lose) shows an × beside its name, svchost.exe and msedgewebview2.exe show none; × asks
   "End N chrome.exe?", Escape or Cancel takes it back, End closes it and the row leaves within a second. With a failed
   run (or RAM critical) the frame is red and a red line at the top of Resources names why; pressing it goes back to the
-  dashboard. The wall's Resources band has the same × on its other apps. Tried only by unit tests and the typecheck
+  dashboard. The full window's Resources has the same × on its other apps. Tried only by unit tests and the typecheck
   (bbbfd4007, 2026-11-19);
 - [ ] (arcterm) **Chat's usage-limit strip, with real accounts.** The CDP scenario `chat-limit-strip` fakes the
   accounts and their windows (`__chatLimitFake`) and mocks the switch's writes, so none of this ran against the real
@@ -548,26 +543,26 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   is no taller than before (the view switch sets its height). Narrow it to a 2x2 cell: the project truncates, nothing
   runs under the buttons. `agentheader.tsx`, "the project and initiative on the title's second line" (2026-11-18);
   `task verify:ui -- agent-header-redesign` not run (no dev app up).
-- [ ] (arcterm) **Sidecar's Resources: band, charts, icons and panel.** Open Sidecar's full window at any size from
-  1100 CSS px (1440 × 900 included): a Resources band runs across the bottom, where the last 2 hours' lanes were, with
-  CPU, RAM and GPU charts filling in over 5 minutes (a hover shows a crosshair and "23% · 40s ago"; GPU matches Task
-  Manager's figure, or says the machine has no GPU counters), then Sidecar's own row first (its CPU and RAM, not "—";
-  "—" means WebView2 did not name its renderer), arcterm and each agent by RAM with a GPU column, and "Other apps over
-  200 MB" (chrome.exe (12)…). Each row leads with its mark: the arcterm "t>" on Sidecar and arcterm, the Claude or pi
-  logo on an agent, the app's own icon on an other app as Task Manager draws it (Chrome, Docker; a window glyph where
-  the exe has none or is protected, VmmemWSL). The title bar's figures are plain text there. In the small form the
-  figures get a border and a chevron, and a click drops the same charts and table under the bar; Escape or a click
-  outside closes it. Windows only; on a Mac it says so. Branch `feat/sidecar-taskman`.
+- [ ] (arcterm) **Sidecar's Resources: charts, icons and the view.** Open Sidecar's full window at any size from
+  1100 CSS px (1440 × 900 included) and click the title bar's RAM and CPU figures (a button with a chevron): Resources
+  covers the window as a tab, with the CPU, RAM and GPU charts filling in over 5 minutes (a hover shows a crosshair and
+  "23% · 40s ago"; GPU matches Task Manager's figure, or says the machine has no GPU counters), then Sidecar's own row
+  first (its CPU and RAM, not "—"; "—" means WebView2 did not name its renderer), arcterm and each agent by RAM with a
+  GPU column, and "Other apps over 200 MB" (chrome.exe (12)…), the three as columns side by side, each scrolling on its
+  own. Each row leads with its mark: the arcterm "t>" on Sidecar and arcterm, the Claude or pi logo on an agent, the
+  app's own icon on an other app as Task Manager draws it (Chrome, Docker; a window glyph where the exe has none or is
+  protected, VmmemWSL). In the small form the same view stacks under the bar; Escape or a second click on the figures
+  closes it in either form. Windows only; on a Mac it says so. Branch `feat/sidecar-taskman`.
 - [ ] (arcterm) **Sidecar's pin in the full window.** Maximize Sidecar or press F11: the title bar has a pin button
   beside S; pressed, Sidecar stays over the other apps on its screen, and a relaunch reopens it pinned. Same merge.
-- [ ] (arcterm) **Sidecar's resource panel.** Click the RAM · CPU figures in Sidecar's title bar (wall and small
-  layouts): a panel drops under the bar with Sidecar's own row first (its CPU and RAM, not "—"; "—" means WebView2
+- [ ] (arcterm) **Sidecar's resource panel.** Click the RAM · CPU figures in Sidecar's title bar (either form):
+  Resources covers the body under the bar with Sidecar's own row first (its CPU and RAM, not "—"; "—" means WebView2
   did not name its renderer), then arcterm and each agent by RAM, then "Other apps over 200 MB" (chrome.exe (12)…),
-  every row refreshing every 2 s; Escape or a click outside closes it. Windows only; on a Mac it says so. Commit
+  every row refreshing every 2 s; Escape or a second click on the figures closes it. Windows only; on a Mac it says so. Commit
   4f28db4b9. Opening it crashed arcterm (an access violation in WebView2's `EmbeddedBrowserWebView.dll`, twice at
   11:11 on 2026-11-18); the fix keeps the frame list alive while `sidecar_pids` walks it: check arcterm stays up and
   Sidecar's row reads a figure, opening and closing the panel a few times.
-- [ ] (arcterm) **Sidecar's S button reads as its own button.** In the wall layout the S button shows a screen with a
+- [ ] (arcterm) **Sidecar's S button reads as its own button.** In the full window the S button shows a screen with a
   small window in its corner (a screen with an arrow out while small), no longer the same inward arrows as the full
   screen button beside it. Commit 4f28db4b9.
 - [ ] (arcterm) **Sidecar's alert frame follows the window's corners.** On Windows (10 and 11), with RAM strained, the
@@ -575,8 +570,8 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   too (the frame no longer reads the window's state; Windows 11 squares a maximized window's corners, so check that a
   full-screen frame still looks right). In the band, a narrow heavy-agent card keeps the agent's name and command readable, its Stop
   and Sleep buttons wrapping under them. Commits 7cdcfa181, f67c6b351 (the capability needs a rebuilt host).
-- [ ] (arcterm) **Sidecar's band cards keep the agent's name.** In the wall's RAM band, a narrow heavy-agent card keeps
-  the agent's name and command readable, its Stop and Sleep buttons wrapping under them; maximized or full screen, the
+- [ ] (arcterm) **Sidecar's band cards keep the agent's name.** In the full window's strain band, a narrow heavy-agent
+  row keeps the agent's name and command readable, its Stop and Sleep buttons wrapping under them; maximized or full screen, the
   alert frame is square (the rounded-corner case was seen holding on 2026-11-18). Commit 7cdcfa181.
 - [ ] (arcterm) **The phone's chat, Runs and Computer, on a real iPhone.** Only `cmd/remotepreview`'s fixture in
   headless Chrome has drawn them (`remote-phone` steps 1d, 13, 14): no real transcript or lock has run. Run

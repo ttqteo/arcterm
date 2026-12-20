@@ -95,7 +95,7 @@ import {
     type HeavyNotes,
 } from "./sidecarbridgemodel";
 import { learnActOf, needActsOf, sidecarNeeds } from "./sidecarneeds";
-import { waitingIds } from "./sidecarorbitmodel";
+import { waitingIds } from "./sidecarpagemodel";
 import { END_NOTE_MS, endNote, otherKey, pushHistory, readFailure, resourcesOf } from "./sidecarresources";
 import { listTiles, scopeTiles, sidecarSnapshot, wallAgentIds, type CockpitScope } from "./sidecarsnapshot";
 import {
