@@ -1645,7 +1645,7 @@ func ScanSessions(windowDays, limit int) ([]SessionInfo, error) {
 func allProviders() []provider {
 	home := wavebase.GetHomeDir()
 	opencodeRoot := filepath.Join(home, ".local", "share", "opencode", "storage")
-	claudeRoot := filepath.Join(home, ".claude", "projects")
+	claudeRoot := filepath.Join(wavebase.ClaudeDir(home), "projects")
 	providers := []provider{
 		claudeProvider(claudeRoot),
 		codexProvider(filepath.Join(home, ".codex", "sessions")),

@@ -28,6 +28,7 @@ import (
 	claudemods "github.com/wavetermdev/waveterm/claude"
 	"github.com/wavetermdev/waveterm/pkg/agyhook"
 	"github.com/wavetermdev/waveterm/pkg/stablewsh"
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
 // managedHook is one (event, matcher) hook arcterm owns in the user's settings.json.
@@ -1278,7 +1279,7 @@ func installAgentHooksRun(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("resolving home dir: %w", err)
 	}
-	dir := filepath.Join(home, ".claude")
+	dir := wavebase.ClaudeDir(home)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("creating %s: %w", dir, err)
 	}

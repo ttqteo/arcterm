@@ -242,6 +242,7 @@ import terminalStatusLineScenarios from "./scenarios-terminal-status-line.mjs";
 import usageLensScenarios from "./scenarios-usage-lens.mjs";
 import usageWorkScenarios from "./scenarios-usage-work.mjs";
 import { xmasTreeFixture, xmasTreeScenarios } from "./xmastreescenarios.mjs";
+import { claudeDir } from "./claudedir.mjs";
 import {
     arrangeSetupFixture,
     assertSetupFixtureInstalled,
@@ -30807,7 +30808,7 @@ const launcherResume = {
             // project dir as its cwd (claudeSessionFrom), filed under the project's slug folder so the project-scoped
             // scan reads that one folder, not the whole root
             ctx.sessionId = randomUUID();
-            ctx.transcriptDir = join(homedir(), ".claude", "projects", learnSlug(ctx.dirs[0]));
+            ctx.transcriptDir = join(claudeDir(), "projects", learnSlug(ctx.dirs[0]));
             mkdirSync(ctx.transcriptDir, { recursive: true });
             // the prompt, and a reply from Sonnet 5.5: the scan reads the session's model off the last assistant record
             // (SessionInfo.model), which a resume's label names (R-resume)
@@ -31727,7 +31728,7 @@ const launcherSessionPeek = {
             await waitForProjectInConfig(h, PEEK_PROJECT);
 
             // filed under the project's slug folder so the project-scoped scan reads that one folder, not the whole root
-            ctx.transcriptDir = join(homedir(), ".claude", "projects", learnSlug(dir));
+            ctx.transcriptDir = join(claudeDir(), "projects", learnSlug(dir));
             mkdirSync(ctx.transcriptDir, { recursive: true });
             ctx.ids = {};
             ctx.files = {};
@@ -32344,7 +32345,7 @@ function removeStaleOlderSeeds() {
             }
         }
     };
-    sweep(join(homedir(), ".claude", "projects"), OLDER_SEED_PREFIXES.projects);
+    sweep(join(claudeDir(), "projects"), OLDER_SEED_PREFIXES.projects);
     sweep(homedir(), OLDER_SEED_PREFIXES.home);
 }
 
@@ -32426,7 +32427,7 @@ const launcherResumeOlder = {
             }
             // the first project's own folder of transcripts: 40 sessions 1 to 40 hours old, and one 10 days old. The
             // newest one's title is too long for its row (step 1b), under the scan's 120-character cut (maxTaskLen)
-            ctx.transcriptDir = join(homedir(), ".claude", "projects", `verify-lazy-${randomUUID().slice(0, 8)}`);
+            ctx.transcriptDir = join(claudeDir(), "projects", `verify-lazy-${randomUUID().slice(0, 8)}`);
             mkdirSync(ctx.transcriptDir, { recursive: true });
             for (let n = 1; n <= LAUNCHER_OLDER_NEW; n++) {
                 const title = n === 1 ? LAUNCHER_OLDER_LONG : `verify lazy ${n}`;
@@ -32752,7 +32753,7 @@ const historyOlder = {
         try {
             // 110 sessions 1 to 110 minutes old: page 1 (100 sessions) holds none older than them, whatever else is on the
             // machine; and one 10 days old, which only an older page reaches
-            ctx.transcriptDir = join(homedir(), ".claude", "projects", `verify-history-${randomUUID().slice(0, 8)}`);
+            ctx.transcriptDir = join(claudeDir(), "projects", `verify-history-${randomUUID().slice(0, 8)}`);
             mkdirSync(ctx.transcriptDir, { recursive: true });
             for (let n = 1; n <= HISTORY_OLDER_NEW; n++) {
                 seedOlderSession(ctx.transcriptDir, cwd, `verify history ${n}`, n * 60_000);
@@ -40687,7 +40688,7 @@ const canvasGalleryMaker = {
             const now = Date.now();
             ctx.topicDir = cgWriteTopic(ctx.cwd, "maker-beta", { boards: ["Main"], at: now - 60_000 });
             const board = join(ctx.topicDir, "project", "Main.dc.html");
-            ctx.sessionDir = join(homedir(), ".claude", "projects", `verify-canvas-maker-${randomUUID().slice(0, 8)}`);
+            ctx.sessionDir = join(claudeDir(), "projects", `verify-canvas-maker-${randomUUID().slice(0, 8)}`);
             mkdirSync(ctx.sessionDir, { recursive: true });
             cgmTranscript(ctx.sessionDir, ctx.cwd, CGM_MAKER, now - 30_000, {
                 name: "Write",
@@ -69126,7 +69127,7 @@ const settingsStorage = {
                 await waitForProjectInConfig(h, name);
             }
 
-            ctx.sessionDir = join(homedir(), ".claude", "projects", `verify-storage-${randomUUID().slice(0, 8)}`);
+            ctx.sessionDir = join(claudeDir(), "projects", `verify-storage-${randomUUID().slice(0, 8)}`);
             ctx.dirs.push(ctx.sessionDir);
             mkdirSync(ctx.sessionDir, { recursive: true });
             ctx.oldSessions = [];
@@ -74077,7 +74078,7 @@ const setupProject = {
             writeFileSync(join(ctx.root, ".claude", "settings.local.json"), '{ "hooks": not json');
             mkdirSync(join(ctx.root, ".arc"), { recursive: true });
             writeFileSync(join(ctx.root, ".arc", "setup"), "");
-            ctx.memProject = join(homedir(), ".claude", "projects", spSlug(ctx.root));
+            ctx.memProject = join(claudeDir(), "projects", spSlug(ctx.root));
             const mem = join(ctx.memProject, "memory");
             mkdirSync(mem, { recursive: true });
             writeFileSync(join(mem, "MEMORY.md"), "- [Fixture rule](feedback_fixture.md) — the fixture's one rule\n");
@@ -76762,7 +76763,7 @@ async function teardownLearnSkill(h, skill) {
 // a project folder of this run's own; an accepted memory for it lands in project/memory
 function arrangeLearnMemory() {
     const cwd = mkdtempSync(join(tmpdir(), "cdp-learn-"));
-    return { cwd, project: join(homedir(), ".claude", "projects", learnSlug(cwd)) };
+    return { cwd, project: join(claudeDir(), "projects", learnSlug(cwd)) };
 }
 
 function teardownLearnMemory(mem) {

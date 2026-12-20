@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
 // ModelEntry is one selectable model for a runtime, sourced from the harness itself: enumerated
@@ -174,7 +176,7 @@ func ReadClaudeSettings() ClaudeSettings {
 	if err != nil {
 		return ClaudeSettings{}
 	}
-	raw, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	raw, err := os.ReadFile(filepath.Join(wavebase.ClaudeDir(home), "settings.json"))
 	if err != nil {
 		return ClaudeSettings{}
 	}

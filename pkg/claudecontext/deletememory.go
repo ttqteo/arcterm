@@ -14,6 +14,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/learn"
 	"github.com/wavetermdev/waveterm/pkg/sessiontrash"
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
 // ErrNotMemory is DeleteMemory's answer for a path that is not one memory file of a project: the app only ever trashes
@@ -72,7 +73,7 @@ func memoryFile(path, home string) (dir, name string, err error) {
 	if !filepath.IsAbs(path) || strings.Contains(filepath.ToSlash(path), "/../") {
 		return bad()
 	}
-	rel, err := filepath.Rel(filepath.Join(home, ".claude", "projects"), filepath.Clean(path))
+	rel, err := filepath.Rel(filepath.Join(wavebase.ClaudeDir(home), "projects"), filepath.Clean(path))
 	if err != nil {
 		return bad()
 	}

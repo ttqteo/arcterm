@@ -20,7 +20,7 @@ const DefaultCleanupDays = 30
 // ClaudeSettingsPath is ~/.claude/settings.json, where Claude Code's cleanupPeriodDays lives (arcterm writes 90 there
 // unless the person set one).
 func ClaudeSettingsPath() string {
-	return filepath.Join(wavebase.GetHomeDir(), ".claude", "settings.json")
+	return filepath.Join(wavebase.ClaudeConfigDir(), "settings.json")
 }
 
 // CleanupPeriodDays is the cleanupPeriodDays of the settings file at path: Claude Code's default of 30 when the file or

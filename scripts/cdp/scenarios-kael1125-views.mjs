@@ -30,6 +30,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentPage } from "./agent-page-fixtures.mjs";
+import { claudeDir } from "./claudedir.mjs";
 
 const WIDE = { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false };
 const ESCAPE = { code: "Escape", vk: 27 };
@@ -314,7 +315,7 @@ export default function (kits) {
                 cwd: mkdtempSync(join(tmpdir(), "verify-kael1125-views-")),
                 // not under the temp dir: the session scan drops a session whose project sits there (parseCandidates)
                 sessionsCwd: mkdtempSync(join(homedir(), ".verify-kael1125-views-")),
-                transcriptDir: join(homedir(), ".claude", "projects", `verify-kael1125-${randomUUID().slice(0, 8)}`),
+                transcriptDir: join(claudeDir(), "projects", `verify-kael1125-${randomUUID().slice(0, 8)}`),
                 prevRail: await h.ev(`localStorage.getItem(${JSON.stringify(RAIL_VISIBLE_KEY)})`),
                 prevSections: await h.ev(`localStorage.getItem(${JSON.stringify(RAIL_SECTIONS_KEY)})`),
                 prevCollapsed: await h.ev(`localStorage.getItem(${JSON.stringify(TREE_COLLAPSED_KEY)})`),

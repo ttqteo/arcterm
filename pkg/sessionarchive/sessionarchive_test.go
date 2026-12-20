@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/agentobserve"
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
 type fixture struct {
@@ -216,5 +217,21 @@ func TestArchiveOfOnlyTheRealProjectsRoot(t *testing.T) {
 	}
 	if got := ArchiveOf(t.TempDir()); got != "" {
 		t.Fatalf("ArchiveOf(a temp root) = %q, want none", got)
+	}
+}
+
+// A final stage's dev app runs on a CLAUDE_CONFIG_DIR store: its projects root and its archive are both the store's,
+// so its sweep never moves into the user's ~/.arc archive and its history never lists the user's archived sessions.
+func TestACLAUDE_CONFIG_DIRStoreKeepsItsOwnArchive(t *testing.T) {
+	store := t.TempDir()
+	t.Setenv(wavebase.ClaudeConfigEnvVar, store)
+	if got, want := ProjectsRoot(), filepath.Join(store, "projects"); got != want {
+		t.Fatalf("ProjectsRoot() = %q, want %q", got, want)
+	}
+	if got, want := Dir(), filepath.Join(store, "arc-archive", "claude-sessions"); got != want {
+		t.Fatalf("Dir() = %q, want %q", got, want)
+	}
+	if got := ArchiveOf(filepath.Join(store, "projects")); got != Dir() {
+		t.Fatalf("ArchiveOf(the store's projects) = %q, want %q", got, Dir())
 	}
 }
