@@ -214,7 +214,7 @@ export interface ExpertCard {
     doing: string; // what it does now, or where it stands
     working: boolean; // it is working now: the card shows the working dot
     command: boolean; // what it does now is a verify command running: drawn in mono
-    counts: Record<CheckLabel, number> | null; // its claims by label; null in a Brainstorm, which asks for no evidence
+    counts: Record<CheckLabel, number> | null; // its claims by label; null in a Brainstorm, which labels no idea (it asks only for a cite on a claim about today's code)
     claims: number; // the claims counted; 0 in a Brainstorm
     claimsText: string; // `4 claims`; empty in a Brainstorm
     evidence: EvidenceCount[]; // the bar's four parts in order (ran, disproved, read, guess), empty in a Brainstorm

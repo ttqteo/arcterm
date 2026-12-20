@@ -37,6 +37,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   `foldWord` in `pkg/study`, 615d1de52; unit tests only). Add `resume` in the Words tab's box. On the first day whose
   list reaches the interview list's `résumé`, Today's Words of the day does not show `résumé` and the notebook gains no
   `résumé` card; `resume` keeps its own due date.
+- [ ] (arcterm) **Listen's tint comes back after Chat redraws the conversation mid-reading** (`tintTarget` in
+  `studylisten.ts`, `ListenButton` in `chatstudyview.tsx`; unit tests only, study-chat step 18 `listen remount` never
+  ran: a run agent runs no CDP and a bounded run has no Final). Run `task verify:ui -- study-chat`: step 18 passes, the
+  reply's second paragraph tinted in the conversation drawn over while the button reads Stop, and its shot
+  `study-chat-18-listen-remount.png` shows that tint.
 
 ## 2026-12-19
 - [ ] (arcterm) **chat-redesign step 16 judges only the frames the machine left alone** (`scripts/cdp/frametiming.mjs`;

@@ -324,9 +324,12 @@ reads a study file but wavesrv.
       start and stop raises a generation, and the player keeps `speechEpoch()` from its own last `speak()`, so the
       `onend`/`onerror` of a cancelled utterance, or of speech another caller started (Quick translate, Today's Listen, the
       monthly test), never starts the next part. With no speech in the webview nothing starts and nothing throws. Under a
-      study reply the button is in `chatstudyview.tsx` (`ListenRow`), and the block being read wears
-      `data-study-speaking`, which `tailwindsetup.css` tints; the Read tab's Listen uses the same player and attribute.
-      Leaving the surface does not stop a reading.
+      study reply the button is in `chatstudyview.tsx` (`ListenButton`, in the reply's row of buttons), and the block
+      being read wears `data-study-speaking`, which `tailwindsetup.css` tints; the Read tab's Listen uses the same player
+      and attribute. When Chat draws the conversation over mid-reading, the elements found at the press are out of the
+      page: the next part finds the reply again from this reading's button (`data-listen-owner`), and tints it only when
+      its blocks read as they did at the press (`tintTarget` in `studylisten.ts`); the part read at the remount stays
+      untinted. Leaving the surface does not stop a reading.
 
 **Mistake kinds and tips.** A `kind` is one of eight fixed ids (`kinds.go`: `article`, `plural`, `third-s`, `tense`,
 `literal`, `preposition`, `word-order`, `other`). `CategorizeKind` maps free text onto them by a keyword table, on write
