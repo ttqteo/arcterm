@@ -118,6 +118,19 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   tone and a Needs you row says `Did not start: Missed <time>`; Run next clears it to `Queued #N`. Then
   `task verify:ui -- run-start-at`.
 
+## 2026-12-20
+- [ ] (arcterm) **Sidecar's S comes back to the full window** (landed by hand: the run's Final passed 46 of 47, and
+  `sidecar-small` step 15 failed). Open Sidecar on the second screen at its full size, press S for the small form, then
+  S again: the window returns to the size it had, unpinned, showing the full dashboard, and the main window keeps its
+  size and focus. Then `task verify:ui -- sidecar-full sidecar-small`. Commit: Merge A simpler Sidecar (run 273f053f).
+- [ ] (arcterm) **The first Jarvis open after a launch draws at once** (`briefingstore.ts` preloadBriefing; the open
+  joins the load already on its way through `startBriefingFeed`). Launch arcterm, wait 10 s, open Jarvis: the briefing is
+  there with no loading wait. Open it within the first 5 s instead: one load, no second `JarvisStateCommand` starting
+  the wait over. Then `task verify:ui -- jarvis-preload`. Commit: Merge branch 'perf/jarvis-preload'.
+- [ ] (arcterm) **An open Pasted card draws a pasted note as markdown** (`chattagblock.tsx`). Paste a note with
+  headings and a list into an agent's prompt, send it, open its Pasted card in Chat: headings and bullets render; a
+  pasted log or code stays plain monospace. Commit: fix(chat) an open Pasted card draws a pasted note as markdown.
+
 ## 2026-12-18
 - [ ] (arcterm) **Chat logs a jump nobody asked for** (`chatdriftwatch.ts`, a diagnostic; unit test and typecheck only).
   Read a long Chat at its end and scroll by hand: `waveapp.log` gets no `[chat-drift]` line, and Chat scrolls as before.
