@@ -229,6 +229,11 @@ and a picture given to a line that is not big.
 - Just after you answer a brainstorm question in the terminal, the Brainstorm tab no longer drops back to the timeline,
   and Chat no longer shows the answered question as a full card, until the agent writes the next one.
 - Decided so far in the Brainstorm tab lines up with the question above it instead of sitting 8 px to the right.
+### Changed
+
+- An orchestrator run's Claude Code lead thinks at your own default effort again, like its workers and reviewers: at
+  xhigh it used about twice the tokens and cut no fix rounds or failed Verify runs. `wsh runs start --reasoning xhigh`
+  still sets it for one run.
 
 ## 1.19.11 — 2026-12-18
 

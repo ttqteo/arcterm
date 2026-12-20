@@ -24,6 +24,8 @@
         "lib": ["dom", "dom.iterable", "es6"],
         "allowJs": true,
         "strict": false,
-        "noEmit": true
+        "noEmit": true,
+        "incremental": true,
+        "tsBuildInfoFile": ".task/tsc/frontend.tsbuildinfo"
     }
 }

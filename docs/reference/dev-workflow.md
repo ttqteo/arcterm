@@ -203,6 +203,27 @@ never queues.
   tells `wsh jobslot` through `~/.arc/jobslot-learned.json` (written only by a wavesrv that installs the global hooks,
   not a dev app). A run whose tree ran `docker`, `docker-compose` or `kind` is kept at no less than 2 GB, or its table
   figure when higher: its containers take their RAM in Docker's daemon, outside the tree the meter reads.
+- `auto` also caps the CPU: one heavy job per 6 CPUs (`jobqueue.CPUsPerJob`), so two at once on the 12-thread Windows
+  machine; the next waits "CPU busy, 2 at a time".
+
+## `task check:ts` time
+
+Measured 2026-12-18 in a junctioned run worktree, as an engine task tree is (open-issues "(arcterm) check:ts time in
+run worktrees" has the rest):
+
+- **Alone, ~50 s:** the frontend tsc ~45 s (40 s of it the type check, on one core), the three mod checks ~3 s, Task
+  itself ~1 s. **~105 s with a cold disk cache:** a worktree's `node_modules` is the main checkout's, on the Windows
+  machine's D:, a hard disk; tsc reads 4,500 files, 1,675 of them from there (44.5 s of reading cold, 0.5 s warm).
+- **A rerun in the same tree is cheaper:** `tsconfig.json` keeps an incremental cache in the tree's
+  `.task/tsc/frontend.tsbuildinfo`, so an unchanged rerun takes ~10 s. A changed export, or the first edit after the
+  cache was made, still rechecks everything; a fresh tree's first run is always the full one.
+- **Beside other runs, minutes:** the typecheck shares the machine with Finals (a cargo build and a dev app), release
+  builds, Verify suites and agents starting up, and may first wait for one of the two slots. Over 112 run-worktree
+  runs on 2026-12-16..18 the run held its slot a median 88 s, p90 ~4 min, at most 11 min; 28 of them waited first,
+  p90 2.6 min, at most 5 min. Two typechecks side by side slow each other only ~20%, so a long one is the machine's
+  load, not the typecheck.
+
+In a run worktree, run it in the background, once the code is done, and read a long time as load, not a failure.
 
 ## Subagent cost: what the rules come from
 
