@@ -38,8 +38,10 @@ export type OpenTarget =
     // the Clean Slate in force: its report dialog (openref.ts); no id, like the ideas region, since only one is ever in force
     | { kind: "cleanslate" }
     // the Study surface on one of its five tabs (openref.ts); the rail's Review N cards opens Words and its Slow read card
-    // opens Read. `tip` is a tip of the Tips tab (an id of studytips.ts) it scrolls to and rings; only Tips takes one
-    | { kind: "study"; tab: "overview" | "words" | "read" | "tips" | "test"; tip?: string };
+    // opens Read. `tip` is a tip of the Tips tab (an id of studytips.ts) it scrolls to and rings; only Tips takes one.
+    // `dailyFirst` opens Words on the day's words first (Today's Learn them); only code sets it and only Words takes it:
+    // an address string never carries one
+    | { kind: "study"; tab: "overview" | "words" | "read" | "tips" | "test"; tip?: string; dailyFirst?: boolean };
 
 export type Unsupported = { kind: "unsupported"; message: string };
 

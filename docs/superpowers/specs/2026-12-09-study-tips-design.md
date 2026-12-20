@@ -287,7 +287,10 @@ Made by the lead of an autonomous run (nobody was asked). Each says what and why
     before, so a missing file never hides words.
 20. **The rail Today** shows `Words of the day 3/10`, the ten words with their meaning and a check for done ones, and
     `Learn them` opening the Words review. The Study rail dot stays while the practice or the day's words are not
-    finished, or the nudge is up.
+    finished, or the nudge is up. `Learn them` opens the review on the day's words first (the ones still New, in the
+    order the card shows them), then the due cards in decision 19's order; any other way into the Words tab (a tab
+    click, an address, a tip link) opens decision 19's order. Only the order changes: the queue holds the same cards,
+    and opening the review sends nothing to wavesrv (`2026-12-20-study-words-way-in-design.md`, decisions 5 to 10).
 21. **The word lists** are `pkg/study/decks/{office,academic,interview}.json`, embedded in wavesrv (`go:embed`):
     `{"name", "title", "words": [{"word", "vi", "pos", "ipa", "sentence"}]}`, about 150 words each. The sentence
     holds the word as written (case aside), so the review card can bold it; the IPA is between slashes; no word is in

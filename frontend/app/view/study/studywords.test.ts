@@ -345,6 +345,95 @@ describe("reviewQueue", () => {
     it("ignores a held word the notebook no longer holds", () => {
         expect(reviewQueue([DUE], NOW, null, new Set(), "gone").map((w) => w.word)).toEqual(["flaky"]);
     });
+
+    describe("with the day's words first (Learn them)", () => {
+        const fresh = (name: string, ago: number) =>
+            word({ word: name, added: NOW - ago, due: NOW - ago, interval: 0, strength: 0, reps: 0 });
+        // an older New word the day's list did not pick, then two of the day's: a (added first) and b
+        const alpha = fresh("alpha", 9000);
+        const a = fresh("a", 5000);
+        const b = fresh("b", 3000);
+        const OLD = word({ word: "old", due: NOW - 5 * DAY, reps: 2 });
+        const pool = [b, a, DUE, alpha, OLD, LEARNING, KNOWN];
+        const names = (q: StudyWordEntry[]) => q.map((w) => w.word);
+
+        it("puts the day's New words first, in the list's order, before due reviews and other New words", () => {
+            expect(names(reviewQueue(pool, NOW, null, new Set(), null, ["b", "a"]))).toEqual([
+                "b",
+                "a",
+                "old",
+                "flaky",
+                "alpha",
+            ]);
+            expect(names(reviewQueue(pool, NOW, null, new Set(), null, ["a", "b"]))).toEqual([
+                "a",
+                "b",
+                "old",
+                "flaky",
+                "alpha",
+            ]);
+        });
+
+        it("matches a listed word without case", () => {
+            expect(names(reviewQueue(pool, NOW, null, new Set(), null, ["B", "A"])).slice(0, 2)).toEqual(["b", "a"]);
+        });
+
+        it("adds nothing for a listed word that is not in the plain queue: not due, waiting or unknown", () => {
+            const q = reviewQueue([...pool, WAITING], NOW, null, new Set(), null, [
+                "strip",
+                "rollback",
+                "stakeholder",
+                "gone",
+                "a",
+            ]);
+            expect(names(q)).toEqual(["a", "old", "flaky", "alpha", "b"]);
+            expect(names(q)).not.toContain("strip");
+            expect(names(q)).not.toContain("stakeholder");
+        });
+
+        it("takes a listed word once", () => {
+            expect(names(reviewQueue(pool, NOW, null, new Set(), null, ["a", "A", "a"]))).toEqual([
+                "a",
+                "old",
+                "flaky",
+                "alpha",
+                "b",
+            ]);
+        });
+
+        it("leaves a listed word that was already graded in its plain place (it is no longer New)", () => {
+            // flaky is due and reviewed: stageOf is learning, so the list does not lift it over the old review
+            const q = reviewQueue(pool, NOW, null, new Set(), null, ["flaky", "a"]);
+            expect(names(q)).toEqual(["a", "old", "flaky", "alpha", "b"]);
+        });
+
+        it("is ignored by a named round", () => {
+            const only = ["strip", "flaky", "b"];
+            expect(names(reviewQueue(pool, NOW, only, new Set(), null, ["a", "b"]))).toEqual(
+                names(reviewQueue(pool, NOW, only))
+            );
+        });
+
+        it("keeps the word whose use-it step is open on top of the day's words", () => {
+            const graded = { ...DUE, due: NOW + 4 * DAY };
+            const q = reviewQueue([b, a, graded], NOW, null, new Set(["flaky"]), "flaky", ["b", "a"]);
+            expect(names(q)).toEqual(["flaky", "b", "a"]);
+        });
+
+        it("holds the same cards with and without the list, only in another order", () => {
+            const plain = reviewQueue(pool, NOW);
+            const lifted = reviewQueue(pool, NOW, null, new Set(), null, ["b", "a", "gone"]);
+            expect(lifted).toHaveLength(plain.length);
+            expect(names(lifted).sort()).toEqual(names(plain).sort());
+        });
+
+        it("gives today's order for a null or an empty list", () => {
+            const plain = names(reviewQueue(pool, NOW));
+            expect(plain).toEqual(["old", "flaky", "alpha", "a", "b"]);
+            expect(names(reviewQueue(pool, NOW, null, new Set(), null, null))).toEqual(plain);
+            expect(names(reviewQueue(pool, NOW, null, new Set(), null, []))).toEqual(plain);
+        });
+    });
 });
 
 describe("cardTip", () => {

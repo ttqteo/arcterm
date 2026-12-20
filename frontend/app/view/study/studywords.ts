@@ -257,21 +257,45 @@ export function gradeChoices(w: StudyWordEntry): GradeChoice[] {
  *  (the first added first); a waiting word is not due, so it is not here. With `only` (the recap's ten): exactly those
  *  words, in that order, due or not, minus the ones already graded this round (`done`) and any the notebook no longer
  *  holds. `holding` is the word whose use-it step is open (it was just graded Good or Easy): it stays the card on top
- *  whatever its new due time or the done set say, and comes once. */
+ *  whatever its new due time or the done set say, and comes once. `first` is the day's words (Learn them): with no named
+ *  round, those of them that are in the plain queue and still New come first, in that order, and the rest follow in the
+ *  plain order; the queue holds the same cards, only in another order. */
 export function reviewQueue(
     words: StudyWordEntry[],
     now: number,
     only: readonly string[] | null = null,
     done: ReadonlySet<string> = new Set(),
-    holding: string | null = null
+    holding: string | null = null,
+    first: readonly string[] | null = null
 ): StudyWordEntry[] {
-    const rest = plainQueue(words, now, only, done);
+    const plain = plainQueue(words, now, only, done);
+    const rest = only == null && first != null ? dailyFirst(plain, first) : plain;
     if (holding == null) {
         return rest;
     }
     const key = holding.toLowerCase();
     const held = words.find((w) => w.word.toLowerCase() === key);
     return held == null ? rest : [held, ...rest.filter((w) => w.word.toLowerCase() !== key)];
+}
+
+// The listed words that are in `queue` and still New, in the list's order and without case, then the rest of the queue as
+// it was. A word graded once is not New: it comes back by its due time like any card (decision 19), whatever the list says.
+function dailyFirst(queue: StudyWordEntry[], first: readonly string[]): StudyWordEntry[] {
+    const fresh = new Map(queue.filter((w) => stageOf(w) === "new").map((w) => [w.word.toLowerCase(), w]));
+    const head: StudyWordEntry[] = [];
+    for (const name of first) {
+        const key = name.toLowerCase();
+        const w = fresh.get(key);
+        if (w != null) {
+            fresh.delete(key);
+            head.push(w);
+        }
+    }
+    if (head.length === 0) {
+        return queue;
+    }
+    const lifted = new Set(head);
+    return [...head, ...queue.filter((w) => !lifted.has(w))];
 }
 
 function plainQueue(
