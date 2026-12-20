@@ -144,7 +144,7 @@ describe("expertCards", () => {
             expect([ux.tokens, ux.time, ux.calls]).toEqual(["96k token", "2 phút 5 giây", "3 lượt gọi"]);
         });
 
-        it("has no counts in a Brainstorm, which asks for no evidence, and keeps tokens, time and calls", () => {
+        it("has no counts in a Brainstorm, whose ideas need no evidence, and keeps tokens, time and calls", () => {
             const [ux] = expertCards({
                 ...checked,
                 mode: "brainstorm",

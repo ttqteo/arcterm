@@ -228,8 +228,16 @@ func (e *schEnv) reset() {
 	e.mu.Unlock()
 }
 
-// machine is a Service with the given study:hours setting and a machine dir of its own.
+// machine is a Service with the given study:hours setting and a machine dir of its own that has run the hours before:
+// its schedule.json holds an older boundary (schRanBefore), so its first tick applies the newest one.
 func (e *schEnv) machine(hours string) *Service {
+	s := e.firstLaunch(hours)
+	schRanBefore(e.t, s)
+	return s
+}
+
+// firstLaunch is a machine as machine makes it, but launched for the first time: no schedule.json in its machine dir.
+func (e *schEnv) firstLaunch(hours string) *Service {
 	return New(Config{
 		VaultDir:   e.vaultDir,
 		MachineDir: e.t.TempDir(),
@@ -238,6 +246,25 @@ func (e *schEnv) machine(hours string) *Service {
 		Publish:    e.publish,
 		Now:        func() time.Time { return e.now },
 	})
+}
+
+// schRanBefore gives the machine the schedule.json of an earlier run: the end of the hours on Tuesday 2026-12-01, a week
+// before any time a test ticks at.
+func schRanBefore(t *testing.T, s *Service) {
+	t.Helper()
+	if err := writeJSON(filepath.Join(s.machineDir, "schedule.json"), scheduleFile{Applied: schAt(1, 18, 0).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// schApplied is the boundary the machine's schedule.json holds.
+func schApplied(t *testing.T, s *Service) time.Time {
+	t.Helper()
+	var rec scheduleFile
+	if err := readJSON(filepath.Join(s.machineDir, "schedule.json"), &rec); err != nil {
+		t.Fatalf("reading schedule.json: %v", err)
+	}
+	return time.UnixMilli(rec.Applied).UTC()
 }
 
 // tick moves the clock to the day and time and runs one tick of the machine's schedule.
@@ -298,6 +325,75 @@ func TestScheduleTuesdayTurnsOnAtNineAndOffAtSix(t *testing.T) {
 	}
 	if e.stateEvents() != 2 {
 		t.Errorf("state events = %d, want 2 (on, off)", e.stateEvents())
+	}
+}
+
+// A first launch, with no schedule.json, inside the hours only records the 9:00 start: English only stays off for someone
+// who never chose it, and the first boundary the machine applies is the next one.
+func TestScheduleAFirstLaunchInsideTheHoursRecordsTheStartWithoutTurningItOn(t *testing.T) {
+	e := newSchEnv(t)
+	s := e.firstLaunch("")
+	if e.tick(s, 8, 10, 0) || e.state().EnglishOnly {
+		t.Fatal("a first launch at 10:00 on Tuesday turned English only on")
+	}
+	if got := schApplied(t, s); !got.Equal(schAt(8, 9, 0)) {
+		t.Errorf("schedule.json holds %s, want the 9:00 start recorded", got.Format("Mon 01-02 15:04"))
+	}
+	if _, err := os.Stat(filepath.Join(e.vaultDir, "state.json")); !os.IsNotExist(err) {
+		t.Errorf("a first launch wrote the vault's state.json: %v", err)
+	}
+	if e.stateEvents() != 0 {
+		t.Errorf("state events = %d, want none", e.stateEvents())
+	}
+	if v := e.view(s, 8, 10, 1); v.EnglishOnly || v.Until != "" || v.OffToday {
+		t.Errorf("the view after a first launch = %+v, want off with no Until and no OffToday", v)
+	}
+	if e.tick(s, 8, 12, 0) || e.tick(s, 8, 18, 0) || e.state().EnglishOnly {
+		t.Fatal("a later tick on Tuesday turned English only on")
+	}
+	if !e.tick(s, 9, 9, 0) || !e.state().EnglishOnly {
+		t.Fatal("Wednesday 9:00, the first start after the launch, did not turn English only on")
+	}
+}
+
+// A first launch after the hours does not apply their end either: what another machine turned on stays on until the next
+// end of the hours.
+func TestScheduleAFirstLaunchAfterTheHoursLeavesAnotherMachinesTurnOn(t *testing.T) {
+	e := newSchEnv(t)
+	other := e.machine("")
+	e.set(other, true, 8, 19, 0)
+	s := e.firstLaunch("")
+	e.reset()
+	if e.tick(s, 8, 20, 0) || !e.state().EnglishOnly {
+		t.Fatal("a first launch at 20:00 applied the 18:00 end over the other machine's turn-on")
+	}
+	if got := schApplied(t, s); !got.Equal(schAt(8, 18, 0)) {
+		t.Errorf("schedule.json holds %s, want the 18:00 end recorded", got.Format("Mon 01-02 15:04"))
+	}
+	if e.stateEvents() != 0 {
+		t.Errorf("state events = %d, want none", e.stateEvents())
+	}
+	if e.tick(s, 9, 9, 0) || !e.state().EnglishOnly {
+		t.Fatal("Wednesday 9:00 changed a toggle that was on already")
+	}
+	if !e.tick(s, 9, 18, 0) || e.state().EnglishOnly {
+		t.Fatal("Wednesday 18:00 did not turn it off")
+	}
+}
+
+// A schedule.json that does not parse is not a first launch: the machine has run the hours before, and it applies the
+// newest boundary as it always did.
+func TestScheduleADamagedRecordIsNotAFirstLaunch(t *testing.T) {
+	e := newSchEnv(t)
+	s := e.firstLaunch("")
+	if err := os.WriteFile(filepath.Join(s.machineDir, "schedule.json"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !e.tick(s, 8, 10, 0) || !e.state().EnglishOnly {
+		t.Fatal("a machine with a damaged schedule.json did not apply the 9:00 start")
+	}
+	if got := schApplied(t, s); !got.Equal(schAt(8, 9, 0)) {
+		t.Errorf("schedule.json holds %s, want the 9:00 start written over the damaged record", got.Format("Mon 01-02 15:04"))
 	}
 }
 
@@ -470,7 +566,7 @@ func TestScheduleAManualOnAfterHoursStaysUntilTheNextEnd(t *testing.T) {
 
 func TestScheduleOffSettingTurnsTheScheduleOff(t *testing.T) {
 	e := newSchEnv(t)
-	s := e.machine("off")
+	s := e.firstLaunch("off")
 	if e.tick(s, 8, 9, 0) || e.tick(s, 8, 18, 0) {
 		t.Error("a schedule that is off applied a boundary")
 	}
@@ -543,6 +639,7 @@ func TestScheduleTheSettingIsReadAgainOnEachTick(t *testing.T) {
 	setting := "off"
 	s := New(Config{VaultDir: e.vaultDir, MachineDir: t.TempDir(), Hours: func() string { return setting },
 		Decks: func() []Deck { return nil }, Publish: e.publish, Now: func() time.Time { return e.now }})
+	schRanBefore(t, s)
 	if e.tick(s, 8, 10, 0) {
 		t.Fatal("applied with the schedule off")
 	}
@@ -597,6 +694,7 @@ func TestSchedulePanicInATickDoesNotEscape(t *testing.T) {
 	e.now = schAt(8, 10, 0)
 	s := New(Config{VaultDir: e.vaultDir, MachineDir: t.TempDir(), Decks: func() []Deck { return nil },
 		Publish: func(wshrpc.StudyChangedData) { panic("publisher blew up") }, Now: func() time.Time { return e.now }})
+	schRanBefore(t, s) // so the tick applies the 9:00 start and publishes
 	var buf bytes.Buffer
 	old := log.Writer()
 	log.SetOutput(&buf)
