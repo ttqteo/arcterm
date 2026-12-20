@@ -359,6 +359,8 @@ and a picture given to a line that is not big.
 
 - Chat's line under the message box no longer shows the permission mode, in any mode. To change it, press Shift+Tab in
   the agent's terminal.
+- The first time you open Jarvis after starting arcterm, it shows at once. Before, it stayed on the loading blocks for
+  3–5 seconds; now its content loads in the background shortly after launch.
 
 ## 1.19.5 — 2026-12-17
 
