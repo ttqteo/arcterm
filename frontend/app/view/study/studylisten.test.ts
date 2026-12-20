@@ -1,8 +1,8 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
-import { MAX_PART, speechParts, speechText, STUDY_RATE } from "./studylisten";
+import { describe, expect, it, vi } from "vitest";
+import { MAX_PART, speechParts, speechText, STUDY_RATE, tintTarget } from "./studylisten";
 
 describe("speechText", () => {
     it("reads a URL as 'link'", () => {
@@ -106,5 +106,53 @@ describe("the speech numbers", () => {
     it("are the spec's", () => {
         expect(STUDY_RATE).toBe(0.9);
         expect(MAX_PART).toBe(220);
+    });
+});
+
+describe("tintTarget", () => {
+    const el = (innerText: string, isConnected = true) => ({ innerText, isConnected });
+    const PRESSED = ["One.", "code", "Two."];
+
+    it("tints the held block while it is still in the page, and finds nothing again", () => {
+        const held = PRESSED.map((t) => el(t));
+        const refind = vi.fn(() => null);
+        expect(tintTarget(held, 2, PRESSED, refind)).toEqual({ held, tint: held[2] });
+        expect(refind).not.toHaveBeenCalled();
+    });
+
+    it("finds the reply again once Chat drew it over, and holds what it found for the next block", () => {
+        const held = PRESSED.map((t) => el(t, false));
+        const now = PRESSED.map((t) => el(t));
+        const got = tintTarget(held, 2, PRESSED, () => now);
+        expect(got.tint).toBe(now[2]);
+        expect(got.held).toBe(now);
+        // the next block is on the page: no second search
+        const refind = vi.fn(() => null);
+        expect(tintTarget(got.held, 0, PRESSED, refind).tint).toBe(now[0]);
+        expect(refind).not.toHaveBeenCalled();
+    });
+
+    it("tints nothing while the reply is not drawn, and searches again at the next block", () => {
+        const held = PRESSED.map((t) => el(t, false));
+        const gone = tintTarget(held, 0, PRESSED, () => null);
+        expect(gone).toEqual({ held, tint: null });
+        const now = PRESSED.map((t) => el(t));
+        expect(tintTarget(gone.held, 2, PRESSED, () => now).tint).toBe(now[2]);
+    });
+
+    it("tints nothing when the reply is drawn another way than at the press", () => {
+        const held = PRESSED.map((t) => el(t, false));
+        // a block less (a fold shut): block 2 would be another block
+        expect(tintTarget(held, 1, PRESSED, () => [el("One."), el("Two.")])).toEqual({ held, tint: null });
+        // as many blocks, one reading otherwise
+        expect(tintTarget(held, 0, PRESSED, () => [el("One."), el("code"), el("Three.")])).toEqual({
+            held,
+            tint: null,
+        });
+    });
+
+    it("tints nothing for a block the reply does not have", () => {
+        const held = PRESSED.map((t) => el(t));
+        expect(tintTarget(held, 5, PRESSED, () => held).tint).toBeNull();
     });
 });
