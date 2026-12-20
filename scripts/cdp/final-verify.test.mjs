@@ -28,6 +28,7 @@ import {
     finalOutDir,
     copyRunShots,
     finalAppEnv,
+    finalClaudeDir,
     finalMode,
     hostOnlyScenarios,
     inUse,
@@ -618,6 +619,16 @@ describe("verifyEnv", () => {
         });
         expect(env.ARC_VERIFY_RUNID).toBe("run-1");
         expect(env.ARC_VERIFY_COMMAND).toBe("node scripts/cdp/final-verify.mjs a");
+    });
+
+    // the app reads its Claude sessions from there, so a scenario's seeded transcript must land there too, and the
+    // person's own sessions never list in the Final app (run 8d84477f resumed its own lead session inside it)
+    it("gives verify.mjs the app's own Claude config dir, inside the store, over any the environment holds", () => {
+        const env = verifyEnv(9301, "C:/short/store", "run-1", "node scripts/cdp/final-verify.mjs a", "C:/out", {
+            CLAUDE_CONFIG_DIR: "C:/Users/me/.claude",
+        });
+        expect(env.CLAUDE_CONFIG_DIR).toBe(finalClaudeDir("C:/short/store"));
+        expect(finalClaudeDir("C:/short/store")).toBe(join("C:/short/store", "claude"));
     });
 });
 

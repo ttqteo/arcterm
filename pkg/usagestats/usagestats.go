@@ -1029,7 +1029,7 @@ func ScanUsage(windowDays int) ([]Bucket, []SessionMeta, error) {
 func ScanUsageWith(windowDays, workers int) ([]Bucket, []SessionMeta, error) {
 	home := wavebase.GetHomeDir()
 	buckets, sessions := scanRootsWith(
-		filepath.Join(home, ".claude", "projects"),
+		filepath.Join(wavebase.ClaudeDir(home), "projects"),
 		filepath.Join(home, ".codex", "sessions"),
 		filepath.Join(home, ".local", "share", "opencode", "storage", "message"),
 		filepath.Join(home, ".pi", "agent", "sessions"),
@@ -1259,7 +1259,7 @@ func sumRecordsSinceCutoffs(records []Record, cutoffs []time.Time) []int {
 // Claude.ai-specific. Returns one total per cutoff, positionally.
 func WindowTokens(cutoffs []time.Time) ([]int, error) {
 	home := wavebase.GetHomeDir()
-	claudeRoot := filepath.Join(home, ".claude", "projects")
+	claudeRoot := filepath.Join(wavebase.ClaudeDir(home), "projects")
 
 	var earliest time.Time
 	for _, c := range cutoffs {

@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
 const (
@@ -40,7 +42,7 @@ func List(home, cwd string) ([]Info, error) {
 		all = append(all, readRoot(filepath.Join(cwd, ".claude"), "")...)
 	}
 	if home != "" {
-		all = append(all, readRoot(filepath.Join(home, ".claude"), "")...)
+		all = append(all, readRoot(wavebase.ClaudeDir(home), "")...)
 		for _, dir := range pluginDirs(home, cwd) {
 			all = append(all, readPlugin(dir)...)
 		}
@@ -157,7 +159,7 @@ func readPlugin(dir string) []Info {
 // pluginDirs is the install folder of each enabled installed plugin, then the folders of CLAUDE_CODE_PLUGIN_DIRS in
 // the user's settings.
 func pluginDirs(home, cwd string) []string {
-	userSettings := filepath.Join(home, ".claude", "settings.json")
+	userSettings := filepath.Join(wavebase.ClaudeDir(home), "settings.json")
 	enabled := map[string]bool{}
 	var env string
 	settingsFiles := []string{userSettings}
@@ -186,7 +188,7 @@ func pluginDirs(home, cwd string) []string {
 			InstallPath string `json:"installPath"`
 		} `json:"plugins"`
 	}
-	if readJSON(filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), &installed) {
+	if readJSON(filepath.Join(wavebase.ClaudeDir(home), "plugins", "installed_plugins.json"), &installed) {
 		keys := make([]string, 0, len(installed.Plugins))
 		for k := range installed.Plugins {
 			if enabled[k] {

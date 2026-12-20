@@ -42,16 +42,21 @@ const (
 
 // ProjectsRoot is where Claude Code keeps its transcripts, one folder per cwd.
 func ProjectsRoot() string {
-	return filepath.Join(wavebase.GetHomeDir(), ".claude", "projects")
+	return filepath.Join(wavebase.ClaudeConfigDir(), "projects")
 }
 
-// Dir is the archive: the same <slug>/<session>.jsonl layout as ProjectsRoot.
+// Dir is the archive: the same <slug>/<session>.jsonl layout as ProjectsRoot. A CLAUDE_CONFIG_DIR store (a final
+// stage's dev app) keeps its own inside it, so its sweep never moves a store's transcripts into the user's archive and
+// its history never lists the user's archived sessions.
 func Dir() string {
+	if dir := os.Getenv(wavebase.ClaudeConfigEnvVar); dir != "" {
+		return filepath.Join(dir, "arc-archive", "claude-sessions")
+	}
 	return filepath.Join(wavebase.GetHomeDir(), ".arc", "archive", "claude-sessions")
 }
 
 // ArchiveOf is the archive that holds what the sweep moved out of root: Dir for ProjectsRoot, "" for any other root
-// (a test's temp dir, a CLAUDE_CONFIG_DIR store), which has none.
+// (a test's temp dir), which has none.
 func ArchiveOf(root string) string {
 	if root == "" || !samePath(root, ProjectsRoot()) {
 		return ""

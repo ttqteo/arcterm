@@ -101,7 +101,7 @@ const engineRunProject = "engine run"
 // ScanSessionUsage folds the user's Claude transcripts within the last windowDays (0 = all-time) per
 // session.
 func ScanSessionUsage(windowDays int) []SessionUsage {
-	return scanSessionRoot(filepath.Join(wavebase.GetHomeDir(), ".claude", "projects"), windowDays)
+	return scanSessionRoot(filepath.Join(wavebase.ClaudeConfigDir(), "projects"), windowDays)
 }
 
 // scanSessionRoot is ScanUsage's Claude half with the same window, dedupe and <synthetic> rules, folded

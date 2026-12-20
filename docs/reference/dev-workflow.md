@@ -271,6 +271,11 @@ Chrome DevTools Protocol. Tauri renders through WebView2 (Chromium/Edge on Windo
   breaks. Shared attach logic is in `scripts/cdp/attach.mjs`; it attaches only to a local page. Every scenario starts
   with the Agent list By project (`agent.tree.mode`, By work by default): `verify.mjs` pins it before each one, reloading
   when it changed, and puts the value it found back at the end; a scenario about the Flat list sets it itself.
+- **A Final's app has a Claude Code dir of its own:** `final-verify.mjs` sets `CLAUDE_CONFIG_DIR` to `<store>/claude`
+  on the app and on `verify.mjs`, so it lists, scans and resumes none of your sessions (run 8d84477f's Final resumed its
+  own lead in the app). A scenario that seeds a transcript or a memory for the app to scan writes it under
+  `claudeDir()` (`scripts/cdp/claudedir.mjs`), never `join(homedir(), ".claude")`; with `--live` both are `~/.claude`.
+  A Go reader of Claude's dir goes through `wavebase.ClaudeDir` / `ClaudeConfigDir`.
 - **A step that tests several things names each one** with `checks()` (`scripts/cdp/checks.mjs`: `c.eq`, `c.has`,
   `c.hasAll`, `c.is`) and passes the list as its verdict, as `scenarios-chat-pair-blocks.mjs` does. A failed step then
   prints the checks that broke (`✗ head: want contains "2 agreed", got "1 agreed"`), and the screenshot viewer's Steps

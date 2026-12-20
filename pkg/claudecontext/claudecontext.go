@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/wavetermdev/waveterm/pkg/agentobserve"
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 	"gopkg.in/yaml.v3"
 )
 
@@ -54,14 +55,14 @@ func Scan(projectPath, home string) ([]File, error) {
 	var out []File
 	out = append(out, instructions(projectPath)...)
 	// one folder even where a drive letter's case splits the slug (d--… / D--…): Windows and macOS ignore case
-	out = append(out, memory(filepath.Join(home, ".claude", "projects", agentobserve.SlugifyCwd(projectPath), "memory"))...)
+	out = append(out, memory(filepath.Join(wavebase.ClaudeDir(home), "projects", agentobserve.SlugifyCwd(projectPath), "memory"))...)
 	for _, rel := range []string{".claude/settings.json", ".claude/settings.local.json", ".mcp.json"} {
 		out = append(out, withJSONNote(stat(GroupSettings, filepath.Join(projectPath, filepath.FromSlash(rel)), rel)))
 	}
 	out = append(out, skills(projectPath)...)
 	out = append(out, stat(GroupSetup, filepath.Join(projectPath, ".arc", "setup"), ".arc/setup"))
-	out = append(out, stat(GroupGlobal, filepath.Join(home, ".claude", "CLAUDE.md"), "~/.claude/CLAUDE.md"))
-	out = append(out, withJSONNote(stat(GroupGlobal, filepath.Join(home, ".claude", "settings.json"), "~/.claude/settings.json")))
+	out = append(out, stat(GroupGlobal, filepath.Join(wavebase.ClaudeDir(home), "CLAUDE.md"), "~/.claude/CLAUDE.md"))
+	out = append(out, withJSONNote(stat(GroupGlobal, filepath.Join(wavebase.ClaudeDir(home), "settings.json"), "~/.claude/settings.json")))
 	return out, nil
 }
 
