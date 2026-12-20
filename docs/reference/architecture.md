@@ -192,10 +192,11 @@ reads a study file but wavesrv.
    toggle lines. It reads
    `StudyNotes{session}` on mount, on reconnect and on `study:changed notes`. A note still pending 6 s after Chat drew
    its message is asked for with `StudyNoteAsk`: wavesrv waits for the mod (2 s to begin, 10 s to end), else runs a
-   **headless claude** (`headless.go`: haiku, no tools, MCP servers or settings, an empty working folder; ~470 MB and 3-5 s
-   a call, at most 2 at once) and stores the outcome. **Chat's text must equal the hook's text**: a note is keyed by
-   `study.Key(text)` (= `chatsuggest.ReplyKey`, TS twin `studykey.ts`, same test vectors), so Chat sends the whole
-   `item.text` for a message and the reply's last prose, or wavesrv makes a second note and a second call.
+   **headless claude** (`headless.go`: haiku, no tools, MCP servers or settings, an empty working folder; ~60 MB private
+   (~185 MB working set) and 3-7 s a call, measured 2026-12-18; at most 2 at once) and stores the outcome. **Chat's
+   text must equal the hook's text**: a note is keyed by `study.Key(text)` (= `chatsuggest.ReplyKey`, TS twin
+   `studykey.ts`, same test vectors), so Chat sends the whole `item.text` for a message and the reply's last prose, or
+   wavesrv makes a second note and a second call.
 5. **The daily practice and the Monday rule** run in wavesrv with no agent: `StudyToday` and `StudyTodayCheck` call
    haiku headless (`practice.go`; the notes folder is cut into units by heading and tagged by `interview.go`), and the
    Monday re-evaluation (`weekly.go` `RunWeekly`) is a rule over the counters, no model, run by the first `StudyState`

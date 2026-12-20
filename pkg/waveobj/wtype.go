@@ -235,8 +235,8 @@ type Run struct {
 	Goal       string `json:"goal"`
 	Runtime    string `json:"runtime,omitempty"` // the harness running every phase and child; empty means legacy Claude-only
 	Model      string `json:"model,omitempty"`   // exact model id override (flat route); empty means the runtime default
-	// Reasoning is the claude lead's --effort level; empty = jarvis.LeadEffort for an orchestrator's lead, the
-	// person's own default for a quick run's agent. Workers and reviewers keep the person's default.
+	// Reasoning is the run's own claude agent's --effort level (an orchestrator's lead, a quick run's agent); empty =
+	// the person's own default. Workers and reviewers keep the person's default.
 	Reasoning   string        `json:"reasoning,omitempty"`
 	PlaybookId  string        `json:"playbookid,omitempty"`
 	Mode        string        `json:"mode,omitempty"`       // pipeline | orchestrator (empty = pipeline, legacy-safe)

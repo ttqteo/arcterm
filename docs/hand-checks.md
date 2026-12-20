@@ -21,6 +21,8 @@ list (its number is not reused).
 Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) ·
 [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) ·
 [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
+Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [part 16](hand-checks-16.md) · [part 15](hand-checks-15.md) · [part 14](hand-checks-14.md) ·
+[part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) ·
 [part 9](hand-checks-9.md) · [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) ·
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
@@ -217,6 +219,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   Brainstorm tab keeps its switch on the view you were on, Question reads "Writing up your answer.", and Chat keeps its
   "Question N is open in the Brainstorm tab" line, with no full card and no timeline in between. When the agent goes
   idle with no question, the tab shows the timeline as before.
+- [ ] (arcterm) **An orchestrator run's Claude lead works at your default effort again** (`RunAgentOptions` in
+  `pkg/jarvis/runexec.go`, initiative 20af3592 chunk 22; unit tests only). Start an orchestrator run with a Claude
+  Code lead and no `--reasoning`: the lead's Chat shows your default effort on its turns (high for Opus 5.5 here), not
+  xhigh. Start one with `--reasoning xhigh`: its turns show xhigh, also after you close the lead's tab mid-run and
+  resume it.
 - [ ] (arcterm) **A final stage whose Verify failed** (`final.go`, `verifybase.go`, `finalstage.ts`; e7b78efd4, tested with
   stub commands only). On the next orchestrator run whose Verify fails in the final stage: the Final still runs, the
   stage pane draws Verify failed while it does, the headline names both when both fail, and the lead's one fix plan
@@ -363,3 +370,96 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   chip with the rows below sliding down with it, not from under it. Give that conductor's tab a kickoff brainstorm and
   press Hand off: the brainstorm's line leaves the second line and the count line opens under it the same way. A
   kickoff opening on a conductor folds the count line shut. Under reduced motion each of these happens at once.
+
+## 2026-12-16
+- [ ] (arcterm) **Sprout steps on his own again** (`onscreen.ts` `followOnScreen`, `petview.tsx`; unit tests only, the CDP run
+  has no app for it). Settings → Jarvis → Form → Character, with an agent's terminal on Agent: Sprout walks along the
+  window's bottom edge by himself (a cell every 125 ms, walk1 and walk2 alternating), and off the terminal to the clear
+  end at the left; he rests there, turns, walks again. Before this he sat still after boot, moving one cell each time
+  something else changed (since 2026-12-10, the on-screen gate). Also fold to Sprout and unfold: he walks on.
+- [ ] (arcterm) **The warning chip folds on the spring, and the window ends cleanly with no footer** (`compactalertchip.tsx`,
+  `app-bar.tsx`, the 2026-12-16 compact-cockpit-2 spec; the CDP scenarios check the end states, never the motion). Make the window
+  1240px wide (the chip and the missing footer are a narrow window's, under 1536 CSS px). Lower the free RAM (a stub, or a heavy build) until the warning chip shows, then let it clear:
+  the chip folds in and out on the spring, and New and Sidecar slide aside rather than jump. Then walk
+  every surface (Cockpit in Cards and Office, Jarvis, Agent, Usage, Library, Code, Diff, Setup, Settings): the window's
+  bottom edge reads cleanly, with no footer strip, no gap and nothing cut off, and Sprout walks that bottom edge.
+- [ ] (arcterm) **New agent's Christmas hats sit right on the route buttons** (`launchermodal.tsx`: the agent chips'
+  marks and the footer's Quick run, Orchestrate, Tool and Council buttons; the `christmas-theme` step 8c checks only
+  that each carries a hat, not where it sits). With the Christmas decor on, open New agent: each agent chip's mark
+  wears the hat as the nav rail's icons do, and each footer route wears a small one on its top-left corner, clear of
+  its label and not cut off by the footer's edge, at the default width and at 640px.
+- [ ] (arcterm) **A long "Worked for" line opens with only the rows near the view moving** (`chatfoldrun.ts` `moveFolds`,
+  `chatfoldmotion.ts` `foldChoices`, `chatconversation.tsx` `Arriving`; chat-calm-work steps 10 and 11 check the end
+  states and sample every frame, the feel nobody watched). In a long finished turn (dozens of tool lines), scroll the
+  "Worked for …" line to near the top of the view and press it: the first rows under it spring open from nothing, one
+  after another within the screen, and the answer under them slides down once; no row flashes in under the line and
+  slides away, and the line stays where it was. Press it again: the rows in view fold up and the answer slides back,
+  the rest are gone at once. Go to the end of Chat (the pill, or scroll down) and press the line there: the rows nearest
+  the answer open and the answer stays at the bottom of the view; the rows far above are drawn with no motion, out of
+  sight. Press the line twice quickly while it opens: the rows go on from where they were and fold, and no hidden row
+  appears. Scroll down while it opens: the rows still opening finish, and what was waiting is drawn below the view with
+  no flash.
+- [ ] (arcterm) **Show earlier leaves the end of a long Chat still** (`chatarrival.ts` `drawnStill`,
+  `chatconversation.tsx`, `chathold.ts`; positions checked in CDP by chat-switch-back, motion not traced; 5e5f24d7b,
+  d4302db4c). In a long Chat read to the end, scroll to the top and press Show earlier a few times, then scroll back
+  down: the rows at the end did not open again on the spring. A turn that ends afterwards still opens on the spring.
+  Open a "Worked" stretch in the top turn and press Show earlier: the stretch stays open on its turn, and the turn stays
+  where it was. Watch the stretch on the press: it does not fold or open again, even while it is still springing open.
+  Scroll a little while the earlier lines are read: the view is not pulled back to where it stood at the press.
+- [ ] (arcterm) **Selecting text in Chat copies it** (`chatquotemenu.tsx` copy on select; commit "feat(chat): selecting text copies it"; the
+  `chat-quote` scenario's step 3d stubs the clipboard). In an agent's Chat, drag over a passage, then paste it in
+  another app: it is the passage, and the selection bar's Copy shows its check for a moment. A right-click on the
+  selection does not copy it again.
+- [ ] (arcterm) **Rows written while away land at once on the return** (`railtranscript.tsx` `useTranscriptWindow`'s
+  `live`, `chatpane.tsx` `streaming`; commit 228f8e890; no scenario step watches the motion). With an agent's Chat open
+  on the Agent surface, go to another surface (Cockpit) while the agent ends one or two turns, then come back: the rows
+  written while you were away appear at once, with no spring or slide-in. Chat opens under the "N new turns" rule over
+  the first of those turns, and the view does not move again after.
+- [ ] (arcterm) **A fix round's Final runs what failed first** (`final-verify.mjs`, `verify.mjs` ARC_VERIFY_FIRST,
+  `final.go` ARC_FINAL_PREV; unit tests only, no live Final ran the new path, and wavesrv needs a build). In a run
+  whose Final failed one scenario, let the fix round's Final run: its `final.txt` says "failed last round, run first:
+  <name>"; if it fails again the other scenarios read "not reached … failed again" and the round fails in about a
+  minute after boot; if it passes, every other scenario runs too. A Final whose app never lists its page comes back
+  unverified, not with the last round's failure. Commits 5b28cc18d, 3ea76fc39.
+- [ ] (arcterm) **Focus read: free wheel and a reading band** (`chatfocusreadview.ts`, `focusreadpill.tsx`
+  FocusReadBand, branch `fix/focus-read-free-wheel`). Turn on Focus read (Alt+R) in a long Chat and spin the wheel: the
+  page scrolls at normal speed, the lit blocks change as they pass the band, and nothing snaps when you stop. The gutter
+  shows a bar with a cap at each end: drag the bottom cap down and more blocks light; drag the top cap and the bottom
+  stays; drag the middle and the band moves whole. The caps are easy to grab; the bar does not flicker while dragging.
+  Same in a markdown Preview with Focus read on.
+- [ ] (arcterm) **Folded Agent list keeps By work's blocks** (`treepeekmodel.ts` peekGroups, `treepeek.tsx`): in By
+  work, fold the Agent list and hover its strip. The card names each block (pinned agents first with no name, Boards,
+  Other, Terminals last); a nested block's name steps in; the strip leaves a gap between blocks. Fold a block in the
+  tree: the card shows it as a › header with its count, and a click unfolds it. By project and No grouping look as
+  before (No grouping gains a Boards and a Terminals header).
+- [ ] (arcterm) **Copy id is out of More** (`agenttree.tsx` agentRowMenuItems / bubbleMenuItems, `agentrowmodel.ts`):
+  right-click an agent in the tree, a board bubble and a rail row. Copy id with its short id shows right above More;
+  More holds Duplicate (tree only), Copy name and Delete. Press Copy id and paste: the bare 8-char id.
+- [ ] (arcterm) **A finished Chat turn folds and opens on the spring** (`chatconversation.tsx` with `chatfold.ts`,
+  `workedline.tsx`; the `chat-calm-work` scenario reads the end states and that no node is redrawn, but nobody watched
+  the motion). Watch an agent's Chat while its turn ends: the step lines and short updates close up into one "Worked
+  for …" line with no jump of the answer under it, and the file card arrives softly under the answer. Click the line:
+  the updates and step lines open in order, a little muted, with no flicker, and a second click closes them again;
+  the same on a turn cut by a question card (a line before the card, a line after it). Press the line again mid-motion:
+  it settles on the state you pressed, with no jump.
+- [ ] (arcterm) **Chat text has more room** (`CHAT_PROSE` line 1.65, no `-0.01em` tracking on the conversation or the
+  pending bubble; not seen in the app). Open a Chat with a long Vietnamese reply at Ctrl+ zoom: accents no longer
+  touch the line above, and a message you send lands with no jump when its bubble turns into the transcript row.
+- [ ] (arcterm) **A Final whose window is covered keeps drawing, or stops fast** (`final-verify.mjs` occlusion flags and
+  `ARC_KEEP_PAGE_SHOWN`, `verify.mjs` frame probe in `drawrate.mjs`; unit tests only). Run an engine Final and, once its
+  dev app window opens, minimize it, then cover it with another window. Each scenario still takes seconds, and the log
+  says `the page draws ~60 frames a second`. If it ever says under 10, the Final ends within a minute with the reason
+  `the Final app's page stopped drawing`, and its shots.json lists the scenarios not reached.
+- [ ] (arcterm) **A folded By project folder keeps its live rows** (`railblocks.ts` `foldedFolderRows`, unit tests
+  only). In By project, pin one agent, start one working, leave one idle, and fold the folder: the pinned and the
+  working agent stay under the folder's row, the idle one, the divider and the terminals fold away. When the working
+  one goes idle (and you read it) it folds away too. Fold and open again: the kept rows do not flash or jump.
+- [ ] (arcterm) **Delete under More, and a submenu near the window's bottom** (`agentmoremenu.tsx`, `contextmenu.tsx`
+  `submenuTop`; `tree-multi-close` step 4b saw More open with Duplicate and the two copies, but no fixture agent has a
+  transcript, so no Delete showed, and its menu was not near the bottom). Right-click a Claude agent low in a full
+  sidebar and open More: it moves up to fit, with a red Delete `to trash` last. The header's … menu has More › Delete.
+- [ ] (arcterm) **A background task's quick view folds its whole command open** (`backgroundtaskpeek.tsx` title
+  button, `springFoldHeight`). Open a detached command's row with a long command (an `ssh -N -o …` tunnel) and click
+  its title: the full command slides open under the header, wrapped, and you can select it. Click again: it slides shut.
+  Press twice fast: it ends folded, with no box stuck half-way. On a Monitor with a `$ …` line, that line folds away
+  as the full one opens.

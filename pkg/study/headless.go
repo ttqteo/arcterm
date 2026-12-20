@@ -6,8 +6,9 @@ package study
 // The headless runner: haiku in a claude of wavesrv's own, for what no agent's mod answers (a note Chat is looking at
 // that the mod did not make, the daily practice's questions and checks, the interview index's tags). The way of
 // chatsuggest.RunClaude: no tools, no MCP servers, no settings (so no hooks and no plugins), its own system prompt, an
-// empty working folder (no project CLAUDE.md, no auto memory). It takes 3-5 s and holds ~470 MB while it runs
-// (measured 2026-11-18 for chatsuggest), so at most two run at once.
+// empty working folder (no project CLAUDE.md, no auto memory). It takes 3-7 s (a long reading's note up to ~18 s) and
+// holds ~60 MB private, ~185 MB working set while it runs (measured 2026-12-18, claude 2.1.352), and at most two run
+// at once.
 
 import (
 	"context"

@@ -5,7 +5,7 @@ package chatsuggest
 
 // Hooks: the replies a Claude agent's own claude works out at the end of its turn (the arc mod,
 // claude/arc-mod/hooks/register.ts suggestReplies), so Chat's ask is answered without starting a claude of its own
-// (RunClaude: 3-4 s and ~470 MB to start, where the mod's completion runs in a process already up).
+// (RunClaude: a claude of its own, 3-4 s to start, where the mod's completion runs in a process already up).
 //
 // Begin gives the mod the call to make (this file's prompt and the person's habits, so the prompt stays in one place)
 // and marks the block's turn as on its way; End brings back what the model answered, read by ParseAnswer; Await lets Chat's
@@ -139,7 +139,7 @@ func (h *Hooks) Await(ctx context.Context, block, reply string, question, expect
 // headless call is worth running for the ask (headless). It is not when the block's mod is at work and its latest
 // begin is another reply's: the ask is for a reply that is no turn's end. Either the mod has begun a newer reply (Chat
 // read the transcript late), or the reply is a line the agent wrote mid-turn, which the mod never begins: of 27 such
-// asks in waveapp.log (2026-11-19), the mod began none, and each ran a ~470 MB claude for chips nobody read. Nor is it
+// asks in waveapp.log (2026-11-19), the mod began none, and each ran a headless claude for chips nobody read. Nor is it
 // for a Claude agent's reply that does not end in a question: the mod alone answers those. Of 78 headless calls for
 // such turns (waveapp.log, 2026-11-19 to 11-26) 74 made no chip and none was picked, while the mod's chips for them were
 // picked 14 times. An agent with no mod (expect false) keeps the headless call for every reply: nothing measured it.

@@ -262,7 +262,7 @@ func init() {
 	f.String("plan", "", "plan file for an orchestrator run, in the format 'wsh jarvis dag submit --help' describes")
 	f.String("runtime", "", "lead harness: claude|pi (default: the project's saved route, else settings)")
 	f.String("model", "", "lead model id (needs --runtime)")
-	f.String("reasoning", "", "the claude lead's effort level: low|medium|high|xhigh|max (default: xhigh for an orchestrator's lead, your own default for a quick run)")
+	f.String("reasoning", "", "the run's claude agent's effort level: low|medium|high|xhigh|max (default: your own default, for an orchestrator's lead as for a quick run's agent)")
 	f.String("worker-runtime", "", "orchestrator worker harness (default: the lead's)")
 	f.String("worker-model", "", "orchestrator worker model id (needs --worker-runtime)")
 	f.Bool("reviewer-picks", false, "the plan reviewer picks each task's model (not with --worker-runtime/--worker-model)")
