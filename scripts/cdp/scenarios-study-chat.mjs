@@ -19,6 +19,8 @@
 //   listen                 Listen under a reply reads its text blocks aloud, one utterance at a time at rate 0.9, tinting the
 //                          block being read (`data-study-speaking`) and skipping the code block between two paragraphs; Stop
 //                          cancels the voice and takes the tint away
+//   listen remount         Chat drawing the conversation over mid-reading (the agent moved to another transcript path):
+//                          the button still reads Stop and the next block's tint lands on the reply as drawn now
 //
 // A fixture Claude agent over a real tab and a written transcript, as scenarios-chat-suggest-card.mjs makes them; no real
 // agent is launched and no model is called. The study RPCs (StudyNotes, StudyNoteAsk) are stubbed in the page
@@ -319,6 +321,17 @@ const listenExpr = (agentId) => `(() => {
         cancels: fx?.cancels ?? null,
     };
 })()`;
+
+// whether `s` (listenExpr's answer) shows one block tinted, the paragraph `text` of the reply's row as drawn now, in the
+// token's colour with a 4px radius
+const tintedAs = (s, text) =>
+    s.speaking.length === 1 &&
+    s.speaking[0].tag === "P" &&
+    s.speaking[0].text === text &&
+    s.speaking[0].inRow &&
+    s.tint !== "rgba(0, 0, 0, 0)" &&
+    s.speaking[0].bg === s.tint &&
+    s.speaking[0].radius === "4px";
 
 export default function (kit) {
     const { waveService, polishWaitFor, polishNap, ahReload, GRID_KEY, GRID_EMPTY } = kit;
@@ -944,14 +957,6 @@ export default function (kit) {
                 const idleAgain = await polishWaitFor(h, `${listenExpr(A)}.button?.state === "idle"`, WAIT_MS);
                 await polishNap(300);
                 const last = await listen();
-                const tinted = (s, text) =>
-                    s.speaking.length === 1 &&
-                    s.speaking[0].tag === "P" &&
-                    s.speaking[0].text === text &&
-                    s.speaking[0].inRow &&
-                    s.tint !== "rgba(0, 0, 0, 0)" &&
-                    s.speaking[0].bg === s.tint &&
-                    s.speaking[0].radius === "4px";
                 rec(
                     `${name}: the reply's row of buttons has [data-chat-study-listen] labelled Listen; a click makes it data-state=playing, aria-pressed and labelled Stop; the first utterance is the first paragraph at rate 0.9 and that paragraph wears data-study-speaking (tinted, 4px radius); firing its onend moves the tint to the second paragraph and speaks it, with no utterance for the code block; Stop clears every data-study-speaking, records one cancel and reads Listen again`,
                     spoke === true &&
@@ -970,12 +975,12 @@ export default function (kit) {
                         first.spoken?.length === 1 &&
                         first.spoken[0].text === L_P1 &&
                         Math.abs(first.spoken[0].rate - 0.9) < 0.001 &&
-                        tinted(first, L_P1) &&
+                        tintedAs(first, L_P1) &&
                         ended &&
                         movedOn &&
                         second.spoken?.map((s) => s.text).join("|") === `${L_P1}|${L_P2}` &&
                         second.spoken.every((s) => !s.text.includes("curl")) &&
-                        tinted(second, L_P2) &&
+                        tintedAs(second, L_P2) &&
                         stopped &&
                         idleAgain &&
                         last.button?.label === "Listen" &&
@@ -984,6 +989,68 @@ export default function (kit) {
                         last.cancels === cancelsBefore + 1 &&
                         last.spoken?.length === 2,
                     { spoke, ready, idle, started, playing, first, ended, movedOn, second, stopped, idleAgain, last, cancelsBefore }
+                );
+            });
+
+            // 18. Listen through a remount: Chat draws the conversation over mid-reading (the agent moved back to the same
+            // session at the first path, as step 12 moved it away), which takes the elements found at the press out of the
+            // page. The button still reads Stop, and the next block's tint lands on the paragraph of the reply as drawn now.
+            await run("18. listen remount", async (name) => {
+                const BUTTON = listenButtonOfExpr(A, L_P1);
+                const listen = () => h.ev(listenExpr(A));
+                // a fresh speech record, so the step reads its own utterances whatever step 17 left
+                const spoke = await installSpeech(h);
+                const idle = await polishWaitFor(h, `${listenExpr(A)}.button?.state === "idle"`, WAIT_MS);
+                const started = await click(h, BUTTON);
+                const playing = await polishWaitFor(h, `${listenExpr(A)}.button?.state === "playing" && ${listenExpr(A)}.spoken?.length === 1`, WAIT_MS);
+                await polishNap(300);
+                const first = await listen();
+                // the reply's row as drawn at the press, to tell the conversation drawn over from it
+                await h.ev(`(() => { window.__studyChatListenRow = ${rowOfExpr(A, L_P1)}; return true; })()`);
+                await AC.setRoster(h, roster([{ id: A, name: "study chat", blockId: ctx.tab.blockId, transcriptPath: ctx.transcript }]));
+                const redrawn = await polishWaitFor(
+                    h,
+                    `(() => {
+                        const row = ${rowOfExpr(A, L_P1)};
+                        const old = window.__studyChatListenRow;
+                        return row != null && old != null && row !== old && !old.isConnected;
+                    })() && ${listenExpr(A)}.button?.state === "playing"`,
+                    WAIT_MS
+                );
+                await polishNap(400);
+                // what the conversation drawn over shows before the next block: not asserted, the tint comes back with it
+                const remounted = await listen();
+                // the first paragraph has been read: the tint lands on the second paragraph of the reply as drawn now
+                const ended = await fireEnd(h, 0);
+                const movedOn = await polishWaitFor(h, `${listenExpr(A)}.spoken?.length === 2 && ${listenExpr(A)}.speaking?.[0]?.text === ${JSON.stringify(L_P2)}`, WAIT_MS);
+                await polishNap(300);
+                await waitDrawn(h, rowOfExpr(A, L_P1));
+                const back = await listen();
+                await shot(h, "18-listen-remount");
+                const stopped = await click(h, BUTTON);
+                const idleAgain = await polishWaitFor(h, `${listenExpr(A)}.button?.state === "idle"`, WAIT_MS);
+                await polishNap(300);
+                const last = await listen();
+                await h.ev(`(() => { delete window.__studyChatListenRow; return true; })()`);
+                rec(
+                    `${name}: Listen pressed on the reply tints its first paragraph; the agent moved to the same session at another path draws the conversation over (a new row for the reply, the old one out of the page) and the button still reads Stop; firing the first utterance's onend speaks the second paragraph and tints it in the reply's row as drawn now (one data-study-speaking, tinted, 4px radius); Stop clears it and reads Listen again`,
+                    spoke === true &&
+                        idle &&
+                        started &&
+                        playing &&
+                        tintedAs(first, L_P1) &&
+                        redrawn &&
+                        remounted.button?.label === "Stop" &&
+                        ended &&
+                        movedOn &&
+                        back.spoken?.map((s) => s.text).join("|") === `${L_P1}|${L_P2}` &&
+                        back.button?.state === "playing" &&
+                        tintedAs(back, L_P2) &&
+                        stopped &&
+                        idleAgain &&
+                        last.button?.label === "Listen" &&
+                        last.speaking.length === 0,
+                    { spoke, idle, started, playing, first, redrawn, remounted, ended, movedOn, back, stopped, idleAgain, last }
                 );
             });
 

@@ -6843,7 +6843,7 @@ const diffLogTab = {
     },
     async assert(h, ctx) {
         const steps = [];
-        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const rec = (step, ok, detail, list) => steps.push({ step, ok, detail, ...(list ? { checks: list } : {}) });
         if (ctx.arrangeError != null) {
             return [{ step: "0. the repo, its project, the fixture agent and the roster", ok: false, detail: ctx.arrangeError }];
         }
@@ -7146,6 +7146,107 @@ const diffLogTab = {
             label8,
             Math.abs(w1 - w0 - 100) <= 4 && storedW != null && storedW !== ctx.prev.width && h1 > h0 && storedS != null && storedS !== ctx.prev.split,
             JSON.stringify({ w0, w1, storedW, h0, h1, storedS })
+        );
+
+        // 9. the Log at the panel's narrowest (chunk 13 of initiative dcaa6f03; loglayout.ts). At 280px the author and
+        //    path chips left the filter field "/ Filt", and a row with a long ref chip and a +N left its subject one
+        //    character (run 5f45f226's diff-sync-280-publish.png). The top commit gets a long branch checked out on it, so
+        //    its row carries that chip and a +1, as there. At the 340px default nothing changes; at 280px the field takes
+        //    its own line and its placeholder fits, and the row drops its author mark while the chip shrinks so the
+        //    subject keeps its 64px.
+        const LONG9 = "log-at-280-with-a-long-name";
+        const logRead = () =>
+            ev(`(() => {
+                const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect();
+                    return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
+                const panel = document.querySelector('[data-diff-panel="open"]');
+                const input = document.querySelector("[data-history-filter]");
+                const field = input?.parentElement;
+                const cs = input ? getComputedStyle(input) : null;
+                const pen = document.createElement("canvas").getContext("2d");
+                if (cs) pen.font = cs.fontStyle + " " + cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
+                const chips = [...document.querySelectorAll("[data-history-filter-chip]")];
+                const chip = [...document.querySelectorAll("[data-history-ref]")].find((e) => e.textContent.trim() === ${JSON.stringify(LONG9)});
+                const row = chip?.closest("button");
+                const subject = row?.querySelector("[data-history-subject]");
+                const when = row?.lastElementChild;
+                const scroll = document.querySelector("[data-history-scroll]");
+                return {
+                    panel: box(panel),
+                    width: panel ? Math.round(panel.getBoundingClientRect().width) : 0,
+                    field: box(field),
+                    placeholder: input?.placeholder ?? null,
+                    placeholderNeeds: cs ? Math.ceil(pen.measureText(input.placeholder).width) : null,
+                    inputRoom: cs ? Math.floor(input.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) : null,
+                    chips: chips.map((c) => ({ ...box(c), label: c.dataset.historyFilterChip, cut: c.scrollWidth > c.clientWidth + 1 })),
+                    row: box(row),
+                    subject: subject ? { ...box(subject), text: subject.textContent, w: Math.round(subject.getBoundingClientRect().width), minWidth: subject.style.minWidth } : null,
+                    ref: chip ? { ...box(chip), title: chip.title, shrink: getComputedStyle(chip).flexShrink, cut: chip.scrollWidth > chip.clientWidth + 1 } : null,
+                    plus: chip?.nextElementSibling?.textContent?.trim() ?? null,
+                    when: box(when),
+                    authors: document.querySelectorAll("[data-history-author]").length,
+                    sideways: scroll ? scroll.scrollWidth > scroll.clientWidth + 1 : null,
+                };
+            })()`);
+        await blur();
+        gitAt(ctx.repo, new Date().toISOString(), "checkout", "-q", "-b", LONG9);
+        await press("r", "KeyR", 82);
+        const chip9 = await wait(
+            `[...document.querySelectorAll("[data-history-ref]")].some((e) => e.textContent.trim() === ${JSON.stringify(LONG9)})`,
+            12000
+        );
+        // the handle's double-click puts the panel back at its 340px default, exactly
+        await ev(`document.querySelector("[data-panel-resize]")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true`);
+        await nap(400);
+        const usual9 = await logRead();
+        await h.shot("cdp-shots/diff-log-340.png");
+        await drag("[data-panel-resize]", 280 - usual9.width - 60, 0);
+        await nap(400);
+        const narrow9 = await logRead();
+        await h.shot("cdp-shots/diff-log-280.png");
+        gitAt(ctx.repo, new Date().toISOString(), "checkout", "-q", "feature");
+        gitAt(ctx.repo, new Date().toISOString(), "branch", "-q", "-D", LONG9);
+        await press("r", "KeyR", 82);
+
+        const c9 = checks();
+        const mid = (b) => (b ? (b.top + b.bottom) / 2 : null);
+        c9.is("the long branch's chip is on the top row", chip9);
+        // at the default: as before this change
+        c9.eq("340: the panel at its default", usual9.width, 340);
+        c9.is(
+            "340: the filter field and its chips share one line",
+            usual9.chips.length === 2 && usual9.chips.every((c) => Math.abs(mid(c) - mid(usual9.field)) <= 3),
+            { field: usual9.field, chips: usual9.chips }
+        );
+        c9.is("340: the rows draw their author marks", usual9.authors > 0, usual9.authors);
+        c9.eq("340: the ref chip keeps its width", usual9.ref?.shrink, "0");
+        c9.eq("340: the subject has no floor", usual9.subject?.minWidth, "");
+        // at the narrowest: the field and the subject keep their room
+        c9.eq("280: the panel at its narrowest", narrow9.width, 280);
+        c9.is(
+            "280: the filter field has a line of its own, the chips under it",
+            narrow9.chips.length === 2 && narrow9.chips.every((c) => c.top >= narrow9.field?.bottom),
+            { field: narrow9.field, chips: narrow9.chips }
+        );
+        c9.is("280: the field is inside the panel", narrow9.field?.right <= narrow9.panel?.right, { field: narrow9.field, panel: narrow9.panel });
+        c9.is(
+            "280: the field's placeholder reads in full",
+            narrow9.placeholderNeeds != null && narrow9.placeholderNeeds <= narrow9.inputRoom,
+            { placeholder: narrow9.placeholder, needs: narrow9.placeholderNeeds, room: narrow9.inputRoom }
+        );
+        c9.eq("280: no chip's words are cut", narrow9.chips.filter((c) => c.cut || c.right > narrow9.panel?.right).map((c) => c.label), []);
+        c9.eq("280: the row keeps its +1", narrow9.plus, "+1");
+        c9.is("280: the subject keeps its 64px", narrow9.subject?.w >= 63, narrow9.subject);
+        c9.is("280: the chip comes after the subject", narrow9.ref?.left >= narrow9.subject?.right, { subject: narrow9.subject, ref: narrow9.ref });
+        c9.eq("280: the chip names its branch in its title", narrow9.ref?.title, LONG9);
+        c9.is("280: the time is inside the row", narrow9.when?.right <= narrow9.row?.right, { when: narrow9.when, row: narrow9.row });
+        c9.eq("280: no row draws an author mark", narrow9.authors, 0);
+        c9.eq("280: the history does not scroll sideways", narrow9.sideways, false);
+        rec(
+            "9. at 280px the Log's filter field reads its placeholder in full on its own line, and a row with a long ref chip and a +1 keeps 64px of its subject (the chip shrinks, the author mark goes); at the 340px default both draw as before",
+            c9.ok,
+            JSON.stringify({ chip9, usual9, narrow9 }),
+            c9.list
         );
     },
     async teardown(h, ctx) {
@@ -29186,7 +29287,7 @@ const launcherScenario = {
                 row.above != null &&
                 row.above >= -1 &&
                 onLine(row.attach) &&
-                (!hasFlags || onLine(row.flag)) &&
+                onLine(row.flag) &&
                 onLine(row.worktree) &&
                 onLine(row.command) &&
                 (row.label == null || onLine(row.label)) &&
@@ -29194,7 +29295,8 @@ const launcherScenario = {
                 row.expanded === "false" &&
                 !row.strip &&
                 row.cmd === null,
-            JSON.stringify({ hasFlags, ...row })
+            // like 18 and 18c, a card with no Add a flag button fails here and says so
+            hasFlags ? JSON.stringify({ hasFlags, ...row }) : `${noFlags} ${JSON.stringify(row)}`
         );
 
         // L-flags (boards FlagMenu): the flag list is a popover under its button, inside the window, and a tick keeps it open;
@@ -30598,7 +30700,6 @@ const launcherResumeState = `(() => {
         peekText: flat(d.querySelector('[data-launcher-peek]')),
         crumbs: [...d.querySelectorAll('[data-launcher-crumb]')].map((c) => flat(c)),
         back: !!d.querySelector('[data-launcher-back]'),
-        transcriptButton: !!d.querySelector('[data-launcher-transcript]'),
     };
 })()`;
 
@@ -31276,21 +31377,19 @@ const launcherResume = {
                 peekSession: d?.querySelector('[data-launcher-peek]')?.getAttribute('data-peek-session') ?? null,
                 back: !!d?.querySelector('[data-launcher-back]'),
                 asleep: !!d?.querySelector('[data-launcher-asleep], [data-peek-asleep]'),
-                transcript: !!d?.querySelector('[data-launcher-transcript]'),
                 primary: [...(d?.querySelectorAll('button') ?? [])].map((b) => flat(b)).find((t) => /^Resume agent/.test(t)) ?? null,
                 picked: d?.querySelector('[data-resume-id][aria-checked="true"]')?.getAttribute('data-resume-id') ?? null,
             };
         })()`);
         await h.shot("cdp-shots/launcher-resume-6-asleep-button.png");
         rec(
-            "6a. a picked Claude session reads in the resume step with its Quick look above the card, which holds Resume agent and Back; the dialog has no Open asleep or Transcript button (the session is opened asleep from a project Overview's History menu)",
+            "6a. a picked Claude session reads in the resume step with its Quick look above the card, which holds Resume agent and Back; the dialog has no Open asleep button (the session is opened asleep from a project Overview's History menu)",
             footer?.picked === ctx.sessionId &&
                 footer.peek === "Quick look" &&
                 footer.peekSession === ctx.sessionId &&
                 footer.back &&
                 footer.primary != null &&
-                !footer.asleep &&
-                !footer.transcript,
+                !footer.asleep,
             JSON.stringify(footer)
         );
         await launcherPress(h, "Escape");
@@ -31520,11 +31619,10 @@ const peekStateExpr = `(() => {
         rows: [...d.querySelectorAll('[data-launcher-resume] [data-resume-id]')].map((r) => r.getAttribute('data-resume-id')),
         picked: d.querySelector('[data-launcher-resume] [data-resume-id][aria-checked="true"]')?.getAttribute('data-resume-id') ?? null,
         newPicked: d.querySelector('[data-resume-new]')?.getAttribute('aria-checked') === 'true',
-        // the step's messages open with the step: no toggle, no close button, no Open asleep or Transcript button
+        // the step's messages open with the step: no toggle, no close button, no Open asleep button
         toggle: !!d.querySelector('[data-launcher-peek-toggle]'),
         closeButton: !!p?.querySelector('[data-peek-close]'),
         footerAsleep: !!d.querySelector('[data-launcher-asleep]'),
-        transcript: !!d.querySelector('[data-launcher-transcript]'),
         step: !!d.querySelector('[data-launcher-step="resume"]'),
         projectList: !!d.querySelector('[data-launcher-column="project"]'),
         open: !!p,
@@ -31753,7 +31851,7 @@ const launcherSessionPeek = {
         await h.shot("cdp-shots/launcher-session-peek-1-offered.png");
         const order = [A, B, C, D, E, F];
         rec(
-            "1. Resume… opens the step on A, the newest: the list is A to F, A's Quick look reads above the card with no toggle, close button, Open asleep or Transcript button",
+            "1. Resume… opens the step on A, the newest: the list is A to F, A's Quick look reads above the card with no toggle, close button or Open asleep button",
             beforeStep != null &&
                 !beforeStep.open &&
                 s?.picked === A &&
@@ -31764,8 +31862,7 @@ const launcherSessionPeek = {
                 s.peekBottom <= s.card.top + 2 &&
                 !s.toggle &&
                 !s.closeButton &&
-                !s.footerAsleep &&
-                !s.transcript,
+                !s.footerAsleep,
             JSON.stringify(s)
         );
 
@@ -60244,9 +60341,9 @@ const agentListFlat = {
 // listalldevservers is mocked the way consumers-popover mocks getconsumers, so the rows, owners and counts are known, and
 // stopdevserver is recorded, never run: nothing on the machine is stopped. Every other command passes through. The roster is
 // two fixture agents (the first ran the uvicorn command in the background, which is what gives its row a Log; the second is
-// somewhere to move focus from) and a real throwaway terminal tab, because the Agent surface docks only a live terminal: a
-// fixture entry for one is written back to the agent above it. Teardown puts the RPC client, the page stubs, the rail key and
-// the roster back, closes the tab and removes the temp dir.
+// somewhere to move focus from) and a real throwaway terminal tab, because the vite row's owner is that terminal and its
+// Log opens it and searches what its shell printed, which needs a real block. Teardown puts the RPC client, the page stubs,
+// the rail key and the roster back, closes the tab and removes the temp dir.
 const MS_MOCK_KEY = "__arcMachineServersMock";
 const MS_AGENT_ID = "fx-machine-servers";
 const MS_AGENT_BLOCK = "fx-blk-machine-servers";
@@ -62286,11 +62383,16 @@ const harnessUpdate = {
         const hooked = await h.ev(
             `["__setHarnessLatest", "__setHarnessUpdateRun", "__getHarnesses", "__setHarnesses"].every((k) => typeof window[k] === "function")`
         );
+        // the installed version, read before the stand-in release is injected, so step 1 checks the row against it and not
+        // against any x.y.z (999.0.0 would match that)
+        const installed = hooked
+            ? await h.ev(`window.__getHarnesses().find((x) => x.runtime === "claude")?.version ?? null`)
+            : null;
         if (hooked) {
             await h.ev(`window.__setHarnessLatest("claude", "999.0.0")`);
             await settle(300);
         }
-        return { hooked, rowLoaded };
+        return { hooked, rowLoaded, installed };
     },
     async assert(h, ctx) {
         const steps = [];
@@ -62313,10 +62415,12 @@ const harnessUpdate = {
         };
 
         const row = await readRow();
+        // version is what the CLI printed ("2.1.353 (Claude Code)"); the row shows its x.y.z
+        const installedVer = /\d+\.\d+\.\d+/.exec(ctx.installed ?? "")?.[0] ?? null;
         steps.push({
             step: "1. About lists Claude Code with its installed version",
-            ok: row != null && /\d+\.\d+\.\d+/.test(row.text),
-            detail: JSON.stringify({ rowLoaded: ctx.rowLoaded, row }),
+            ok: row != null && installedVer != null && row.text.includes(installedVer),
+            detail: JSON.stringify({ rowLoaded: ctx.rowLoaded, installed: ctx.installed, installedVer, row }),
         });
         steps.push({
             step: "2. a newer release shows as available with an Update button",
@@ -62378,26 +62482,34 @@ const harnessUpdate = {
         await h.ev(`(() => { window.__setHarnesses(window.__harnessUpdateSnapshot); return true; })()`);
         await settle(200);
 
-        // the toggle writes harness:updatecheck through SetConfig; read it back from the backend, then put it back
+        // the toggle writes harness:updatecheck through SetConfig; read it back from the backend, then put it back. Unset
+        // reads as on, so two clicks leave true where there was no key: a null through setconfig deletes it again
         const toggleSel = `[role="switch"][aria-label="Check for harness updates"]`;
         const readSetting = async () => {
             const cfg = await h.rpc("getfullconfig", null);
             return cfg?.settings?.["harness:updatecheck"];
         };
+        const beforeSetting = await readSetting();
         const before = await h.ev(`document.querySelector('${toggleSel}')?.getAttribute("aria-checked") ?? null`);
         await h.ev(`document.querySelector('${toggleSel}')?.click()`);
         await settle(600); // wait for SetConfigCommand to persist
         const flipped = await readSetting();
         await h.ev(`document.querySelector('${toggleSel}')?.click()`);
         await settle(600);
+        const clickedBack = await readSetting();
+        if (beforeSetting === undefined) {
+            await h.rpc("setconfig", { "harness:updatecheck": null });
+            await settle(300);
+        }
         const restored = await readSetting();
         steps.push({
-            step: "7. the Check for harness updates toggle writes harness:updatecheck and restores it",
+            step: "7. the Check for harness updates toggle writes harness:updatecheck and restores it (unset stays unset)",
             ok:
                 (before === "true" || before === "false") &&
                 flipped === (before !== "true") &&
-                restored === (before === "true"),
-            detail: JSON.stringify({ before, flipped, restored }),
+                clickedBack === (before === "true") &&
+                restored === beforeSetting,
+            detail: JSON.stringify({ before, beforeSetting: beforeSetting ?? "unset", flipped, clickedBack, restored: restored ?? "unset" }),
         });
         return steps;
     },
@@ -84170,7 +84282,7 @@ const OVH_GRAPH_READY = `(${ovHas('[data-graph-card] [data-graph-row="worktree"]
 // the top-level rows of History (a nested row names its parent)
 const OVH_TOP_ROWS = "[data-history-row]:not([data-history-parent])";
 // the keys of the rows, top to bottom
-const OVH_ROW_KEYS =`[...document.querySelectorAll("[data-history-row]")].map((r) => r.getAttribute("data-history-row"))`;
+const OVH_ROW_KEYS = `[...document.querySelectorAll("[data-history-row]")].map((r) => r.getAttribute("data-history-row"))`;
 // step 17's two ended pairs: the first worked in A's first session (which holds the council and the run too), the second in no session
 const OVH_PAIR = "ovh-pair-1";
 const OVH_PAIR_LOOSE = "ovh-pair-2";

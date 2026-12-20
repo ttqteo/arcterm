@@ -577,8 +577,13 @@ func untrackedRows(t *testing.T, numstat string) (counted, unknown int) {
 }
 
 // A checkout with more untracked files than the count cap lists every one of them, but reads only the first
-// maxUntrackedCounted: the rest come back marked unknown, so the list does not wait on reading 20,001 files.
+// maxUntrackedCounted: the rest come back marked unknown, so the list does not wait on reading 20,001 files. The cap is
+// lowered so that reading the counted files never races untrackedCountBudget, which TestUntrackedNumstatStopsWhenTimeIsUp
+// covers.
 func TestGetChangesBoundsUntrackedCounts(t *testing.T) {
+	prev := maxUntrackedCounted
+	maxUntrackedCounted = 20
+	t.Cleanup(func() { maxUntrackedCounted = prev })
 	dir := initRepo(t)
 	writeFile(t, dir, "base.txt", "base\n")
 	commitAll(t, dir)
@@ -3418,6 +3423,12 @@ func TestChangeReadsOutOfTimeFailInsteadOfReadingAsNoRepo(t *testing.T) {
 		"GetChanges live": func(ctx context.Context, d string) (*Changes, error) { return GetChanges(ctx, d, "") },
 		"GetChanges ref":  func(ctx context.Context, d string) (*Changes, error) { return GetChanges(ctx, d, base) },
 		"GetRangeChanges": func(ctx context.Context, d string) (*Changes, error) { return GetRangeChanges(ctx, d, base, "HEAD") },
+		"CompareChanges": func(ctx context.Context, d string) (*Changes, error) {
+			return CompareChanges(ctx, d, base, "HEAD", false)
+		},
+		"CompareChanges tips": func(ctx context.Context, d string) (*Changes, error) {
+			return CompareChanges(ctx, d, base, "HEAD", true)
+		},
 		"GetTrailerCommitsChanges": func(ctx context.Context, d string) (*Changes, error) {
 			return GetTrailerCommitsChanges(ctx, d, base, "HEAD", "Run", func(string) bool { return true })
 		},
