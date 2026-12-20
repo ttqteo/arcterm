@@ -35,6 +35,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In Diff, comparing two branches answers sooner on a busy machine, and a compare that runs out of time says it
+  couldn't compare them instead of "Not a git repository."
 - In Diff, switching the source back to a project or agent finds its Log on the commit and file you left, View diff on
   an agent opens on its own changes, and a commit whose files are still loading says so instead of showing another
   read's files.
