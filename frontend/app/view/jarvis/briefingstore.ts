@@ -143,9 +143,26 @@ async function readBriefing(): Promise<void> {
     }
 }
 
+// the newest read still on its way, so the Brief opening during the launch's first load waits for it (startBriefingFeed)
+let pendingRead: Promise<void> | null = null;
+
+function trackedRead(): Promise<void> {
+    const p = readBriefing();
+    pendingRead = p;
+    p.then(
+        () => {},
+        () => {}
+    ).finally(() => {
+        if (pendingRead === p) {
+            pendingRead = null;
+        }
+    });
+    return p;
+}
+
 export async function loadBriefingAsync(): Promise<void> {
     try {
-        await readBriefing();
+        await trackedRead();
     } catch {
         // already in fetchedBriefingStateAtom.error, which the Brief's banner shows
     }
@@ -166,10 +183,16 @@ export function loadBriefing(): void {
  *  again each time the socket comes back, since an event sent while it was down (runchunks:changed) never arrives. A
  *  failed boot read used to leave the error banner and a stale Activity until a visit or Refresh. Until the returned
  *  stop, loadBriefing goes through this feed, so a Refresh or an event's re-read takes the place of a pending retry
- *  instead of adding a read beside it. */
+ *  instead of adding a read beside it. An open while the first load is still on its way (preloadBriefing) waits for that
+ *  load: a second read would supersede it and start the slow wait over. */
 export function startBriefingFeed(onReconnect: (handler: () => void) => () => void = onWSReconnect): () => void {
+    let first = true;
     const feed = startBootRead({
-        read: readBriefing,
+        read: () => {
+            const join = first && globalStore.get(fetchedBriefingStateAtom).snapshot == null ? pendingRead : null;
+            first = false;
+            return join ?? trackedRead();
+        },
         // readBriefing wrote it: a newer read meanwhile wins by loadGeneration, whoever started it
         land: () => {},
         fail: (e, attempt) => {
@@ -203,6 +226,17 @@ export function loadBriefingIfNone(): void {
     if (st.snapshot == null && !st.loading) {
         loadBriefing();
     }
+}
+
+// late enough to stay out of the launch's own work (terminals, transcripts, the roster)
+export const BRIEFING_PRELOAD_DELAY_MS = 5000;
+
+// Loads the first briefing in the background after launch, so the first Jarvis open draws at once. That load is the slow
+// one: wavesrv has to parse the newest transcripts and runs first (3.7 s cold, 0.35 s after, on 5,737 runs, 2026-12-17).
+// Returns the cancel.
+export function preloadBriefing(): () => void {
+    const timer = setTimeout(loadBriefingIfNone, BRIEFING_PRELOAD_DELAY_MS);
+    return () => clearTimeout(timer);
 }
 
 // --- visit acknowledgment (dwell-based; the safe consequence of skipping it is repetition) --------

@@ -192,6 +192,7 @@ import jarvisActivityScenarios from "./scenarios-jarvis-activity.mjs";
 import jarvisCardsScenarios from "./scenarios-jarvis-cards.mjs";
 import jarvisInitiativeGroupsScenarios from "./scenarios-jarvis-initiative-groups.mjs";
 import jarvisLaterScenarios from "./scenarios-jarvis-later.mjs";
+import jarvisPreloadScenarios from "./scenarios-jarvis-preload.mjs";
 import libraryScenarios, { openLibraryTab } from "./scenarios-library.mjs";
 import jarvisSheetScenarios from "./scenarios-jarvis-sheet.mjs";
 import chunkPriorityScenarios from "./scenarios-chunk-priority.mjs";
@@ -86418,6 +86419,7 @@ export const SCENARIOS = [
     // redesign's, which the rail scenario's tabs, reload and saved-grid keys come from
     ...chunkPriorityScenarios({ ...CR_KIT, ...JARVIS_KIT }),
     ...jarvisLaterScenarios(JARVIS_KIT),
+    ...jarvisPreloadScenarios,
     ...laterSheetScenarios(JARVIS_KIT),
     ...laterSectionScenarios(JARVIS_KIT),
     ...sessionIdeasBriefScenarios(JARVIS_KIT),

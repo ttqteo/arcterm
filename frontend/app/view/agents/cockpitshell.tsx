@@ -10,6 +10,7 @@ import { getSettingsKeyAtom } from "@/app/store/global";
 import { atoms } from "@/app/store/global-atoms";
 import { globalStore } from "@/app/store/jotaiStore";
 import { CodeSurface } from "@/app/view/code/codesurface";
+import { preloadBriefing } from "@/app/view/jarvis/briefingstore";
 import { JarvisSurface } from "@/app/view/jarvis/jarvissurface";
 import { LibrarySurface } from "@/app/view/library/librarysurface";
 import { StudySurface } from "@/app/view/study/studysurface";
@@ -208,6 +209,8 @@ function ShellSync({ model }: { model: AgentsViewModel }) {
     useEffect(() => {
         fireAndForget(primeChannels);
     }, []);
+    // the first Jarvis open draws at once, not after a cold briefing load
+    useEffect(() => preloadBriefing(), []);
     // the roster's first-load gate; here rather than at boot, because boot subscribes before the workspace loads
     useEffect(() => setupRosterSeededLatch(), []);
     // a turn can end while any surface shows, so the unread set is kept here, not in the Agent surface
