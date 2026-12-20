@@ -35,6 +35,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A council an agent started with `wsh council start` shows its card in a subagent's interior and in a finished task
+  worker's transcript, as it does in the agent's own Chat. There the call used to be only a tool line, with no card or
+  Open report.
 - In Diff, switching the source back to a project or agent finds its Log on the commit and file you left, View diff on
   an agent opens on its own changes, and a commit whose files are still loading says so instead of showing another
   read's files.
