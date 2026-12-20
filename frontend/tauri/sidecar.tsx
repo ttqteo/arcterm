@@ -8,13 +8,12 @@
 
 import { installSidecarCensus, noteSidecarSnapshot } from "@/app/cockpit/sidecarcensus";
 import { SidecarCompact } from "@/app/cockpit/sidecarcompact";
-import { HudLabel } from "@/app/cockpit/sidecarhud";
 import { layoutFor, type FormChange, type SidecarLayout } from "@/app/cockpit/sidecarlayout";
 import { SidecarMachineContext } from "@/app/cockpit/sidecarmachine";
 import { SidecarOrbit } from "@/app/cockpit/sidecarorbit";
 import { frameOf, frameReason, screenState } from "@/app/cockpit/sidecarorbitmodel";
-import { resourcesFor, resourcesLost } from "@/app/cockpit/sidecarresources";
-import { SidecarResourcesPanel } from "@/app/cockpit/sidecarresourcespanel";
+import { barMachine, resourcesFor, resourcesLost } from "@/app/cockpit/sidecarresources";
+import { SidecarResourcesPanel, type ResourcesNotice } from "@/app/cockpit/sidecarresourcespanel";
 import { NATIVE_MAC_FRAME, SidecarTitleBar, toggleSidecarFullscreen } from "@/app/cockpit/sidecartitlebar";
 import {
     SIDECAR_ACT_EVENT,
@@ -31,7 +30,7 @@ import { loadFonts } from "@/util/fontutil";
 import { cn } from "@/util/util";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./tailwind.css";
 
@@ -96,29 +95,25 @@ function useSidecarForm(): [SidecarForm, (change: FormChange) => void] {
     return [form, change];
 }
 
-// The resources: while the wall shows its band or the small form's panel is open, the page tells the main window's bridge
-// (which then polls the Resource Manager) with the pids the host says draw this page, and again as they change; once
-// neither shows, it tells the bridge to stop. A pid read that fails leaves Sidecar's own row unmeasured, the rest as it
-// is. The band takes the panel's place: a panel left open shuts when the window widens to the wall.
+// The resources: closed at first, in both forms. While Resources is open (the title bar's figures press it) the page tells
+// the main window's bridge (which then polls the Resource Manager) with the pids the host says draw this page, and again
+// as they change; once it is closed, it tells the bridge to stop. A pid read that fails leaves Sidecar's own row
+// unmeasured, the rest as it is. It stays as it is when the window changes form or width, and never closes by itself.
 // The page asks only once it has heard its first snapshot (`answered`): the bridge answers a hello by shutting the
 // resource panel ("a reloaded page starts with its panel shut", sidecarbridge.tsx), so an open act that reaches it before
-// the hello is wiped. A snapshot heard means the page's hello was answered; the panel and the column still show at once
-// (measuring) from the page's own state, whatever the bridge has heard. The bridge also says hello on its own when it
-// mounts with Sidecar open, which can land after the open act: a later snapshot with no resources asks again
-// (`resourcesLost`). Each opening is numbered (`session`), the bridge sends the number back on the resources, and the page
-// draws only the resources of its current opening (`resourcesFor`): a snapshot sent before the bridge heard the last
-// close still holds the closed column's history.
+// the hello is wiped. A snapshot heard means the page's hello was answered; the panel still shows at once (measuring)
+// from the page's own state, whatever the bridge has heard. The bridge also says hello on its own when it mounts with
+// Sidecar open, which can land after the open act: a later snapshot with no resources asks again (`resourcesLost`). Each
+// opening is numbered (`session`), the bridge sends the number back on the resources, and the page draws only the
+// resources of its current opening (`resourcesFor`): a snapshot sent before the bridge heard the last close still holds
+// the closed panel's history.
 function useResourcesPanel(
-    band: boolean,
     heard: Heard | null,
     visible: boolean
 ): [boolean, () => void, () => void, SidecarResources | undefined] {
     const [open, setOpen] = useState(false);
-    if (band && open) {
-        setOpen(false);
-    }
     // a hidden page asks for no readings: the panel stays open and asks again once it shows
-    const want = (open || band) && heard != null && visible;
+    const want = open && heard != null && visible;
     // a new number the render `want` turns on, so that render already measures instead of drawing the last opening's
     const [session, setSession] = useState(0);
     const [wanted, setWanted] = useState(false);
@@ -209,10 +204,16 @@ function endApp(name: string): void {
 }
 
 // why the alert frame is up, for the Resources view that covers the dashboard showing it
-function alertOf(snap: SidecarSnapshot): { tone: "error" | "warning"; text: string } | null {
+function alertOf(snap: SidecarSnapshot): ResourcesNotice | null {
     const frame = frameOf(screenState(snap));
     const text = frameReason(snap);
-    return frame === "none" || text == null ? null : { tone: frame, text };
+    return frame === "none" || text == null ? null : { key: "alert", tone: frame, text };
+}
+
+// the lines above Resources: the alert's, now; Task 3 adds `needs you` (waitingLine) after it
+function noticesOf(snap: SidecarSnapshot | undefined): ResourcesNotice[] {
+    const alert = snap == null ? null : alertOf(snap);
+    return alert == null ? [] : [alert];
 }
 
 function SidecarRoot() {
@@ -224,13 +225,7 @@ function SidecarRoot() {
     const wall = layout === "wall";
     const [form, changeForm] = useSidecarForm();
     const visible = useVisible(heard != null);
-    const [resourcesOpen, toggleResources, closeResources, resources] = useResourcesPanel(wall, heard, visible);
-    // the wall's column draws the same gated resources as the panel
-    const snap = heard?.snap;
-    const shownSnap = useMemo(
-        () => (snap == null || snap.resources === resources ? snap : { ...snap, resources }),
-        [snap, resources]
-    );
+    const [resourcesOpen, toggleResources, closeResources, resources] = useResourcesPanel(heard, visible);
     // Date.now() too: the dashboard adds (clock - heard.at) to the snapshot's own `now`, so the two must share one clock
     const [clock, setClock] = useState(() => Date.now());
 
@@ -291,17 +286,19 @@ function SidecarRoot() {
         // the only motion is the dashboard's own (the spec's Motion section: a waiting item's ping, a row's reveal, the
         // frame's and the ring's colour); the base layer's button transitions go, so a button never moves on its own.
         // Nothing in Sidecar is text to copy (it has no input either), so no drag or Cmd+A paints a selection over it.
-        <div className="relative flex h-screen w-screen select-none flex-col overflow-hidden bg-hud-bg font-sans text-primary [&_button]:transition-none">
+        <div className="relative flex h-screen w-screen select-none flex-col overflow-hidden bg-background font-sans text-primary [&_button]:transition-none">
+            {/* while Resources is open the bar's CPU is the chart's own latest reading, so the two figures on screen match;
+                the dashboard below keeps the machine as GetMachineStats said it */}
             <SidecarTitleBar
-                machine={machine}
+                machine={barMachine(machine, resources)}
                 strain={heard?.snap.strain}
                 layout={layout}
                 form={form}
                 onForm={changeForm}
                 resourcesOpen={resourcesOpen}
-                onResources={wall ? undefined : toggleResources}
+                onResources={toggleResources}
             />
-            {/* the body under the bar: the small form's Resources view covers it as a tab would, while the dashboard stays
+            {/* the body under the bar: Resources covers it as a tab would, in both forms, while the dashboard stays
                 mounted under it (its alert frame, fixed over the whole window, keeps showing) */}
             <div className="relative flex min-h-0 flex-1 flex-col">
                 {/* under the Resources view the dashboard is not drawn (visibility: hidden), only kept mounted: drawn, it
@@ -311,26 +308,22 @@ function SidecarRoot() {
                     <SidecarMachineContext.Provider value={machine}>
                         {heard == null ? (
                             <div data-sidecar-waiting role="status" className="flex flex-1 items-center justify-center">
-                                <HudLabel className="text-[12px]">Waiting for arcterm…</HudLabel>
+                                <span className="text-[13px] text-muted">Waiting for arcterm…</span>
                             </div>
                         ) : layout === "small" ? (
                             <SidecarCompact snap={heard.snap} receivedAt={heard.at} clock={clock} send={send} />
                         ) : (
-                            <SidecarOrbit
-                                snap={shownSnap ?? heard.snap}
-                                receivedAt={heard.at}
-                                clock={clock}
-                                send={send}
-                            />
+                            <SidecarOrbit snap={heard.snap} receivedAt={heard.at} clock={clock} send={send} />
                         )}
                     </SidecarMachineContext.Provider>
                 </div>
                 {resourcesOpen && (
                     <SidecarResourcesPanel
                         resources={resources}
+                        wide={wall}
+                        notices={noticesOf(heard?.snap)}
                         onClose={closeResources}
                         onEnd={endApp}
-                        alert={heard == null ? null : alertOf(heard.snap)}
                     />
                 )}
             </div>
@@ -338,8 +331,8 @@ function SidecarRoot() {
     );
 }
 
-// The alert frame (an inset edge over the whole window) and every box in Sidecar are rounded, never sharp (spec
-// 2026-11-18-sidecar-hud-design.md, "Corners"): the frame takes `--sidecar-corner` as its radius. A native Mac window's
+// The alert frame (an inset edge over the whole window) is rounded, never sharp: it takes `--sidecar-corner` as its
+// radius, so its stroke follows the window's own corners. A native Mac window's
 // radius is the host's to read (`sidecar_corner`, AppKit's own: 16px on macOS 26 and later, where a 12px frame left the
 // window's rounder corner cutting its stroke away); 12px until it answers, or when it cannot. On Windows (10 and 11
 // alike) the frame is 8px whatever the window's state, a maximized or full-screen one included, so nothing reads the

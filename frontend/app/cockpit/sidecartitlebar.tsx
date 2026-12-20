@@ -1,11 +1,13 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Sidecar's title bar (boards E-strain-band, P-orbit-dashboard and Q-compact-live). The window has no frame of its own, so
-// the page draws the name, the machine's figures and the window buttons; in the small layout it shrinks to the name, the
-// short figures and the S, pin and close buttons. What waits on you is counted in the dashboard's core, not here. It
-// runs on the slim page (frontend/tauri/sidecar.tsx), which boots no cockpit store: this file may import only the Tauri
-// window API and the shared types.
+// Sidecar's title bar (boards Full and Small of spec 2026-12-17-sidecar-simple-design.md). The window has no frame of its
+// own, so the page draws the name, the machine's figures and the window buttons; in the small layout it shrinks to the
+// name, the short figures and the S, pin and close buttons. The figures are a button in both: a press switches the body
+// to Resources and back. What waits on you is counted in the dashboard's number, not here. In arcterm's own colours
+// (`accent`, `border`, `muted`, `foreground`, `accentbg` for a pressed button), the sans face with tabular figures, no
+// capitals. It runs on the slim page (frontend/tauri/sidecar.tsx), which boots no cockpit store: this file may import
+// only the Tauri window API and the shared types.
 
 import { cn } from "@/util/util";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -62,7 +64,7 @@ function useFullscreen(): boolean {
 }
 
 // the figure's colour: amber and red are the warning and error tokens the band uses, so the bar and the band agree
-const TONE = { normal: "text-hud-text", amber: "text-warning", red: "text-error" } as const;
+const TONE = { normal: "text-foreground", amber: "text-warning", red: "text-error" } as const;
 
 // "RAM 2.1 GB free · CPU 93%" on the wide bar, the bare numbers ("2.1 GB · 93%") where the small bar has no room for the
 // words. One span of inline text either way, so a reader gets the whole line.
@@ -70,10 +72,9 @@ function Machine(props: {
     machine: SidecarMachine;
     strain: SidecarStrain | undefined;
     short: boolean;
-    // the resource panel: open under the bar, and the press that opens or closes it. None while the wall shows the
-    // Resources column, where the figures are plain text.
+    // Resources: open under the bar, and the press that opens or closes it
     open: boolean;
-    onToggle?: () => void;
+    onToggle: () => void;
     className?: string;
 }) {
     const r = machineReadout(props.machine, props.strain);
@@ -88,24 +89,7 @@ function Machine(props: {
             RAM {ram} free · CPU {cpu}
         </>
     );
-    if (props.onToggle == null) {
-        return (
-            <span
-                data-sidecar-machine
-                data-ram-tone={r.ramTone}
-                data-cpu-tone={r.cpuTone}
-                className={cn(
-                    "min-w-0 truncate whitespace-nowrap font-mono tabular-nums text-hud-muted",
-                    props.short ? "px-1 text-[11px]" : "px-1.5 text-[11.5px] uppercase",
-                    props.className
-                )}
-            >
-                {words}
-            </span>
-        );
-    }
-    // a button for the resource panel, its chevron saying it opens; tabIndex -1 and no focus on press, as the bar's
-    // other buttons
+    // a button for Resources, its chevron saying it opens; tabIndex -1 and no focus on press, as the bar's other buttons
     return (
         <button
             type="button"
@@ -119,10 +103,10 @@ function Machine(props: {
             onMouseDown={(e) => e.preventDefault()}
             onClick={props.onToggle}
             className={cn(
-                "flex min-w-0 items-center gap-1 whitespace-nowrap rounded-sm border border-hud-line py-0.5 text-left font-mono tabular-nums text-hud-muted hover:bg-hud-panel",
+                "flex min-w-0 items-center gap-1 whitespace-nowrap rounded-sm border border-border py-0.5 text-left tabular-nums text-muted hover:bg-surface-raised",
                 // the small bar has no room to spare: its figures are a size down and the box a little tighter
-                props.short ? "px-1 text-[11px]" : "px-1.5 text-[11.5px] uppercase",
-                props.open && "bg-hud-panel",
+                props.short ? "px-1 text-[11px]" : "px-1.5 text-[12px]",
+                props.open && "bg-accentbg hover:bg-accentbg",
                 props.className
             )}
         >
@@ -135,7 +119,7 @@ function Machine(props: {
                 stroke="currentColor"
                 strokeWidth="2.4"
                 aria-hidden="true"
-                className={cn("shrink-0 text-hud-muted", props.open && "rotate-180")}
+                className={cn("shrink-0 text-muted", props.open && "rotate-180")}
             >
                 <path d="m6 9 6 6 6-6" />
             </svg>
@@ -163,20 +147,20 @@ function TitleButton(props: {
             tabIndex={-1}
             onMouseDown={(e) => e.preventDefault()}
             onClick={props.onClick}
-            className={cn("flex items-center justify-center text-hud-muted hover:text-hud-text", props.className)}
+            className={cn("flex items-center justify-center text-muted hover:text-foreground", props.className)}
         >
             {props.children}
         </button>
     );
 }
 
-const WINDOW_BTN = "h-full w-11 hover:bg-hud-panel";
-// the wide bar's boxed buttons (S, full screen), a `hud-line` box as board A draws them; a pressed one reads as held down
-const BOXED_BTN = "h-[26px] w-[30px] rounded-sm border border-hud-line bg-hud-bg hover:bg-hud-panel";
-const BOXED_PRESSED = "border-hud-glow bg-hud-glow-dim text-hud-text";
-// the small bar's buttons (board F): 26 × 24, flat, a pressed one filled
-const SMALL_BTN = "h-6 w-[26px] shrink-0 rounded-sm hover:bg-hud-panel";
-const SMALL_PRESSED = "bg-hud-glow-dim text-hud-text";
+const WINDOW_BTN = "h-full w-11 hover:bg-surface-raised";
+// the wide bar's boxed buttons (S, pin, full screen), a `border` box; a pressed one reads as held down (`accentbg`)
+const BOXED_BTN = "h-[26px] w-[30px] rounded-sm border border-border bg-background hover:bg-surface-raised";
+const BOXED_PRESSED = "border-accent bg-accentbg text-foreground hover:bg-accentbg";
+// the small bar's buttons: 26 × 24, flat, a pressed one filled
+const SMALL_BTN = "h-6 w-[26px] shrink-0 rounded-sm hover:bg-surface-raised";
+const SMALL_PRESSED = "bg-accentbg text-foreground hover:bg-accentbg";
 
 function SmallGlyph({ small }: { small: boolean }) {
     // a screen with a small window in its corner (shrink to the small form, pinned) / that window growing back out to
@@ -216,10 +200,9 @@ export interface SidecarTitleBarProps {
     // the host's form, and a request to change it (the page invokes sidecar_form and takes the answer)
     form: SidecarForm;
     onForm: (change: FormChange) => void;
-    // the resource panel the machine figures open
+    // Resources, which the machine figures switch the body to and back
     resourcesOpen: boolean;
-    // none while the wall shows the Resources column
-    onResources?: () => void;
+    onResources: () => void;
 }
 
 export function SidecarTitleBar(props: SidecarTitleBarProps) {
@@ -250,20 +233,16 @@ export function SidecarTitleBar(props: SidecarTitleBarProps) {
                 data-sidecar-layout="small"
                 data-tauri-drag-region="deep"
                 className={cn(
-                    "flex shrink-0 select-none items-center gap-1.5 border-b border-hud-line bg-hud-bg",
+                    "flex shrink-0 select-none items-center gap-1.5 border-b border-border bg-background",
                     // a Mac's bar is the main window's height, where the lights sit
                     mac ? "h-[38px] pr-2" : "h-8 pr-1",
                     lightsRoom ? MAC_LIGHTS_ROOM : "pl-3"
                 )}
             >
-                {/* the one word: Q's 340 px bar has no room for "arcterm / sidecar" in mono (the CSS uppercases it), and a
-                    dev app's marker drops its parentheses, so the figures after them keep their room */}
-                <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.1em] text-hud-glow">Sidecar</span>
-                {import.meta.env.DEV ? (
-                    <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.1em] text-hud-muted">
-                        dev
-                    </span>
-                ) : null}
+                {/* the one word: the 340 px bar has no room for "arcterm / Sidecar", and a dev app's marker drops its
+                    parentheses, so the figures after them keep their room */}
+                <span className="shrink-0 text-[12px] font-medium text-accent">Sidecar</span>
+                {import.meta.env.DEV ? <span className="shrink-0 text-[11px] text-muted">dev</span> : null}
                 {machine == null ? null : (
                     <Machine
                         machine={machine}
@@ -307,17 +286,17 @@ export function SidecarTitleBar(props: SidecarTitleBarProps) {
             // "deep": the whole bar drags, the buttons opt out (the main window's app bar does the same)
             data-tauri-drag-region="deep"
             className={cn(
-                "flex h-[38px] shrink-0 select-none items-center gap-4 border-b border-hud-line bg-hud-bg",
+                "flex h-[38px] shrink-0 select-none items-center gap-4 border-b border-border bg-background",
                 lightsRoom ? MAC_LIGHTS_ROOM : "pl-3.5",
                 mac && "pr-3.5"
             )}
         >
-            {/* board A's "ARCTERM / SIDECAR": mono, letter-spaced, the glow colour (the CSS uppercases the words) */}
-            <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.18em] text-hud-glow">
+            {/* "arcterm / Sidecar": the sans face, the accent colour, the slash muted */}
+            <div className="flex items-center gap-2 text-[13px] font-medium text-accent">
                 <span>arcterm</span>
                 {/* a dev app beside the installed one must not pass for it (the window's own title says so too) */}
-                {import.meta.env.DEV ? <span className="text-hud-muted">(dev)</span> : null}
-                <span className="text-hud-muted">/</span>
+                {import.meta.env.DEV ? <span className="text-muted">(dev)</span> : null}
+                <span className="text-muted">/</span>
                 <span>Sidecar</span>
             </div>
             {/* the machine's two figures, always once a snapshot carries them: the band speaks only past a threshold */}
