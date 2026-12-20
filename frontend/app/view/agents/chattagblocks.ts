@@ -9,6 +9,7 @@
 // ``` fence, an unclosed tag, a tag that does not start a line and a close of another name stay text. <task-notification>
 // is never split: the projection turns it into a marker before it reaches a bubble. Pure.
 
+import { looksLikeCode } from "./chatmarks";
 import { pasteBlock } from "./chatpastes";
 
 export type TextPart = { kind: "text"; text: string };
@@ -156,6 +157,12 @@ export function lonePaste(text: string): string | null {
 export function bubbleParts(text: string): TaggedPart[] {
     const paste = lonePaste(text);
     return foldCommandParts(splitTagged(paste != null ? pasteBlock(paste) : text));
+}
+
+/** Pure: whether an open card draws its body as markdown: a paste that is prose, as bubbleParts draws one sent alone.
+ *  Pasted code or a log, and every other block, shows as it came, in mono. */
+export function tagReadsAsMarkdown(part: Pick<TagPart, "tag" | "body">): boolean {
+    return part.tag === "pasted_content" && !looksLikeCode(part.body);
 }
 
 const LABELS: Record<string, string> = {

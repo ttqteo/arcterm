@@ -7,6 +7,7 @@ import {
     splitTagged,
     tagHeading,
     tagLabel,
+    tagReadsAsMarkdown,
     unwrapWholePaste,
     type TaggedPart,
     type TagPart,
@@ -203,6 +204,25 @@ describe("bubbleParts", () => {
     it("has no lone paste in plain text or an empty block", () => {
         expect(lonePaste("fix the bug")).toBeNull();
         expect(lonePaste(paste(""))).toBeNull();
+    });
+});
+
+describe("tagReadsAsMarkdown", () => {
+    it("draws a pasted note as markdown", () => {
+        const note = "**Yes.** The table says so.\n\n## Expected result\n\n| Arm | Guess |\n|---|---|\n| A | 3 |";
+        expect(tagReadsAsMarkdown(tag("pasted_content", note))).toBe(true);
+    });
+
+    it("keeps pasted code and logs as they are", () => {
+        expect(tagReadsAsMarkdown(tag("pasted_content", "const a = 1;\nconst b = 2;\nreturn a + b;"))).toBe(false);
+        expect(
+            tagReadsAsMarkdown(tag("pasted_content", "2026-12-17 10:00:01 start\n2026-12-17 10:00:02 ERROR: no port"))
+        ).toBe(false);
+    });
+
+    it("keeps every other block as it is", () => {
+        expect(tagReadsAsMarkdown(tag("system-reminder", "## Rules\n\n- be brief"))).toBe(false);
+        expect(tagReadsAsMarkdown(tag("local-command-stdout", "**done**"))).toBe(false);
     });
 });
 
