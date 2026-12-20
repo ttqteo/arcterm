@@ -24,6 +24,7 @@ import {
     openStudyTab,
     revealAnswer,
     showCardVi,
+    studyDailyFirstAtom,
     studyRevealedAtom,
     studyReviewBusyAtom,
     studyReviewDoneAtom,
@@ -34,7 +35,7 @@ import {
     studyWordQueryAtom,
 } from "./studysurfacestore";
 import { tipById, type Tip } from "./studytips";
-import { notebookEmptyLine } from "./studytoday";
+import { dailyWords, notebookEmptyLine } from "./studytoday";
 import {
     canSend,
     closeUseIt,
@@ -860,12 +861,16 @@ function ReviewPane({ words, now }: { words: StudyWordEntry[]; now: number }) {
     const busy = useAtomValue(studyReviewBusyAtom);
     const error = useAtomValue(studyReviewErrorAtom);
     const useIt = useAtomValue(studyUseItAtom);
+    const dailyFirst = useAtomValue(studyDailyFirstAtom);
+    const daily = useAtomValue(studyStateAtom)?.daily;
     const failMotion = usePartMotion(springFoldHeight);
     const inputRef = useRef<HTMLTextAreaElement>(null);
+    // Learn them opens on the day's words (wavesrv's list, as Today draws it); every other way in has the plain order
+    const first = useMemo(() => (dailyFirst ? dailyWords(daily).map((w) => w.word) : null), [dailyFirst, daily]);
     // the card whose use-it step is open stays on top, graded or not due any more, until the step closes
     const queue = useMemo(
-        () => reviewQueue(words, now, only, new Set(done), useIt?.word ?? null),
-        [words, now, only, done, useIt?.word]
+        () => reviewQueue(words, now, only, new Set(done), useIt?.word ?? null, first),
+        [words, now, only, done, useIt?.word, first]
     );
     const card = queue[0] ?? null;
     const step = useIt != null && card != null && card.word.toLowerCase() === useIt.word.toLowerCase() ? useIt : null;
