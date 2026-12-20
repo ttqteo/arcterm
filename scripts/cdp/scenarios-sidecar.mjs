@@ -875,13 +875,57 @@ const card = (got, key) => got.needs.find((n) => n.key === key);
 const line = (got, id) => got.agents.find((a) => a.id === id);
 const optionTexts = (options) => options.map((o, i) => `${i + 1} ${o}`);
 
+// What the page looks like when a reload leaves it undrawn, read once for the record: its state, how many elements it holds,
+// whether the root has a child, and the last 15 files it loaded with their status and time. Every read is guarded, so one
+// that fails shows in its place and the rest still come back.
+const TROUBLES_READ = `(() => {
+    const g = (fn) => {
+        try {
+            return fn();
+        } catch (e) {
+            return "unreadable: " + String(e?.message ?? e);
+        }
+    };
+    return {
+        readyState: g(() => document.readyState),
+        elements: g(() => document.querySelectorAll("*").length),
+        rootHasChild: g(() => {
+            const root = document.getElementById("sidecar");
+            return root == null ? "no #sidecar" : root.firstChild != null;
+        }),
+        resources: g(() =>
+            performance.getEntriesByType("resource").slice(-15).map((e) => ({ path: e.name.replace(location.origin, ""), status: e.responseStatus, ms: Math.round(e.duration) }))
+        ),
+    };
+})()`;
+
+// Reloads the Sidecar page and waits for it to draw (its title bar), once more if it did not. A Final saw the page boot blank
+// once after a reload (round 2: the new page was the bare body, 9 elements, and no error was recorded), cause unknown. The
+// retry and `troubles` are here so a Final both goes on and says why: the first attempt is attach.mjs's reload; when its page
+// is not drawn within 15 s, the page is read once into `troubles` and reloaded again past the cache, with 30 s to draw. Returns
+// `{ attempts, troubles }` (troubles is null after one attempt); throws, with the troubles in its message, when neither drew.
+async function reloadSidecar(side) {
+    const drawn = `!window.__cdpReloading && ${SIDECAR_READY}`;
+    // the marker is gone with the old page, so a page that is drawn and has no marker is the new one
+    await side.ev("window.__cdpReloading = true; location.reload()");
+    if (await waitFor(side.ev, drawn, 15_000)) return { attempts: 1, troubles: null };
+    const troubles = await side.ev(TROUBLES_READ).catch((e) => ({ unreadable: String(e?.message ?? e) }));
+    await side.ev("window.__cdpReloading = true").catch(() => {});
+    await side.cdp("Page.reload", { ignoreCache: true });
+    if (await waitFor(side.ev, drawn, 30_000)) return { attempts: 2, troubles };
+    throw new Error(`the Sidecar page did not draw within 15s of a reload, nor within 30s of a second one past the cache: ${JSON.stringify(troubles)}`);
+}
+// the key a step's detail carries when its reload needed the second attempt
+const reloadNote = (reload) => (reload?.attempts > 1 ? { reload } : {});
+
 // the page reloaded (a fresh dashboard: no selection, no slow items open, no hidden band) and, in the full form, pinned to
-// the board's size again; the small window has no override to put back
+// the board's size again; the small window has no override to put back. Returns reloadSidecar's record.
 async function reloadPage(env) {
     const { side, form } = env;
-    await side.reload();
+    const reload = await reloadSidecar(side);
     if (form === "full") await side.cdp("Emulation.setDeviceMetricsOverride", FULL_VIEWPORT);
     await sleep(500);
+    return reload;
 }
 
 // ---- steps both scenarios share ---------------------------------------------------------------------------------------
@@ -896,19 +940,37 @@ async function openSidecar(h, ctx, rec) {
         return null;
     }
     let side;
+    let reload = null;
+    let reloadError = null;
     try {
         // shots go into the main handle's list, so the contact sheet and shots.json carry them
         side = await attachByUrl(SIDECAR_URL, { pageReady: SIDECAR_READY, shots: h.shots });
         ctx.side = side;
         // the page is not the focused one of the OS: its keys need a page that believes it is
         await side.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-        await side.ready();
+        // a window an earlier scenario left blank is not drawn: it is reloaded here, so this scenario starts on a page it can drive
+        if (!(await side.ready())) {
+            try {
+                reload = await reloadSidecar(side);
+            } catch (e) {
+                reloadError = String(e?.message ?? e);
+            }
+        }
     } catch (e) {
         rec(what, false, String(e?.message ?? e));
         return null;
     }
-    rec(what, /sidecar\.html/.test(side.url) && (await side.ev("document.title")) === "arcterm Sidecar", { url: side.url, title: await side.ev("document.title") });
-    return side;
+    const title = await side.ev("document.title").catch(() => null);
+    const drawn = (await side.ev(SIDECAR_READY).catch(() => false)) === true;
+    rec(what, /sidecar\.html/.test(side.url) && title === "arcterm Sidecar" && drawn, {
+        url: side.url,
+        title,
+        drawn,
+        ...(reload != null ? { reload } : {}),
+        ...(reloadError != null ? { reloadError } : {}),
+    });
+    // a page that stayed blank through the retry has nothing to drive: the later steps would each wait out their own timeout
+    return drawn ? side : null;
 }
 
 const LOG_LINE = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\.(\d{3}) (.*)$/;
@@ -1483,7 +1545,7 @@ const SELECTED_READ = `(() => {
 async function keysStep(env) {
     const { h, ctx, side, rec, shot } = env;
     await applyState(h, ctx, "many");
-    await reloadPage(env);
+    const reload = await reloadPage(env);
     const settled = await settleState(side, "many", env.form);
     const cards = STATES.many.needs;
     const lines = STATES.many.list;
@@ -1609,6 +1671,7 @@ async function keysStep(env) {
             gateActs,
             toAgent,
             agentActs,
+            ...reloadNote(reload),
         }
     );
     // the answer was taken back (the stub's failure), and the ask is asked again: later steps use an ask of their own
@@ -1936,7 +1999,7 @@ async function resourcesStep(env) {
         await applyState(h, ctx, "calm");
         // the page starts over with a log that begins at its hello: a page that never opened Resources has sent no act of it
         await h.ev("window.__sidecarActs = []");
-        await reloadPage(env);
+        detail = reloadNote(await reloadPage(env));
         const settled = await settleState(side, "calm", env.form);
         await sleep(1500);
         const before = (await rawActs(h)).map((a) => a?.kind ?? "?");
@@ -1978,7 +2041,7 @@ async function resourcesStep(env) {
                 : read.wide === "false" && read.cols.length === 0 && read.charts != null && read.firstRow != null && read.charts.bottom <= read.firstRow.top + 1) &&
             read.chartTitles.includes("cpu") &&
             read.chartTitles.includes("ram");
-        detail = { settled, before, closedFirst, opened, closed, platform: process.platform, chartLine: chartLine ?? "skipped: Windows only", read, readings: readings.slice(-3), proved, allEqual, acts };
+        detail = { ...detail, settled, before, closedFirst, opened, closed, platform: process.platform, chartLine: chartLine ?? "skipped: Windows only", read, readings: readings.slice(-3), proved, allEqual, acts };
         rec(
             what + (win ? "" : " (chart line wait skipped: Windows only)") + (supported ? "" : " (unsupported platform: the figures are not read)"),
             settled &&
@@ -2241,8 +2304,18 @@ async function teardown(name, h, ctx) {
             if (await isFullscreen(side)) await windowCall(side, "set_fullscreen", { value: false });
         });
         await step("clear the device override", () => side.cdp("Emulation.clearDeviceMetricsOverride", {}));
-        // the title bar's own close is the person's close: the host keeps Sidecar shut at the next launch
-        await step("close Sidecar", () => side.ev(`document.querySelector('[data-sidecar-btn="close"]')?.click()`));
+        // the title bar's own close is the person's close: the host keeps Sidecar shut at the next launch. A page that is blank
+        // has no title bar, so its window is closed by the call the button makes (plugin:window|close, granted by
+        // core:window:allow-close in capabilities/sidecar.json): the window does not stay open for the next scenario
+        await step("close Sidecar", async () => {
+            const clicked = await side.ev(`(() => {
+                const b = document.querySelector('[data-sidecar-btn="close"]');
+                if (b == null) return false;
+                b.click();
+                return true;
+            })()`);
+            if (!clicked) await windowCall(side, "close");
+        });
         await sleep(500);
         await step("detach", () => side.close());
     }
@@ -2321,7 +2394,7 @@ export default function () {
                     // before the first snapshot the page says it is waiting, with the title bar and no dashboard; clearing the
                     // hold lets the page's next hello through and the dashboard appears within 5 s
                     await h.ev("window.__sidecarHold = true");
-                    await side.reload();
+                    const reload = await reloadSidecar(side);
                     await side.cdp("Emulation.setDeviceMetricsOverride", FULL_VIEWPORT);
                     // past the page's 2 s hello resend, so a hold that let one through would show here
                     await sleep(2600);
@@ -2332,7 +2405,7 @@ export default function () {
                     rec(
                         "before its first snapshot the page shows its waiting state (title bar, no dashboard, no number); with the hold cleared the full dashboard appears within 5s",
                         waiting.waiting && waiting.titlebar && waiting.kind == null && waiting.core == null && dashShown,
-                        { waiting: waiting.waiting, titlebar: waiting.titlebar, kind: waiting.kind, core: waiting.core, dashShown }
+                        { waiting: waiting.waiting, titlebar: waiting.titlebar, kind: waiting.kind, core: waiting.core, dashShown, ...reloadNote(reload) }
                     );
 
                     // F11 toggles full screen: on, then off after a second press
