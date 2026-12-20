@@ -1,8 +1,9 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// What Listen reads aloud (studylistenstore.ts plays it): a reply's blocks turned into speech parts. Pure, so it is
-// tested without a voice. Only text blocks are read; code, tables and cards are skipped without a word.
+// What Listen reads aloud (studylistenstore.ts plays it): a reply's blocks turned into speech parts, and which block the
+// tint lands on as the reading moves. Pure, so it is tested without a voice or a page. Only text blocks are read; code,
+// tables and cards are skipped without a word.
 
 /** The rate Study reads at: a little under normal, since the person is following the text with their eyes. */
 export const STUDY_RATE = 0.9;
@@ -115,6 +116,35 @@ function splitText(text: string): string[] {
         parts.push(cur);
     }
     return parts;
+}
+
+/** A block as the tint sees it: whether it is still in the page, and its text as drawn (an HTMLElement is one). */
+export interface TintBlock {
+    readonly isConnected: boolean;
+    readonly innerText: string;
+}
+
+/** The block Listen tints for block `block` of a reading, and the blocks to hold for the next one. `held` is the reply's
+ *  blocks as last found. Once Chat has drawn the reply over (its transcript read again, the agent moved to another
+ *  transcript path) the held block is out of the page: `refind` gives the reply's blocks as drawn now (null when the
+ *  reply is not drawn), taken only when they read as they did at the press (`pressed`, each block's text then), since a
+ *  reply drawn another way (a fold shut, a block gone) would put the tint on another block. Nothing found tints nothing,
+ *  and the next block searches again. */
+export function tintTarget<B extends TintBlock>(
+    held: readonly B[],
+    block: number,
+    pressed: readonly string[],
+    refind: () => readonly B[] | null
+): { held: readonly B[]; tint: B | null } {
+    const el = held[block];
+    if (el?.isConnected === true) {
+        return { held, tint: el };
+    }
+    const now = refind();
+    if (now == null || now.length !== pressed.length || now.some((b, i) => b.innerText !== pressed[i])) {
+        return { held, tint: null };
+    }
+    return { held: now, tint: now[block] ?? null };
 }
 
 /** The parts Listen speaks for a reply's blocks, in order, each tagged with its block's index. */

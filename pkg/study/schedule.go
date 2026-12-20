@@ -5,8 +5,10 @@ package study
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -253,6 +255,11 @@ var scheduleMu sync.Mutex
 // through the start and the end applies only the end. It says whether it wrote the toggle's file; when it did, the state
 // cache is dropped and the state published.
 //
+// A machine with no schedule.json (its first launch, or hours that were off until now) only records the newest boundary,
+// so the first one it applies is the next: a launch inside the hours does not turn English only on for someone who never
+// chose it, and a launch after them does not turn off what another machine turned on. A schedule.json that does not parse
+// is not a first launch: it reads as no boundary applied, as before.
+//
 // The boundary is recorded before it is applied: a record that cannot be written means no change this minute, never a
 // change repeated every minute over a manual turn. An apply that fails gives the record back, to be tried again.
 func (s *Service) scheduleTick(now time.Time) bool {
@@ -264,12 +271,22 @@ func (s *Service) scheduleTick(now time.Time) bool {
 	scheduleMu.Lock()
 	defer scheduleMu.Unlock()
 	path := filepath.Join(s.machineDir, "schedule.json")
-	prev, _ := readStore[scheduleFile](path)
+	prev, had := readStore[scheduleFile](path)
 	if b.At.UnixMilli() <= prev.Applied {
 		return false
 	}
+	firstLaunch := false
+	if !had {
+		_, err := os.Stat(path)
+		firstLaunch = errors.Is(err, os.ErrNotExist)
+	}
 	if err := writeJSON(path, scheduleFile{Applied: b.At.UnixMilli()}); err != nil {
 		log.Printf("[study] the English hours cannot be recorded, so none is applied: %v", err)
+		return false
+	}
+	if firstLaunch {
+		log.Printf("[study] the English hours start on this machine: the boundary of %s is recorded, the next one is the first applied",
+			b.At.Format("Mon 2006-01-02 15:04"))
 		return false
 	}
 	wrote, err := s.vault.applySchedule(b.Start, now.Format(dateLayout))
@@ -289,8 +306,8 @@ func (s *Service) scheduleTick(now time.Time) bool {
 
 // StartSchedule starts the loop that applies the newest start or end of the hours to the toggle, and makes the day's
 // report when it is due (ReportTick). It returns at once. The
-// loop ticks when it starts (so a launch inside the hours does not wait for the next minute) and then on each whole minute,
-// until ctx ends. A panic in a tick is logged and the loop goes on.
+// loop ticks when it starts (so a boundary passed while the app was closed is applied at launch, not a minute later) and
+// then on each whole minute, until ctx ends. A panic in a tick is logged and the loop goes on.
 func (s *Service) StartSchedule(ctx context.Context) {
 	go func() {
 		defer func() { panichandler.PanicHandler("study:schedule", recover()) }()
