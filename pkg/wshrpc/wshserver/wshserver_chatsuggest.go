@@ -27,7 +27,7 @@ var chatSuggester = sync.OnceValue(func() *chatsuggest.Suggester { return chatsu
 var chatHabits = sync.OnceValue(func() *chatsuggest.HabitIndex {
 	data := wavebase.GetWaveDataDir()
 	return chatsuggest.NewHabitIndex(
-		filepath.Join(wavebase.GetHomeDir(), ".claude", "projects"),
+		filepath.Join(wavebase.ClaudeConfigDir(), "projects"),
 		filepath.Join(data, "chatsuggest-habits.json"),
 		filepath.Join(data, "chatsuggest-hidden.json"),
 		nil,

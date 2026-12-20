@@ -82,6 +82,14 @@ function storeDir(out, slot) {
     return join(slotPath("stores", slot), createHash("sha1").update(out).digest("hex").slice(0, STORE_ID_LEN));
 }
 
+// The Claude Code config dir of the dev app and of verify.mjs: CLAUDE_CONFIG_DIR, which the app's every reader of
+// ~/.claude follows (pkg/wavebase ClaudeDir) and so does a claude it starts. Without it the app listed the person's own
+// sessions, and in run 8d84477f's round-1 Final palette-brainstorm-resume's Enter resumed the run's own lead session
+// inside the Final app. Inside the store, so it goes with it.
+export function finalClaudeDir(store) {
+    return join(store, "claude");
+}
+
 // The settings the dev app's fresh store starts with: <store>/config/settings.json, the local layer wavesrv merges over
 // the defaults and the vault layer (pkg/wconfig vaultlayer.go). storage:nudgegb 0 turns the storage nudge off
 // (storagemodel.ts shouldNudge). Its toast comes when the server's first scan ends, 2 minutes after start or later while
@@ -387,12 +395,14 @@ async function waitForCdp(port, dev, bootMs) {
 // runId and command are this Final's run (ARC_VERIFY_RUNID, ARC_VERIFY_COMMAND, read by report.mjs's makeRunReporter): verify.mjs
 // reports under them, so the two report one run and the command shown for a rerun is Final's, not verify.mjs's.
 // out is ARC_FINAL_OUT, as ARC_VERIFY_OUT: verify.mjs copies its shots and manifest there after each scenario, so a Final
-// the engine kills at its time limit still shows how far it got
+// the engine kills at its time limit still shows how far it got. CLAUDE_CONFIG_DIR is the app's own (finalClaudeDir):
+// a scenario seeding a transcript for the app to scan writes it there (claudedir.mjs)
 export function verifyEnv(port, store, runId, command, out, env = process.env) {
     return {
         ...env,
         CDP_PORT: String(port),
         ARC_DEV_DATA_DIR: store,
+        CLAUDE_CONFIG_DIR: finalClaudeDir(store),
         ARC_VERIFY_RUNID: runId,
         ARC_VERIFY_COMMAND: command,
         ARC_VERIFY_OUT: out,
@@ -540,6 +550,8 @@ async function main() {
             // the history file of every shell the app starts (the shell integration scripts read it): what a scenario
             // types stays in the store, out of the person's PSReadLine or zsh history
             ARC_SHELL_HISTORY: join(store, "shell-history.txt"),
+            // the app's Claude Code dir: it lists, scans and resumes only the store's sessions, never the person's
+            CLAUDE_CONFIG_DIR: finalClaudeDir(store),
             // the fake Bot API settings-telegram serves; the fresh store holds no bot token, so nothing else calls it
             ARC_TELEGRAM_API_BASE: process.env.ARC_TELEGRAM_API_BASE || "http://127.0.0.1:18765",
             // the fake Messages API settings-claude-account serves for the token check, so its fixture tokens are not sent to Anthropic

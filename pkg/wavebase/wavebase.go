@@ -182,6 +182,26 @@ func GetHomeDir() string {
 	return homeVar
 }
 
+// ClaudeConfigEnvVar is Claude Code's own setting for where it keeps its config, sessions and memory in place of
+// ~/.claude. The final stage sets it on its dev app (scripts/cdp/final-verify.mjs), so the app lists, resumes and
+// counts only its store's sessions and a claude it starts writes there too.
+const ClaudeConfigEnvVar = "CLAUDE_CONFIG_DIR"
+
+// ClaudeDir is the Claude Code config dir of the user whose home is home: CLAUDE_CONFIG_DIR when set, else
+// home/.claude. Everything Claude Code keeps per user lives under it (projects/, settings.json, CLAUDE.md, skills/,
+// plugins/, history.jsonl, jobs/). Not .claude.json: that one sits in the home, or inside CLAUDE_CONFIG_DIR when set.
+func ClaudeDir(home string) string {
+	if dir := os.Getenv(ClaudeConfigEnvVar); dir != "" {
+		return dir
+	}
+	return filepath.Join(home, ".claude")
+}
+
+// ClaudeConfigDir is ClaudeDir of this process's user.
+func ClaudeConfigDir() string {
+	return ClaudeDir(GetHomeDir())
+}
+
 func ExpandHomeDir(pathStr string) (string, error) {
 	if pathStr != "~" && !strings.HasPrefix(pathStr, "~/") && (!strings.HasPrefix(pathStr, `~\`) || runtime.GOOS != "windows") {
 		return filepath.Clean(pathStr), nil

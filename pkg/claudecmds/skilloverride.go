@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/wavetermdev/waveterm/pkg/memhygiene"
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
 // A skill has no command form in Claude Code: /skills keeps its state in the skillOverrides key of the project's local
@@ -97,7 +98,7 @@ func userSettingsPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("finding the user settings: %w", err)
 	}
-	return filepath.Join(home, ".claude", "settings.json"), nil
+	return filepath.Join(wavebase.ClaudeDir(home), "settings.json"), nil
 }
 
 // editSkillOverride sets skillOverrides[skill] to state in the settings file at path, or removes it when state is "".

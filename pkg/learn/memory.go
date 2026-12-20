@@ -17,6 +17,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/agentobserve"
 	"github.com/wavetermdev/waveterm/pkg/util/fileutil"
+	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
 const (
@@ -51,7 +52,7 @@ type memoryFront struct {
 // MemoryDir is the memory dir Claude Code uses for the project at cwd. It names the project dir by
 // agentobserve.SlugifyCwd: memroots.ProjectHash misses dots and underscores.
 func MemoryDir(home, cwd string) string {
-	return filepath.Join(home, ".claude", "projects", agentobserve.SlugifyCwd(cwd), "memory")
+	return filepath.Join(wavebase.ClaudeDir(home), "projects", agentobserve.SlugifyCwd(cwd), "memory")
 }
 
 func memoryFileName(key string) string {
@@ -126,7 +127,7 @@ func RemoveMemory(dir, key string) error {
 // ListMemories returns every learned memory under home's Claude projects, newest first. A file that cannot be read
 // is logged and skipped; a learned_ file without `source: learned` is not ours and is left out.
 func ListMemories(home string) ([]Memory, error) {
-	projects := filepath.Join(home, ".claude", "projects")
+	projects := filepath.Join(wavebase.ClaudeDir(home), "projects")
 	entries, err := os.ReadDir(projects)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

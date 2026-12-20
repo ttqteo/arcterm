@@ -13,6 +13,7 @@ import { PAGE_LIB } from "./agent-page-fixtures.mjs";
 import { SURFACE_LABEL } from "./attach.mjs";
 import { waitDrawn } from "./drawn.mjs";
 import { openLibraryTab } from "./scenarios-library.mjs";
+import { claudeDir } from "./claudedir.mjs";
 
 const AGENT = "fx-rail-transcript";
 const AGENT_MISSING = "fx-rail-transcript-missing";
@@ -262,7 +263,7 @@ export default function (kit) {
                 ctx.transcript = join(ctx.base, "agent.jsonl");
                 ctx.lines = writeTranscript(ctx.transcript, ctx.cwd, ctx.title);
                 // the same file as a past session, for Conversation History
-                ctx.sessionDir = join(homedir(), ".claude", "projects", `verify-rail-transcript-${ctx.id}`);
+                ctx.sessionDir = join(claudeDir(), "projects", `verify-rail-transcript-${ctx.id}`);
                 mkdirSync(ctx.sessionDir, { recursive: true });
                 ctx.sessionFile = join(ctx.sessionDir, `${randomUUID()}.jsonl`);
                 copyFileSync(ctx.transcript, ctx.sessionFile);

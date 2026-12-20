@@ -23,7 +23,7 @@ const (
 )
 
 // the two seams every test sets, so no test reads the real ~/.claude or the live registry
-var claudeHomeFn = func() string { return filepath.Join(wavebase.GetHomeDir(), ".claude") }
+var claudeHomeFn = func() string { return wavebase.ClaudeConfigDir() }
 var registryFn = memroots.RegistryProjects
 
 // the three entry points wshserver calls
