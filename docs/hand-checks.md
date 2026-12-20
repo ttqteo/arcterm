@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-20
+- [ ] (arcterm) **The Log's filter row under the panel's default width, with a filter set** (`loglayout.ts`,
+  `historyfilterrow.tsx`; `diff-log-tab` step 9 measures the unset chips only). On the Diff surface's Log tab drag the
+  panel to its narrowest. Click AUTHOR and type a long name, then do the same in PATH: the message field keeps its own
+  line with "Filter by message" whole, the chips wrap under it, and nothing scrolls sideways. Hover a shrunk branch chip
+  on a history row: its full name shows.
 - [ ] (arcterm) **A first launch inside the English hours leaves English only off** (`scheduleTick` in
   `pkg/study/schedule.go`, 615d1de52; unit tests only). With English only off, quit arcterm, move
   `<wave data dir>/study/schedule.json` aside and start arcterm on a weekday between 9:00 and 18:00 (default hours):
