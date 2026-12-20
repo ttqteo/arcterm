@@ -67,13 +67,14 @@ import {
 import { dagModalStateAtom, dismissDagModal } from "../orchestrate/dagmodalstate";
 import { selectedTaskIdAtom } from "../orchestrate/dagstore";
 import {
+    studyDailyFirstAtom,
     studyRevealedAtom,
     studyReviewDoneAtom,
     studyReviewOnlyAtom,
     studyTabAtom,
     studyTipFocusAtom,
 } from "../study/studysurfacestore";
-import type { OpenTarget } from "./address";
+import { parseAddress, type OpenTarget } from "./address";
 import { effortDetailAtom } from "./effortstore";
 import { initiativeSheetAtom } from "./initiativesheetstore";
 import { briefPeekRecordAtom, briefSheetOpenAtom, sessionIdeasFocusAtom } from "./jarvisstore";
@@ -884,6 +885,7 @@ describe("study landing", () => {
         globalStore.set(studyReviewOnlyAtom, null);
         globalStore.set(studyReviewDoneAtom, []);
         globalStore.set(studyRevealedAtom, null);
+        globalStore.set(studyDailyFirstAtom, false);
     });
 
     it("writes the tab, then switches to the Study surface, so it draws that tab on its first frame", async () => {
@@ -982,6 +984,39 @@ describe("study landing", () => {
         const result = await openAddress(model, "study:words#read-skim");
         expect(result.ok).toBe(false);
         expect(globalStore.get(model.surfaceAtom)).toBe("cockpit");
+    });
+
+    it("opens Words on the day's words first when code asks, with the flag on before the surface switches", async () => {
+        const model = makeModel();
+        let atSwitch: unknown[] = [];
+        const unsub = globalStore.sub(model.surfaceAtom, () => {
+            atSwitch = [globalStore.get(studyTabAtom), globalStore.get(studyDailyFirstAtom)];
+        });
+        expect(await openTarget(model, { kind: "study", tab: "words", dailyFirst: true })).toEqual({ ok: true });
+        unsub();
+        expect(atSwitch).toEqual(["words", true]);
+        expect(globalStore.get(studyDailyFirstAtom)).toBe(true);
+        expect(globalStore.get(studyReviewOnlyAtom)).toBeNull();
+    });
+
+    it("turns the day's words first off for a later address, which opens the plain queue", async () => {
+        const model = makeModel();
+        expect(await openTarget(model, { kind: "study", tab: "words", dailyFirst: true })).toEqual({ ok: true });
+        expect(globalStore.get(studyDailyFirstAtom)).toBe(true);
+        expect(await openAddress(model, "study:words")).toEqual({ ok: true });
+        expect(globalStore.get(studyDailyFirstAtom)).toBe(false);
+    });
+
+    it("leaves it off on another tab, and for a target that does not name it", async () => {
+        const model = makeModel();
+        expect(await openTarget(model, { kind: "study", tab: "overview", dailyFirst: true })).toEqual({ ok: true });
+        expect(globalStore.get(studyDailyFirstAtom)).toBe(false);
+        expect(await openTarget(model, { kind: "study", tab: "words" })).toEqual({ ok: true });
+        expect(globalStore.get(studyDailyFirstAtom)).toBe(false);
+    });
+
+    it("never reads the flag from an address: study:words stays the plain target", () => {
+        expect(parseAddress("study:words")).toEqual({ kind: "study", tab: "words" });
     });
 
     it("is not peekable: a peek lands", async () => {

@@ -138,7 +138,10 @@ export function StudyTodayView({ model }: { model: AgentsViewModel }) {
             <SlowReadCard model={model} />
             {daily.length > 0 ? (
                 <motion.div key="daily" {...FADE}>
-                    <WordsOfDay rows={daily} onLearn={() => void openAddress(model, "study:words")} />
+                    <WordsOfDay
+                        rows={daily}
+                        onLearn={() => void openTarget(model, { kind: "study", tab: "words", dailyFirst: true })}
+                    />
                 </motion.div>
             ) : null}
             {today != null && notesDir === "" ? (

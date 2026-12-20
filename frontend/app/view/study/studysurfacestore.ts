@@ -39,6 +39,12 @@ export const studyWordQueryAtom = atom<string>("") as PrimitiveAtom<string>;
 /** The words `Review these 10` named: the review goes through exactly those. null is the plain queue of what is due. */
 export const studyReviewOnlyAtom = atom<string[] | null>(null) as PrimitiveAtom<string[] | null>;
 
+/** True while the Words review opened on the day's words (Today's Learn them): the plain queue, with the day's New words
+ *  put first (reviewQueue's `first`, from StudyState.daily). Only the order changes. A flag, not a copy of the list: the
+ *  list stays wavesrv's, read from studyStateAtom. Every other way in turns it off (openStudyTab), and so does a named
+ *  round, which has an order of its own (startReviewOf, endReviewRound). */
+export const studyDailyFirstAtom = atom<boolean>(false) as PrimitiveAtom<boolean>;
+
 /** The words of that set already graded this round, so the card moves on whatever they are due. */
 export const studyReviewDoneAtom = atom<string[]>([]) as PrimitiveAtom<string[]>;
 
@@ -101,12 +107,15 @@ export function setStudyRange(weeks: number): void {
 
 /** Shows a tab. Words starts the plain queue of what is due: a round the Overview named ends when the person leaves it.
  *  `tip` is the tip Tips scrolls to and rings; only Tips has rows to land on, so a tip named for another tab is dropped,
- *  and so is a focus an earlier open left unused: a visit to Tips that names no tip does not ring an old row. */
-export function openStudyTab(tab: StudyTab, tip?: string): void {
+ *  and so is a focus an earlier open left unused: a visit to Tips that names no tip does not ring an old row.
+ *  `dailyFirst` (Learn them) puts the day's words first in Words' queue; every call writes it, so a tab click, an address
+ *  or a tip link that opens Words, or any other tab, leaves the plain order. */
+export function openStudyTab(tab: StudyTab, tip?: string, dailyFirst?: boolean): void {
     if (tab === "words") {
         globalStore.set(studyReviewOnlyAtom, null);
         globalStore.set(studyReviewDoneAtom, []);
     }
+    globalStore.set(studyDailyFirstAtom, tab === "words" && dailyFirst === true);
     globalStore.set(studyRevealedAtom, null);
     globalStore.set(studyViShownAtom, null);
     globalStore.set(studyReviewErrorAtom, null);
@@ -117,6 +126,7 @@ export function openStudyTab(tab: StudyTab, tip?: string): void {
 /** `Review these 10`: Words, with the cards of exactly these words. A use-it step still open belongs to the round before. */
 export function startReviewOf(words: string[]): void {
     closeUseIt();
+    globalStore.set(studyDailyFirstAtom, false);
     globalStore.set(studyReviewOnlyAtom, words);
     globalStore.set(studyReviewDoneAtom, []);
     globalStore.set(studyRevealedAtom, null);
@@ -128,6 +138,7 @@ export function startReviewOf(words: string[]): void {
 /** Back to the plain queue once a named round is over. */
 export function endReviewRound(): void {
     closeUseIt();
+    globalStore.set(studyDailyFirstAtom, false);
     globalStore.set(studyReviewOnlyAtom, null);
     globalStore.set(studyReviewDoneAtom, []);
     globalStore.set(studyRevealedAtom, null);

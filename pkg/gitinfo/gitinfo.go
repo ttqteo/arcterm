@@ -246,19 +246,20 @@ func GetRangeChanges(ctx context.Context, cwd, base, end string) (*Changes, erro
 			return ch, nil
 		}
 	}
-	ch, err := readRangeChanges(ctx, cwd, base, end)
+	ch, err := readRangeChanges(ctx, cwd, base+".."+end)
 	if err == nil && immutable && ch.IsRepo {
 		keepRange(key, ch)
 	}
 	return ch, err
 }
 
-func readRangeChanges(ctx context.Context, cwd, base, end string) (*Changes, error) {
+// readRangeChanges reads the changes of a range spec ("a..b" or "a...b") under one git budget.
+func readRangeChanges(ctx context.Context, cwd, rangeSpec string) (*Changes, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	rangeSpec := base + ".." + end
 	// the three reads need nothing of each other, and a click on a commit waits for all of them: one after another they
-	// cost their sum (1.1 s for a commit of a large repo on a hard disk), together the slowest one
+	// cost their sum (1.1 s for a commit of a large repo on a hard disk; under a loaded machine's slow process starts,
+	// more than the budget), together the slowest one
 	var inside, nameStatus, numstat string
 	var insideErr, nameStatusErr, numstatErr error
 	var wg sync.WaitGroup
@@ -796,10 +797,13 @@ const maxUntrackedScan = 5 << 20 // 5 MiB; beyond this, report "-" instead of sc
 // The untracked line counts are read file by file, so a checkout holding 20,001 untracked files kept the change list
 // waiting over two minutes. Past either bound the rest of the files are still listed, their counts marked unknown.
 const (
-	maxUntrackedCounted  = 2000            // files read for a line count, per read
 	untrackedCountBudget = 2 * time.Second // time spent reading them, per read
 	untrackedUnknown     = "?"             // numstat adds field of a file not read: the UI shows it uncounted, not +0
 )
+
+// maxUntrackedCounted is how many files a read counts lines of. A var only so a test can lower it: at 2,000 the cap's
+// test also raced untrackedCountBudget, which a loaded machine's disk lost (1,786 read in 2 s).
+var maxUntrackedCounted = 2000
 
 // untrackedNumstat produces numstat-format rows ("<adds>\t0\t<path>\n") for the untracked files in a
 // `git status --porcelain=v1 -z` listing, so brand-new files contribute their added lines to the
@@ -1489,23 +1493,10 @@ func rangeSep(tips bool) string {
 // commits included as reverse changes. It answers "has base moved under me", which the merge-base
 // form cannot, and it deliberately does not correspond to either commit column — the pane header
 // names the active form so the two can never be confused.
+//
+// A read whose time ran out is an error, never IsRepo=false. Neither form is cached: a ref name moves.
 func CompareChanges(ctx context.Context, cwd, base, head string, tips bool) (*Changes, error) {
-	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
-	defer cancel()
-	inside, err := run(ctx, cwd, "rev-parse", "--is-inside-work-tree")
-	if err != nil || strings.TrimSpace(inside) != "true" {
-		return &Changes{IsRepo: false}, nil
-	}
-	spec := base + rangeSep(tips) + head
-	nameStatus, err := run(ctx, cwd, "diff", "--name-status", "-z", "--relative", spec)
-	if err != nil {
-		return nil, err
-	}
-	numstat, err := run(ctx, cwd, "diff", "--numstat", "--relative", spec)
-	if err != nil {
-		return nil, err
-	}
-	return &Changes{StatusZ: nameStatusToStatusZ(nameStatus), Numstat: numstat, IsRepo: true}, nil
+	return readRangeChanges(ctx, cwd, base+rangeSep(tips)+head)
 }
 
 // FileContent is one file's content at one ref. Binary, Missing and TooLarge are states a caller

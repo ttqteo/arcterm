@@ -22,8 +22,9 @@
 // tip id), [data-chat-study-tip-chip] (aria-expanded), [data-chat-study-tip-text] and [data-chat-study-more] (data-tip),
 // [data-chat-study-reading], [data-chat-study-word], [data-chat-study-read-tip] with [data-chat-study-read-sentence] and
 // [data-chat-study-bold] and the card's [data-chat-study-fold] (short or vi) with [data-chat-study-fold-text] once open,
-// and [data-chat-study-listen] (data-state idle or playing, aria-label Listen or Stop) in the reply's own row of buttons:
-// Listen reads the reply's text blocks aloud, and the block being read wears [data-study-speaking].
+// and [data-chat-study-listen] (data-state idle or playing, aria-label Listen or Stop, data-listen-owner its reading's
+// owner) in the reply's own row of buttons: Listen reads the reply's text blocks aloud, and the block being read wears
+// [data-study-speaking], on the reply as drawn now when Chat draws the conversation over mid-reading.
 
 import { MOTION, springReveal, turnTransition } from "@/app/element/motiontokens";
 import { pageHidden } from "@/app/element/pagehidden";
@@ -50,7 +51,7 @@ import { replyBlocks } from "../agents/chatfocusreadview";
 import { cannotSpeak, useSpeechVoices } from "../agents/translatespeech";
 import type { BoxRow, FixTip, ReadTipDraw, StudyDraw } from "./chatstudy";
 import type { ChatStudyDraw } from "./chatstudystore";
-import { speechParts } from "./studylisten";
+import { speechParts, tintTarget } from "./studylisten";
 import { chatListenOnAtom, listeningAtom, REPLY_OWNER, startListening, stopListening } from "./studylistenstore";
 
 // `More` on a tip: Tips, scrolled to and ringed at that tip, through the one router
@@ -515,6 +516,15 @@ function ReadingTip({ tip, onMore }: { tip: ReadTipDraw; onMore: ((tip: string) 
 // the attribute the block being read wears: tailwindsetup.css tints it
 const SPEAKING = "data-study-speaking";
 
+// the reply's item as Chat draws it now: the row with its key in the conversation `button` sits in
+function replyItem(button: Element | null, itemKey: string): Element | null {
+    return (
+        button
+            ?.closest("[data-chat-conversation]")
+            ?.querySelector(`:scope > [data-chat-item="${CSS.escape(itemKey)}"]`) ?? null
+    );
+}
+
 /** Listen (a speaker icon) in the row under a reply: reads its text blocks aloud one after another (studylistenstore.ts),
  *  the block being read tinted, and turns to Stop (a square) while this reply is the one being read; the row stays shown
  *  while it reads. One reply reads at a time in the whole app, so the state is the player's (`listeningAtom`), not this
@@ -534,19 +544,39 @@ function ListenButton({ owner, itemKey }: { owner: string; itemKey: string }) {
             return;
         }
         // the blocks as the page draws them now: the reply's item is the row of the conversation this button is in
-        const item = e.currentTarget
-            .closest("[data-chat-conversation]")
-            ?.querySelector(`:scope > [data-chat-item="${CSS.escape(itemKey)}"]`);
+        const pressed = e.currentTarget;
+        const item = replyItem(pressed, itemKey);
         if (item == null) {
             return;
         }
         const blocks = replyBlocks(item);
+        const texts = blocks.map((b) => b.el.innerText);
         // speechParts tags each part with its block's index in this array, which is how the tint finds the element
-        const parts = speechParts(blocks.map((b) => ({ kind: b.kind, text: b.el.innerText })));
+        const parts = speechParts(blocks.map((b, i) => ({ kind: b.kind, text: texts[i] })));
+        // the reply as drawn now, once Chat drew the conversation over mid-reading (a transcript read again, the agent
+        // moved to another transcript path): found from the button pressed, or, gone with it, from this reading's button
+        // as drawn now
+        const refind = () => {
+            const button = pressed.isConnected
+                ? pressed
+                : pressed.ownerDocument.querySelector(
+                      `[data-chat-study-listen][data-listen-owner="${CSS.escape(owner)}"]`
+                  );
+            const now = replyItem(button, itemKey);
+            return now != null ? replyBlocks(now).map((b) => b.el) : null;
+        };
+        let held: readonly HTMLElement[] = blocks.map((b) => b.el);
         let lit: HTMLElement | null = null;
         startListening(owner, parts, (block) => {
+            // the tint leaves the block read before, wherever it is now
             lit?.removeAttribute(SPEAKING);
-            lit = block != null ? (blocks[block]?.el ?? null) : null;
+            lit = null;
+            if (block == null) {
+                return;
+            }
+            const target = tintTarget(held, block, texts, refind);
+            held = target.held;
+            lit = target.tint;
             lit?.setAttribute(SPEAKING, "");
         });
     };
@@ -556,6 +586,7 @@ function ListenButton({ owner, itemKey }: { owner: string; itemKey: string }) {
         <button
             type="button"
             data-chat-study-listen=""
+            data-listen-owner={owner}
             data-state={playing ? "playing" : "idle"}
             aria-label={label}
             aria-pressed={playing}

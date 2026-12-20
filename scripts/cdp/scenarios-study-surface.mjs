@@ -24,7 +24,10 @@
 //   unfolds, one with no tip, `You used it right`), Space goes on; after Good, Esc leaves the box and stays on Words, and Enter
 //   goes on once the correction shows. 4 card tip: a card whose answer shows has its Words tip line, and More lands on the Tips
 //   tab at that tip. 5 done: no card left, which says when the next one comes, and no key grades. 6 waiting: a New word today's
-//   list did not pick is in the list with "waits for a day's list", is not in the queue and not counted as due.
+//   list did not pick is in the list with "waits for a day's list", is not in the queue and not counted as due. 7 keys after a
+//   tab click: with a card due face down, a real click on the Overview tab and then on the Words tab leaves the focus on the
+//   Words tab, which sits in a strip that owns its keys; Space shows the answer, a second Space leaves it showing (it does
+//   not press the tab, which would turn the card face down again) and 3 sends StudyReview{grade: good}.
 //
 //   study-surface-tips: the study tips and the person's mistake table. 1 tab: ← / → on the tab strip reach Tips as the third
 //   tab, the header reads "Five habits that make English stick" and the five sections draw every tip of the catalogue. 2
@@ -673,6 +676,18 @@ export default function (kit) {
             h,
             `const m = window.${MOCK_KEY};
             for (const x of m.data.words.words) x.due = Date.now() + 3 * 86400000;
+            const S = await mod("app/view/study/studystore.ts");
+            const R = await mod("app/view/study/studyrailstore.ts");
+            await Promise.all([S.loadStudyState(), R.loadStudyWords()]);
+            return true;`
+        );
+    // one card due now, the notebook's others where they are; the stores read again. False when the notebook has no such word
+    const makeDue = (h, word) =>
+        AC.agentPage(
+            h,
+            `const x = window.${MOCK_KEY}.data.words.words.find((e) => e.word === ${JSON.stringify(word)});
+            if (!x) return false;
+            x.due = Date.now() - 3600000;
             const S = await mod("app/view/study/studystore.ts");
             const R = await mod("app/view/study/studyrailstore.ts");
             await Promise.all([S.loadStudyState(), R.loadStudyWords()]);
@@ -1530,6 +1545,89 @@ export default function (kit) {
                         fresh?.rows.map((r) => r.word).sort().join() === "edge case,out of scope,regression,stakeholder" &&
                         fresh.rows.at(-1)?.word === "stakeholder",
                     { header: top?.header, card: got?.card?.word, done: got?.done, left: got?.left, rows: got?.rows.length, row, due: due?.rows.map((r) => r.word), fresh: fresh?.rows.map((r) => r.word) }
+                );
+            });
+
+            // 7. the keys right after a click on a Study tab. A click leaves the focus on the tab, and the strip owns its keys, so
+            // the dispatcher reads the context as editable: the Words keys used to stand down until the person clicked elsewhere,
+            // and a Space that did not apply pressed the Words tab, which turns the card face down again. Real mouse clicks, not
+            // the store's openStudyTab, since only a click moves the focus. Every card is out of today by now (step 5): heads-up
+            // is made due, so it is the one card in the queue
+            await run("7. keys after a tab click", async (name) => {
+                await resetSurface(h, "words");
+                const made = await makeDue(h, "heads-up");
+                await clearMockCalls(h);
+                await until(`${SURF}?.querySelector("[data-study-card]")?.getAttribute("data-study-card") === "heads-up"`, WAIT_MS);
+                await polishNap(300);
+                const first = await read();
+                const overviewClicked = await click(h, `${SURF}?.querySelector('[data-study-tab-btn="overview"]')`);
+                await until(`${SURF}?.getAttribute("data-study-tab") === "overview"`, WAIT_MS);
+                const onOverview = await head();
+                const wordsClicked = await click(h, `${SURF}?.querySelector('[data-study-tab-btn="words"]')`);
+                await until(`${SURF}?.querySelector("[data-study-card]")?.getAttribute("data-study-card") === "heads-up"`, WAIT_MS);
+                await polishNap(300);
+                const onTab = await h.ev(`(() => {
+                    const a = document.activeElement;
+                    return {
+                        tab: a?.getAttribute?.("data-study-tab-btn") ?? null,
+                        role: a?.getAttribute?.("role") ?? null,
+                        inSurface: !!a?.closest?.("[data-study-surface]"),
+                        ownsKeys: !!a?.closest?.("[data-owns-keys]"),
+                    };
+                })()`);
+                const faceDown = await read();
+                await pressSpace(h);
+                const shown = await read();
+                await shot(h, "study-surface-words", "7-keys-after-click");
+                // a Space with the answer already up does not apply: it must not press the Words tab either
+                await pressSpace(h);
+                const again = await read();
+                const afterSpaces = await head();
+                await pressDigit(h, 3);
+                await until(`!!${SURF}?.querySelector("[data-study-useit]")`, WAIT_MS);
+                const calls = await mockCalls(h, "studyreview");
+                const graded = await read();
+                rec(
+                    `${name}: with heads-up the one card due (1 left, face down), a real click on the Overview tab opens the Overview and a real click on the Words tab opens Words with the focus on that tab button (a role="tab" of the strip, inside the Study surface and a data-owns-keys region); Space shows the answer (heads-up, with its four grades); a second Space leaves the answer showing and the Words tab selected (the tab is not pressed, so the card does not turn face down); 3 sends StudyReview{word: heads-up, grade: good} and the graded card stays with its use-it box`,
+                    made === true &&
+                        first?.left === "1 left" &&
+                        first.card?.word === "heads-up" &&
+                        overviewClicked &&
+                        onOverview?.tab === "overview" &&
+                        wordsClicked &&
+                        onTab?.tab === "words" &&
+                        onTab.role === "tab" &&
+                        onTab.inSurface === true &&
+                        onTab.ownsKeys === true &&
+                        faceDown?.card?.word === "heads-up" &&
+                        faceDown.card.answer === false &&
+                        faceDown.card.show === true &&
+                        shown?.card?.word === "heads-up" &&
+                        shown.card.answer === true &&
+                        shown.card.grades.length === 4 &&
+                        again?.card?.word === "heads-up" &&
+                        again.card.answer === true &&
+                        again.card.grades.length === 4 &&
+                        afterSpaces?.tab === "words" &&
+                        afterSpaces.tabs.find((t) => t.id === "words")?.selected === true &&
+                        calls.length === 1 &&
+                        JSON.stringify(calls[0]) === JSON.stringify({ word: "heads-up", grade: "good" }) &&
+                        graded?.card?.word === "heads-up" &&
+                        graded.useit?.state === "open",
+                    {
+                        made,
+                        first: { left: first?.left, card: first?.card?.word },
+                        overviewClicked,
+                        onOverview: onOverview?.tab,
+                        wordsClicked,
+                        onTab,
+                        faceDown: { card: faceDown?.card?.word, answer: faceDown?.card?.answer, show: faceDown?.card?.show },
+                        shown: { answer: shown?.card?.answer, grades: shown?.card?.grades?.length },
+                        again: { answer: again?.card?.answer, grades: again?.card?.grades?.length },
+                        afterSpaces: { tab: afterSpaces?.tab, tabs: afterSpaces?.tabs?.map((t) => [t.id, t.selected]) },
+                        calls,
+                        graded: { card: graded?.card?.word, useit: graded?.useit?.state },
+                    }
                 );
             });
 

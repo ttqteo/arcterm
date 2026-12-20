@@ -38,6 +38,10 @@ and a picture given to a line that is not big.
 - A council an agent started with `wsh council start` shows its card in a subagent's interior and in a finished task
   worker's transcript, as it does in the agent's own Chat. There the call used to be only a tool line, with no card or
   Open report.
+- In Diff, comparing two branches answers sooner on a busy machine, and a compare that runs out of time says it
+  couldn't compare them instead of "Not a git repository."
+- Listen under a study reply in Chat tints the part it reads again after Chat redraws the conversation mid-reading (its
+  transcript read again, or the agent moving to another transcript file); the tint used to stay gone until Stop.
 - In Diff, switching the source back to a project or agent finds its Log on the commit and file you left, View diff on
   an agent opens on its own changes, and a commit whose files are still loading says so instead of showing another
   read's files.
@@ -45,6 +49,10 @@ and a picture given to a line that is not big.
   each one's diff shown. They used to move the Log tab's selected commit out of sight and change nothing on screen.
 - The Diff panel's top bar keeps the source's name at its narrowest width when the branch has no upstream yet. The words
   "no upstream" give way to it there (Publish says the same); the name used to shrink to nothing beside them.
+- The Diff panel's Log tab reads when the panel is narrower than its default. The message filter takes a line of its
+  own with the author and path filters under it, so its placeholder no longer reads "Filt", and a commit with a long
+  branch name keeps about ten characters of its message: the branch shrinks (its full name on hover) and the author's
+  initials give way. At the narrowest width the message used to show one character.
 - The Token burn card prices the first subagent after arcterm restarts from the costs it measured before, not a flat
   1.5M guess, and its first read of your transcripts after a restart takes about 5 s instead of about a minute.
 - An agent's heavy test run no longer starts into memory the machine does not have just because no other heavy job
@@ -62,6 +70,18 @@ and a picture given to a line that is not big.
 - A finished run's sheet now says, under "In line to land" or "A resolver is merging…", that the run lands by itself,
   so you can tell nothing waits on you. After Land again it no longer repeats that in a second line, and no longer
   keeps saying "In line to land" once the run has landed.
+- On the Study surface, the Words tab's keys (`Space` shows the answer, `1`-`4` grade, `W`, `V`) work right after you
+  click a tab. They used to do nothing until you clicked somewhere else.
+
+### Changed
+
+- On the Study surface, Learn them on the Today card opens the Words review on the day's words first, then the cards
+  that are due. Opening the Words tab any other way keeps the due cards first.
+
+- Study's words of the day no longer add a word list's "résumé" when your notebook already has "resume": a list word
+  you have, spelled with or without accents, is skipped. Two words of yours that differ only in accents stay apart.
+- The first launch of arcterm on a machine no longer turns English only on at once inside the English hours (Mon–Fri
+  9:00–18:00 by default). The hours take over from their next start or end; a machine that ran them before is unchanged.
 ### Added
 
 - `wsh runs start --at 22:00` queues a run to start at a clock time (also `sat 22:00`, `2026-12-20T22:00`, `+2h`),
