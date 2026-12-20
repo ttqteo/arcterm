@@ -1,9 +1,10 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// What waits on you in Sidecar (spec 2026-11-17-sidecar-orbit-dashboard-design.md, "What waits on you"): the asks the
+// What waits on you in Sidecar (spec 2026-12-17-sidecar-simple-design.md, "What is urgent"): the asks the
 // snapshot carries, a finished agent whose last message ends in a question (a heuristic: never a 1-9 answer), and what
-// Jarvis holds for you (attentionAtom's jarvis half). One list, oldest first. Pure.
+// Jarvis holds for you (attentionAtom's jarvis half). One list, oldest first; a row that can wait says so (`slow`, from
+// `isUrgentKind`) and the page splits the list (sidecarpagemodel.ts splitNeeds). Pure.
 
 import { IDLE_GRACE_MS, type AgentEntry } from "@/app/view/agents/agentsviewmodel";
 import { kindWord } from "@/app/view/jarvis/briefingmodel";
@@ -47,7 +48,7 @@ export function lastQuestion(entries: readonly AgentEntry[]): string | null {
 }
 
 export interface NeedsInput {
-    tiles: readonly SidecarTile[]; // the whole roster's tiles (the base snapshot), not the orbit's 8
+    tiles: readonly SidecarTile[]; // the whole roster's tiles (the base snapshot), not only those the list shows
     entriesById: Readonly<Record<string, AgentEntry[]>>; // per agent: entriesToShow(live, previousInfo) (decision 4)
     jarvis: readonly AttentionItem[];
     now: number; // UnixMilli: the `since` of a tile that has none
@@ -80,6 +81,28 @@ const KIND_LABEL: Record<string, string> = {
     "initiative-done": "Initiative done",
     "initiative-review": "Initiative to review",
 };
+
+// The kinds that are urgent: an agent or a run is stopped until you act (spec 2026-12-17-sidecar-simple-design.md, "What is
+// urgent"). Everything else, and any kind not named here, can wait: it is the `can wait` count, not the number.
+const URGENT_KINDS = new Set([
+    "ask",
+    "escalation",
+    "dag-gate",
+    "dag-blocked",
+    "plan-review",
+    "run-unverified",
+    "run-land-held",
+    "run-queue-blocked",
+]);
+
+/**
+ * Whether an AttentionItem of this kind is urgent, so it counts in Sidecar's number and opens under it. The slow kinds
+ * (`chunk-due`, `learn-proposal`, `session-ideas`, `council`, `bug-reports`, `clean-slate`, `worker-orphan`, every
+ * `initiative-*`) and a kind added later are `can wait`: a new kind never takes the number until it is named here.
+ */
+export function isUrgentKind(kind: string): boolean {
+    return URGENT_KINDS.has(kind);
+}
 
 /** A Jarvis item's label: its kind in words, "Task failed" for a blocked task a retry can rerun. */
 export function needLabel(kind: string, retry = false): string {
@@ -190,6 +213,9 @@ export function sidecarNeeds(input: NeedsInput): SidecarNeed[] {
             }
             if (isFailedItem(i)) {
                 n.failed = true;
+            }
+            if (!isUrgentKind(i.kind)) {
+                n.slow = true;
             }
             return n;
         });

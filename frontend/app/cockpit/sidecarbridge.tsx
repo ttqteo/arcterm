@@ -20,11 +20,12 @@
 //   - the heavy agents, only while a strain band exists: by RAM the Consumers reading (loadConsumers every 5 s), by CPU
 //     the per-agent CPU reading every 2 s; neither runs while the band is down;
 //   - Stop and Sleep from a band row.
-// The orbit holds only agents the main window streams (asking, working, idle within the grace window).
+// The list holds only agents the main window streams (asking, working, idle within the grace window), and the leads of
+// active runs.
 //
-// Part 3 (spec 2026-11-17-sidecar-orbit-dashboard-design.md) builds the dashboard's snapshot beside the tiles: the Needs
-// you list (sidecarneeds.ts), the active run and its lead, the plan rings, the orbit's eight agents, and the `need` act
-// that opens a Jarvis row. Its stores rebuild only while a page is live.
+// Part 3 (spec 2026-12-17-sidecar-simple-design.md) builds the dashboard's snapshot beside the tiles: the Needs you list
+// (sidecarneeds.ts), the active runs and their leads, the plan windows, the agents' list, and the `need` act that opens
+// a Jarvis row. Its stores rebuild only while a page is live.
 
 import { sidecarShownAtom } from "@/app/cockpit/sidecarshown";
 import { getApi } from "@/app/store/global";
@@ -48,6 +49,7 @@ import {
     planDonuts,
     savedRateLimitsAtom,
 } from "@/app/view/agents/ratelimitstore";
+import type { Lineage } from "@/app/view/agents/runlineage";
 import { openAddress, openTarget } from "@/app/view/jarvis/openref";
 import { runAct } from "@/app/view/jarvis/petactrun";
 import { queueRows, rowPeekTarget, type PeekRow } from "@/app/view/jarvis/petpeekmodel";
@@ -64,7 +66,6 @@ import {
     EMPTY_FEED,
     EMPTY_NOTES,
     MACHINE_POLL_MS,
-    activeRuns,
     afterClosed,
     afterEmit,
     afterHello,
@@ -72,7 +73,7 @@ import {
     applyPressure,
     attachNotes,
     decorateTiles,
-    failedFirst,
+    failedAgentIds,
     heavyPolls,
     machineChanged,
     machineOf,
@@ -80,9 +81,7 @@ import {
     readingFresh,
     readingOf,
     roundHeavy,
-    runBoxOf,
-    runFailed,
-    runLeadId,
+    runBoxesOf,
     runningJobs,
     setNote,
     sleepNote,
@@ -96,8 +95,9 @@ import {
     type HeavyNotes,
 } from "./sidecarbridgemodel";
 import { learnActOf, needActsOf, sidecarNeeds } from "./sidecarneeds";
+import { waitingIds } from "./sidecarpagemodel";
 import { END_NOTE_MS, endNote, otherKey, pushHistory, readFailure, resourcesOf } from "./sidecarresources";
-import { orbitTiles, scopeTiles, sidecarSnapshot, wallAgentIds, type CockpitScope } from "./sidecarsnapshot";
+import { listTiles, scopeTiles, sidecarSnapshot, wallAgentIds, type CockpitScope } from "./sidecarsnapshot";
 import {
     EMPTY_TRACK,
     heavyAgents,
@@ -114,7 +114,6 @@ import {
     SIDECAR_SNAPSHOT_EVENT,
     type SidecarAct,
     type SidecarResourcePoint,
-    type SidecarRunBox,
     type SidecarSnapshot,
     type SidecarStrain,
 } from "./sidecartypes";
@@ -125,7 +124,7 @@ const SIDECAR_LABEL = "sidecar";
 
 declare global {
     interface Window {
-        // DEV test seams for the sidecar-orbit and sidecar-compact CDP scenarios (decisions 13 and 14); all are compiled out of a production build
+        // DEV test seams for the sidecar-full and sidecar-small CDP scenarios; all are compiled out of a production build
         // every act the bridge received, in order, valid or not
         __sidecarActs?: unknown[];
         // true: the bridge is not live (it emits nothing) and ignores hello, so the page stays on its waiting state;
@@ -142,12 +141,13 @@ declare global {
         // 27 readings 5 s apart ending now to reach the 120 s CPU streak without waiting
         __sidecarFeed?: (readings: MachineReading[]) => void;
         // Needs you rows from Jarvis in place of the live attentionAtom while it is set (it sets attentionFixtureAtom; null:
-        // back to the live list), then rebuilds now: the orbit scenarios show a gate, a failed run and a due chunk with it
+        // back to the live list), then rebuilds now: the scenarios show a gate, a failed run and a due chunk with it
         __sidecarAttention?: (items: AttentionItem[] | null) => void;
-        // runs in place of the lineage's while it is set (one box or a list; null: back to the lineage), then rebuilds
-        // now. A fixture roster has no server run in lineageAtom, so a scenario could show no Runs box or failed lead
-        // without it. `failed` is not given: the build derives it from the needs, as it does for a real run
-        __sidecarRun?: (box: Omit<SidecarRunBox, "failed"> | Omit<SidecarRunBox, "failed">[] | null) => void;
+        // a lineage in place of lineageAtom's while it is set (null: back to the live one), then rebuilds now. A fixture
+        // roster has no server run in lineageAtom, so a scenario could show no run, lead or worker without it. The runs,
+        // the list's scope and hiddenAgentIds all read it, so a fixture's leads and workers go through the real rules;
+        // each run box's `failed` is derived from the needs, as it is for a real run
+        __sidecarLineage?: (lineage: Lineage | null) => void;
     }
 }
 
@@ -211,7 +211,8 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
         const needNoteTimers = new Map<string, ReturnType<typeof setTimeout>>();
         // a tile with no state clock is dated by the first build that saw it, so its need row does not change every build
         let needSince = new Map<string, number>();
-        let runSeamBoxes: Omit<SidecarRunBox, "failed">[] | null = null;
+        // the DEV lineage seam: a fixture's runs, leads and workers in place of the live lineage
+        let lineageSeamValue: Lineage | null = null;
         // a poll that keeps failing logs once, not every 2 s; a success lets the next failure log again
         const failedLogged = new Set<string>();
         const failure = (what: string, e: unknown) => {
@@ -308,18 +309,22 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
             return heavyAgents(by, tiles, consumers, cpu, (id) => blocks.get(id), {});
         };
 
-        // the Cockpit's own filters, read where its surface keeps them (cockpitsurface.tsx)
-        const cockpitScope = (agents: AgentVM[]): CockpitScope => ({
+        // the Cockpit's own filters, read where its surface keeps them (cockpitsurface.tsx), and the runs and who needs
+        // you, which decide whose line the list keeps (sidecarsnapshot.ts wallAgentIds)
+        const cockpitScope = (agents: AgentVM[], lineage: Lineage, needsYou: ReadonlySet<string>): CockpitScope => ({
             now: globalStore.get(model.structuralNowAtom),
             dismissed: globalStore.get(model.dismissedAtom),
             backgrounded: globalStore.get(model.backgroundedIdsAtom),
             projectFilter: globalStore.get(model.projectFilterAtom),
             liveOnly: globalStore.get(model.liveOnlyAtom),
-            hidden: hiddenAgentIds(agents, globalStore.get(idsWithEntriesAtom), globalStore.get(model.lineageAtom)),
+            hidden: hiddenAgentIds(agents, globalStore.get(idsWithEntriesAtom), lineage),
+            lineage,
+            needsYou,
         });
 
-        // the Runs box's source: the seam's boxes (DEV), else every active orchestrator run of the lineage
-        const runSeam = () => (import.meta.env.DEV ? runSeamBoxes : null);
+        // the runs and who works for them: the seam's lineage (DEV), else the live one
+        const lineageNow = (): Lineage =>
+            (import.meta.env.DEV ? lineageSeamValue : null) ?? globalStore.get(model.lineageAtom);
 
         const assemble = (): SidecarSnapshot => {
             const agents = globalStore.get(model.agentsAtom);
@@ -350,28 +355,24 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
                 return { ...n, ...(acts.length > 0 ? { acts } : {}), ...(note != null ? { note } : {}) };
             });
 
-            // ---- the Runs box (decisions 5 and 6): every active run, the failed first
+            // ---- the runs: every active run, newest first, each with the lead the roster has for it
             const itemByKey = new Map(jarvis.map((i) => [i.key, i]));
-            const lineage = globalStore.get(model.lineageAtom);
-            const seam = runSeam();
-            const runs = failedFirst(
-                seam != null
-                    ? seam.map((box) => ({ ...box, failed: runFailed(needs, itemByKey, box.id) }))
-                    : activeRuns(lineage.runs).map((info) =>
-                          runBoxOf(info, {
-                              leadId: runLeadId(lineage.roles, info.runId),
-                              failed: runFailed(needs, itemByKey, info.runId),
-                          })
-                      )
-            );
-            // a failed run's lead: its node is in error
-            const failedLeads = new Set(runs.flatMap((r) => (r.failed && r.leadId != null ? [r.leadId] : [])));
+            const lineage = lineageNow();
+            const runs = runBoxesOf(lineage, agents, needs, itemByKey);
+            // a failed run's lead and a failed task's worker say `failed` in the list
+            const failed = failedAgentIds(runs, needs, itemByKey, lineage, agents);
 
-            // ---- the orbit
-            const waiting = new Set(needs.flatMap((n) => (n.kind === "question" && n.id != null ? [n.id] : [])));
-            const decorated = decorateTiles(base.tiles, { failedLeads, diffs: globalStore.get(diffStatsByIdAtom) });
-            const shown = scopeTiles({ ...base, tiles: decorated }, wallAgentIds(agents, cockpitScope(agents)));
-            const orbit = orbitTiles(shown.tiles, waiting);
+            // ---- the agents' list: the Cockpit's scope, the leads of active runs, a run's workers only while they
+            // need you (they ask, have a question row, or failed)
+            const waiting = waitingIds(needs);
+            const decorated = decorateTiles(base.tiles, { failed, diffs: globalStore.get(diffStatsByIdAtom) });
+            const needsYou = new Set([...waiting, ...decorated.filter((t) => t.failed === true).map((t) => t.id)]);
+            const shown = scopeTiles(
+                { ...base, tiles: decorated },
+                wallAgentIds(agents, cockpitScope(agents, lineage, needsYou))
+            );
+            const runLeads = new Set(runs.flatMap((r) => (r.leadId != null ? [r.leadId] : [])));
+            const list = listTiles(shown.tiles, waiting, runLeads);
 
             // ---- the plan rings (decision 7)
             const usage = usageOf(
@@ -402,14 +403,13 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
             } else {
                 notes = syncNotes(notes, null, []);
             }
-            // The orbit draws what the Cockpit's grid shows, up to eight; the band
+            // The list draws what the Cockpit's grid shows, with no limit; the band
             // above ranked the whole roster, idle agents included, since an idle agent holding memory is the one to put to
             // sleep. `counts` stays the whole roster's.
             return {
                 now: base.now,
                 counts: base.counts,
-                tiles: orbit.tiles,
-                more: orbit.more,
+                tiles: list,
                 needs,
                 ...(runs.length > 0 ? { runs } : {}),
                 usage,
@@ -890,8 +890,8 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
                 globalStore.set(attentionFixtureAtom, items);
                 onChange();
             };
-            window.__sidecarRun = (box) => {
-                runSeamBoxes = box == null ? null : Array.isArray(box) ? box : [box];
+            window.__sidecarLineage = (lineage) => {
+                lineageSeamValue = lineage;
                 onChange();
             };
         }
@@ -948,7 +948,7 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
                 delete window.__sidecarRefresh;
                 delete window.__sidecarFeed;
                 delete window.__sidecarAttention;
-                delete window.__sidecarRun;
+                delete window.__sidecarLineage;
             }
             offs.forEach((off) => off());
             listeners.forEach((p) => void p.then((off) => off()));

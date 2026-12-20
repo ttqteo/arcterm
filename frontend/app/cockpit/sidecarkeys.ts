@@ -1,35 +1,26 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// What the Sidecar dashboard's keys and ages are made of (spec 2026-11-17-sidecar-orbit-dashboard-design.md): the arrow
-// keys' step through a list, a duration written the way the board writes it, the key a press means, and the answer an
-// ask row takes. Pure; sidecarorbitmodel.ts builds the page's keys from them (and keeps the selection across a snapshot,
-// `selectionAfter`) and the two views draw the ages. They lived beside the wall's tiling until the dashboard replaced
-// the wall.
+// What the Sidecar dashboard's keys and ages are made of (spec 2026-12-17-sidecar-simple-design.md): the arrow keys' step
+// through the rows, a duration written the way the board writes it, the key a press means, and the answer an ask row
+// takes. Pure; sidecarpagemodel.ts builds the page's keys from them (and keeps the selection across a snapshot,
+// `selectionAfter`) and the dashboard draws the ages.
 
 import type { SidecarAct, SidecarTile } from "./sidecartypes";
 
-export type MoveKey = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown";
+// the only arrows that mean something: the rows are one list, so left and right have nothing to move
+export type MoveKey = "ArrowUp" | "ArrowDown";
 
 /**
- * The index an arrow key moves the selection to. Left and right step through the items in reading order and stop at
- * the first and last; up and down step a row (`cols`), and a move to a place with no item stays where it is.
+ * The index an arrow key moves the selection to in a list of `count` rows: up and down step one row and stop at the
+ * first and the last; an index past the end comes back inside the list.
  */
-export function moveSelection(index: number, key: MoveKey, cols: number, count: number): number {
+export function moveSelection(index: number, key: MoveKey, count: number): number {
     if (count <= 0) {
         return 0;
     }
     const i = Math.min(count - 1, Math.max(0, index));
-    switch (key) {
-        case "ArrowLeft":
-            return Math.max(0, i - 1);
-        case "ArrowRight":
-            return Math.min(count - 1, i + 1);
-        case "ArrowUp":
-            return i - cols >= 0 ? i - cols : i;
-        case "ArrowDown":
-            return i + cols <= count - 1 ? i + cols : i;
-    }
+    return key === "ArrowUp" ? Math.max(0, i - 1) : Math.min(count - 1, i + 1);
 }
 
 const MIN_MS = 60_000;
@@ -66,11 +57,12 @@ export function ageText(since: number | undefined, snapNow: number, sinceArrived
 
 export type SidecarKeyAction = { kind: "move"; key: MoveKey } | { kind: "open" } | { kind: "answer"; option: number };
 
-/** What a key does on the dashboard: an arrow moves, Enter opens, 1-9 answers option 0-8; null for any other key. */
+/**
+ * What a key does on the dashboard: up and down move, Enter opens, 1-9 answers option 0-8; null for any other key,
+ * left and right included (they are free).
+ */
 export function sidecarKey(key: string): SidecarKeyAction | null {
     switch (key) {
-        case "ArrowLeft":
-        case "ArrowRight":
         case "ArrowUp":
         case "ArrowDown":
             return { kind: "move", key };

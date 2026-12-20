@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    barMachine,
     endNote,
     otherKey,
     pushHistory,
@@ -11,6 +12,7 @@ import {
     resourcesLost,
     resourcesOf,
 } from "./sidecarresources";
+import type { SidecarMachine, SidecarResources } from "./sidecartypes";
 
 const MB = 1024 * 1024;
 
@@ -225,6 +227,54 @@ describe("resourcesLost", () => {
         expect(resourcesLost(true, shown, 200, 100)).toBe(false);
         expect(resourcesLost(false, {}, 200, 100)).toBe(false);
         expect(resourcesLost(true, undefined, 200, 100)).toBe(false);
+    });
+});
+
+describe("barMachine", () => {
+    // the title bar's figures: GetMachineStats says 20% every 5 s, the chart's own reading is newer and may differ
+    const machine: SidecarMachine = {
+        memFree: 8 * 1024 * MB,
+        memTotal: 16 * 1024 * MB,
+        cpuPct: 20,
+        platform: "windows",
+    };
+    const resources = (history: SidecarResources["history"]): SidecarResources => ({
+        state: "ready",
+        rows: [],
+        others: [],
+        history,
+    });
+
+    it("is the machine as given while no resources are open", () => {
+        expect(barMachine(machine, undefined)).toBe(machine);
+        expect(barMachine(undefined, undefined)).toBeUndefined();
+    });
+
+    it("is the machine as given while the chart has no reading yet", () => {
+        expect(barMachine(machine, resources([]))).toBe(machine);
+    });
+
+    it("takes the chart's last CPU, and nothing else, once there is a history", () => {
+        const h = [
+            { t: 1000, cpu: 40, mem: 50 },
+            { t: 3000, cpu: 69, mem: 52 },
+        ];
+        expect(barMachine(machine, resources(h))).toEqual({ ...machine, cpuPct: 69 });
+        // the machine itself is not touched: the strain model and the core keep reading it
+        expect(machine.cpuPct).toBe(20);
+    });
+
+    it("fills a CPU the machine had no reading of", () => {
+        const { cpuPct: _, ...none } = machine;
+        expect(barMachine(none, resources([{ t: 1000, cpu: 7, mem: 50 }]))?.cpuPct).toBe(7);
+    });
+
+    it("keeps the same machine when the two readings already agree", () => {
+        expect(barMachine(machine, resources([{ t: 1000, cpu: 20, mem: 50 }]))).toBe(machine);
+    });
+
+    it("shows no figures where the machine is not known, whatever the chart reads", () => {
+        expect(barMachine(undefined, resources([{ t: 1000, cpu: 7, mem: 50 }]))).toBeUndefined();
     });
 });
 

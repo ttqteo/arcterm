@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ProviderDonuts } from "@/app/view/agents/ratelimitstore";
-import type { RunInfo, RunRole } from "@/app/view/agents/runlineage";
+import type { Lineage, RunInfo, RunRole } from "@/app/view/agents/runlineage";
 import { describe, expect, it } from "vitest";
 import {
     EMPTY_FEED,
@@ -17,7 +17,7 @@ import {
     applyPressure,
     attachNotes,
     decorateTiles,
-    failedFirst,
+    failedAgentIds,
     heavyPolls,
     machineChanged,
     machineOf,
@@ -26,8 +26,8 @@ import {
     readingOf,
     roundHeavy,
     runBoxOf,
+    runBoxesOf,
     runFailed,
-    runLeadId,
     runningJobs,
     sameSnapshot,
     setNote,
@@ -90,7 +90,7 @@ const elsewhere = tile("a2", {
     ask: { question: "Pick several", options: ["x", "y"], answerable: false },
 });
 // the Needs you list the answer, need and open acts are checked against: an answerable ask, one the main window answers,
-// a finished agent's question and a Jarvis row; "far" is an agent past the orbit's eight, so it is no tile of the snapshot
+// a finished agent's question and a Jarvis row; "far" is an agent the list leaves out, so it is no tile of the snapshot
 const askNeed: SidecarNeed = {
     key: "ask:a1",
     kind: "ask",
@@ -260,7 +260,7 @@ describe("validateAct", () => {
         });
     });
 
-    it("takes an open of a question or ask row's agent that is no tile (past the orbit's eight)", () => {
+    it("takes an open of a question or ask row's agent that is no tile (the list leaves it out)", () => {
         expect(validateAct({ kind: "open", id: "far" }, roster)).toEqual({
             ok: true,
             act: { kind: "open", id: "far" },
@@ -526,14 +526,14 @@ describe("sameSnapshot", () => {
         expect(sameSnapshot(snap([]), null)).toBe(false);
     });
 
-    // the dashboard's four fields: each one alone makes a different snapshot
+    // the dashboard's three fields: each one alone makes a different snapshot
     const run: SidecarRunBox = { id: "r1", title: "Build it", done: 1, total: 4, failed: false };
     const usage: SidecarUsage = { fiveHourPct: 40, weekPct: 12 };
-    const full = snapWith({ needs: [askNeed, jarvisNeed], runs: [run], usage, more: 2 });
+    const full = snapWith({ needs: [askNeed, jarvisNeed], runs: [run], usage });
     const again = () =>
-        snapWith({ needs: [{ ...askNeed }, { ...jarvisNeed }], runs: [{ ...run }], usage: { ...usage }, more: 2 });
+        snapWith({ needs: [{ ...askNeed }, { ...jarvisNeed }], runs: [{ ...run }], usage: { ...usage } });
 
-    it("is the same when needs, runs, usage and more are equal by value", () => {
+    it("is the same when needs, runs and usage are equal by value", () => {
         expect(sameSnapshot(full, again())).toBe(true);
         expect(sameSnapshot(snapWith({}), snapWith({}))).toBe(true);
     });
@@ -558,9 +558,9 @@ describe("sameSnapshot", () => {
         expect(sameSnapshot(full, { ...again(), usage: undefined })).toBe(false);
     });
 
-    it("sees a changed more alone", () => {
-        expect(sameSnapshot(full, { ...again(), more: 3 })).toBe(false);
-        expect(sameSnapshot(full, { ...again(), more: undefined })).toBe(false);
+    it("sees a run's lead change, and a need's slow mark", () => {
+        expect(sameSnapshot(full, { ...again(), runs: [{ ...run, leadId: "lead" }] })).toBe(false);
+        expect(sameSnapshot(full, { ...again(), needs: [askNeed, { ...jarvisNeed, slow: true }] })).toBe(false);
     });
 
     // the resource panel's reading rides on the snapshot: a poll that changes nothing else must still go out, or the
@@ -1029,27 +1029,152 @@ describe("activeRuns", () => {
     });
 });
 
-describe("failedFirst", () => {
-    const box = (id: string, failed: boolean): SidecarRunBox => ({ id, title: id, done: 0, total: 1, failed });
+describe("runBoxesOf", () => {
+    const needs: SidecarNeed[] = [];
+    const items = new Map<string, { runid?: string }>();
+    const lineageOf = (roles: Record<string, RunRole>, runs: RunInfo[]): Lineage => ({
+        roles,
+        runs: Object.fromEntries(runs.map((r) => [r.runId, r])),
+    });
 
-    it("puts the failed runs first, each part in the order it came", () => {
-        const out = failedFirst([box("n1", false), box("f1", true), box("n2", false), box("f2", true)]);
-        expect(out.map((b) => b.id)).toEqual(["f1", "f2", "n1", "n2"]);
-        expect(failedFirst([])).toEqual([]);
+    it("is every active run, newest first, with the lead the roster has for it", () => {
+        const lineage = lineageOf(
+            {
+                lead1: { kind: "lead", runId: "r1" },
+                lead2: { kind: "lead", runId: "r2" },
+                w1: { kind: "worker", leadRunId: "r1", taskId: "t1" },
+            },
+            [runInfo("r1", { createdTs: 100 }), runInfo("r2", { createdTs: 200 })]
+        );
+        const agents = [{ id: "w1" }, { id: "lead1" }, { id: "lead2" }];
+        const boxes = runBoxesOf(lineage, agents, needs, items);
+        expect(boxes.map((b) => [b.id, b.leadId])).toEqual([
+            ["r2", "lead2"],
+            ["r1", "lead1"],
+        ]);
+    });
+
+    it("takes the tab the run names now, not one a relaunch left behind", () => {
+        const roles: Record<string, RunRole> = {
+            old: { kind: "lead", runId: "r1" },
+            new: { kind: "lead", runId: "r1" },
+        };
+        const lineage = lineageOf(roles, [runInfo("r1", { leadTabIds: ["new"] })]);
+        const [box] = runBoxesOf(lineage, [{ id: "old" }, { id: "new" }], needs, items);
+        expect(box.leadId).toBe("new");
+        // with no tab named, the first of the leads stands in, as the Cockpit's card does
+        const unnamed = lineageOf(roles, [runInfo("r1")]);
+        expect(runBoxesOf(unnamed, [{ id: "old" }, { id: "new" }], needs, items)[0].leadId).toBe("old");
+    });
+
+    it("leaves leadId off a run with no lead in the roster, and off a worker's id", () => {
+        const lineage = lineageOf(
+            { lead1: { kind: "lead", runId: "r1" }, w1: { kind: "worker", leadRunId: "r2", taskId: "t1" } },
+            [runInfo("r1"), runInfo("r2")]
+        );
+        const boxes = runBoxesOf(lineage, [{ id: "w1" }], needs, items);
+        expect(boxes).toHaveLength(2);
+        expect(boxes.some((b) => "leadId" in b)).toBe(false);
+    });
+
+    it("marks a run failed while a failed need names it, and carries the dag's progress", () => {
+        const lineage = lineageOf({ lead1: { kind: "lead", runId: "r1" } }, [
+            runInfo("r1", {
+                createdTs: 70,
+                dag: { status: "running", tasks: [{ state: "done" }, { state: "failed" }] } as never,
+            }),
+        ]);
+        const failed: SidecarNeed = { ...jarvisNeed, key: "blocked:r1", failed: true };
+        const [box] = runBoxesOf(lineage, [{ id: "lead1" }], [failed], new Map([["blocked:r1", { runid: "r1" }]]));
+        expect(box).toMatchObject({ id: "r1", leadId: "lead1", failed: true, done: 1, total: 2, since: 70 });
+        expect(runBoxesOf(lineage, [{ id: "lead1" }], [], items)[0].failed).toBe(false);
+    });
+
+    it("has no run boxes for a finished run, a quick run or no lineage", () => {
+        const lineage = lineageOf({}, [
+            runInfo("done", { status: "done" }),
+            runInfo("quick", { mode: "quick", status: "running" }),
+        ]);
+        expect(runBoxesOf(lineage, [], needs, items)).toEqual([]);
+        expect(runBoxesOf(lineageOf({}, []), [], needs, items)).toEqual([]);
     });
 });
 
-describe("runLeadId", () => {
-    it("is the agent whose role is lead of that run, not a worker or stage of it", () => {
-        const roles: Record<string, RunRole> = {
-            w1: { kind: "worker", leadRunId: "r1", taskId: "t1" },
-            s1: { kind: "stage", leadRunId: "r1", stageRole: "final" },
-            lead2: { kind: "lead", runId: "r2" },
-            lead1: { kind: "lead", runId: "r1" },
+describe("failedAgentIds", () => {
+    const lineage: Lineage = {
+        roles: {
+            lead: { kind: "lead", runId: "r1" },
+            w1: { kind: "worker", leadRunId: "r1", taskId: "t-1" },
+            w2: { kind: "worker", leadRunId: "r1", taskId: "t-2" },
+            other: { kind: "worker", leadRunId: "r2", taskId: "t-1" },
+        },
+        runs: { r1: runInfo("r1"), r2: runInfo("r2") },
+    };
+    const agents = [
+        { id: "lead", runId: "run-lead" },
+        { id: "w1", runId: "run-w1" },
+        { id: "w2", runId: "run-w2" },
+        { id: "other", runId: "run-o" },
+    ];
+    const box = (id: string, over: Partial<SidecarRunBox> = {}): SidecarRunBox => ({
+        id,
+        title: id,
+        done: 0,
+        total: 2,
+        failed: false,
+        ...over,
+    });
+    const failedNeed = (key: string): SidecarNeed => ({ ...jarvisNeed, key, failed: true });
+
+    it("is the lead of a failed run", () => {
+        const runs = [box("r1", { failed: true, leadId: "lead" }), box("r2", { leadId: "lead2" })];
+        expect([...failedAgentIds(runs, [], new Map(), lineage, agents)]).toEqual(["lead"]);
+    });
+
+    it("is the worker of the failed task, the one its run and task name", () => {
+        const items = new Map([["blocked:r1", { runid: "r1", taskid: "t-2" }]]);
+        expect([...failedAgentIds([], [failedNeed("blocked:r1")], items, lineage, agents)]).toEqual(["w2"]);
+    });
+
+    it("takes the tab the task holds now before one an earlier attempt left on it", () => {
+        const withOld: Lineage = {
+            ...lineage,
+            roles: { ...lineage.roles, w1old: { kind: "worker", leadRunId: "r1", taskId: "t-1" } },
+            runs: {
+                r1: runInfo("r1", { dag: { tasks: [{ id: "t-1", runid: "run-w1" }] } as never }),
+                r2: runInfo("r2"),
+            },
         };
-        expect(runLeadId(roles, "r1")).toBe("lead1");
-        expect(runLeadId(roles, "r2")).toBe("lead2");
-        expect(runLeadId(roles, "r3")).toBeUndefined();
+        const roster = [{ id: "w1old", runId: "run-old" }, ...agents];
+        const items = new Map([["blocked:r1", { runid: "r1", taskid: "t-1" }]]);
+        expect([...failedAgentIds([], [failedNeed("blocked:r1")], items, withOld, roster)]).toEqual(["w1"]);
+    });
+
+    it("says nothing of a need that did not fail, an item that names no task, or a task with no agent", () => {
+        const items = new Map([
+            ["gate", { runid: "r1", taskid: "t-1" }],
+            ["run-only", { runid: "r1" }],
+            ["nobody", { runid: "r1", taskid: "t-9" }],
+        ]);
+        const needs = [
+            { ...jarvisNeed, key: "gate" },
+            failedNeed("run-only"),
+            failedNeed("nobody"),
+            failedNeed("none"),
+        ];
+        expect(failedAgentIds([], needs, items, lineage, agents).size).toBe(0);
+    });
+
+    it("is both together: a failed run's lead and the failed task's worker", () => {
+        const runs = [box("r1", { failed: true, leadId: "lead" })];
+        const items = new Map([["blocked:r1", { runid: "r1", taskid: "t-1" }]]);
+        const ids = failedAgentIds(runs, [failedNeed("blocked:r1")], items, lineage, agents);
+        expect([...ids].sort()).toEqual(["lead", "w1"]);
+    });
+
+    it("does not take the same task id of another run", () => {
+        const items = new Map([["blocked:r2", { runid: "r2", taskid: "t-1" }]]);
+        expect([...failedAgentIds([], [failedNeed("blocked:r2")], items, lineage, agents)]).toEqual(["other"]);
     });
 });
 
@@ -1122,9 +1247,9 @@ describe("usageOf", () => {
 });
 
 describe("decorateTiles", () => {
-    it("marks the lead of each failed run failed, and no one else", () => {
+    it("marks each failed agent failed, and no one else", () => {
         const tiles = [tile("L"), tile("w"), tile("L2")];
-        const out = decorateTiles(tiles, { failedLeads: new Set(["L", "L2"]), diffs: {} });
+        const out = decorateTiles(tiles, { failed: new Set(["L", "L2"]), diffs: {} });
         expect(out[0].failed).toBe(true);
         expect(out[1].failed).toBeUndefined();
         expect(out[2].failed).toBe(true);

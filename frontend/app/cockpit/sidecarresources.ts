@@ -6,7 +6,7 @@
 // bridge from a Resource Manager snapshot (pkg/resmon) and the pids the host says draw Sidecar's page (`sidecar_pids`).
 // Pure: the bridge and the page both import it, the page for the types and `resourcesLost`.
 
-import type { SidecarResourcePoint, SidecarResourceRow, SidecarResources } from "./sidecartypes";
+import type { SidecarMachine, SidecarResourcePoint, SidecarResourceRow, SidecarResources } from "./sidecartypes";
 
 const MB = 1024 * 1024;
 /** How far back the charts reach. */
@@ -208,6 +208,24 @@ export function resourcesLost(
     askedAt: number
 ): boolean {
     return want && snap != null && snap.resources == null && heardAt > askedAt;
+}
+
+/**
+ * The machine the title bar shows. Two sources read the CPU: `GetMachineStats` every 5 s (the machine figures) and the
+ * Resource Manager's snapshot about every 2 s (the chart), and side by side they disagreed (69% and 61%). While
+ * Resources is open and its chart has a reading, the bar takes the chart's last one, so the two figures on screen match.
+ * RAM stays `GetMachineStats`': the bar says GB free and the chart percent used. Closed, or before a first reading, the
+ * machine as given (the same object). The strain model and the dashboard keep reading the machine itself.
+ */
+export function barMachine(
+    machine: SidecarMachine | undefined,
+    resources: SidecarResources | undefined
+): SidecarMachine | undefined {
+    const last = resources?.history.at(-1);
+    if (machine == null || last == null || machine.cpuPct === last.cpu) {
+        return machine;
+    }
+    return { ...machine, cpuPct: last.cpu };
 }
 
 /**

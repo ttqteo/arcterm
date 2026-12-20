@@ -180,12 +180,12 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   gone again once you scroll to it; at the bottom it never shows. In Terminal the count still clears at once. Not run
   live (scenario `chat-unread-turns`, written for the run's Final). Commit: feat(agents) unread turns read one by one
 
-- [ ] (arcterm) **Sidecar's orbit holds only the Cockpit's agents.** Unit tests and typecheck only; the wall's scenario
-  never ran, since it needs the Tauri host (branch `feat/sidecar-button`), and its steps went with the wall: the
-  `sidecar-orbit` scenario's "no node for the parked agents" step is the fixture version of this. Run `task verify:ui --
-  sidecar-orbit` on a dev app. By hand: with agents idle for hours, Sidecar's orbit shows only the asking, working and
-  just-finished ones, the core's idle count still counts the idle ones, an agent that finishes leaves the orbit about 5
-  minutes later, and switching the Cockpit's project filter or Live only changes the orbit too.
+- [ ] (arcterm) **Sidecar's list holds only the Cockpit's agents.** Unit tests and typecheck only; the `sidecar-full`
+  scenario's F-calm step (no line for the parked and asleep agents) is the fixture version of this. Run `task verify:ui --
+  sidecar-full` on a dev app. By hand: with agents idle for hours, Sidecar's list shows only the asking, working and
+  just-finished ones (and the lead of an active run), the bottom text still counts the idle ones, an agent that
+  finishes leaves the list about 5 minutes later, and switching the Cockpit's project filter or Live only changes the
+  list too.
 - [ ] (arcterm) **Sidecar opens from the Cockpit and from the Jarvis button.** Typecheck and the keybindings tests only,
   no dev app ran (branch `feat/sidecar-button`). On the Cockpit, the header's Sidecar button (after Live only, in Cards
   and in Office's bar) opens Sidecar, or brings it forward when it is open; a right-click on the Jarvis button at the
@@ -328,24 +328,25 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   Sidecar on the same screen, at the same frame, full screen, without taking the focus from the main window. Close
   Sidecar with its own close button, quit, launch → it stays shut. Quit with Sidecar maximized, unplug that screen,
   launch → Sidecar comes up maximized on the main window's screen. Commit: feat(sidecar) Sidecar reopens as last time
-- [ ] (arcterm) **Sidecar will not drag below 340×440.** The `sidecar-orbit` scenario cannot check it: on Windows the
+- [ ] (arcterm) **Sidecar will not drag below 340×640.** The `sidecar-full` scenario cannot check it: on Windows the
   host's `min_inner_size` clamps a person dragging an edge, not a programmatic `set_size` (a live run set 200×200 and read
   200×207 back), so its window-calls step only checks the page's own window calls. Open Sidecar, drag its bottom-right
-  corner toward the top-left → it stops at 340×440 and Q still draws whole (no row cut off at the sides, no horizontal
-  scroll). Commit: test(sidecar) the sidecar-wall CDP scenario (that scenario is now `sidecar-orbit`)
+  corner toward the top-left → it stops at 340×640 and the small form still draws whole (no line cut off at the sides, no
+  horizontal scroll). Commit: test(sidecar) the sidecar-wall CDP scenario (that scenario is now `sidecar-full`)
 - [ ] (arcterm) **Sidecar's RAM against the 100 MB budget, on a release build.** The run could not take it: it needs
   `task tauri:build` and a day on screen. Install the build, run 12 agents, open Sidecar and leave it a day with the
   strain band showing for part of it (a heavy build, or one `yes > /dev/null` per core), then read the private working set of
   its WebView2 renderer plus the GPU process's growth when it opened (Task Manager → Details, or `Get-Process
   msedgewebview2` with Sidecar closed and open). Under 100 MB and level after the day → write the figures into the
-  "Sidecar, part 3" row of `docs/open-issues.md` "RAM watch" and tick this (the P/Q entry above reads P's share of it);
-  over → a defect to fix before the next release (the spec's section 5). Part 1 read ~48 MB with 11 agents. Commit:
-  test(sidecar) the sidecar-wall scenario for part 2
-- [ ] (arcterm) **The S button shrinks and restores a real window, and the relaunch keeps it.** The `sidecar-compact`
-  scenario presses S and the pin on a real window (340×440 pinned, then back to the size it had, in P), but cannot
-  relaunch the app, so the relaunch is a Rust test of the decision only. Open Sidecar on a screen of a different scale
-  from the main window's and press S → it shrinks to 340×440 at that screen's top-right corner, pinned above other
-  windows; drag it wider than 1100 px → P shows and S stays pressed; press S → it returns to its first frame. Press S, then quit
+  "Sidecar, the simple dashboard" row of `docs/open-issues.md` "RAM watch" and tick this; over → a defect to fix before
+  the next release (the spec's section 5). Part 1 read ~48 MB with 11 agents. Commit: test(sidecar) the sidecar-wall
+  scenario for part 2
+- [ ] (arcterm) **The S button shrinks and restores a real window, and the relaunch keeps it.** The `sidecar-small`
+  scenario presses S and the pin on a real window (340×640 pinned, then back to the size it had, in the full window), but
+  cannot relaunch the app, so the relaunch is a Rust test of the decision only. Open Sidecar on a screen of a different
+  scale from the main window's and press S → it shrinks to 340×640 at that screen's top-right corner, pinned above other
+  windows; drag it wider than 1100 px → the full window shows and S stays pressed; press S → it returns to its first
+  frame. Press S, then quit
   arcterm (tray icon → Quit) and launch → Sidecar reopens small and pinned, and S still returns to the old frame. With
   Sidecar full screen or maximized, press S → it leaves that and shrinks; S again → full screen or maximized comes
   back. On a Mac, press S from macOS full screen and again. Commit: feat(sidecar) the host's small form — S shrinks and
