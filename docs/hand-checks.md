@@ -27,6 +27,13 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-20
+- [ ] (arcterm) **Listen's tint comes back after Chat redraws the conversation mid-reading** (`tintTarget` in
+  `studylisten.ts`, `ListenButton` in `chatstudyview.tsx`; unit tests only, study-chat step 18 `listen remount` never
+  ran: a run agent runs no CDP and a bounded run has no Final). Run `task verify:ui -- study-chat`: step 18 passes, the
+  reply's second paragraph tinted in the conversation drawn over while the button reads Stop, and its shot
+  `study-chat-18-listen-remount.png` shows that tint.
+
 ## 2026-12-19
 - [ ] (arcterm) **chat-redesign step 16 judges only the frames the machine left alone** (`scripts/cdp/frametiming.mjs`;
   unit tests only, the step itself first runs in a Final). Run `task verify:ui -- chat-redesign` on a quiet machine:
