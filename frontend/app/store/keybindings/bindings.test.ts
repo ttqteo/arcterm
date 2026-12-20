@@ -1806,6 +1806,17 @@ describe("usage surface bindings", () => {
     });
 });
 
+// The focused element as the dispatcher sees it, for the Study bindings (Words and Read): `closest` answers for the
+// selector they ask about
+const focusElement = (el: { tagName: string; role?: string; inStudy?: boolean }) =>
+    vi.stubGlobal("document", {
+        activeElement: {
+            tagName: el.tagName,
+            getAttribute: (name: string) => (name === "role" ? (el.role ?? null) : null),
+            closest: (sel: string) => (sel === "[data-study-surface]" && el.inStudy === true ? {} : null),
+        },
+    });
+
 describe("study surface bindings", () => {
     const reveal = vi.fn(() => true);
     const grade = vi.fn((_digit: 1 | 2 | 3 | 4) => true);
@@ -1826,7 +1837,9 @@ describe("study surface bindings", () => {
         grade.mockClear();
         write.mockClear();
         showVi.mockClear();
+        vi.stubGlobal("document", { activeElement: null });
     });
+    afterEach(() => vi.unstubAllGlobals());
 
     it("binds Space to show the answer (or skip the sentence box), 1-4 to grade, W to write and V for the Vietnamese, and nothing else", () => {
         expect(bindings().map((b) => [b.id, b.keys])).toEqual([
@@ -1895,6 +1908,104 @@ describe("study surface bindings", () => {
                         expect(seen.get(b.keys), `${b.keys}: ${seen.get(b.keys)} and ${b.id}`).toBeUndefined();
                         seen.set(b.keys, b.id);
                     }
+                }
+            }
+        }
+    });
+
+    it("keeps all seven keys when the focus is on a tab of the Study strip, which the dispatcher counts as editable", () => {
+        // a click on a Study tab leaves the focus there, and the strip is data-owns-keys: ctx.editable is true
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: true });
+        const onTab = { ...study, editable: true };
+        expect(bindings()).toHaveLength(7);
+        for (const b of bindings()) {
+            expect(b.when?.(onTab), b.id).toBe(true);
+            expect(b.when?.(study), b.id).toBe(true);
+        }
+    });
+
+    it("stays off over a modal, in a text field, in another region that owns its keys and off the Study surface", () => {
+        const editable = { ...study, editable: true };
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: true });
+        for (const b of bindings()) {
+            expect(b.when?.({ ...study, modalOpen: true }), `${b.id} over a modal`).toBe(false);
+            expect(b.when?.({ ...editable, modalOpen: true }), `${b.id} on a tab over a modal`).toBe(false);
+            expect(b.when?.({ ...editable, surface: "usage" }), `${b.id} on a tab off the surface`).toBe(false);
+        }
+        // the search box and the use-it box
+        focusElement({ tagName: "INPUT", inStudy: true });
+        for (const b of bindings()) {
+            expect(b.when?.(editable), `${b.id} in the search box`).toBe(false);
+        }
+        focusElement({ tagName: "TEXTAREA", inStudy: true });
+        for (const b of bindings()) {
+            expect(b.when?.(editable), `${b.id} in the use-it box`).toBe(false);
+        }
+        // a tab of another strip, outside the Study surface (the Study rail's, on the Agent surface)
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: false });
+        for (const b of bindings()) {
+            expect(b.when?.(editable), `${b.id} on a tab outside the Study surface`).toBe(false);
+        }
+        // a region of the Study surface that owns its keys but is no tab (the Today card's select, the translate box)
+        focusElement({ tagName: "DIV", inStudy: true });
+        for (const b of bindings()) {
+            expect(b.when?.(editable), `${b.id} in a region that owns its keys`).toBe(false);
+        }
+        // a focused tab of the Study strip with another surface up
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: true });
+        for (const surface of ["usage", "library", "agent"] as const) {
+            for (const b of bindings()) {
+                expect(b.when?.({ ...editable, surface }), `${b.id} on a tab with ${surface} up`).toBe(false);
+            }
+        }
+    });
+
+    // passed on, a Space that did not apply would press the focused Words tab, whose press puts the card face down again
+    it("claims Space on a focused Study tab even when the answer is already up, and passes it with no tab focused", () => {
+        const onTab = { ...study, editable: true };
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: true });
+        reveal.mockReturnValueOnce(false);
+        expect(find("study:reveal").run(onTab)).toBe(true);
+        expect(reveal).toHaveBeenCalledTimes(1);
+        // nothing focused
+        vi.stubGlobal("document", { activeElement: null });
+        reveal.mockReturnValueOnce(false);
+        expect(find("study:reveal").run(study)).toBe(false);
+        // a button of the surface that is no tab keeps its own Space
+        focusElement({ tagName: "BUTTON", inStudy: true });
+        reveal.mockReturnValueOnce(false);
+        expect(find("study:reveal").run(study)).toBe(false);
+        // a tab outside the Study surface is no Study tab
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: false });
+        reveal.mockReturnValueOnce(false);
+        expect(find("study:reveal").run(study)).toBe(false);
+    });
+
+    it("claims only Space on a focused tab when the handler did not apply: a digit, w and v pass", () => {
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: true });
+        const onTab = { ...study, editable: true };
+        grade.mockReturnValueOnce(false);
+        write.mockReturnValueOnce(false);
+        showVi.mockReturnValueOnce(false);
+        expect(find("study:grade-3").run(onTab)).toBe(false);
+        expect(find("study:write").run(onTab)).toBe(false);
+        expect(find("study:vi").run(onTab)).toBe(false);
+        // and a Space that applies is still claimed
+        expect(find("study:reveal").run(onTab)).toBe(true);
+    });
+
+    it("claims no key another binding holds while a Study tab has the focus and the context is editable", () => {
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: true });
+        const model = { ...stubModel(), surfaceAtom: {}, paletteOpenAtom: {}, launcherAtom: {} };
+        globalStore.set(listNavAtom, null);
+        const all = [...buildGlobalBindings(model), ...buildListNavBindings(model), ...bindings()];
+        for (const modalOpen of [false, true]) {
+            for (const leader of [null, "g"] as const) {
+                const c = { surface: "study", editable: true, modalOpen, leader } as KeyContext;
+                const seen = new Map<string, string>();
+                for (const b of all.filter((x) => x.keys !== "" && (x.when ? x.when(c) : true))) {
+                    expect(seen.get(b.keys), `${b.keys}: ${seen.get(b.keys)} and ${b.id}`).toBeUndefined();
+                    seen.set(b.keys, b.id);
                 }
             }
         }
@@ -1977,19 +2088,9 @@ describe("study read bindings", () => {
         }
     });
 
-    // The focused element as the dispatcher sees it: `closest` answers for the selectors a binding asks about
-    const focus = (el: { tagName: string; role?: string; inStudy?: boolean }) =>
-        vi.stubGlobal("document", {
-            activeElement: {
-                tagName: el.tagName,
-                getAttribute: (name: string) => (name === "role" ? (el.role ?? null) : null),
-                closest: (sel: string) => (sel === "[data-study-surface]" && el.inStudy === true ? {} : null),
-            },
-        });
-
     it("keeps all six keys when the focus is on a tab of the Study strip, which the dispatcher counts as editable", () => {
         // a click on the Read tab leaves the focus there, and the strip is data-owns-keys: ctx.editable is true
-        focus({ tagName: "BUTTON", role: "tab", inStudy: true });
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: true });
         const onTab = { ...study, editable: true };
         for (const b of bindings()) {
             expect(b.when?.(onTab), b.id).toBe(true);
@@ -2000,24 +2101,24 @@ describe("study read bindings", () => {
 
     it("stays off over a modal, in a text field, in another region that owns its keys and off the Study surface", () => {
         const editable = { ...study, editable: true };
-        focus({ tagName: "BUTTON", role: "tab", inStudy: true });
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: true });
         for (const b of bindings()) {
             expect(b.when?.({ ...study, modalOpen: true }), `${b.id} over a modal`).toBe(false);
             expect(b.when?.({ ...editable, modalOpen: true }), `${b.id} on a tab over a modal`).toBe(false);
             expect(b.when?.({ ...editable, surface: "usage" }), `${b.id} on a tab off the surface`).toBe(false);
         }
         // the summary box
-        focus({ tagName: "TEXTAREA", inStudy: true });
+        focusElement({ tagName: "TEXTAREA", inStudy: true });
         for (const b of bindings()) {
             expect(b.when?.(editable), `${b.id} in the summary box`).toBe(false);
         }
         // a tab of another strip, outside the Study surface
-        focus({ tagName: "BUTTON", role: "tab", inStudy: false });
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: false });
         for (const b of bindings()) {
             expect(b.when?.(editable), `${b.id} on a tab outside the Study surface`).toBe(false);
         }
         // a region of the Study surface that owns its keys but is no tab (the Today card's select, the translate box)
-        focus({ tagName: "DIV", inStudy: true });
+        focusElement({ tagName: "DIV", inStudy: true });
         for (const b of bindings()) {
             expect(b.when?.(editable), `${b.id} in a region that owns its keys`).toBe(false);
         }
@@ -2042,7 +2143,7 @@ describe("study read bindings", () => {
     });
 
     it("claims no key another binding holds while a Study tab has the focus and the context is editable", () => {
-        focus({ tagName: "BUTTON", role: "tab", inStudy: true });
+        focusElement({ tagName: "BUTTON", role: "tab", inStudy: true });
         const model = { ...stubModel(), surfaceAtom: {}, paletteOpenAtom: {}, launcherAtom: {} };
         globalStore.set(listNavAtom, null);
         const all = [...buildGlobalBindings(model), ...buildListNavBindings(model), ...bindings()];

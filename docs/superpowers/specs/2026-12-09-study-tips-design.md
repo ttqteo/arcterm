@@ -262,7 +262,10 @@ Made by the lead of an autonomous run (nobody was asked). Each says what and why
     or before now, and when it is newer than the one this machine last applied (`<wave data dir>/study/schedule.json`),
     applies it once: at the start it turns English only on unless today is before `offUntil`; at the end it turns it
     off. So a machine that slept through 9:00 turns it on when it wakes, and one that slept through both boundaries
-    applies only the last.
+    applies only the last. A machine with no `schedule.json` (its first launch, or hours that were off until now) only
+    records the newest boundary, so the first one it applies is the next: a first launch inside the hours does not turn
+    English only on for someone who never used Study (decided 2026-12-20). A `schedule.json` that does not parse is not
+    a first launch.
 16. **`offUntil`** (`state.json`, a date) is written by a manual off (`StudySet englishonly=false`) while this
     machine is inside its hours: the next working day of its schedule. A manual on clears it. The schedule's own off
     at the end of the hours never writes it. The nudge rule is unchanged.
@@ -274,8 +277,9 @@ Made by the lead of an autonomous run (nobody was asked). Each says what and why
 18. **The list** is `<vault>/study/daily/<YYYY-MM-DD>.json` (`{"date", "words"}`), made by the first read of the day
     (State, Words or Overview) under a lock. Words still New from the newest earlier list carry over first; then New
     notebook words not chosen yet, by `Seen` (most first; 0 reads as 1), then oldest added; then the word lists, the
-    list picked by day number among the three and the others after it, in file order, skipping words the notebook has.
-    Never more than 10. A list word enters the notebook with source `list`, tag `word list` and the list's sentence.
+    list picked by day number among the three and the others after it, in file order, skipping words the notebook or
+    the list has, accents aside (`résumé` is `resume`). Only that skip folds accents: two notebook words that differ
+    only in them stay two cards with their own due dates. Never more than 10. A list word enters the notebook with source `list`, tag `word list` and the list's sentence.
 19. **Waiting words:** a New word (no review yet) not in today's list is `Waiting`: not due, not counted in `Due`
     (state, Overview), not in the review queue. The Words list still shows it, with `waits for a day's list` where
     the next review would be. A word is done for the day once it is first graded. With no list file for today (a
@@ -283,7 +287,10 @@ Made by the lead of an autonomous run (nobody was asked). Each says what and why
     before, so a missing file never hides words.
 20. **The rail Today** shows `Words of the day 3/10`, the ten words with their meaning and a check for done ones, and
     `Learn them` opening the Words review. The Study rail dot stays while the practice or the day's words are not
-    finished, or the nudge is up.
+    finished, or the nudge is up. `Learn them` opens the review on the day's words first (the ones still New, in the
+    order the card shows them), then the due cards in decision 19's order; any other way into the Words tab (a tab
+    click, an address, a tip link) opens decision 19's order. Only the order changes: the queue holds the same cards,
+    and opening the review sends nothing to wavesrv (`2026-12-20-study-words-way-in-design.md`, decisions 5 to 10).
 21. **The word lists** are `pkg/study/decks/{office,academic,interview}.json`, embedded in wavesrv (`go:embed`):
     `{"name", "title", "words": [{"word", "vi", "pos", "ipa", "sentence"}]}`, about 150 words each. The sentence
     holds the word as written (case aside), so the review card can bold it; the IPA is between slashes; no word is in

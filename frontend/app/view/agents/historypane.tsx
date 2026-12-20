@@ -27,6 +27,7 @@ import { GraphGutter } from "./graphgutter";
 import { HistoryFilterRow } from "./historyfilterrow";
 import { HISTORY_PAGE_SIZE, NEAR_BOTTOM_PX, SCROLL_THROTTLE_MS, noMatchSentence, slowSeconds } from "./historyquery";
 import { authorInitials, commitCount, refChipClass, rowTitle, type HistoryRow } from "./historyrows";
+import type { LogLayout } from "./loglayout";
 
 const ROW_H = 28;
 const HASH_W = 48;
@@ -119,16 +120,19 @@ function Row({
     row,
     laneIndent,
     graphOn,
+    layout,
     selected,
     onSelect,
 }: {
     row: HistoryRow;
     laneIndent: number;
     graphOn: boolean;
+    layout: LogLayout;
     selected: boolean;
     onSelect: () => void;
 }) {
-    // refs eat the subject's width fast in a 340px panel; show the first and collapse the rest into a count
+    // refs eat the subject's width fast in a 340px panel; show the first and collapse the rest into a count. Under that
+    // width the subject keeps a floor and the chip shrinks into what is left (loglayout.ts)
     const chips = row.refs.length > 1 ? row.refs.slice(0, 1) : row.refs;
     const overflow = row.refs.length - chips.length;
     return (
@@ -157,6 +161,8 @@ function Row({
                 </span>
             )}
             <span
+                data-history-subject
+                style={layout.subjectMinPx == null ? undefined : { minWidth: layout.subjectMinPx }}
                 className={cn(
                     "min-w-0 flex-1 truncate text-[11.5px]",
                     row.before
@@ -173,8 +179,11 @@ function Row({
             {chips.map((r) => (
                 <span
                     key={r.label}
+                    data-history-ref
+                    title={r.label}
                     className={cn(
-                        "max-w-[90px] flex-none truncate rounded-[5px] border px-[5px] text-[10px] font-semibold leading-[16px]",
+                        "max-w-[90px] truncate rounded-[5px] border px-[5px] text-[10px] font-semibold leading-[16px]",
+                        layout.subjectMinPx == null ? "flex-none" : "min-w-0 shrink",
                         refChipClass(r.kind)
                     )}
                 >
@@ -190,15 +199,16 @@ function Row({
                 <span className="flex-none text-[10.5px] tabular-nums text-ink-mid">
                     {row.fileCount} {row.fileCount === 1 ? "file" : "files"}
                 </span>
-            ) : (
+            ) : layout.showsInitials ? (
                 // the name itself is the row's title; the mark only tells one author's commits from another's
                 <span
+                    data-history-author
                     aria-hidden
                     className="flex h-[16px] w-[16px] flex-none items-center justify-center rounded-full border border-edge-mid bg-surface-raised text-xxxs font-semibold leading-none text-ink-mid"
                 >
                     {authorInitials(row.author)}
                 </span>
-            )}
+            ) : null}
             <span className="flex-none text-right text-[10.5px] tabular-nums text-muted">{row.when}</span>
         </button>
     );
@@ -220,6 +230,7 @@ export function HistoryPane({
     rows,
     selected,
     graphOn,
+    layout,
     loading,
     countLabel,
     filtered,
@@ -233,6 +244,8 @@ export function HistoryPane({
     rows: HistoryRow[];
     selected: string | null;
     graphOn: boolean;
+    // what gives way in a panel under its default width
+    layout: LogLayout;
     loading: boolean;
     countLabel: string;
     // the empty state's wording and the header's filtered look — the graph is suppressed by the
@@ -286,7 +299,7 @@ export function HistoryPane({
 
     return (
         <div className="flex min-h-0 flex-1 flex-col">
-            <HistoryFilterRow />
+            <HistoryFilterRow wraps={layout.filterWraps} />
             <div className="flex h-[26px] flex-none items-center gap-[8px] px-[12px]">
                 {filtered ? (
                     <span data-filter-count className="text-[10.5px] font-semibold tabular-nums text-accent-soft">
@@ -341,6 +354,7 @@ export function HistoryPane({
                                     row={row}
                                     laneIndent={indent}
                                     graphOn={graphOn}
+                                    layout={layout}
                                     selected={selected === row.hash}
                                     onSelect={() => onSelect(row.hash)}
                                 />

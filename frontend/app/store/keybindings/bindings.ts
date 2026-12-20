@@ -1409,14 +1409,32 @@ export function buildUsageBindings(handlers: {
     ];
 }
 
+// The guard of every Study key, the Words tab's and the Read tab's (one rule, so a copy cannot drift): on the Study
+// surface, outside a text field, a modal (the Study tour counts as one) and any region that owns its keys, so the search
+// box, the use-it box and the summary box keep their own keys. The one region that owns its keys and still opens it is a
+// tab of the Study strip: the strip is `data-owns-keys`, so the dispatcher counts the focus on a tab as editable, but a
+// click on a tab leaves the focus there and the person who just clicked it goes on with the keys. Only a `role="tab"`
+// inside `[data-study-surface]` does that (not the Study rail's tabs on the Agent surface, not the Today card's select),
+// and never over a modal. The strip keeps its own arrows, Home and End: no Study binding claims them.
+const studyFocused = () => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null));
+const studyTabFocused = () => {
+    const el = studyFocused();
+    return el?.getAttribute?.("role") === "tab" && el.closest?.("[data-study-surface]") != null;
+};
+const studyKeysOn = (ctx: KeyContext) =>
+    ctx.surface === "study" && (navigate(ctx) || (!ctx.modalOpen && studyTabFocused()));
+
 // The Study surface's Words tab (StudyWordsView activates them while it is mounted): Space shows the answer of the card
 // on top, or, while the card's use-it step shows (after a Good or an Easy), skips the step and goes on to the next card;
 // 1 2 3 4 grade it Again / Hard / Good / Easy; W puts the cursor in the use-it box; V shows the Vietnamese under the
 // definition of the card on top. Each handler says whether it applied: Space with the answer already showing and no
 // step, a digit before the answer shows (or with no card left), W with no box to write in and V with no Vietnamese to
-// show, pass, so a focused button still gets its Space. A handler a view leaves out (`vi`) lets its key pass. Not in a
-// text field, so the search box takes its digits and spaces and the use-it box its own W and Space (it handles Enter and
-// Esc itself).
+// show, pass, so a focused button still gets its Space. A handler a view leaves out (`vi`) lets its key pass. The guard
+// is studyKeysOn: not in a text field, so the search box takes its digits and spaces and the use-it box its own W and
+// Space (it handles Enter and Esc itself), and live on a focused tab of the Study strip. Space on such a tab is claimed
+// even when it does not apply: passed on, it would press the Words tab, whose press puts the card face down again, and
+// a second Space would hide the answer the first one showed. Off a tab nothing changes: Space that does not apply
+// still passes to a focused button.
 const STUDY_GRADE_LABEL = ["Again", "Hard", "Good", "Easy"] as const;
 export function buildStudyBindings(handlers: {
     reveal: () => boolean;
@@ -1424,7 +1442,7 @@ export function buildStudyBindings(handlers: {
     write: () => boolean;
     vi?: () => boolean;
 }): Binding[] {
-    const on = (ctx: KeyContext) => navigate(ctx) && ctx.surface === "study";
+    const on = studyKeysOn;
     return [
         {
             id: "study:reveal",
@@ -1433,7 +1451,7 @@ export function buildStudyBindings(handlers: {
             label: "Show the answer, or go on past the sentence box",
             when: on,
             paletteHidden: true,
-            run: () => handlers.reveal(),
+            run: () => handlers.reveal() || studyTabFocused(),
         },
         ...([1, 2, 3, 4] as const).map(
             (digit): Binding => ({
@@ -1469,28 +1487,20 @@ export function buildStudyBindings(handlers: {
 
 // The Study surface's Read tab (StudyReadView activates them while it is mounted): Enter, Space and j go to the next part
 // of the text, k back one, l reads the part on show aloud (or stops it) and w adds the selected word to the notebook. Not
-// in a text field, so the summary box takes its own Enter, Space and letters (Ctrl+Enter checks, in the box). The tab
-// strip is `data-owns-keys`, so the dispatcher counts the focus on one of its tabs as editable; but a click on Read leaves
-// the focus on that tab, and the person who just clicked it goes on with the keys, so a focused tab of the Study surface
-// keeps them live too (not over a modal, and not in a field or any other region that owns its keys). The strip keeps its
-// own arrows, Home and End: no Read binding claims them. Enter and Space also stand down while a button has the focus,
-// which presses itself; a tab of the strip is no such button (its press only selects the tab already open). A handler says
-// whether it applied: Next on the summary step, Back on the first part, Listen with no voice and w with nothing selected
-// pass, so the key still reaches the page.
+// in a text field, so the summary box takes its own Enter, Space and letters (Ctrl+Enter checks, in the box). The guard
+// is studyKeysOn, so a click on Read, which leaves the focus on its tab, keeps all six keys live. Enter and Space also
+// stand down while a button has the focus, which presses itself; a tab of the strip is no such button (its press only
+// selects the tab already open). A handler says whether it applied: Next on the summary step, Back on the first part,
+// Listen with no voice and w with nothing selected pass, so the key still reaches the page.
 export function buildStudyReadBindings(handlers: {
     next: () => boolean;
     back: () => boolean;
     listen: () => boolean;
     addWord: () => boolean;
 }): Binding[] {
-    const focused = () => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null));
-    const studyTabFocused = () => {
-        const el = focused();
-        return el?.getAttribute?.("role") === "tab" && el.closest?.("[data-study-surface]") != null;
-    };
-    const on = (ctx: KeyContext) => ctx.surface === "study" && (navigate(ctx) || (!ctx.modalOpen && studyTabFocused()));
+    const on = studyKeysOn;
     const buttonFocused = () => {
-        const el = focused();
+        const el = studyFocused();
         return el?.tagName === "BUTTON" && el.getAttribute("role") !== "tab";
     };
     const onKey = (ctx: KeyContext) => on(ctx) && !buttonFocused();

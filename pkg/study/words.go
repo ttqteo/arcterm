@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+	"golang.org/x/text/unicode/norm"
 )
 
 // The notebook: words.json, one array, because a review rewrites a word anyway. A word is named by its trimmed,
@@ -57,6 +58,19 @@ func (v Vault) Words() []wshrpc.StudyWordEntry {
 
 func normWord(w string) string {
 	return strings.ToLower(strings.Join(strings.Fields(w), " "))
+}
+
+// foldWord is normWord with the accents taken off, so résumé reads as resume. Only a day's list compares by it, to skip a
+// word list's word the notebook has spelled the other way (pickDaily). No card is found, merged or keyed by it: two
+// notebook words that differ only in their accents stay two cards with two due dates.
+func foldWord(w string) string {
+	var b strings.Builder
+	for _, r := range norm.NFD.String(normWord(w)) {
+		if !unicode.Is(unicode.Mn, r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func hasTag(tags []string, tag string) bool {

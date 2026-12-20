@@ -21,11 +21,14 @@
 //   hours row, Change → Mon–Sat 8:30–17:30 sending `study:hours`, an end before the start refused, Off sending `off`
 //   (14); a kind id read as its label in the closing line and in the Notebook's repeated mistakes (15); a click on the tip
 //   landing on the Study surface's Tips tab at that tip (16); `Learn them` landing on its Words tab with the review card
-//   of a word of the day on top (17).
+//   of a word of the day on top, over a reviewed due word outside the list that the plain queue would put first, with the
+//   plain queue's count and nothing sent to wavesrv, and then a real click on the Study surface's Overview tab and its
+//   Words tab putting that reviewed word on top again (17).
 //
 // The study RPCs are stubbed in the page, as scenarios-chat-suggest-card.mjs mocks wavesrv: window.__studyRailMock answers
 // studystate, studyset, studytoday, studytodaycheck, studywords, studycount, studywordadd and setconfig (the setting
-// study:hours alone) from its own data and records the calls it was given; no real agent runs and no model is called. Quick translate's engine is stubbed the way
+// study:hours alone) from its own data and records the calls it was given (a studyreview too, which it refuses: nothing
+// here grades a card); no real agent runs and no model is called. Quick translate's engine is stubbed the way
 // rail-translate does it (window.__arcTranslateStub), so Google is never asked. Every other call goes on to whatever client
 // was installed before. The scenario changes the data between steps and has the stores read it again (a stand-in for a
 // `study:changed` event). Keys, typing and clicks are real CDP input events.
@@ -135,8 +138,10 @@ const MISTAKES_OWN = [
     { kind: "discuss about", example: '"discuss about" → "discuss"', week: 0, total: 3 },
 ];
 
-// Words of the day (steps 12, 13 and 17): ten words, the first three graded. The notebook behind them (WORDS_DAILY) holds
-// the three graded ones due tomorrow and the other seven New, so the review queue's first card is the first of the seven
+// Words of the day (steps 12, 13 and 17): ten words, the first three graded. Step 17's notebook (WORDS_DAILY, its own: steps
+// 12 and 13 read WORDS) holds the three graded ones due tomorrow, the other seven New, and REVIEWED_WORD, a word the person
+// reviewed before that is not in the day's list and is due before them: the plain queue puts it first and Learn them puts
+// the first of the seven first
 const DAILY_WORDS = [
     ["rollback", "quay lại bản trước"],
     ["throttle", "giới hạn tốc độ"],
@@ -158,21 +163,37 @@ const DAILY_WITH_DEF = [
     { word: "throttle", def: THROTTLE_DEF, vi: "giới hạn tốc độ", done: true },
     { word: "rollback", vi: "quay lại bản trước", done: false },
 ];
+const REVIEWED_WORD = "outage";
 const WORDS_DAILY = {
-    words: DAILY_WORDS.map(([word, vi], i) => ({
-        word,
-        vi,
-        pos: "n",
-        sentence: `We talked about ${word} today.`,
-        source: "list",
-        tags: ["word list"],
-        added: t0 - 10_000 + i * 100,
-        due: i < 3 ? t0 + 86_400_000 : t0,
-        interval: i < 3 ? 1 : 0,
-        strength: i < 3 ? 1 : 0,
-        reps: i < 3 ? 1 : 0,
-        lapses: 0,
-    })),
+    words: [
+        {
+            word: REVIEWED_WORD,
+            vi: "sự cố ngừng hoạt động",
+            pos: "n",
+            sentence: "We had an outage last night.",
+            source: "reply",
+            added: t0 - 20_000,
+            due: t0 - 2 * 86_400_000,
+            interval: 2,
+            strength: 1,
+            reps: 2,
+            lapses: 0,
+        },
+        ...DAILY_WORDS.map(([word, vi], i) => ({
+            word,
+            vi,
+            pos: "n",
+            sentence: `We talked about ${word} today.`,
+            source: "list",
+            tags: ["word list"],
+            added: t0 - 10_000 + i * 100,
+            due: i < 3 ? t0 + 86_400_000 : t0,
+            interval: i < 3 ? 1 : 0,
+            strength: i < 3 ? 1 : 0,
+            reps: i < 3 ? 1 : 0,
+            lapses: 0,
+        })),
+    ],
     mistakes: [],
 };
 const FIRST_NEW_WORD = DAILY_WORDS[3][0];
@@ -621,6 +642,10 @@ export default function (kit) {
                         case "studycount":
                             m.calls.push({ command, data });
                             return Promise.resolve(null);
+                        // a grade (step 17 checks that none is sent): recorded and refused, so a stray one never reaches wavesrv
+                        case "studyreview":
+                            m.calls.push({ command, data });
+                            return Promise.reject(new Error("studyreview is not stubbed in study-rail"));
                         case "studywordadd":
                             m.calls.push({ command, data });
                             return Promise.resolve({
@@ -1423,37 +1448,79 @@ export default function (kit) {
                 );
             });
 
-            // 17. Learn them opens the Words review (decision 20): the Study surface's Words tab, a word of the day on top
+            // 17. Learn them opens the Words review on the day's words first (decisions 20 and 5 to 9 of the way-in spec): the
+            // Study surface's Words tab, the first of the day's words not yet graded on top, over a reviewed word outside the
+            // list that is due before them and that the plain queue puts first. The count is the plain queue's, nothing is
+            // sent to wavesrv, and a real click on the Overview tab and then the Words tab puts that reviewed word on top
             await run("17. learn them", async (name) => {
-                await setData(h, { state: STATE({ todaydone: 3, daily: DAILY(3), due: 7 }), today: TODAY(), words: WORDS_DAILY });
+                await setData(h, { state: STATE({ todaydone: 3, daily: DAILY(3), due: 8 }), today: TODAY(), words: WORDS_DAILY });
                 await toToday();
                 await until(`!!${PANE}?.querySelector("[data-study-learn]")`, WAIT_MS);
+                await clearMockCalls(h);
                 const clicked = await click(h, `${PANE}?.querySelector("[data-study-learn]")`);
-                const landed = await AC.agentPage(
+                // what the Words tab shows, and what the plain queue (the Words tab's order from any other way in) would give
+                // for the same notebook, asked of the same pure function the tab uses
+                const READ_WORDS = `const S = await mod("app/view/study/studysurfacestore.ts");
+                    const R = await mod("app/view/study/studyrailstore.ts");
+                    const Q = await mod("app/view/study/studywords.ts");
+                    const surf = document.querySelector("[data-study-surface]");
+                    const plain = Q.reviewQueue(globalStore.get(R.studyWordsAtom)?.words ?? [], Date.now());
+                    return {
+                        tab: globalStore.get(S.studyTabAtom),
+                        dom: surf?.getAttribute("data-study-tab") ?? null,
+                        dailyFirst: globalStore.get(S.studyDailyFirstAtom),
+                        word: surf?.querySelector("[data-study-card]")?.getAttribute("data-study-card") ?? null,
+                        left: (surf?.querySelector("[data-study-left]")?.textContent ?? "").replace(/\\s+/g, " ").trim() || null,
+                        plainFirst: plain[0]?.word ?? null,
+                        plainLeft: plain.length + " left",
+                    };`;
+                const waited = await AC.agentPage(
                     h,
-                    `const S = await mod("app/view/study/studysurfacestore.ts");
-                    const model = agentsModel();
+                    `const model = agentsModel();
                     const ok = await until(() => globalStore.get(model.surfaceAtom) === "study", 5000);
                     const card = await until(() => !!document.querySelector("[data-study-card]"), 5000);
-                    return {
-                        ok,
-                        card,
-                        tab: globalStore.get(S.studyTabAtom),
-                        dom: document.querySelector("[data-study-surface]")?.getAttribute("data-study-tab") ?? null,
-                        word: document.querySelector("[data-study-card]")?.getAttribute("data-study-card") ?? null,
-                    };`
+                    return { ok, card };`
                 );
+                const landed = { ...waited, ...(await AC.agentPage(h, READ_WORDS)) };
+                await polishNap(300);
                 await shot(h, "17-learn-them");
+                const reviews = await mockCalls(h, "studyreview");
+                const sets = await mockCalls(h, "studyset");
+                // a real click on the surface's Overview tab, then its Words tab: any other way in, so the plain order
+                const overviewClicked = await click(h, `document.querySelector('[data-study-surface] [data-study-tab-btn="overview"]')`);
+                await until(`document.querySelector("[data-study-surface]")?.getAttribute("data-study-tab") === "overview"`, WAIT_MS);
+                const wordsClicked = await click(h, `document.querySelector('[data-study-surface] [data-study-tab-btn="words"]')`);
+                await until(`document.querySelector("[data-study-surface] [data-study-card]")?.getAttribute("data-study-card") === ${JSON.stringify(REVIEWED_WORD)}`, WAIT_MS);
+                await polishNap(300);
+                const plained = await AC.agentPage(h, READ_WORDS);
+                await shot(h, "17-plain-order");
+                const reviewsAfter = await mockCalls(h, "studyreview");
+                const setsAfter = await mockCalls(h, "studyset");
                 rec(
-                    `${name}: Learn them opens the Study surface on its Words tab, and the card on top is "${FIRST_NEW_WORD}", the first of the day's words not yet graded`,
+                    `${name}: Learn them opens the Study surface on its Words tab with the day's words first: the card on top is "${FIRST_NEW_WORD}" (the first of the day's words not yet graded) and not "${REVIEWED_WORD}", the reviewed due word outside the list that the plain queue puts first, and "N left" is the plain queue's count; opening the review sends no studyreview and no studyset; a real click on the Overview tab and then the Words tab opens the plain order, with "${REVIEWED_WORD}" on top and the same count`,
                     clicked &&
                         landed.ok === true &&
+                        landed.card === true &&
                         landed.tab === "words" &&
                         landed.dom === "words" &&
-                        landed.card === true &&
+                        landed.dailyFirst === true &&
+                        landed.plainFirst === REVIEWED_WORD &&
                         landed.word === FIRST_NEW_WORD &&
-                        DAILY(3).some((w) => w.word === landed.word && !w.done),
-                    { clicked, landed }
+                        DAILY(3).some((w) => w.word === landed.word && !w.done) &&
+                        landed.left != null &&
+                        landed.left === landed.plainLeft &&
+                        reviews.length === 0 &&
+                        sets.length === 0 &&
+                        overviewClicked &&
+                        wordsClicked &&
+                        plained.tab === "words" &&
+                        plained.dom === "words" &&
+                        plained.dailyFirst === false &&
+                        plained.word === REVIEWED_WORD &&
+                        plained.left === landed.plainLeft &&
+                        reviewsAfter.length === 0 &&
+                        setsAfter.length === 0,
+                    { clicked, landed, reviews, sets, overviewClicked, wordsClicked, plained, reviewsAfter, setsAfter }
                 );
             });
 

@@ -31,7 +31,10 @@ function FilterChip({
     const on = value.trim() !== "";
     if (editing) {
         return (
-            <span className="flex items-center gap-[7px] rounded-[7px] border border-accent/30 bg-accentbg px-[9px] py-[4px]">
+            <span
+                data-history-filter-chip={label}
+                className="flex items-center gap-[7px] rounded-[7px] border border-accent/30 bg-accentbg px-[9px] py-[4px]"
+            >
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted">{label}</span>
                 <input
                     autoFocus
@@ -51,6 +54,7 @@ function FilterChip({
     }
     return (
         <span
+            data-history-filter-chip={label}
             className={cn(
                 "flex items-center gap-[7px] rounded-[7px] border px-[9px] py-[4px] text-[11.5px] font-semibold",
                 on ? "border-accent/30 bg-accentbg text-ink-hi" : "border-edge-mid bg-surface text-muted"
@@ -75,11 +79,21 @@ function FilterChip({
     );
 }
 
-export function HistoryFilterRow() {
+// wraps: a panel under its default width (loglayout.ts) gives the field a line of its own and wraps the chips under it,
+// so they cannot squeeze its placeholder
+export function HistoryFilterRow({ wraps }: { wraps: boolean }) {
     const filters = useAtomValue(historyFiltersAtom);
     return (
-        <div className="flex flex-none items-center gap-[8px] px-[12px] pb-[10px]">
-            <div className="flex min-w-0 flex-1 items-center gap-[8px] rounded-[8px] border border-edge-mid bg-surface px-[10px] py-[5px] focus-within:border-accent/30">
+        <div
+            data-history-filter-row
+            className={cn("flex flex-none items-center gap-[8px] px-[12px] pb-[10px]", wraps && "flex-wrap")}
+        >
+            <div
+                className={cn(
+                    "flex min-w-0 items-center gap-[8px] rounded-[8px] border border-edge-mid bg-surface px-[10px] py-[5px] focus-within:border-accent/30",
+                    wraps ? "basis-full" : "flex-1"
+                )}
+            >
                 <span className="flex-none text-[11px] font-semibold text-muted">/</span>
                 <input
                     data-history-filter
