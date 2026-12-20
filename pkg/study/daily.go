@@ -96,17 +96,20 @@ func dayNumber(date string) int {
 // pickDaily chooses a day's list (decision 18) and says which of its words are not in the notebook yet. First the words of
 // the newest earlier list that are still New (carry, in that list's order); then the notebook's other New words, the ones
 // seen most often first (a word never seen again reads as seen once) and the oldest added among equals; then the word
-// lists, the one the day number picks first and the others after it, each in file order, skipping words the notebook has.
-// It never returns more than dailySize words.
+// lists, the one the day number picks first and the others after it, each in file order, skipping words the notebook or
+// the list has, accents aside (a list's "résumé" is the notebook's "resume"). It never returns more than dailySize words.
 func pickDaily(carry []string, recs []wordRec, decks []Deck, day int) (names []string, fresh []wshrpc.StudyWord) {
 	at := make(map[string]int, len(recs))
+	known := make(map[string]bool, len(recs)) // the notebook's words and the list's, folded: only the word lists' skip reads it
 	for i, r := range recs {
 		at[normWord(r.Word)] = i
+		known[foldWord(r.Word)] = true
 	}
 	chosen := map[string]bool{}
 	take := func(word string) {
 		names = append(names, word)
 		chosen[normWord(word)] = true
+		known[foldWord(word)] = true
 	}
 
 	for _, name := range carry {
@@ -145,8 +148,7 @@ func pickDaily(carry []string, recs []wordRec, decks []Deck, day int) (names []s
 					break
 				}
 				word := strings.Join(strings.Fields(dw.Word), " ")
-				key := normWord(word)
-				if _, have := at[key]; key == "" || have || chosen[key] {
+				if key := foldWord(word); key == "" || known[key] {
 					continue
 				}
 				fresh = append(fresh, wshrpc.StudyWord{
