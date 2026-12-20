@@ -680,7 +680,7 @@ function Matrix({ c, rows, words }: { c: Council; rows: MatrixRow[]; words: MapW
                 {rows.length > 0 && <ViewSwitch view={graphShown ? "graph" : "matrix"} onChange={switchTo} />}
                 {rows.length > 0 && !graphShown && <span className="text-[12px] text-muted">{words.matrixHint}</span>}
                 <span className="flex-1" />
-                {/* the legend says what the badges mean: a Brainstorm asks for no evidence and has none */}
+                {/* the legend says what the badges mean: a Brainstorm's ideas need no evidence and get no badge */}
                 {rows.length > 0 && !isBrainstorm(c) && <Legend words={words} />}
             </div>
             {rows.length === 0 ? (

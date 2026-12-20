@@ -212,12 +212,16 @@ reads a study file but wavesrv.
    schedule turns the switch back on before then; a manual on clears it, and the schedule's own end-of-hours off never
    writes it. `scheduleView` adds `Hours`, `Until` and `OffToday` to the state the toggle's label reads
    (`studytoggle.ts`); writing `study:hours` publishes no study event, so the rail reads the state again after it saves.
-   A machine with no `schedule.json` applies the newest boundary on its first tick.
+   A machine with no `schedule.json` (its first launch, or hours that were off until now) only records the newest
+   boundary, so the first one it applies is the next: a launch inside the hours does not turn English only on at once. A
+   `schedule.json` that does not parse is not a first launch; it applies the newest boundary as before.
 7. **The words of the day** (`daily.go`): the first read of a day (State, Words or Overview) writes
    `<vault>/study/daily/<date>.json` (`{"date", "words"}`, the spellings; the meaning and the done mark come from the
    notebook) under a lock, at most 10 words: New words still left from the newest earlier list, then New notebook words
    by how often they came again (`Seen`, bumped when a word the notebook has comes again), then words of the embedded
-   word lists, which enter the notebook with source `list`, the tag `word list` and the list's sentence. A New word that
+   word lists, which enter the notebook with source `list`, the tag `word list` and the list's sentence. A list word the
+   notebook or the day's list has, accents aside (`foldWord`: `résumé` is `resume`), is skipped; that skip is the only
+   comparison that folds accents, so two notebook words that differ only in them stay two cards. A New word that
    is not in today's list is `Waiting`: not due, not in the review queue and not in `Due`. With no list file for today
    nothing waits, so a missing file never hides words; the list is not topped up during the day. The word lists are
    `pkg/study/decks/{office,academic,interview}.json`, embedded in wavesrv (`go:embed`, `decks.go`; `Config.Decks`
@@ -320,9 +324,12 @@ reads a study file but wavesrv.
       start and stop raises a generation, and the player keeps `speechEpoch()` from its own last `speak()`, so the
       `onend`/`onerror` of a cancelled utterance, or of speech another caller started (Quick translate, Today's Listen, the
       monthly test), never starts the next part. With no speech in the webview nothing starts and nothing throws. Under a
-      study reply the button is in `chatstudyview.tsx` (`ListenRow`), and the block being read wears
-      `data-study-speaking`, which `tailwindsetup.css` tints; the Read tab's Listen uses the same player and attribute.
-      Leaving the surface does not stop a reading.
+      study reply the button is in `chatstudyview.tsx` (`ListenButton`, in the reply's row of buttons), and the block
+      being read wears `data-study-speaking`, which `tailwindsetup.css` tints; the Read tab's Listen uses the same player
+      and attribute. When Chat draws the conversation over mid-reading, the elements found at the press are out of the
+      page: the next part finds the reply again from this reading's button (`data-listen-owner`), and tints it only when
+      its blocks read as they did at the press (`tintTarget` in `studylisten.ts`); the part read at the remount stays
+      untinted. Leaving the surface does not stop a reading.
 
 **Mistake kinds and tips.** A `kind` is one of eight fixed ids (`kinds.go`: `article`, `plural`, `third-s`, `tense`,
 `literal`, `preposition`, `word-order`, `other`). `CategorizeKind` maps free text onto them by a keyword table, on write
