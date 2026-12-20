@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The roster → SidecarSnapshot rule (spec 2026-11-13-sidecar-design.md, sections 2 and 3). Pure: the bridge passes in
-// what it read from the stores. The tile order, the counts, a tile's state and what it asks are decided here; how the
-// dashboard lays them out is sidecarorbitmodel.ts's.
+// what it read from the stores. The tile order, the counts, a tile's state and what it asks, which agents the list holds
+// and in what order, are decided here; how the dashboard draws them is sidecarpagemodel.ts's.
 
 import {
     askSentKey,
@@ -14,8 +14,10 @@ import {
     type AgentAsk,
     type AgentVM,
 } from "@/app/view/agents/agentsviewmodel";
+import { keptLeadIds } from "@/app/view/agents/cardgridlayout";
 import { providerLabel } from "@/app/view/agents/cockpitrailmodel";
 import { dismissKey } from "@/app/view/agents/cockpitsurfacemodel";
+import type { Lineage } from "@/app/view/agents/runlineage";
 import type { SidecarAsk, SidecarSnapshot, SidecarTile, SidecarTileState } from "./sidecartypes";
 
 /** An ask with more options than this has no 1-9 key for each: it is answered in the main window. */
@@ -138,7 +140,7 @@ export function sidecarSnapshot(agents: AgentVM[], sentIds: ReadonlySet<string>,
     };
 }
 
-/** What the Cockpit's grid is showing, read from the main window's stores for the wall's filter. */
+/** What the Cockpit's grid is showing, read from the main window's stores for the list's filter. */
 export type CockpitScope = {
     now: number;
     /** agents whose just-finished row was dismissed, by idle episode (cockpitsurfacemodel dismissKey) */
@@ -149,74 +151,94 @@ export type CockpitScope = {
     liveOnly: boolean;
     /** agents with nothing to show yet (cockpitsurfacemodel hiddenAgentIds) */
     hidden: ReadonlySet<string>;
+    /** the runs and who works for them: a run's lead stays in the list, a run's other agents do not */
+    lineage: Lineage;
+    /** agents that need you without asking: those with a question row, and those that failed */
+    needsYou: ReadonlySet<string>;
 };
 
+// An agent that works for a run without leading it: a task's worker, its reviewer, a stage session (plan reviewer,
+// verifier). An agent another agent started outside a run (`wsh agents start`) has no role, so it is not one.
+function isRunWorker(lineage: Lineage, a: AgentVM): boolean {
+    const role = lineage.roles[a.id];
+    return role != null && role.kind !== "lead";
+}
+
 /**
- * The agents the wall shows: the ones the Cockpit's grid shows, so the second screen is the Cockpit at a glance and not
+ * The agents the list shows: the ones the Cockpit's grid shows, so the second screen is the Cockpit at a glance and not
  * the whole roster. That is the asking and working agents and those that went idle within the grace window (5 min) and
  * were not dismissed, minus the Background lane, under the Cockpit's project filter and Live only, minus the agents
- * with nothing to show yet. The idle list the Cockpit folds away stays off the wall; the title bar still counts it.
- * An asking agent is the exception: it shows whatever its lane or the filter, because the title bar counts it as
- * needing you and the small form exists to list it; a filter that hid it would leave "1 need you" with nothing to answer.
+ * with nothing to show yet. The idle list the Cockpit folds away stays off the list; the title bar still counts it.
+ * Three groups differ from that:
+ *  - An asking agent shows whatever its lane or the filter, because the number counts it as needing you: a filter that
+ *    hid it would leave "1 needs you" with nothing to answer.
+ *  - The lead of an active run stays past the grace, a dismissal and Live only (a lead idles between wakes), by the
+ *    rule the Cockpit's grid keeps its card by (`keptLeadIds`: one lead a run). The project filter and the Background
+ *    lane still apply to it; its run is then the `1 run` count.
+ *  - A run's worker has no line of its own while all is well, working or finished: its lead's line carries the run, and
+ *    the worker still counts in `working`. It gets a line the way an asking agent does, past the filter, the lane and
+ *    the grace, while it asks or is in `scope.needsYou` (a question row, or failed), and loses it when that is settled.
  */
 export function wallAgentIds(agents: AgentVM[], scope: CockpitScope): Set<string> {
-    const asking: AgentVM[] = [];
-    const shown = agents.filter((a) => {
+    const lead = new Set(keptLeadIds(scope.lineage, agents));
+    const joined: AgentVM[] = [];
+    const leads: AgentVM[] = [];
+    const shown: AgentVM[] = [];
+    for (const a of agents) {
         if (a.kind === "terminal" || scope.hidden.has(a.id)) {
-            return false;
+            continue;
         }
-        if (a.state === "asking") {
-            asking.push(a);
-            return false;
+        const worker = isRunWorker(scope.lineage, a);
+        if (a.state === "asking" || (worker && scope.needsYou.has(a.id))) {
+            joined.push(a);
+            continue;
         }
-        if (scope.backgrounded.has(a.id)) {
-            return false;
+        if (worker || scope.backgrounded.has(a.id)) {
+            continue;
+        }
+        if (lead.has(a.id)) {
+            leads.push(a);
+            continue;
         }
         if (a.state === "idle" && (!isRecentlyIdle(a, scope.now) || scope.dismissed.has(dismissKey(a)))) {
-            return false;
+            continue;
         }
-        return true;
-    });
+        shown.push(a);
+    }
     const ids = new Set(filterAgents(shown, scope.projectFilter, scope.liveOnly).map((a) => a.id));
-    for (const a of asking) {
+    for (const a of filterAgents(leads, scope.projectFilter, false)) {
+        ids.add(a.id);
+    }
+    for (const a of joined) {
         ids.add(a.id);
     }
     return ids;
 }
 
-/** The orbit holds this many agents (spec "The orbit's capacity"). */
-export const ORBIT_MAX = 8;
-
-function orbitRank(t: SidecarTile, waiting: ReadonlySet<string>): number {
-    if (t.state === "asking" || t.failed || waiting.has(t.id)) {
+// 0: waits on you or failed; 1: working, or leads an active run (a lead idles between wakes, and is at work); 2: the rest
+function listRank(t: SidecarTile, waiting: ReadonlySet<string>, runLeads: ReadonlySet<string>): number {
+    if (t.state === "asking" || t.failed === true || waiting.has(t.id)) {
         return 0;
     }
-    if (t.state === "working") {
-        return 1;
-    }
-    return t.state === "asleep" ? 3 : 2;
+    return t.state === "working" || runLeads.has(t.id) ? 1 : 2;
 }
 
 /**
- * The agents the orbit draws: every one that is not asleep, in the snapshot's order, when they fit; past `max`, those
- * that wait on you or failed (`waiting` holds the agents with a question row), then working, then finished, each group
- * in the snapshot's order, up to `max`. Asleep agents are never drawn. `more` counts the rest, for the core's `+N`.
+ * The agents the list draws, with no limit: every one that is not asleep, those that wait on you or failed first
+ * (`waiting` holds the agents with a question row), then the working ones and the leads of active runs (`runLeads`: the
+ * leads of the snapshot's run boxes), then review and idle, each group in the snapshot's order. Asleep agents are never
+ * drawn. The counts stay the whole roster's (`scopeTiles`).
  */
-export function orbitTiles(
+export function listTiles(
     tiles: SidecarTile[],
     waiting: ReadonlySet<string>,
-    max = ORBIT_MAX
-): { tiles: SidecarTile[]; more: number } {
-    const awake = tiles.filter((t) => t.state !== "asleep");
-    const drawn =
-        awake.length <= max
-            ? awake
-            : awake
-                  .map((t, i) => ({ t, i, r: orbitRank(t, waiting) }))
-                  .sort((x, y) => x.r - y.r || x.i - y.i)
-                  .slice(0, max)
-                  .map((x) => x.t);
-    return { tiles: drawn, more: tiles.length - drawn.length };
+    runLeads: ReadonlySet<string>
+): SidecarTile[] {
+    return tiles
+        .filter((t) => t.state !== "asleep")
+        .map((t, i) => ({ t, i, r: listRank(t, waiting, runLeads) }))
+        .sort((x, y) => x.r - y.r || x.i - y.i)
+        .map((x) => x.t);
 }
 
 /** The snapshot with only the tiles `ids` names, in its order; the counts stay the whole roster's. */

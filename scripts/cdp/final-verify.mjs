@@ -390,7 +390,7 @@ async function waitForCdp(port, dev, bootMs) {
 }
 
 // The environment verify.mjs runs in: the dev app's CDP port, and the store it was started on (ARC_DEV_DATA_DIR, the one
-// the app itself gets below), so a scenario that reads the app's own files (sidecar-orbit reads <store>/data/waveapp.log)
+// the app itself gets below), so a scenario that reads the app's own files (sidecar-full reads <store>/data/waveapp.log)
 // reads this app's and never the person's own dev app's, which a process-wide ARC_DEV_DATA_DIR would otherwise name or leave unset.
 // runId and command are this Final's run (ARC_VERIFY_RUNID, ARC_VERIFY_COMMAND, read by report.mjs's makeRunReporter): verify.mjs
 // reports under them, so the two report one run and the command shown for a rerun is Final's, not verify.mjs's.

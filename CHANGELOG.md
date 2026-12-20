@@ -84,6 +84,9 @@ and a picture given to a line that is not big.
   you have, spelled with or without accents, is skipped. Two words of yours that differ only in accents stay apart.
 - The first launch of arcterm on a machine no longer turns English only on at once inside the English hours (Mon–Fri
   9:00–18:00 by default). The hours take over from their next start or end; a machine that ran them before is unchanged.
+- Sidecar's title bar and its Resources chart no longer show two different CPU figures at once (69% beside 61%). While
+  Resources is open the bar shows the chart's reading; closed, it shows the machine's as before.
+
 ### Added
 
 - `wsh runs start --at 22:00` queues a run to start at a clock time (also `sat 22:00`, `2026-12-20T22:00`, `+2h`),
@@ -91,6 +94,22 @@ and a picture given to a line that is not big.
   an orchestrator run answers its own questions unless you pass `--autonomous=false`. If arcterm was closed or the PC
   asleep at that time, the run does not start late: its row reads `Blocked · Missed 22:00` until you press Start now or
   Remove.
+
+### Changed
+
+- Sidecar is simpler. The full window has one big number on the left, how many urgent things need you, with each of
+  them under it and its buttons, and a plain list of your agents on the right in large type; the small form is the
+  same in one column. The orbit, the Runs box, the Resources band, the footer of key hints and the blue HUD look are
+  gone: Sidecar wears your theme's colours. A run shows as its lead's line (`run · 7 of 9`, a bar with a segment a
+  task) and its workers get a line only while they need you. A run whose lead is not on the list is the `1 run` at the
+  bottom, which opens the runs in Jarvis. Up and down walk the cards and then the agents; left and right do nothing.
+- Only what stops an agent or a run until you act is in Sidecar's number now: an ask, a gate, a failed task, a plan to
+  review, a run to check or land. A due chunk, a rule to approve, ideas, a council report and the like are `can wait`
+  at the bottom: click it to open them under the urgent ones, and again to close them.
+- Sidecar's RAM and CPU figures in the title bar open Resources in both forms (the full window used to carry it as a
+  band along the bottom). It is closed at first, so Sidecar asks for no readings until you open it, and shows the
+  charts, arcterm and the other apps as three columns in the full window. While it is open, a line above it says
+  `1 needs you · <the agent that has waited longest>`; a click goes back to the question.
 
 ## 1.19.15 — 2026-12-18
 

@@ -282,8 +282,8 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   SIEM-1759` asleep) → Now lists it under Idle 1 with a moon and `asleep · …`, and the Activity footer reads
   `Last 7 days: 1 session · 152.7M tokens`, not 0 sessions. Seen in the `project-overview` CDP scenario with a fixture
   agent; the footer's count of a real live session only in `projectoverviewmodel.test.ts`.
-- [ ] (arcterm) Sidecar Resources: open Sidecar on the wall (and the small form's Resources tab); within a few seconds
-  the band lists Sidecar and arcterm rows and the CPU/RAM charts start drawing, instead of "Measuring…" for good (the
+- [ ] (arcterm) Sidecar Resources: open Sidecar's Resources (the title bar's RAM and CPU figures, in either form); within
+  a few seconds it lists Sidecar and arcterm rows and the CPU/RAM charts start drawing, instead of "Measuring…" for good (the
   `resources` act's `ask` was dropped by `validateAct`, so `resourcesFor` refused every reading).
 - [ ] (arcterm) Sidecar Needs you: an agent whose last message ends `… kiểm lại file \`x.json\` giúp bạn?` shows the whole
   last sentence, not `json\` giúp bạn?`.
@@ -376,7 +376,7 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   the pinned prompt goes (to the end, or back to its bubble) → the head moves to the top at once, no gap above it
   with lines showing, no line hidden under it.
 - [ ] (arcterm) **Sidecar's Resources under load** (`pollResources` in `sidecarbridge.tsx`). With the machine near
-  100% CPU, open Sidecar's wall: the arcterm column reads `Can't read: the Resource Manager did not answer in time.
+  100% CPU, open Sidecar's Resources: the arcterm rows read `Can't read: the Resource Manager did not answer in time.
   Retrying…` in amber while reads time out, and its rows and charts fill once one answers; the last reading stays
   drawn through a later timeout.
 - [ ] (arcterm) **Brainstorm tab: board thumbnails and the rail's dots** (`BoardChip` in `railbrainstormpane.tsx`,
@@ -454,11 +454,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   date; sleep 3; done`), open its row in the Agent tree and pick Output: lines appear while it watches, not "No output
   yet" until it ends. (A `CLAUDE_CODE_TMPDIR` set for one claude launch but not for arcterm is not followed: wavesrv
   reads its own environment.)
-- [ ] (arcterm) **Sidecar's Resources panel opened right after the column closes starts on Measuring, not the
-  column's history** (`sidecar.tsx` `useResourcesPanel`, `resourcesFor`). Unit tests and the typecheck only. With
-  Sidecar wide (P) and its Resources column filled for a minute, narrow it to Q and at once click the title bar's
-  RAM · CPU figures: the panel shows Measuring…, then a fresh series, never the column's 5-minute charts for half a
-  second. Widen back to P: the column measures, then fills, likewise.
 - [ ] (arcterm) **The File tab's Diff of an agent's edits ignores another writer's later change** (`filetabdiff.tsx`,
   `agentdetailsrail.tsx` `openChangedFile`, ac468412f). Typecheck only. Under a Claude agent that edited `a.txt`, add
   a line to `a.txt` yourself (another terminal), then open `a.txt` from the rail's Files changed: its Diff shows the
