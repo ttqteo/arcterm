@@ -59,6 +59,14 @@ and a picture given to a line that is not big.
 - A finished run's sheet now says, under "In line to land" or "A resolver is merging…", that the run lands by itself,
   so you can tell nothing waits on you. After Land again it no longer repeats that in a second line, and no longer
   keeps saying "In line to land" once the run has landed.
+- On the Study surface, the Words tab's keys (`Space` shows the answer, `1`-`4` grade, `W`, `V`) work right after you
+  click a tab. They used to do nothing until you clicked somewhere else.
+
+### Changed
+
+- On the Study surface, Learn them on the Today card opens the Words review on the day's words first, then the cards
+  that are due. Opening the Words tab any other way keeps the due cards first.
+
 ### Added
 
 - `wsh runs start --at 22:00` queues a run to start at a clock time (also `sat 22:00`, `2026-12-20T22:00`, `+2h`),

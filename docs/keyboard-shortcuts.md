@@ -609,11 +609,13 @@ The Overview (progress, the Monday recap), Words (the notebook and its review ca
 buttons; `←` / `→` on the tab strip step between them (`Home` / `End` jump to the first and last). Tips and Test have no
 keys of their own: a tip opened from elsewhere (a link in Chat or on the rail, or the address `study:tips#<tip>`)
 scrolls into view and is ringed once. The keys of the next table are live on the Words tab only, and not while the
-search box or any text field has the focus; the Read tab's keys follow it.
+search box or any text field has the focus; the Read tab's keys follow it. A click on a Study tab leaves them live, as it
+does the Read tab's keys: the focus stays on the tab, and the strip keeps only its own `←` `→` `Home` `End`. `Space` on
+a focused Study tab never presses the tab, so a second `Space` does not turn the card face down again.
 
 | Keys | Action |
 |---|---|
-| `Space` | Show the answer of the card on top. After a Good or an Easy, while the card's "Use it in a sentence" box shows, it skips the box and goes to the next card. With the answer already showing and no box it passes, so a focused button still gets its Space |
+| `Space` | Show the answer of the card on top. After a Good or an Easy, while the card's "Use it in a sentence" box shows, it skips the box and goes to the next card. With the answer already showing and no box it passes, so a focused button still gets its Space (on a focused Study tab it is held instead, so it does not press the tab) |
 | `1` / `2` / `3` / `4` | Grade the card Again / Hard / Good / Easy once its answer shows; each button names when the word would come back. Before the answer shows, and while the sentence box shows, they pass |
 | `W` | Put the cursor in the sentence box that follows a Good or an Easy (the box is not focused until you do, or click it). Passes when no box is open or it was already answered |
 | `V` | Show the Vietnamese under the English meaning of the card on top. The answer keeps it back until you press it (or tap Show the Vietnamese), so you think in English first. Passes before the answer shows, once the Vietnamese is out, and for a word with no Vietnamese to show |
