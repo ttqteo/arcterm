@@ -490,6 +490,42 @@
     box-shadow: var(--diff-removed-edge);
 }
 
+/* The File tab's rendered diff of a markdown file (filetabmddiff.tsx). Its word marks tint as Doc review's Changes tab
+   tints words (INSERTED, DELETED in prosetokens.tsx); a removed part's text is struck in the mid ink. */
+[data-md-diff] ins {
+    border-radius: 2px;
+    background-color: color-mix(in oklab, var(--color-diff-added) 15%, transparent);
+    color: var(--color-primary);
+    text-decoration: none;
+}
+[data-md-diff] del,
+.md-diff-removed .content {
+    color: var(--color-ink-mid);
+    text-decoration: line-through;
+    text-decoration-color: var(--color-diff-removed);
+}
+[data-md-diff] del {
+    border-radius: 2px;
+    background-color: color-mix(in oklab, var(--color-diff-removed) 10%, transparent);
+}
+[data-md-diff] del + ins {
+    margin-left: 0.25em;
+}
+.md-diff-part + .md-diff-part {
+    margin-top: 14px;
+}
+.md-diff-part[data-kind="listItem"] + .md-diff-part[data-kind="listItem"] {
+    margin-top: 4px;
+}
+/* (0,6,0): above markdown.scss's `.markdown.markdown-doc.markdown-rail .content .heading` / `.paragraph` (0,5,0),
+   whose 1.6em top and 0.75em bottom margins would otherwise stay on each part */
+.md-diff-part .markdown.markdown-doc.markdown-rail .content > :first-child {
+    margin-top: 0;
+}
+.md-diff-part .markdown.markdown-doc.markdown-rail .content > :last-child {
+    margin-bottom: 0;
+}
+
 /* Tailwind v4 preflight dropped `button { cursor: pointer }`; restore it app-wide so bespoke
    <button>/role=button controls (surface tabs, chips, etc.) read as clickable. In @layer base so an
    explicit cursor-* utility still wins, and :disabled keeps the default arrow. */

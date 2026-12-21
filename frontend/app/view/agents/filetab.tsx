@@ -335,7 +335,9 @@ export function FileTab({
 
     // the ⋯ menu: the path's copy items, then the toggles this file has, then the way to the agent's whole Diff
     const toggles: ContextMenuItem[] = [];
-    if (diffable || (state.kind === "text" && !preview)) {
+    // not in a markdown file's Diff: that is the rendered document (filetabmddiff.tsx), which has no lines to wrap
+    // (there `preview` is false, so `state.kind === "text" && !preview` alone would still offer it)
+    if (!(diffable && markdown) && (diffable || (state.kind === "text" && !preview))) {
         toggles.push({
             label: "Wrap long lines",
             type: "checkbox",
