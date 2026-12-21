@@ -32,6 +32,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   and the typecheck only). In the EvoPoV agent's Chat, click `PREREG_EVOPOV.md` on the turn's file card (its last line
   ends in CRLF on disk, LF in git): the panel shows "Committed in 3b2fb8738" over a diff folded to the hunks near line
   1490, not the file from line 1 with nothing marked.
+- [ ] (arcterm) **The File tab's Diff gutter keeps 4-digit line numbers apart** (`lineNumberChars` in
+  `diffoptions.ts`, lineHeight 18 and lineDecorationsWidth 14 in `filetabdiff.tsx`; unit test and the typecheck only).
+  Open `PREREG_EVOPOV.md` in the File tab's Diff: near line 1490 the old and new numbers read `1487 1487`, not
+  `14871487`, and the `+`/`-` has a gap before the text.
 - [ ] (arcterm) **A message with hidden characters shows once** (`chatpending.ts` HIDDEN; unit tests and the typecheck
   only). Copy a Facebook post (or any text with a zero-width space) into Chat's box as a long paste and send it, to an
   idle agent and to a new agent from New agent: once the transcript takes it, one bubble of yours stays, not two.

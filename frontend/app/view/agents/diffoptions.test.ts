@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
     isNewFile,
     LABELLED_MIN_PX,
+    lineNumberChars,
     optionItems,
     paneHeaderLayout,
     paneOptions,
@@ -183,5 +184,14 @@ describe("a new file", () => {
         expect(isNewFile("", "")).toBe(false);
         expect(isNewFile("a\n", "b\n")).toBe(false);
         expect(isNewFile("a\n", "")).toBe(false);
+    });
+});
+
+describe("the unified view's line number columns", () => {
+    it("keep a space after the largest number, so two 4-digit numbers do not run together", () => {
+        const lines = (n: number) => Array.from({ length: n }, (_, i) => `l${i}`).join("\n");
+        expect(lineNumberChars(lines(1516), lines(1530))).toBe(5);
+        expect(lineNumberChars(lines(80), lines(120))).toBe(4);
+        expect(lineNumberChars("", "one")).toBe(3);
     });
 });

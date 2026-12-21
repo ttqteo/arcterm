@@ -41,6 +41,21 @@ export function isNewFile(original: string, modified: string): boolean {
     return original === "" && modified !== "";
 }
 
+// The unified view draws the old and the new line number in two gutter columns of this many characters each. Sized to
+// the longer side's largest number plus one, so a 4-digit pair keeps a space between them instead of reading 14871487.
+export function lineNumberChars(original: string, modified: string): number {
+    const lines = Math.max(lineCount(original), lineCount(modified));
+    return Math.max(3, String(lines).length + 1);
+}
+
+function lineCount(text: string): number {
+    let n = 1;
+    for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) {
+        n++;
+    }
+    return n;
+}
+
 // Monaco ignores leading and trailing whitespace by default, so a whitespace-only change draws as no
 // change at all while the counts in the same header read +2 -2 — the pane contradicting the list it
 // was opened from. Off by default so the two agree; on is the opt-in for reading through a reformat.
