@@ -38,7 +38,7 @@ import { homeFromInfo } from "@/app/view/jarvis/projectpicker";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { centerModeAtom, overviewProjectAtom, showCouncilSetup } from "./agentcenter";
@@ -1304,21 +1304,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 : primaryLabel(kind, runtime, resume != null, tool?.name)}
         </DialogButton>
     );
-    // the resume step's way back for the pointer; the keyboard has Alt+← from anywhere in the dialog (← from the sessions),
-    // so it is no Tab stop
-    const backButton = stepOn ? (
-        <button
-            type="button"
-            tabIndex={-1}
-            data-launcher-back
-            title={`Back to a new session (${formatChordString("Alt:ArrowLeft")}, or ← from the sessions)`}
-            onClick={() => leaveStep("project")}
-            className="flex h-8 shrink-0 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-[7px] px-2 text-[12.5px] text-secondary hover:bg-surface-hover hover:text-primary"
-        >
-            <ChevronLeft size={14} strokeWidth={2.2} className="-ml-0.5" />
-            Back
-        </button>
-    ) : undefined;
     const accountName = claudeLaunch ? launchAccountName(launchAccount, claudeIdentity) : "";
     // the account and model labels beside Launch, each with its own menu. A pick is for this launch only.
     const modelPicker = claudeLaunch ? (
@@ -1359,7 +1344,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             blocker={blockerText || undefined}
             busy={busyWarning}
             picker={modelPicker}
-            back={backButton}
             primary={primaryButton}
         />
     ) : isRun ? (

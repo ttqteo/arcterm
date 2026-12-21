@@ -46,6 +46,8 @@ and a picture given to a line that is not big.
   CPU, RAM and GPU charts, arcterm's rows and the other apps, each with its icon.
 - Chat: a message to or from another session (Claude Desktop, another agent) stands out from the agent's own text,
   headed "Message from" or "Sent to" in purple, in a box with a purple bar at its left edge.
+- New agent's resume step: the card has no Back button any more. Alt+← (or ← from the sessions) and the agent or
+  project in the title row still go back to a new session.
 
 ### Fixed
 

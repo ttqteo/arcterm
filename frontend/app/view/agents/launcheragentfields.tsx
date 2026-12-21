@@ -146,9 +146,8 @@ interface AgentFieldsProps {
     status: StatusLine | null;
     blocker?: string;
     busy?: { short: string; full: string } | null;
-    // the account and model labels (a claude launch), and the resume step's Back
+    // the account and model labels (a claude launch)
     picker?: ReactNode;
-    back?: ReactNode;
     primary: ReactNode;
 }
 
@@ -166,7 +165,6 @@ export function AgentFields({
     blocker,
     busy,
     picker,
-    back,
     primary,
 }: AgentFieldsProps) {
     const reduce = useReducedMotion();
@@ -323,7 +321,6 @@ export function AgentFields({
                 blocker={blocker}
                 busy={busy}
                 picker={picker}
-                back={back}
                 primary={primary}
                 drop={showTask ? box.dropProps : undefined}
                 dragging={showTask && box.dragging}
