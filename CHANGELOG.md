@@ -39,6 +39,11 @@ and a picture given to a line that is not big.
   row selected), Send to Agent (types the paths at the agent's prompt, as a drag does), Open in Code, and Open in
   Default App for a document or picture; the path copies sit in one Copy submenu, with the name beside them.
 
+### Fixed
+
+- Chat no longer jumps up to an older turn when its column gets narrower or wider, such as when the Agent panel opens
+  beside it as you switch to an agent: the turn you were reading stays in place, and a Chat at its end stays at the end.
+
 ## 1.19.21 — 2026-12-21
 
 ### Added

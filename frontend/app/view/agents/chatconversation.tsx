@@ -200,6 +200,7 @@ import { ChatTurnFiles } from "./chatturnfiles";
 import { useUnreadChatTurns, useUnreadReading, type ChatUnread } from "./chatunread";
 import { VERDICT_TOPIC, verdictMode, type VerdictMode } from "./chatverdict";
 import { ChatVerdictCard } from "./chatverdictcard";
+import { useChatWidthHold } from "./chatwidthhold";
 import {
     drawnCount,
     entryKey,
@@ -2604,6 +2605,8 @@ export function ChatConversation({
             cancelAnimationFrame(frame);
         };
     }, [placeId]);
+    // the place kept across a change of the column's width; after the restore and the jumps above, so it notes what they wrote
+    useChatWidthHold(rootRef, placeId);
     // a diagnostic: logs the view moving far with no input (chatdriftwatch.ts)
     useChatDriftWatch(rootRef, placeId);
 
