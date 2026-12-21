@@ -94,7 +94,7 @@ function sectionChange(
 // ---------------------------------------------------------------------------------------------------------------
 // pairing
 
-type Pair = [number, number];
+export type Pair = [number, number];
 
 // every pair also earns this, so among pairings of equal score the one with more pairs wins: two items with nothing
 // in common still pair when they sit at the same place
@@ -102,7 +102,7 @@ const ORDER_BONUS = 1e-3;
 
 // a monotone pairing of before items 0..n with after items 0..m that maximizes the summed score; a null score means
 // the two can't pair. Ties go to the earlier pair.
-function align(n: number, m: number, score: (i: number, j: number) => number | null): Pair[] {
+export function align(n: number, m: number, score: (i: number, j: number) => number | null): Pair[] {
     const w = m + 1;
     // best[i * w + j]: the best total for before i..n and after j..m; step: 1 pair, 2 skip before, 3 skip after
     const best = new Float64Array((n + 1) * w);
@@ -148,7 +148,7 @@ function align(n: number, m: number, score: (i: number, j: number) => number | n
     return pairs;
 }
 
-interface Slot {
+export interface Slot {
     b?: number;
     a?: number;
 }
@@ -156,7 +156,7 @@ interface Slot {
 // both sides as one sequence in the after-document's order: each after item with its before partner, and each
 // unpaired before item right after the partner of the paired item before it (so deletes come before the inserts
 // at the same place). The pairs need not be monotone: a section moved by title keeps its after-document place.
-function interleave(n: number, m: number, pairs: Pair[]): Slot[] {
+export function interleave(n: number, m: number, pairs: Pair[]): Slot[] {
     const partnerOfBefore = new Map<number, number>();
     const partnerOfAfter = new Map<number, number>();
     for (const [i, j] of pairs) {
@@ -401,7 +401,7 @@ function wordBag(sentences: ProseSentence[]): Map<string, number> {
     return bag;
 }
 
-function dice(x: Map<string, number>, y: Map<string, number>): number {
+export function dice(x: Map<string, number>, y: Map<string, number>): number {
     let shared = 0;
     let total = 0;
     for (const [key, n] of x) {
