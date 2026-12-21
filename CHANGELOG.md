@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
 
 - A markdown file's rendered diff, Doc review's Changes tab and its suggestion cards mark only the punctuation that
   changed: `ngày,` → `ngày` strikes the comma, not the whole word beside a new one.
+- Brainstorm's review and Chat's Confirm and check cards show a punctuation mark that was removed or added: `lại;` →
+  `lại` strikes the semicolon, where the line used to show `lại` as unchanged.
 
 ## 1.19.21 — 2026-12-21
 

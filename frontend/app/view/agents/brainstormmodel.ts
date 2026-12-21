@@ -1810,7 +1810,8 @@ function pairReworded(removed: string[], added: string[]): ChangedSentence[] {
     return out;
 }
 
-// a word's key ignores case and the punctuation around it: "lại;" and "lại" are the same word
+// a word's key for how alike two sentences are ignores case and the punctuation around it: "lại;" and "lại" are the
+// same word (the line's marks still show the semicolon, wordOps)
 const wordKey = (w: string) =>
     w
         .trim()
@@ -1840,66 +1841,147 @@ function wordSimilarity(a: string[], b: string[]): number {
     return total === 0 ? 0 : (2 * lcsTable(a, b)[0][0]) / total;
 }
 
-// both sentences cut into words (each with the spaces after it) and walked along their LCS: a kept word is drawn from
-// the new sentence, so the line without its struck runs reads exactly as the new sentence; at one place the struck
-// words come before the new ones
+// a word for the line's marks: letters and digits with the punctuation between them ("R&D", "1.19.21"), or one
+// character of the punctuation at a word's edge, each with the spaces after it; "lại;" against "lại" is the same
+// word and a struck semicolon
+const PIECE = /(?:[\p{L}\p{N}\p{M}]+(?:[^\s\p{L}\p{N}\p{M}]+[\p{L}\p{N}\p{M}]+)*|\S)\s*/gu;
+
+const tailSpace = (w: string) => /\s*$/.exec(w)?.[0] ?? "";
+
+// both sentences cut into pieces and walked along their LCS (case ignored): a kept word is drawn from the new
+// sentence, so the line without its struck runs reads exactly as the new sentence and without its new runs as the
+// old one, punctuation included. At one place the struck pieces come before the new ones.
 function wordOps(was: string, now: string): WordOp[] {
-    const cut = (text: string) => text.match(/\S+\s*/g) ?? [];
-    const a = cut(was);
-    const b = cut(now);
-    const ak = a.map(wordKey);
-    const bk = b.map(wordKey);
+    const a = was.match(PIECE) ?? [];
+    const b = now.match(PIECE) ?? [];
+    const key = (w: string) => w.trim().toLowerCase();
+    const ak = a.map(key);
+    const bk = b.map(key);
     const t = lcsTable(ak, bk);
     const ops: WordOp[] = [];
     const push = (op: WordOp["op"], text: string) => {
         const last = ops[ops.length - 1];
-        if (last?.op === op) {
-            last.text += text;
-        } else {
-            ops.push({ op, text });
-        }
-    };
-    let i = 0;
-    let j = 0;
-    while (i < a.length || j < b.length) {
-        if (i < a.length && j < b.length && ak[i] === bk[j]) {
-            push("same", b[j]);
-            i++;
-            j++;
-        } else if (i < a.length && (j === b.length || t[i + 1][j] >= t[i][j + 1])) {
-            push("delete", a[i++]);
-        } else {
-            push("insert", b[j++]);
-        }
-    }
-    return hugMarks(ops);
-}
-
-// a mark hugs its words: the spaces closing a struck or new run move out of it, and a struck run that closes the
-// sentence ("project.") keeps a space from the new run after it
-function hugMarks(runs: WordOp[]): WordOp[] {
-    const out: WordOp[] = [];
-    const push = (op: WordOp["op"], text: string) => {
-        const last = out[out.length - 1];
         if (text === "") {
             return;
         }
         if (last?.op === op) {
             last.text += text;
         } else {
-            out.push({ op, text });
+            ops.push({ op, text });
         }
     };
-    runs.forEach((r, k) => {
-        if (r.op === "same") {
-            push("same", r.text);
-            return;
+    // what only the new sentence has, held until the struck pieces at the same place are out
+    let held = "";
+    const flush = () => {
+        push("insert", held);
+        held = "";
+    };
+    let i = 0;
+    let j = 0;
+    while (i < a.length || j < b.length) {
+        if (i < a.length && j < b.length && ak[i] === bk[j]) {
+            flush();
+            const before = tailSpace(a[i]);
+            const after = tailSpace(b[j]);
+            push("same", b[j].slice(0, b[j].length - after.length));
+            // a space both sides have is kept; one only one side has is that side's
+            if (before !== "" && after !== "") {
+                push("same", after);
+            } else if (before !== "") {
+                push("delete", before);
+            } else {
+                held += after;
+            }
+            i++;
+            j++;
+        } else if (i < a.length && (j === b.length || t[i + 1][j] >= t[i][j + 1])) {
+            push("delete", a[i++]);
+        } else {
+            held += b[j++];
         }
-        const space = /\s*$/.exec(r.text)?.[0] ?? "";
-        push(r.op, r.text.slice(0, r.text.length - space.length));
-        push("same", space === "" && r.op === "delete" && runs[k + 1]?.op === "insert" ? " " : space);
-    });
-    return out;
+    }
+    flush();
+    return hugMarks(ops, was, now);
+}
+
+// a sentence as the line draws it: spaces collapsed, so only whether a space is there counts
+const readAs = (ops: WordOp[], skip: WordOp["op"]) =>
+    ops
+        .filter((o) => o.op !== skip)
+        .map((o) => o.text)
+        .join("")
+        .replace(/\s+/g, " ")
+        .trim();
+
+// a mark hugs its words: the spaces at a struck or new run's ends move out of it wherever both sentences still read
+// as they are
+function hugMarks(runs: WordOp[], was: string, now: string): WordOp[] {
+    const wasRead = was.replace(/\s+/g, " ").trim();
+    const nowRead = now.replace(/\s+/g, " ").trim();
+    const holds = (ops: WordOp[]) => readAs(ops, "insert") === wasRead && readAs(ops, "delete") === nowRead;
+    const split = (ops: WordOp[], k: number, parts: WordOp[]) => [...ops.slice(0, k), ...parts, ...ops.slice(k + 1)];
+    let ops = runs;
+    // one move can open another (a space moved out of a new run lets a struck space beside it go), so walk until
+    // nothing moves; each move takes a space out of a mark, so the walks end
+    for (let moved = true; moved; ) {
+        moved = false;
+        for (let k = 0; k < ops.length; k++) {
+            const r = ops[k];
+            if (r.op === "same" || r.text.trim() === r.text) {
+                continue;
+            }
+            // a mark of spaces alone goes when the kept text beside it already spaces both sentences
+            const tail = tailSpace(r.text);
+            const lead = /^\s*/.exec(r.text)?.[0] ?? "";
+            const tries: WordOp[][] =
+                r.text.trim() === ""
+                    ? [[], [{ op: "same", text: r.text }]]
+                    : [
+                          ...(tail === ""
+                              ? []
+                              : [
+                                    [
+                                        { op: r.op, text: r.text.slice(0, r.text.length - tail.length) },
+                                        { op: "same" as const, text: tail },
+                                    ],
+                                ]),
+                          ...(lead === ""
+                              ? []
+                              : [
+                                    [
+                                        { op: "same" as const, text: lead },
+                                        { op: r.op, text: r.text.slice(lead.length) },
+                                    ],
+                                ]),
+                      ];
+            for (const parts of tries) {
+                const next = split(
+                    ops,
+                    k,
+                    parts.filter((p) => p.text !== "")
+                );
+                if (holds(next)) {
+                    ops = next;
+                    moved = true;
+                    break;
+                }
+            }
+        }
+    }
+    const out: WordOp[] = [];
+    for (const o of ops) {
+        const last = out[out.length - 1];
+        if (o.text === "") {
+            continue;
+        }
+        if (last?.op === o.op) {
+            last.text += o.text;
+        } else {
+            out.push({ ...o });
+        }
+    }
+    // the spaces a kept run gathered from both sentences are one
+    return out.map((o) => (o.op === "same" ? { op: o.op, text: o.text.replace(/\s{2,}/g, " ") } : o));
 }
 
 export type HandoffView = {
