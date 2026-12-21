@@ -40,6 +40,7 @@ import {
     screenState,
     selectionAfter,
     splitNeeds,
+    usageMeter,
     waitingIds,
     type AgentRow,
     type AlertFrame,
@@ -117,8 +118,32 @@ function sameSel(a: DashSel | null, b: DashSel | null): boolean {
     return a === b || (a != null && b != null && a.area === b.area && a.index === b.index && a.key === b.key);
 }
 
-function pctText(pct: number | undefined): string {
-    return pct == null || !Number.isFinite(pct) ? "–" : `${Math.round(pct)}%`;
+// a plan window's meter: neutral while it is ok, amber and red as it fills (usageMeter), as the app bar's meters colour
+const METER_FILL = { ok: "bg-muted", warn: "bg-warning", hot: "bg-error" } as const;
+const METER_TEXT = { ok: "text-foreground", warn: "text-warning", hot: "text-error" } as const;
+
+// One window at the foot: its short name, a bar, the percent. Sized in `em`, so the bar grows with the full form's text
+// as the rest of the foot does; with no reading, a dash and no bar.
+function UsageMeter({ label, pct }: { label: string; pct: number | undefined }) {
+    const m = usageMeter(pct);
+    return (
+        <span data-sidecar-meter={label} className="inline-flex items-center gap-[0.45em]">
+            <span>{label}</span>
+            {m != null ? (
+                <>
+                    <span aria-hidden className="h-[0.4em] w-[4em] overflow-hidden rounded-full bg-surface-hover">
+                        <span
+                            className={cn("block h-full rounded-full", METER_FILL[m.tone])}
+                            style={{ width: `${Math.min(100, Math.max(0, m.pct))}%` }}
+                        />
+                    </span>
+                    <span className={METER_TEXT[m.tone]}>{Math.round(m.pct)}%</span>
+                </>
+            ) : (
+                <span className="text-foreground">–</span>
+            )}
+        </span>
+    );
 }
 
 // none of these may keep focus after a press: Enter and the arrows belong to the dashboard
@@ -723,8 +748,8 @@ function RunBar(props: { run: SidecarRunBox; small: boolean }) {
 
 // ---- The bottom text ----
 
-// the counts, then `1 can wait` and `1 run` (each left out at 0), then the plan windows. The full form gives each its own
-// line; the small form puts the buttons after the counts. The buttons never keep focus: Enter belongs to the dashboard.
+// the counts, then `1 can wait` and `1 run` (each left out at 0), then the plan windows, a bar each. The full form gives
+// each its own line; the small form puts the buttons after the counts. The buttons never keep focus: Enter belongs to the dashboard.
 function Bottom(props: {
     small: boolean;
     snap: SidecarSnapshot;
@@ -757,9 +782,9 @@ function Bottom(props: {
         ) : null;
     const counts = `${snap.counts.working} working · ${props.review} for review · ${snap.counts.idle} idle`;
     const usage = (
-        <div data-sidecar-usage>
-            5h window <span className="text-foreground">{pctText(snap.usage?.fiveHourPct)}</span> · Week{" "}
-            <span className="text-foreground">{pctText(snap.usage?.weekPct)}</span>
+        <div data-sidecar-usage className="flex flex-wrap items-center gap-x-[1.2em]">
+            <UsageMeter label="5h" pct={snap.usage?.fiveHourPct} />
+            <UsageMeter label="Week" pct={snap.usage?.weekPct} />
         </div>
     );
     if (small) {

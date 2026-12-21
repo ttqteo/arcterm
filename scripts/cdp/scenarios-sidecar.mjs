@@ -8,9 +8,9 @@
 // sidecar-full is the full window, the page pinned to 1280x800 (the board's size, where the root font size is 16 px, so the
 // board's pixels are exact): the window calls, the waiting state before the first snapshot, F11, then the named states
 // (F-calm, F-ask, F-many, F-long, F-slow, F-keys, F-run, F-worker, F-elsewhere, F-failed, F-strain, F-critical, F-overflow,
-// F-resources, F-resources-ask, F-column, F-sizes, F-light). sidecar-small is the small form: at 900 px wide, the real S button (the
+// F-resources, F-resources-ask, F-usage, F-column, F-sizes, F-light). sidecar-small is the small form: at 900 px wide, the real S button (the
 // window shrinks to 340x640 and pins), the states the small form has (S-calm, S-ask, S-slow, S-keys, S-run, S-failed,
-// S-critical, S-overflow, S-resources, S-resources-ask), the pin and S again. A step's text starts with its id; each has its
+// S-critical, S-overflow, S-resources, S-resources-ask, S-usage), the pin and S again. A step's text starts with its id; each has its
 // own shot, named after it.
 //
 // The roster is built per state (rosterOf): the calm one keeps two working agents and one that just finished; the others add
@@ -1143,7 +1143,7 @@ async function calmStep(env) {
             got.footer === false &&
             !/\bEnter\b|\bF11\b|[↑↓]/.test(got.dashText) &&
             /^2 working · 1 for review · 3 idle/.test(got.bottom?.counts ?? "") &&
-            /^5h window .+ · Week /.test(got.bottom?.usage ?? "") &&
+            /^5h.*Week/.test(got.bottom?.usage ?? "") &&
             !got.agents.some((a) => PARKED_IDS.includes(a.id)) &&
             got.band == null,
         {
@@ -2092,6 +2092,52 @@ async function resourcesStep(env) {
 
 // F-resources-ask, S-resources-ask: an ask arrives while Resources is open: Resources stays, a line above it says `1 needs you
 // · <the agent>`, a digit answers nothing, and a click on the line goes back to the question
+// F-usage, S-usage: the plan windows at the foot are bars with their percent, coloured as the app bar's meters (amber over
+// 60%, red over 85%); with no reading, a dash and no bar. The readings come through window.__sidecarUsage.
+const USAGE_READ = `[...document.querySelectorAll("[data-sidecar-meter]")].map((m) => {
+    const fill = m.querySelector("[aria-hidden] > span");
+    const track = m.querySelector("[aria-hidden]");
+    return {
+        label: m.dataset.sidecarMeter,
+        text: (m.textContent ?? "").trim(),
+        ratio: fill && track ? Math.round((fill.getBoundingClientRect().width / track.getBoundingClientRect().width) * 100) : null,
+        fill: fill ? [...fill.classList].find((c) => /^bg-/.test(c)) ?? null : null,
+    };
+})`;
+
+async function usageStep(env) {
+    const { h, side, rec, shot } = env;
+    const what = `${stepName(env, "usage")}: the 5h window at 30% and the week at 91% are bars: 5h about 30% full in the neutral fill reading \`30%\`, Week about 91% full in red reading \`91%\`; with no reading both show a dash and no bar`;
+    let detail = {};
+    try {
+        await h.ev(`window.__sidecarUsage = { fiveHourPct: 30, weekPct: 91 }`);
+        await refresh(h);
+        const shown = await waitFor(side.ev, `document.querySelectorAll("[data-sidecar-meter] [aria-hidden]").length === 2`, 8000);
+        const bars = await side.ev(USAGE_READ);
+        await shot(side, "usage");
+        await h.ev(`window.__sidecarUsage = {}`);
+        await refresh(h);
+        const cleared = await waitFor(side.ev, `document.querySelectorAll("[data-sidecar-meter] [aria-hidden]").length === 0`, 8000);
+        const dashes = await side.ev(USAGE_READ);
+        await h.ev("delete window.__sidecarUsage");
+        await refresh(h);
+        const five = bars.find((b) => b.label === "5h");
+        const week = bars.find((b) => b.label === "Week");
+        detail = { shown, bars, cleared, dashes };
+        rec(
+            what,
+            shown &&
+                five?.text === "5h30%" && Math.abs((five.ratio ?? 0) - 30) <= 3 && five.fill === "bg-muted" &&
+                week?.text === "Week91%" && Math.abs((week.ratio ?? 0) - 91) <= 3 && week.fill === "bg-error" &&
+                cleared &&
+                dashes.length === 2 && dashes.every((d) => d.ratio == null && d.text.endsWith("–")),
+            detail
+        );
+    } catch (e) {
+        rec(what, false, { ...detail, error: String(e?.message ?? e) });
+    }
+}
+
 async function resourcesAskStep(env) {
     const { h, ctx, side, rec, shot } = env;
     const who = NAMES[0]; // the ask's agent (agentOf index 0)
@@ -2390,6 +2436,7 @@ async function teardown(name, h, ctx) {
             delete window.__sidecarActs;
             delete window.__sidecarMachine;
             delete window.__sidecarHeavy;
+            delete window.__sidecarUsage;
         })()`)
     );
     // a window the scenario opened but never attached to (the attach failed) is found again by url
@@ -2452,7 +2499,7 @@ async function arrange(tag, h) {
     // a throw past this point still returns ctx, so teardown puts back whatever was already changed
     try {
         // the seams of an earlier run that did not tear down would shape the first snapshot
-        await h.ev("window.__sidecarHold = false; window.__sidecarActs = []; delete window.__sidecarMachine; delete window.__sidecarHeavy");
+        await h.ev("window.__sidecarHold = false; window.__sidecarActs = []; delete window.__sidecarMachine; delete window.__sidecarHeavy; delete window.__sidecarUsage");
         const seamsHere = await h.ev(`typeof window.__sidecarAttention === "function" && typeof window.__sidecarLineage === "function" && typeof window.__sidecarFeed === "function"`);
         if (seamsHere !== true) throw new Error("the main page has no Sidecar bridge seams (window.__sidecarAttention / __sidecarLineage / __sidecarFeed): is it a dev build?");
         await applyState(h, ctx, "ask");
@@ -2546,6 +2593,7 @@ export default function () {
                     await guarded(env, "overflow", overflowStep);
                     await guarded(env, "resources", resourcesStep);
                     await guarded(env, "resources-ask", resourcesAskStep);
+                    await guarded(env, "usage", usageStep);
                     await guarded(env, "column", columnStep);
                     await guarded(env, "sizes", sizesStep);
                     await guarded(env, "light", lightStep);
@@ -2649,6 +2697,7 @@ export default function () {
                     await guarded(env, "overflow", overflowStep);
                     await guarded(env, "resources", resourcesStep);
                     await guarded(env, "resources-ask", resourcesAskStep);
+                    await guarded(env, "usage", usageStep);
 
                     // the pin button turns the pin off and on, and aria and the host's form follow each press
                     const pinState = async () => ({

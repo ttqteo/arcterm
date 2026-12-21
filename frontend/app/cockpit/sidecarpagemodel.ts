@@ -498,3 +498,15 @@ export function selectionAfter(
     const index = at >= 0 ? at : Math.min(keys.length - 1, Math.max(0, sel.index));
     return { area: sel.area, index, key: keys[index] };
 }
+
+/**
+ * A plan window's meter at the foot: how full its bar is and its colour, as the app bar's meters read one (usageLevel
+ * in agentsviewmodel.ts: amber over 60%, red over 85%). The lines are repeated here because the page imports no app
+ * model; sidecarpagemodel.test.ts holds the two together. Null with no reading: the foot then shows a dash, no bar.
+ */
+export function usageMeter(pct: number | undefined): { pct: number; tone: "ok" | "warn" | "hot" } | null {
+    if (pct == null || !Number.isFinite(pct)) {
+        return null;
+    }
+    return { pct, tone: pct > 85 ? "hot" : pct > 60 ? "warn" : "ok" };
+}

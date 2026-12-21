@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
 
 - The Diff surface: "Open in editor", which did nothing, is gone from the `⋯` menu (Open in Code is beside it), and
   Enter on a file in its list opens the file in Code.
+- Sidecar: the 5-hour and weekly windows at the foot are bars with their percent, amber over 60% and red over 85%, as
+  on the app bar.
 
 ### Fixed
 
