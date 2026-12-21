@@ -135,8 +135,13 @@ export function FileTabMdDiff({
         />
     );
     // the frontmatter as Preview draws it, never as `---` lines through Markdown (a rule and a setext heading); the
-    // part's source has no newline after its closing fence
-    const fm = (source: string) => <FrontmatterCard fields={splitFrontmatter(source + "\n").fields} />;
+    // part's source has no newline after its closing fence. The card's bottom margin spaces it from the body in Preview;
+    // a part has no body under it, so the margin would be an empty tinted band
+    const fm = (source: string) => (
+        <div className="[&>dl]:mb-0">
+            <FrontmatterCard fields={splitFrontmatter(source + "\n").fields} />
+        </div>
+    );
     const drawn = (part: MdPart, side: Side) => (part.kind === "frontmatter" ? fm(part.source) : md(part.source, side));
 
     // a whole document, for a new or a deleted file: Preview's own way (mddoccore.tsx)
