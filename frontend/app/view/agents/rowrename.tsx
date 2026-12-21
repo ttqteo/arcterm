@@ -4,9 +4,11 @@
 // The inline rename editor of a session row (a tab). Shared by the Agent tree's agent rows and the rail's terminal
 // rows: a session is a tab either way, so both rename through the same `session:label` meta.
 
+import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { useEffect, useRef, useState } from "react";
 import { renamingRowAtom } from "./rowrenameatom";
+import { renameLogLine, type RenameOutcome } from "./rowrenamelog";
 import { renameSession, sessionCustomLabel } from "./session-models/sessionsidebarmodel";
 import { labelChanged } from "./session-models/sessionviewmodel";
 
@@ -22,6 +24,14 @@ function endRowRename(tabId: string): void {
     }
 }
 
+function logRename(tabId: string, outcome: RenameOutcome, draft: string, initial: string): void {
+    try {
+        getApi().sendLog(renameLogLine(tabId, outcome, draft, initial));
+    } catch {
+        // a log line must never stop a rename
+    }
+}
+
 // Mounted in place of the row's name while renaming, which is why the seed is read on mount: this component's
 // whole lifetime IS the edit. It opens on the name the row shows (its own label, else the auto name `shown`), all of it
 // selected: typing replaces it, an arrow key edits it, and an emptied box goes back to the auto name.
@@ -31,20 +41,35 @@ export function RenameBox({ tabId, shown }: { tabId: string; shown: string }) {
     // Enter and blur both mean commit and Escape means cancel, but removing a focused input also
     // fires blur — so without this latch, cancelling would immediately commit the draft it discarded.
     const settled = useRef(false);
+    // the draft as last typed, for the unmount below, whose closure holds only the first render's
+    const draftRef = useRef(draft);
+    draftRef.current = draft;
     const finish = (save: boolean) => {
         if (settled.current) {
             return;
         }
         settled.current = true;
-        if (save && labelChanged(draft, initial)) {
+        const changed = labelChanged(draft, initial);
+        if (save && changed) {
             renameSession(tabId, draft);
         }
+        logRename(tabId, !save ? "cancelled" : changed ? "saved" : "unchanged", draft, initial);
         endRowRename(tabId);
     };
-    // The row can vanish under an open box — its session closed, or the agent exited — and React does
-    // not deliver blur to an unmounting input. Without this the atom would keep naming a dead tab and
-    // the Escape guard in bindings.ts would go on yielding to a box nobody can see.
-    useEffect(() => () => endRowRename(tabId), [tabId]);
+    // The row can vanish under an open box — its session closed, the agent exited, or the row moved and remounted —
+    // and React does not deliver blur to an unmounting input. Without this the atom would keep naming a dead tab and
+    // the Escape guard in bindings.ts would go on yielding to a box nobody can see. What was typed is not saved then:
+    // the `[rename] dropped` line says so.
+    useEffect(
+        () => () => {
+            if (!settled.current) {
+                settled.current = true;
+                logRename(tabId, "dropped", draftRef.current, initial);
+            }
+            endRowRename(tabId);
+        },
+        [tabId, initial]
+    );
     return (
         <input
             autoFocus

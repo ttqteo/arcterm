@@ -548,3 +548,7 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   is not on any shot. Ask a review of a markdown file the agent extended with a new section: the new heading and each
   of its paragraphs have a thin green bar at their left, clear of the pencil that shows on hover, with plain text;
   a sentence added inside a kept paragraph keeps its green word tint.
+- [ ] (arcterm) **A session row's rename box logs how it closed** (`rowrename.tsx`, `rowrenamelog.ts`). Not tried in the
+  app. Rename an agent row and press Enter: waveapp.log has `[rename] saved tab=… name="…" from="…"` next to wavesrv's
+  `SetMetaCommand: tab:… | meta keys=[session:label]`. Escape logs `cancelled`; a box that vanishes while you type logs
+  `dropped`. Asked for after a rename made before the 2026-12-21 13:49 restart never reached wavesrv.
