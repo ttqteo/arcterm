@@ -332,7 +332,11 @@ function diffSentences(b: ProseSentence[], a: ProseSentence[]): SentenceChange[]
         if (!edited.has(slot.b)) {
             return { op: "same", ...pair };
         }
-        return { op: "modify", ...pair, words: diffWords(bUnits[slot.b], aUnits[slot.a]) };
+        const words = diffWords(
+            unitsOf(b[slot.b].tokens.flatMap(edgePieces)),
+            unitsOf(a[slot.a].tokens.flatMap(edgePieces))
+        );
+        return { op: "modify", ...pair, words };
     });
 }
 
@@ -368,6 +372,26 @@ function unitsOf(tokens: ProseToken[]): Unit[] {
     return units;
 }
 
+// kinds whose words carry the punctuation beside them
+const SPLITS = new Set(["text", "em", "strong", "link"]);
+const EDGES = /^([^\s\p{L}\p{N}\p{M}]*)([\s\S]*?)([^\s\p{L}\p{N}\p{M}]*)(\s*)$/u;
+
+// a prose word cut from the punctuation at its edges, one character each, the spaces after it on the last piece:
+// "ngày," against "ngày" is the same word and a struck comma, not a struck word beside a new one. The pieces read
+// as the token did, so the word diff draws the same text.
+function edgePieces(t: ProseToken): ProseToken[] {
+    const m = SPLITS.has(t.kind) ? EDGES.exec(t.text) : null;
+    if (m == null || (m[1] === "" && m[3] === "")) {
+        return [t];
+    }
+    const texts = [...m[1], m[2], ...m[3]].filter((s) => s !== "");
+    if (texts.length === 0) {
+        return [t];
+    }
+    texts[texts.length - 1] += m[4];
+    return texts.map((text) => ({ ...t, text }));
+}
+
 const sameWords = (b: Unit[], a: Unit[]) => align(b.length, a.length, (i, j) => (b[i].key === a[j].key ? 1 : null));
 
 // shared words over all words, both sides: 2·LCS / (|before| + |after|)
@@ -376,7 +400,7 @@ function similarity(b: Unit[], a: Unit[]): number {
     return total === 0 ? 0 : (2 * sameWords(b, a).length) / total;
 }
 
-// a same word is drawn from the after sentence, so the non-deleted tokens are exactly the after sentence's tokens
+// a same word is drawn from the after sentence, so the non-deleted tokens read exactly as the after sentence
 function diffWords(b: Unit[], a: Unit[]): WordChange[] {
     return interleave(b.length, a.length, sameWords(b, a)).flatMap((slot) => {
         if (slot.a === undefined) {
