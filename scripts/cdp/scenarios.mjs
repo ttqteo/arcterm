@@ -42457,8 +42457,8 @@ const railTabsNap = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // file-tab-md-diff's three markdown files (railTabsFixture's `md` option). notes.md is in the seed commit as MD_NOTES_BEFORE
 // and on disk as MD_NOTES_AFTER: `cat` is `dog`, `- third item` is added, the closing line is removed. Its rows
-// (mddiff.ts diffRows): a fold of `# Notes` and the intro, `## Plan`, the modified paragraph, the three items (the third
-// added), `Filler one, ~~struck~~ by its author.` (an unchanged part with the author's own strikethrough), a fold of
+// (mddiff.ts diffRows): a fold of `# Notes` and the intro, `## Plan`, the modified paragraph (its unchanged `~~late~~` is
+// the author's own strike, beside the marks), the three items (the third added), `Filler one, ~~struck~~ by its author.` (an unchanged part with the author's own strikethrough), a fold of
 // `Filler two.` to `## Data`, the table, the removed closing line.
 const MD_NOTES_BEFORE = [
     "# Notes",
@@ -42467,7 +42467,7 @@ const MD_NOTES_BEFORE = [
     "",
     "## Plan",
     "",
-    "The cat sat on the mat today, as planned.",
+    "The cat sat on the mat today, ~~late~~ as planned.",
     "",
     "- first item",
     "- second item",
@@ -42494,7 +42494,7 @@ const MD_NOTES_AFTER = [
     "",
     "## Plan",
     "",
-    "The dog sat on the mat today, as planned.",
+    "The dog sat on the mat today, ~~late~~ as planned.",
     "",
     "- first item",
     "- second item",
@@ -42515,7 +42515,7 @@ const MD_NOTES_AFTER = [
 ].join("\n");
 // gone.md is in the seed and deleted on disk; new.md is untracked
 const MD_GONE_BEFORE = "# Old page\n\nA page the agent removed.\n";
-const MD_NEW_AFTER = "# New page\n\nA page the agent wrote.\n";
+const MD_NEW_AFTER = "# New page\n\nA page the agent wrote, ~~draft~~ done.\n";
 
 // `md`: adds notes.md (modified), gone.md (deleted) and new.md (untracked) and the transcript records that make Files
 // changed list them (file-tab-md-diff, docs/superpowers/specs/2026-12-21-md-rendered-diff-design.md). Without it the fixture is what
@@ -43216,22 +43216,26 @@ const fileTabMdDiff = {
             JSON.stringify({ before2, opened2 })
         );
 
-        // M2b. the author's own ~~strike~~ in an unchanged part is drawn as Preview draws it, with no removed tint, while the
-        // word marks of the modified paragraph keep theirs (tailwindsetup.css scopes them to [data-md-diff-part="modified"])
+        // M2b. the author's own ~~strike~~ is drawn as Preview draws it, with no removed tint, both in an unchanged part and
+        // left unchanged inside the modified paragraph, while that paragraph's word marks keep theirs (tailwindsetup.css
+        // tints only the marks markWords writes, del/ins[cite="md-diff"] in a modified part)
         const m2b = await settle(`(() => {
               const md = ${RAIL_TABS_ASIDE}?.querySelector("[data-md-diff]");
               const dels = [...(md?.querySelectorAll("del") ?? [])];
               const own = dels.find((e) => e.textContent.trim() === "struck");
+              const inPart = dels.find((e) => e.textContent.trim() === "late");
               const marked = dels.find((e) => e.textContent.includes("cat"));
               const clear = "rgba(0, 0, 0, 0)";
               return {
                   own: own?.closest("[data-md-diff-part]")?.getAttribute("data-md-diff-part") === "same",
                   untinted: own != null && getComputedStyle(own).backgroundColor === clear,
-                  marked: marked != null && getComputedStyle(marked).backgroundColor !== clear,
+                  inModified: inPart?.closest("[data-md-diff-part]")?.getAttribute("data-md-diff-part") === "modified",
+                  inModifiedUntinted: inPart != null && getComputedStyle(inPart).backgroundColor === clear,
+                  marked: marked != null && marked.getAttribute("cite") === "md-diff" && getComputedStyle(marked).backgroundColor !== clear,
               };
           })()`);
         rec(
-            "M2b. the author's own ~~struck~~ in an unchanged part is a del with no removed tint, while the marked cat has it",
+            "M2b. the author's own ~~struck~~ in an unchanged part and ~~late~~ inside the modified paragraph are dels with no removed tint, while the marked cat has it",
             all(m2b),
             JSON.stringify(m2b)
         );
@@ -43255,12 +43259,17 @@ const fileTabMdDiff = {
                       noAdded: md?.querySelector('[data-md-diff-part="added"]') == null,
                       noIns: md?.querySelector("ins") == null,
                       noFold: md?.querySelector("[data-md-diff-fold]") == null,
+                      // the author's own ~~draft~~: a del with no removed tint, though the new file's row is a modified part
+                      ownStrike: (() => {
+                          const d = [...(md?.querySelectorAll("del") ?? [])].find((e) => e.textContent.trim() === "draft");
+                          return d != null && getComputedStyle(d).backgroundColor === "rgba(0, 0, 0, 0)";
+                      })(),
                   };
               })()`)
             : null;
         await h.shot("cdp-shots/file-tab-md-diff-m4.png");
         rec(
-            "M4. new.md, an untracked file, is one whole document with the bar and no tint: no added part, no inserted words and no fold",
+            "M4. new.md, an untracked file, is one whole document with the bar and no tint: no added part, no inserted words, no fold, and its own ~~draft~~ untinted",
             all(m4),
             JSON.stringify({ opened4, shown4, m4 })
         );

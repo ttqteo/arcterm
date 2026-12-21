@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // A modified part's new markdown with its changed words wrapped: <ins> around inserted words, <del> around deleted
-// ones (rehype-raw makes them elements and rehype-sanitize's default schema keeps them). Only words and code spans
+// ones (rehype-raw makes them elements and rehype-sanitize's default schema keeps them). Each mark carries
+// cite="md-diff" (MARK_CITE), which the default schema also keeps: the CSS tints only those, so the author's own
+// ~~strike~~ or <ins> left unchanged in the part is drawn as Preview draws it. Only words and code spans
 // are wrapped; markup (a list marker, `**`, `|`, a link's target, an HTML tag) is never inside a mark, and markup
 // that changed is written as the new side has it. Null when marks could break the part: a kind with no inline text
 // (code, HTML, a rule), a table whose rows changed, too many tokens, or a marked source that no longer parses as one
@@ -17,6 +19,9 @@ interface Tok {
     kind: TokKind;
     text: string;
 }
+
+// the cite every mark carries; tailwindsetup.css tints only `del[cite="md-diff"]` and `ins[cite="md-diff"]`
+export const MARK_CITE = "md-diff";
 
 const UNMARKABLE = new Set(["code", "html", "thematicBreak", "definition", "frontmatter", "other"]);
 
@@ -119,7 +124,7 @@ export function markWords(before: MdPart, after: MdPart): string | null {
             held = "";
         } else {
             close();
-            out += `<${op}>`;
+            out += `<${op} cite="${MARK_CITE}">`;
             open = op;
         }
         out += text;
