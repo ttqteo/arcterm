@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.17 — 2026-12-21
+
 ### Added
 
 - An agent that proposed chunks for its initiative shows an amber "N to review" on its sidebar row; a click opens
