@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.21 — 2026-12-21
+
 ### Added
 
 - Settings → Agents: a project can be tied to your /login account too, under "+ Project account", so its agents stay
