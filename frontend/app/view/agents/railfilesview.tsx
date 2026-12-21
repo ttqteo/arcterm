@@ -10,6 +10,7 @@
 // [data-rail-file]'s text. The tree shows and hides at once, with no slide: a toggle the person presses to get room back
 // should give it the same frame.
 
+import { PanelErrorBoundary } from "@/app/element/errorboundary";
 import { FileIcon } from "@/app/element/fileicon";
 import { PopoverReveal } from "@/app/element/popoverreveal";
 import { ContextMenuModel } from "@/app/store/contextmenu";
@@ -99,15 +100,17 @@ export function RailFilesView({
             {fileOpen ? <OpenFilesRow owner={owner} panel={panel} /> : null}
             <div className="relative flex min-h-0 flex-1 flex-col">
                 {fileOpen ? (
-                    <FileTab
-                        model={model}
-                        owner={owner}
-                        agent={agent}
-                        file={open}
-                        cwd={cwd}
-                        inset={inset}
-                        headEnd={toggle != null ? <TreeToggle toggle={toggle} /> : undefined}
-                    />
+                    <PanelErrorBoundary name="File" resetKey={`${open.id}:${open.current?.abs}`}>
+                        <FileTab
+                            model={model}
+                            owner={owner}
+                            agent={agent}
+                            file={open}
+                            cwd={cwd}
+                            inset={inset}
+                            headEnd={toggle != null ? <TreeToggle toggle={toggle} /> : undefined}
+                        />
+                    </PanelErrorBoundary>
                 ) : (
                     <FilesEmpty inset={inset} />
                 )}

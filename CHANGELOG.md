@@ -48,11 +48,17 @@ and a picture given to a line that is not big.
   paragraph.
 - File tab Diff: rows have more room between them and the +/- stands clear of the text, and a file past line 999
   shows its old and new line numbers apart instead of run together.
+- Sidecar on a wide screen (about 1650 px and up) shows Resources as a column beside the agents, with no click: the
+  CPU, RAM and GPU charts, arcterm's rows and the other apps, each with its icon.
+- Chat: a message to or from another session (Claude Desktop, another agent) stands out from the agent's own text,
+  headed "Message from" or "Sent to" in purple, in a box with a purple bar at its left edge.
 
 ### Fixed
 
 - The agent panel's left edge shows a resize cursor on hover while a tab is held wider than its own width, where a
   double-click gives the tab its own width back.
+- A view that breaks while it draws (a file in the File tab, Chat, Doc review, Brainstorm, Canvas, Sidecar, a file
+  window) now shows "… hit an error" with Try again in its place, instead of leaving the whole window blank.
 
 ## 1.19.18 — 2026-12-21
 

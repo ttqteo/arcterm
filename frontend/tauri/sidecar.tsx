@@ -8,11 +8,21 @@
 
 import { installSidecarCensus, noteSidecarSnapshot } from "@/app/cockpit/sidecarcensus";
 import { SidecarDashboard } from "@/app/cockpit/sidecardashboard";
-import { layoutFor, type FormChange, type SidecarLayout } from "@/app/cockpit/sidecarlayout";
+import {
+    layoutFor,
+    resourcesColumnFor,
+    type FormChange,
+    type ResourcesColumn,
+    type SidecarLayout,
+} from "@/app/cockpit/sidecarlayout";
 import { SidecarMachineContext } from "@/app/cockpit/sidecarmachine";
 import { coreTone, frameOf, frameReason, screenState, waitingLine, waitingText } from "@/app/cockpit/sidecarpagemodel";
 import { barMachine, resourcesFor, resourcesLost } from "@/app/cockpit/sidecarresources";
-import { SidecarResourcesPanel, type ResourcesNotice } from "@/app/cockpit/sidecarresourcespanel";
+import {
+    SidecarResourcesColumn,
+    SidecarResourcesPanel,
+    type ResourcesNotice,
+} from "@/app/cockpit/sidecarresourcespanel";
 import { NATIVE_MAC_FRAME, SidecarTitleBar, toggleSidecarFullscreen } from "@/app/cockpit/sidecartitlebar";
 import {
     SIDECAR_ACT_EVENT,
@@ -24,6 +34,8 @@ import {
     type SidecarResources,
     type SidecarSnapshot,
 } from "@/app/cockpit/sidecartypes";
+import { PanelErrorBoundary } from "@/app/element/errorboundary";
+import { renderErrorRootOptions } from "@/app/element/rendererror";
 import { useApplyCockpitTheme } from "@/app/view/agents/themestore";
 import { loadFonts } from "@/util/fontutil";
 import { cn } from "@/util/util";
@@ -31,6 +43,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { hlog } from "./api";
 import "./tailwind.css";
 
 // the main window may start after this page (a reopened Sidecar loads first): until a snapshot arrives the page asks
@@ -57,15 +70,30 @@ const FULL_FORM: SidecarForm = { small: false, pinned: false };
 // The layout follows the window's width against its screen's (one pure rule, no hysteresis), so a drag across the line
 // just switches and nothing reloads: the same snapshot feeds the full form (the "wall" layout) and the small one, which
 // are one component and so keep one selection. The screen is read again on each resize, since a move to a screen of
-// another scale resizes the page.
-function readLayout(): SidecarLayout {
-    return layoutFor(window.innerWidth, window.screen?.availWidth);
+// another scale resizes the page. A wide wall also has its Resources column (`resourcesColumnFor`), from the window's
+// width and height, which set the full form's root font size.
+interface PageLayout {
+    layout: SidecarLayout;
+    column: ResourcesColumn | null;
 }
 
-function useLayout(): SidecarLayout {
-    const [layout, setLayout] = useState<SidecarLayout>(readLayout);
+function readLayout(): PageLayout {
+    const layout = layoutFor(window.innerWidth, window.screen?.availWidth);
+    const column = layout === "wall" ? resourcesColumnFor(window.innerWidth, window.innerHeight) : null;
+    return { layout, column };
+}
+
+function samePageLayout(a: PageLayout, b: PageLayout): boolean {
+    return a.layout === b.layout && a.column?.width === b.column?.width && a.column?.zoom === b.column?.zoom;
+}
+
+function useLayout(): PageLayout {
+    const [layout, setLayout] = useState<PageLayout>(readLayout);
     useEffect(() => {
-        const onResize = () => setLayout(readLayout());
+        const onResize = () => {
+            const next = readLayout();
+            setLayout((prev) => (samePageLayout(prev, next) ? prev : next));
+        };
         window.addEventListener("resize", onResize);
         onResize();
         return () => window.removeEventListener("resize", onResize);
@@ -106,14 +134,16 @@ function useSidecarForm(): [SidecarForm, (change: FormChange) => void] {
 // Sidecar open, which can land after the open act: a later snapshot with no resources asks again (`resourcesLost`). Each
 // opening is numbered (`session`), the bridge sends the number back on the resources, and the page draws only the
 // resources of its current opening (`resourcesFor`): a snapshot sent before the bridge heard the last close still holds
-// the closed panel's history.
+// the closed panel's history. A wide wall's Resources column (`column`) wants the readings as the open view does, so
+// while it shows the page asks for them with no click: the view opened over it is the same opening, not a new one.
 function useResourcesPanel(
     heard: Heard | null,
-    visible: boolean
+    visible: boolean,
+    column: boolean
 ): [boolean, () => void, () => void, SidecarResources | undefined] {
     const [open, setOpen] = useState(false);
-    // a hidden page asks for no readings: the panel stays open and asks again once it shows
-    const want = open && heard != null && visible;
+    // a hidden page asks for no readings: the panel (or the column) stays and asks again once it shows
+    const want = (open || column) && heard != null && visible;
     // a new number the render `want` turns on, so that render already measures instead of drawing the last opening's
     const [session, setSession] = useState(0);
     const [wanted, setWanted] = useState(false);
@@ -233,11 +263,15 @@ function SidecarRoot() {
     const [heard, setHeard] = useState<Heard | null>(null);
     // the machine figures, apart: a snapshot sets them, and so does a sidecar:machine between two (sidecarmachine.ts)
     const [machine, setMachine] = useState<SidecarMachine | undefined>(undefined);
-    const layout = useLayout();
+    const { layout, column } = useLayout();
     const wall = layout === "wall";
     const [form, changeForm] = useSidecarForm();
     const visible = useVisible(heard != null);
-    const [resourcesOpen, toggleResources, closeResources, resources] = useResourcesPanel(heard, visible);
+    const [resourcesOpen, toggleResources, closeResources, resources] = useResourcesPanel(
+        heard,
+        visible,
+        column != null
+    );
     // Date.now() too: the dashboard adds (clock - heard.at) to the snapshot's own `now`, so the two must share one clock
     const [clock, setClock] = useState(() => Date.now());
 
@@ -311,13 +345,14 @@ function SidecarRoot() {
                 onResources={toggleResources}
             />
             {/* the body under the bar: Resources covers it as a tab would, in both forms, while the dashboard stays
-                mounted under it (its alert frame, fixed over the whole window, keeps showing) */}
-            <div className="relative flex min-h-0 flex-1 flex-col">
+                mounted under it (its alert frame, fixed over the whole window, keeps showing). A wide wall has the
+                Resources column on the dashboard's right; the open view covers it too. */}
+            <div className="relative flex min-h-0 flex-1">
                 {/* under the Resources view the dashboard is not drawn (visibility: hidden), only kept mounted: drawn, it
                     held a full-window layer of its own on a Retina screen, ~8 MB more of WebKit's graphics. Its alert
                     frame sets itself visible, so it still shows over the view. It takes no keys while covered
                     (`active`): 1-9 must never answer a question the person cannot see. */}
-                <div className={cn("flex min-h-0 flex-1 flex-col", resourcesOpen && "invisible")}>
+                <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", resourcesOpen && "invisible")}>
                     <SidecarMachineContext.Provider value={machine}>
                         {heard == null ? (
                             <div data-sidecar-waiting role="status" className="flex flex-1 items-center justify-center">
@@ -335,6 +370,14 @@ function SidecarRoot() {
                         )}
                     </SidecarMachineContext.Provider>
                 </div>
+                {column != null && heard != null && !resourcesOpen && (
+                    <SidecarResourcesColumn
+                        resources={resources}
+                        width={column.width}
+                        zoom={column.zoom}
+                        onEnd={endApp}
+                    />
+                )}
                 {resourcesOpen && (
                     <SidecarResourcesPanel
                         resources={resources}
@@ -372,4 +415,8 @@ if (NATIVE_MAC_FRAME) {
 // the window never scrolls: the dashboard is drawn to fit it, and its left side and its list scroll inside themselves
 document.body.classList.add("overflow-hidden");
 installSidecarCensus();
-createRoot(document.getElementById("sidecar")!).render(<SidecarRoot />);
+createRoot(document.getElementById("sidecar")!, renderErrorRootOptions("sidecar", hlog)).render(
+    <PanelErrorBoundary name="Sidecar" fill="window">
+        <SidecarRoot />
+    </PanelErrorBoundary>
+);

@@ -33,7 +33,15 @@ interface Series {
     v: number; // 0-100, the plot's scale
 }
 
-function Chart(props: { title: string; figure: string; detail?: string; series: Series[]; end: number }) {
+// `detailBelow`: the detail under the plot, not beside the figure (a chart a third of the wall's column wide cut it)
+function Chart(props: {
+    title: string;
+    figure: string;
+    detail?: string;
+    detailBelow?: boolean;
+    series: Series[];
+    end: number;
+}) {
     const { series, end } = props;
     const [hover, setHover] = useState<number | null>(null);
     const start = end - HISTORY_MS;
@@ -66,7 +74,7 @@ function Chart(props: { title: string; figure: string; detail?: string; series: 
                 <span className="flex-1" />
                 <span className="truncate whitespace-nowrap text-[11.5px] tabular-nums text-muted">
                     <b className="text-[14px] font-medium text-foreground">{props.figure}</b>
-                    {props.detail != null ? ` · ${props.detail}` : ""}
+                    {props.detail != null && props.detailBelow !== true ? ` · ${props.detail}` : ""}
                 </span>
             </div>
             {/* the plot and its hover label: the label floats over the plot's top-left corner, out of the flow */}
@@ -123,15 +131,22 @@ function Chart(props: { title: string; figure: string; detail?: string; series: 
                     </span>
                 )}
             </div>
+            {props.detail != null && props.detailBelow === true && (
+                <span className="truncate text-[11px] tabular-nums text-muted" title={props.detail}>
+                    {props.detail}
+                </span>
+            )}
         </div>
     );
 }
 
 /** The charts: CPU, RAM, GPU. `memTotal` words RAM's figure in GB, and a Mac's swap in use follows it there when any is
- * in swap; a machine whose GPU is not read says so in place of a chart. */
+ * in swap; a machine whose GPU is not read says so in place of a chart. `row` sets the three side by side (the wall's
+ * Resources column) instead of one under another. */
 export function SidecarResourceCharts(props: {
     history: SidecarResourcePoint[];
     memTotal?: number;
+    row?: boolean;
     className?: string;
 }) {
     const { history, memTotal } = props;
@@ -147,9 +162,19 @@ export function SidecarResourceCharts(props: {
               (last.swap != null && last.swap > 0 ? ` · swap ${formatBytes(last.swap)}` : "")
             : undefined;
     return (
-        <div data-sidecar-charts className={cn("flex flex-col gap-2.5", props.className)}>
+        <div
+            data-sidecar-charts
+            className={cn(props.row ? "grid grid-cols-3 gap-3" : "flex flex-col gap-2.5", props.className)}
+        >
             <Chart title="CPU" figure={pct(last?.cpu)} series={cpu} end={end} />
-            <Chart title="RAM" figure={pct(last?.mem)} detail={memDetail} series={mem} end={end} />
+            <Chart
+                title="RAM"
+                figure={pct(last?.mem)}
+                detail={memDetail}
+                detailBelow={props.row}
+                series={mem}
+                end={end}
+            />
             {/* the GPU counters need two readings of their own: past a few, none means this machine has none to read */}
             {history.length >= 3 && gpu.length === 0 ? (
                 <div data-sidecar-chart="gpu" className="text-[11.5px] text-muted">
