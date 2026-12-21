@@ -75,6 +75,12 @@ const QI = 0;
 const GRID = "grid grid-cols-[minmax(0,1fr)_300px] gap-x-[40px]";
 const PROSE = "text-[15px] leading-[1.75] text-secondary";
 const META_TEXT = "text-[10.5px] text-muted";
+// a wholly added paragraph or heading (addedMark "edge"): one diff-added bar in the gutter left of it, clear of the
+// paragraph's pencil at -26px; the heading row's bar starts under its 26px top pad
+const ADDED_EDGE =
+    "relative before:absolute before:-left-[7px] before:top-[4px] before:bottom-[4px] before:w-[3px] before:rounded-full before:bg-diff-added";
+const SECTION_ADDED_EDGE =
+    "relative before:absolute before:-left-[7px] before:top-[30px] before:bottom-[2px] before:w-[3px] before:rounded-full before:bg-diff-added";
 
 const ACCENT_BTN =
     "flex cursor-pointer items-center gap-2 rounded-[8px] bg-accent px-3.5 py-[7px] text-[12.5px] font-semibold text-background hover:bg-accenthover disabled:cursor-default disabled:opacity-50";
@@ -782,13 +788,17 @@ function Row(p: {
         return (
             <div
                 data-doc-section={s.status === "removed" ? undefined : s.index}
-                className={cn("flex items-baseline gap-[10px] pt-[26px]", s.status === "removed" && DELETED)}
+                className={cn(
+                    "flex items-baseline gap-[10px] pt-[26px]",
+                    s.status === "removed" && DELETED,
+                    row.added === "edge" && SECTION_ADDED_EDGE
+                )}
             >
                 {showsLabel(s) ? <span className="text-[12px] text-muted">{s.label}</span> : null}
                 <h2
                     className={cn(
                         "m-0 text-[18px] font-semibold text-primary",
-                        s.status === "added" && INSERTED,
+                        row.added === "words" && s.status === "added" && INSERTED,
                         s.status === "removed" && "text-ink-mid"
                     )}
                 >
@@ -833,10 +843,12 @@ function ParagraphRow(p: {
             { section, index: paragraph.index, after: afterSentences(paragraph.sentences) },
             suggestion
         );
+    // a wholly added paragraph wears one edge (addedMark), so its sentences draw plain
     const sentences = paragraph.sentences.map((change, k) => (
         <SentenceView
             key={k}
             change={change}
+            plainInsert={p.row.added !== "words"}
             mark={change.afterIndex != null ? marks.get(change.afterIndex) : undefined}
             last={k === paragraph.sentences.length - 1}
             path={p.path}
@@ -872,7 +884,7 @@ function ParagraphRow(p: {
                 <div
                     data-section={selectable ? section.index : undefined}
                     data-p={selectable ? paragraph.index : undefined}
-                    className={cn("group/para relative min-w-0", PROSE)}
+                    className={cn("group/para relative min-w-0", PROSE, p.row.added === "edge" && ADDED_EDGE)}
                 >
                     {paragraph.list ? (
                         <ul className="m-0 list-disc pl-[22px]">
@@ -1043,6 +1055,8 @@ function SentenceView(p: {
     last: boolean;
     path: string;
     onLink: (href: string) => void;
+    // an inserted sentence draws untinted: its paragraph marks it whole, or the file is new
+    plainInsert?: boolean;
 }) {
     const { change, mark } = p;
     const figure = imageMark(change);
@@ -1053,7 +1067,8 @@ function SentenceView(p: {
     if (change.op === "modify") {
         tokens = (change.words ?? []).map((w) => ({ token: w.token, op: w.op }));
     } else {
-        const op = change.op === "insert" ? "insert" : change.op === "delete" ? "delete" : "same";
+        const op =
+            change.op === "insert" ? (p.plainInsert ? "same" : "insert") : change.op === "delete" ? "delete" : "same";
         tokens = (change.after ?? change.before)!.tokens.map((token) => ({ token, op }));
     }
     const image = (alt: string, src: string) => <InlineImage alt={alt} src={src} path={p.path} />;

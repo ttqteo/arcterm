@@ -41,9 +41,11 @@ const INACTIVE_SELECTION_ALPHA = 0.18;
 const LINE_HIGHLIGHT_ALPHA = 0.35;
 // the diff editor paints the whole changed line, then the changed words again on top — and a wholly added or
 // removed line gets the word colour across its full width too, so a new block is both washes stacked (~0.19 here;
-// 0.12 + 0.24 made a new file a slab of green)
-const DIFF_LINE_ALPHA = 0.06;
-const DIFF_TEXT_ALPHA = 0.14;
+// 0.12 + 0.24 made a new file a slab of green; a new file now draws no bands at all, [data-diff-new-file]). The
+// line wash is the rail's Changes-tab tenth, and the margin carries that tab's solid edge (tailwindsetup.css): at
+// 0.06 with no edge a changed line all but vanished on the dark ground (2026-12-21).
+const DIFF_LINE_ALPHA = 0.1;
+const DIFF_TEXT_ALPHA = 0.18;
 
 // token family -> cockpit role. "storage"/"control" read as keyword-family declarations
 // (let/const/type), "delimiter" joins "punctuation" (braces, brackets, separators).

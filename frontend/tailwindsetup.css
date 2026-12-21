@@ -658,6 +658,23 @@ svg [aria-label="tip"] g path {
 [data-diff-new-file] .original-in-monaco-diff-editor .line-numbers {
     visibility: hidden;
 }
+/* A changed line's margin carries its side's solid 3px edge, as the rail's Changes tab rows do (.diff-line-added):
+   the faint wash alone did not show where a change sits in a long file. Only the line margins (.margin-view-overlays):
+   the old side's placeholder zone across from inserted lines is a gutter-delete too, and unified view leaves a sliver
+   of the old editor's margin showing at the pane's left edge, so the old side gets its edge only side by side.
+   A new file is all one change, so none. */
+.monaco-diff-editor .editor.modified .margin-view-overlays .gutter-insert {
+    box-shadow: var(--diff-added-edge);
+}
+.monaco-diff-editor.side-by-side .editor.original .margin-view-overlays .gutter-delete,
+.monaco-diff-editor .inline-deleted-margin-view-zone {
+    box-shadow: var(--diff-removed-edge);
+}
+[data-diff-new-file] .monaco-diff-editor .margin-view-overlays .gutter-insert,
+[data-diff-new-file] .monaco-diff-editor .margin-view-overlays .gutter-delete,
+[data-diff-new-file] .monaco-diff-editor .inline-deleted-margin-view-zone {
+    box-shadow: none;
+}
 .monaco-editor .diff-comment-range {
     box-shadow: inset 3px 0 0 var(--color-accent);
 }
