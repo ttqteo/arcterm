@@ -28,7 +28,7 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
-- [ ] (arcterm) **Sidecar's Resources column on your 1920 x 1080 screen** (`SidecarResourcesColumn`,
+- [ ] (arcterm) **Sidecar's Resources column on your 1920 x 1080 screen** (`SidecarResourcesColumn`, e967d0045,
   `resourcesColumnFor`; CDP `F-column` emulates the size, the real screen and its scale were not tried). Maximize
   Sidecar on the 1920 screen: the right third shows the CPU, RAM and GPU charts in a row, arcterm's rows and Other apps
   with their icons, with no click; at 125% scale (1536 CSS px) it stays as before. Hover an app row: the × ends it.
