@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **The Chat drift line says the column's width and what grew inside each row** (`widthNote`,
+  `insideChange` in `chatdrift.ts`; unit test and typecheck only). Switch to a long Chat you left near its end (77caa8d3
+  jumped up ~3,000px on open on 2026-12-21): a `[chat-drift]` line now has `width A -> B` after `view …px`, and each
+  named row ends `[nodes a -> b, kid n/m … +Npx]`. Same width and more nodes: a part drawn late; another width: text
+  wrapping again. Scrolling a long Chat feels as before.
 - [ ] (arcterm) **A markdown file's rendered Diff keeps its scroll place when you come back to it**
   (`filetabmddiff.tsx` `onScroll` + `savedScroll`/`saveScroll`; no scenario step reads it). Open a long plan file an
   agent edited from Overview's Files changed (a `docs/superpowers/plans/*.md` with changes far down), scroll the rendered
