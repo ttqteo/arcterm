@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { diffParts, diffRows, foldLabel, type DiffRow } from "./mddiff";
+import { diffParts, diffRows, foldHolding, foldLabel, type DiffRow } from "./mddiff";
 import { mdParts } from "./mdparts";
 
 const ops = (before: string, after: string) =>
@@ -72,5 +72,20 @@ describe("the rows drawn", () => {
         expect(
             foldLabel({ kind: "fold", id: 0, lines: 30, headings: ["2. Data", "3. Runs", "4. Plan"], changes: [] })
         ).toBe("30 unchanged lines: 2. Data to 4. Plan");
+    });
+});
+
+describe("the fold that holds a line", () => {
+    it("names the fold whose unchanged run spans the line, blank lines between its parts included", () => {
+        const doc = (changed: string) =>
+            ["# Top", changed, ...Array.from({ length: 8 }, (_, i) => `Para ${i}.`), "End."].join("\n\n") + "\n";
+        const rows = diffRows(diffParts(mdParts(doc("Old words here.")), mdParts(doc("New words there."))));
+        const fold = rows.find((r) => r.kind === "fold");
+        expect(fold).toBeDefined();
+        const id = fold!.kind === "fold" ? fold!.id : -1;
+        const para3 = mdParts(doc("New words there.")).find((p) => p.source === "Para 3.")!;
+        expect(foldHolding(rows, para3.start)).toBe(id);
+        expect(foldHolding(rows, para3.start + 1)).toBe(id);
+        expect(foldHolding(rows, 1)).toBeUndefined();
     });
 });
