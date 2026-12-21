@@ -39,8 +39,7 @@ text starts with the ids used below (`M1`…`M4`).
 
 ### Task 1: A markdown text as its top-level parts
 **Depends on:** none
-**Files:** `frontend/app/view/agents/mdparts.ts` (create), `frontend/app/view/agents/mdparts.test.ts` (create),
-`frontend/app/view/agents/prosediff.ts` (exports only), `package.json`, `package-lock.json`
+**Files:** `frontend/app/view/agents/mdparts.ts`, `frontend/app/view/agents/mdparts.test.ts`, `frontend/app/view/agents/prosediff.ts`, `package.json`, `package-lock.json`
 
 **Step 1: Export what `mddiff.ts` and `mdwords.ts` reuse from `prosediff.ts`.** No behaviour change. Add `export` to
 `type Pair` (line 97), `function align` (line 105), `interface Slot` (line 151), `function interleave` (line 159) and
@@ -202,7 +201,7 @@ git commit -m "feat(filetab): a markdown text as its top-level parts, for the re
 
 ### Task 2: Two part lists aligned, and the unchanged runs folded
 **Depends on:** Task 1
-**Files:** `frontend/app/view/agents/mddiff.ts` (create), `frontend/app/view/agents/mddiff.test.ts` (create)
+**Files:** `frontend/app/view/agents/mddiff.ts`, `frontend/app/view/agents/mddiff.test.ts`
 
 **Step 1: Write the failing test** `frontend/app/view/agents/mddiff.test.ts`:
 
@@ -446,7 +445,7 @@ git commit -m "feat(filetab): two markdown texts aligned part by part, unchanged
 
 ### Task 3: A modified part's changed words marked
 **Depends on:** Task 1
-**Files:** `frontend/app/view/agents/mdwords.ts` (create), `frontend/app/view/agents/mdwords.test.ts` (create)
+**Files:** `frontend/app/view/agents/mdwords.ts`, `frontend/app/view/agents/mdwords.test.ts`
 
 **Step 1: Write the failing test** `frontend/app/view/agents/mdwords.test.ts`:
 
@@ -679,8 +678,7 @@ git commit -m "feat(filetab): a modified markdown part's changed words marked wi
 
 ### Task 4: The rendered diff in the File tab
 **Depends on:** Task 2, Task 3
-**Files:** `frontend/app/view/agents/filetabmddiff.tsx` (create), `frontend/app/view/agents/filetabdiff.tsx`,
-`frontend/app/view/agents/filetab.tsx`, `frontend/tailwindsetup.css`, `CHANGELOG.md`
+**Files:** `frontend/app/view/agents/filetabmddiff.tsx`, `frontend/app/view/agents/filetabdiff.tsx`, `frontend/app/view/agents/filetab.tsx`, `frontend/tailwindsetup.css`, `CHANGELOG.md`
 
 Shown by scenario `file-tab-md-diff` steps M1 (the rendered diff with its marks), M2 (a fold opened), M3 (a new file)
 and by `agent-rail-tabs` (a.txt keeps its Monaco diff).
