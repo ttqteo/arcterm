@@ -200,7 +200,7 @@ git commit -m "feat(filetab): a markdown text as its top-level parts, for the re
 ```
 
 ### Task 2: Two part lists aligned, and the unchanged runs folded
-**Depends on:** Task 1
+**Depends on:** Task 1 (uses mdParts and the align, interleave and dice it exports from prosediff.ts)
 **Files:** `frontend/app/view/agents/mddiff.ts`, `frontend/app/view/agents/mddiff.test.ts`
 
 **Step 1: Write the failing test** `frontend/app/view/agents/mddiff.test.ts`:
@@ -444,7 +444,7 @@ git commit -m "feat(filetab): two markdown texts aligned part by part, unchanged
 ```
 
 ### Task 3: A modified part's changed words marked
-**Depends on:** Task 1
+**Depends on:** Task 1 (uses mdParts and the align and interleave it exports from prosediff.ts)
 **Files:** `frontend/app/view/agents/mdwords.ts`, `frontend/app/view/agents/mdwords.test.ts`
 
 **Step 1: Write the failing test** `frontend/app/view/agents/mdwords.test.ts`:
@@ -677,7 +677,7 @@ git commit -m "feat(filetab): a modified markdown part's changed words marked wi
 ```
 
 ### Task 4: The rendered diff in the File tab
-**Depends on:** Task 2, Task 3
+**Depends on:** Task 2 (renders diffParts, diffRows and foldLabel), Task 3 (renders markWords' output)
 **Files:** `frontend/app/view/agents/filetabmddiff.tsx`, `frontend/app/view/agents/filetabdiff.tsx`, `frontend/app/view/agents/filetab.tsx`, `frontend/tailwindsetup.css`, `CHANGELOG.md`
 
 Shown by scenario `file-tab-md-diff` steps M1 (the rendered diff with its marks), M2 (a fold opened), M3 (a new file)
@@ -805,7 +805,7 @@ git commit -m "feat(filetab): a markdown file's Diff opens rendered, with its ch
 ```
 
 ### Task 5: The `file-tab-md-diff` scenario
-**Depends on:** Task 4
+**Depends on:** Task 4 (checks the data-md-diff attributes it renders)
 **Files:** `scripts/cdp/scenarios.mjs`, `docs/hand-checks.md`
 
 The scenario reuses `agent-rail-tabs`'s fixture agent, project and teardown, with a markdown file added to its repo.
