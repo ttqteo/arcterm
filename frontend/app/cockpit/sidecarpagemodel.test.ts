@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    agentGroup,
     agentRow,
+    agentSections,
     coreTone,
     dashKey,
     emptyListText,
@@ -16,6 +18,7 @@ import {
     needPings,
     needsCount,
     needTextSize,
+    rowExtra,
     runsElsewhere,
     screenState,
     selectionAfter,
@@ -366,6 +369,50 @@ describe("agentRow", () => {
             tone: "muted",
             ping: false,
         });
+    });
+});
+
+describe("agentGroup, rowExtra and agentSections", () => {
+    const rowOf = (t: SidecarTile, runs: SidecarRunBox[] = [], waiting: string[] = []) =>
+        agentRow(t, runs, new Set(waiting), NOW, 0);
+    const failed = rowOf(tile("f", { failed: true }));
+    const asks = rowOf(tile("a", { state: "asking" }));
+    const answered = rowOf(tile("s", { state: "asking", sent: true }));
+    const lead = rowOf(tile("lead", { state: "idle" }), [run()]);
+    const working = rowOf(tile("w"));
+    const diff = rowOf(tile("d", { state: "review", diff: { adds: 944, dels: 13 } }));
+    const done = rowOf(tile("i", { state: "idle" }));
+
+    it("puts each row under the heading listTiles ranks it by", () => {
+        expect([failed, asks, answered].map(agentGroup)).toEqual(["needs", "needs", "needs"]);
+        expect([lead, working].map(agentGroup)).toEqual(["working", "working"]);
+        expect([diff, done].map(agentGroup)).toEqual(["finished", "finished"]);
+        // a lead that asks you is under Needs you, its bar kept
+        const askingLead = rowOf(tile("lead", { state: "asking" }), [run()]);
+        expect(agentGroup(askingLead)).toBe("needs");
+    });
+
+    it("keeps only the words the heading does not say", () => {
+        expect([asks, working, done].map(rowExtra)).toEqual(["", "", ""]);
+        expect(rowExtra(diff)).toBe("+944 −13");
+        expect([failed, answered, lead].map(rowExtra)).toEqual(["failed", "answered", "run · 7 of 9"]);
+    });
+
+    it("counts each run of one group as a section, with its first line's index", () => {
+        expect(agentSections([asks, failed, lead, working, working, diff, done])).toEqual([
+            { group: "needs", label: "Needs you", tone: "warning", start: 0, count: 2 },
+            { group: "working", label: "Working", tone: "success", start: 2, count: 3 },
+            { group: "finished", label: "Finished", tone: "muted", start: 5, count: 2 },
+        ]);
+        expect(agentSections([])).toEqual([]);
+    });
+
+    it("gives a line out of its group's place a heading of its own", () => {
+        expect(agentSections([working, done, working]).map((s) => `${s.label} ${s.count}`)).toEqual([
+            "Working 1",
+            "Finished 1",
+            "Working 1",
+        ]);
     });
 });
 

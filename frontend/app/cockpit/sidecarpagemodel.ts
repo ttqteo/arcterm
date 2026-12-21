@@ -208,6 +208,68 @@ export function agentRow(
     }
 }
 
+/** The heading a line of the full form's list goes under. */
+export type AgentGroup = "needs" | "working" | "finished";
+
+const GROUP_HEAD: Record<AgentGroup, { label: string; tone: AgentRow["tone"] }> = {
+    needs: { label: "Needs you", tone: "warning" },
+    working: { label: "Working", tone: "success" },
+    finished: { label: "Finished", tone: "muted" },
+};
+
+/**
+ * The heading a line goes under, by what its row says: `failed`, `asks you` and `answered` under Needs you, a run's lead
+ * and `working` under Working, the rest under Finished. These are `listTiles`' three ranks, so the list's order already
+ * puts each group's lines together.
+ */
+export function agentGroup(row: AgentRow): AgentGroup {
+    if (row.state === "failed" || row.state === "asks you" || row.state === "answered") {
+        return "needs";
+    }
+    if (row.state === "working" || row.run != null) {
+        return "working";
+    }
+    return "finished";
+}
+
+/**
+ * The words a line keeps beside its name once its heading says the rest: nothing for the heading's own word (`asks you`
+ * under Needs you, `working`, `finished`), `+944 −13` for a finished agent that changed lines, and the whole state
+ * otherwise (`failed`, `answered`, `run · 7 of 9`).
+ */
+export function rowExtra(row: AgentRow): string {
+    if (row.state === "asks you" || row.state === "working" || row.state === "finished") {
+        return "";
+    }
+    return row.state.startsWith("finished · ") ? row.state.slice("finished · ".length) : row.state;
+}
+
+export interface AgentSection {
+    group: AgentGroup;
+    label: string;
+    tone: AgentRow["tone"];
+    start: number; // the index of its first line in the list
+    count: number;
+}
+
+/**
+ * The full form's headings over the lines in list order: a new one each time the group changes, so a line out of its
+ * group's place gets a heading of its own rather than being drawn under the wrong one.
+ */
+export function agentSections(rows: readonly AgentRow[]): AgentSection[] {
+    const out: AgentSection[] = [];
+    rows.forEach((row, i) => {
+        const group = agentGroup(row);
+        const last = out[out.length - 1];
+        if (last != null && last.group === group) {
+            last.count++;
+            return;
+        }
+        out.push({ group, ...GROUP_HEAD[group], start: i, count: 1 });
+    });
+    return out;
+}
+
 /**
  * How many runs have no lead with a line in the list: the `1 run` count on the left, which opens the runs in Jarvis. A
  * run whose lead is not in `tiles` counts, whatever the reason: no lead in the roster, the lead filtered out, sent to
