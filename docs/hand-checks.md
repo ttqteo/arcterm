@@ -28,6 +28,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **The agent panel's held-width edge shows a resize cursor** (`RailHoldEdge` `cursor-e-resize`;
+  not tried in the app, 62116307d). Open a wide tab on the agent panel (Changes), widen it, then switch to Overview:
+  hovering the panel's left edge shows ↔ instead of the arrow, with the tooltip; a double-click shrinks it.
 - [ ] (arcterm) **A turn's file whose disk copy has CRLF lands on its change** (`filetabdiffload.ts` sameText; unit tests
   and the typecheck only). In the EvoPoV agent's Chat, click `PREREG_EVOPOV.md` on the turn's file card (its last line
   ends in CRLF on disk, LF in git): the panel shows "Committed in 3b2fb8738" over a diff folded to the hunks near line
