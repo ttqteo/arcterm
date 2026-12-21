@@ -10,15 +10,19 @@ const mark = (before: string, after: string) => markWords(mdParts(before)[0], md
 
 describe("a modified part's changed words", () => {
     it("strikes the old word and tints the new one", () => {
-        expect(mark("The cat sat.", "The dog sat.")).toBe("The <del>cat</del><ins>dog</ins> sat.");
+        expect(mark("The cat sat.", "The dog sat.")).toBe(
+            'The <del cite="md-diff">cat</del><ins cite="md-diff">dog</ins> sat.'
+        );
     });
 
     it("keeps the spaces around an inserted run outside it", () => {
-        expect(mark("a b", "a new b")).toBe("a <ins>new</ins> b");
+        expect(mark("a b", "a new b")).toBe('a <ins cite="md-diff">new</ins> b');
     });
 
     it("marks a code span whole", () => {
-        expect(mark("run `npm test` now", "run `npm ci` now")).toBe("run <del>`npm test`</del><ins>`npm ci`</ins> now");
+        expect(mark("run `npm test` now", "run `npm ci` now")).toBe(
+            'run <del cite="md-diff">`npm test`</del><ins cite="md-diff">`npm ci`</ins> now'
+        );
     });
 
     it("leaves a changed link target unmarked", () => {
@@ -26,15 +30,27 @@ describe("a modified part's changed words", () => {
     });
 
     it("marks inside a heading, a list item and a table cell, never their markup", () => {
-        expect(mark("## Old title", "## New title")).toBe("## <del>Old</del><ins>New</ins> title");
-        expect(mark("- a\n  - b", "- a\n  - c")).toBe("- a\n  - <del>b</del><ins>c</ins>");
+        expect(mark("## Old title", "## New title")).toBe(
+            '## <del cite="md-diff">Old</del><ins cite="md-diff">New</ins> title'
+        );
+        expect(mark("- a\n  - b", "- a\n  - c")).toBe(
+            '- a\n  - <del cite="md-diff">b</del><ins cite="md-diff">c</ins>'
+        );
         expect(mark("| a | b |\n|---|---|\n| 1 | 2 |", "| a | b |\n|---|---|\n| 1 | 3 |")).toBe(
-            "| a | b |\n|---|---|\n| 1 | <del>2</del><ins>3</ins> |"
+            '| a | b |\n|---|---|\n| 1 | <del cite="md-diff">2</del><ins cite="md-diff">3</ins> |'
         );
     });
 
     it("escapes an ampersand in a struck word", () => {
-        expect(mark("Our R&D team.", "Our research team.")).toBe("Our <del>R&amp;D</del><ins>research</ins> team.");
+        expect(mark("Our R&D team.", "Our research team.")).toBe(
+            'Our <del cite="md-diff">R&amp;D</del><ins cite="md-diff">research</ins> team.'
+        );
+    });
+
+    it("leaves the author's own ~~strike~~ unmarked, so only its cite'd marks are tinted", () => {
+        expect(mark("The cat sat, ~~late~~ as planned.", "The dog sat, ~~late~~ as planned.")).toBe(
+            'The <del cite="md-diff">cat</del><ins cite="md-diff">dog</ins> sat, ~~late~~ as planned.'
+        );
     });
 
     it("gives up where marks would break the part", () => {
@@ -46,5 +62,7 @@ describe("a modified part's changed words", () => {
 
     it("relies on rehype-sanitize keeping ins and del", () => {
         expect(defaultSchema.tagNames).toEqual(expect.arrayContaining(["ins", "del"]));
+        expect(defaultSchema.attributes?.del).toContain("cite");
+        expect(defaultSchema.attributes?.ins).toContain("cite");
     });
 });
