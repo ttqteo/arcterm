@@ -21,9 +21,9 @@ dependencies), vitest, Tailwind 4 tokens.
 
 **Decisions beyond the spec, with why**
 
-1. `unified` and `remark-parse` become direct dependencies in `package.json` at the versions already in `node_modules`
-   (`^11.0.5`, `^11.0.0`), with the root entry of `package-lock.json` edited by hand to match. **Never run
-   `npm install` in a run worktree:** its `node_modules` is a junction to the main checkout's.
+1. `unified` and `remark-parse` are imported from `node_modules` as `frontend/app/element/remark-*.test.ts` already
+   import them; `package.json` and `package-lock.json` do not change. **Never run `npm install` in a run worktree:** its
+   `node_modules` is a junction to the main checkout's.
 2. The type is `MdPart`, not `MdBlock`: `mdcomments.ts` already exports an `MdBlock`.
 3. Above 4,000,000 cells (parts before × parts after, after the equal head and tail are cut) the part alignment gives up
    and draws everything removed then added; above 1,000,000 (tokens × tokens) a part's words are not marked. Both keep
@@ -33,23 +33,27 @@ dependencies), vitest, Tailwind 4 tokens.
 5. The part's bar is a 3px span in an 18px column, and the tint is on the body, as the canvas draws it (not
    `box-shadow`), so the bar runs the part's full height whatever its margins.
 6. Final names `agent-rail-tabs` too: it opens `a.txt`'s Monaco Diff in the same File tab, which must not change.
+7. The CHANGELOG line ends with `<!-- shot: none -->` when it lands, since `whatsnew.test.ts` needs the named picture to
+   exist and only Final takes it: scenario step M1 calls `h.whatsnewShot("md-rendered-diff", { selector: "[data-md-diff]" })`,
+   and the lead's wrap-up commit swaps `none` for the picture Final left in `public/whatsnew/`, as the /btw run did
+   (commit `424a94d52`).
+8. A frontmatter is drawn as Preview draws it, `FrontmatterCard` (`frontend/app/view/code/frontmattercard.tsx`) of
+   `splitFrontmatter(...).fields`, never through `Markdown` as raw `---` lines (they render as a rule and a setext heading).
+9. The prototype board's footer says "press c to comment": comments are out of scope (spec), so nothing of it is built.
 
 Workers run no CDP (AGENTS.md): Final is the only live pass. Task 5 writes the scenario every UI task names; its steps'
-text starts with the ids used below (`M1`…`M4`).
+text starts with the ids used below (`M1`…`M6`). Task 5 needs nothing of Task 4's code: the attribute names it checks
+are the ones this plan fixes (`data-md-diff`, `data-md-diff-part`, `data-md-diff-fold`, `data-md-diff-new`).
 
 ### Task 1: A markdown text as its top-level parts
 **Depends on:** none
-**Files:** `frontend/app/view/agents/mdparts.ts`, `frontend/app/view/agents/mdparts.test.ts`, `frontend/app/view/agents/prosediff.ts`, `package.json`, `package-lock.json`
+**Files:** `frontend/app/view/agents/mdparts.ts`, `frontend/app/view/agents/mdparts.test.ts`, `frontend/app/view/agents/prosediff.ts`
 
 **Step 1: Export what `mddiff.ts` and `mdwords.ts` reuse from `prosediff.ts`.** No behaviour change. Add `export` to
 `type Pair` (line 97), `function align` (line 105), `interface Slot` (line 151), `function interleave` (line 159) and
 `function dice` (line 404). Run `npx vitest run frontend/app/view/agents/prosediff.test.ts`: PASS as before.
 
-**Step 2: The direct dependencies.** In `package.json` `dependencies`, keep alphabetical order and add
-`"remark-parse": "^11.0.0"` and `"unified": "^11.0.5"`. In `package-lock.json`, add the same two lines to
-`packages[""].dependencies` (alphabetical). Do not run npm.
-
-**Step 3: Write the failing test** `frontend/app/view/agents/mdparts.test.ts`:
+**Step 2: Write the failing test** `frontend/app/view/agents/mdparts.test.ts`:
 
 ```ts
 // Copyright 2026, Command Line Inc.
@@ -95,9 +99,9 @@ describe("a markdown text as its top-level parts", () => {
 });
 ```
 
-**Step 4:** `npx vitest run frontend/app/view/agents/mdparts.test.ts`. Expected: FAIL, `./mdparts` not found.
+**Step 3:** `npx vitest run frontend/app/view/agents/mdparts.test.ts`. Expected: FAIL, `./mdparts` not found.
 
-**Step 5: Write** `frontend/app/view/agents/mdparts.ts`:
+**Step 4: Write** `frontend/app/view/agents/mdparts.ts` (no `package.json` change: decision 1):
 
 ```ts
 // Copyright 2026, Command Line Inc.
@@ -190,13 +194,13 @@ function textOf(node: Nodes): string {
 If `splitFrontmatter` needs a closing fence followed by a newline and the frontmatter test fails on that, read
 `frontend/app/view/code/codefrontmatter.ts` and fix the test's text, not the module.
 
-**Step 6:** `npx vitest run frontend/app/view/agents/mdparts.test.ts frontend/app/view/agents/prosediff.test.ts`.
+**Step 5:** `npx vitest run frontend/app/view/agents/mdparts.test.ts frontend/app/view/agents/prosediff.test.ts`.
 Expected: PASS.
 
-**Step 7: Commit**
+**Step 6: Commit**
 
 ```bash
-git commit -m "feat(filetab): a markdown text as its top-level parts, for the rendered diff" -- frontend/app/view/agents/mdparts.ts frontend/app/view/agents/mdparts.test.ts frontend/app/view/agents/prosediff.ts package.json package-lock.json
+git commit -m "feat(filetab): a markdown text as its top-level parts, for the rendered diff" -- frontend/app/view/agents/mdparts.ts frontend/app/view/agents/mdparts.test.ts frontend/app/view/agents/prosediff.ts
 ```
 
 ### Task 2: Two part lists aligned, and the unchanged runs folded
@@ -680,8 +684,9 @@ git commit -m "feat(filetab): a modified markdown part's changed words marked wi
 **Depends on:** Task 2 (renders diffParts, diffRows and foldLabel), Task 3 (renders markWords' output)
 **Files:** `frontend/app/view/agents/filetabmddiff.tsx`, `frontend/app/view/agents/filetabdiff.tsx`, `frontend/app/view/agents/filetab.tsx`, `frontend/tailwindsetup.css`, `CHANGELOG.md`
 
-Shown by scenario `file-tab-md-diff` steps M1 (the rendered diff with its marks), M2 (a fold opened), M3 (a new file)
-and by `agent-rail-tabs` (a.txt keeps its Monaco diff).
+Shown by scenario `file-tab-md-diff` steps M1 (the rendered diff with its marks), M2 (a fold opened), M3 (no Wrap long
+lines in the ⋯ menu), M4 (a new file: the bar, no tint), M5 (a deleted file: the whole document removed), M6 (a.txt
+keeps its Monaco diff), and by `agent-rail-tabs` (a.txt keeps its Monaco diff).
 
 **Step 1: Write** `frontend/app/view/agents/filetabmddiff.tsx`. Its parts, in this order:
 
@@ -719,14 +724,22 @@ and by `agent-rail-tabs` (a.txt keeps its Monaco diff).
   `md(before.source, "before")`; `modified` with a mark → `PartRow op "modified"` of `md(mark, "after")`; `modified`
   with a null mark → two rows, `removed` of the old source then `added` of the new one. A `definition` part renders
   nothing (return null for it in every op).
+- A `frontmatter` part (decision 8), in every op, draws `fm(source)` in place of `md(...)`: `fm(source)` is
+  `<FrontmatterCard fields={splitFrontmatter(source + "\n").fields} />` (the part's source has no newline after its
+  closing fence). A modified frontmatter has no mark (`markWords` gives null for it), so it is the removed card, then the
+  added one.
 - A fold row that is not opened: `<div className="md-diff-part grid grid-cols-[18px_minmax(0,1fr)]"><span />` and
   `<button type="button" data-md-diff-fold={row.id} onClick={() => setOpened((s) => new Set(s).add(row.id))}
   className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md bg-surface px-2.5 text-left text-[12px] text-muted hover:bg-surface-hover hover:text-ink-mid">`
   holding the up-down chevron (12px, the canvas's `m7 15 5 5 5-5M7 9l5-5 5 5` path, stroke 2) and
   `<span className="min-w-0 truncate">{foldLabel(row)}</span>`. An opened fold renders its `changes` as `same` rows.
 - A new file: one `PartRow` with `op="modified"` (the bar, no tint: Doc review's rule for a new file) and
-  `data-md-diff-new` on it, of `md(after, "after")`. A deleted file: one `PartRow op="removed"` of `md(before, "before")`.
+  `data-md-diff-new` on it, of `whole(after)`. A deleted file: one `PartRow op="removed"` of `whole(before)`. `whole(text)`
+  draws the document as `mddoccore.tsx:139-142` and `:295-307` do: `const doc = splitFrontmatter(text)`, then
+  `<Markdown text={doc.body} header={doc.fields.length > 0 ? <FrontmatterCard fields={doc.fields} /> : undefined} …/>`
+  with the same other props as `md` (no definitions appended: the whole body holds them).
 - Imports: `Markdown` from `@/app/element/markdown`, `cn` from `@/util/util`, `FileRef` (type) from `./agentrailtabs`,
+  `splitFrontmatter` from `@/app/view/code/codefrontmatter`, `FrontmatterCard` from `@/app/view/code/frontmattercard`,
   `savedScroll`, `saveScroll` from `./filescroll`, `diffParts`, `diffRows`, `foldLabel`, `DiffRow`, `PartChange` from
   `./mddiff`, `mdParts` from `./mdparts`, `markWords` from `./mdwords`.
 
@@ -757,18 +770,22 @@ resolve to — check those class names' tokens in the `@theme` block and use the
     margin-left: 0.25em;
 }
 .md-diff-part + .md-diff-part {
-    margin-top: 10px;
+    margin-top: 14px;
 }
 .md-diff-part[data-kind="listItem"] + .md-diff-part[data-kind="listItem"] {
-    margin-top: 2px;
+    margin-top: 4px;
 }
-.md-diff-part .markdown .content > :first-child {
+/* (0,6,0): above markdown.scss's `.markdown.markdown-doc.markdown-rail .content .heading` / `.paragraph` (0,5,0),
+   whose 1.6em top and 0.75em bottom margins would otherwise stay on each part */
+.md-diff-part .markdown.markdown-doc.markdown-rail .content > :first-child {
     margin-top: 0;
 }
-.md-diff-part .markdown .content > :last-child {
+.md-diff-part .markdown.markdown-doc.markdown-rail .content > :last-child {
     margin-bottom: 0;
 }
 ```
+
+The 14px between parts and 4px between list items are the prototype board's gaps.
 
 If `--color-primary` or `--color-ink-mid` is not the variable behind `text-primary` / `text-ink-mid`, use the one that is.
 
@@ -779,8 +796,9 @@ after={shown.after} />` when `isMarkdownPath(abs)`, and the `Suspense`/`MonacoDi
 `flex min-h-0 flex-1 flex-col` so the scroller fills it. The "Committed in" line above stays for both. Add a sentence to
 the file's header comment: a markdown file is drawn rendered by `filetabmddiff.tsx`.
 
-**Step 4: The ⋯ menu.** In `frontend/app/view/agents/filetab.tsx:338`, "Wrap long lines" is offered for a diff only when
-the file is not markdown: `if ((diffable && !markdown) || (state.kind === "text" && !preview))`.
+**Step 4: The ⋯ menu.** In `frontend/app/view/agents/filetab.tsx:338`, "Wrap long lines" is not offered in a markdown
+file's Diff: `if (!(diffable && markdown) && (diffable || (state.kind === "text" && !preview)))`. (In the Diff view
+`preview` is false, so `state.kind === "text" && !preview` alone would still offer it.)
 
 **Step 5: CHANGELOG.** Under `## Unreleased` → `### Added` (create the heading above `### Changed` if it is missing):
 
@@ -790,9 +808,9 @@ the file is not markdown: `if ((diffable && !markdown) || (state.kind === "text"
   to open. Other files keep the line diff. <!-- big --> <!-- shot: none -->
 ```
 
-Then run `npx vitest run frontend/app/view/agents/whatsnew.test.ts` if it exists (find it with Glob), else the test that
-`CHANGELOG.md`'s markup is checked by (grep `whatsnew` under `frontend/`). If the release already holds 5 big lines,
-drop `<!-- big --> <!-- shot: none -->`.
+`shot: none` stands until the lead swaps in Final's picture (decision 7). Then run
+`npx vitest run frontend/app/cockpit/whatsnew.test.ts`. If the release already holds 5 big lines, drop
+`<!-- big --> <!-- shot: none -->`.
 
 **Step 6:** `npx eslint` and `npx prettier --check` on the files this task touched (not `scripts/*.mjs`, not
 `tailwindsetup.css` if prettier does not check CSS here), then `task check:ts` (in the background in a run worktree).
@@ -805,18 +823,31 @@ git commit -m "feat(filetab): a markdown file's Diff opens rendered, with its ch
 ```
 
 ### Task 5: The `file-tab-md-diff` scenario
-**Depends on:** Task 4 (checks the data-md-diff attributes it renders)
+**Depends on:** none
 **Files:** `scripts/cdp/scenarios.mjs`, `docs/hand-checks.md`
 
-The scenario reuses `agent-rail-tabs`'s fixture agent, project and teardown, with a markdown file added to its repo.
-`agent-rail-tabs` itself must not change what it sees: its repo's only working-tree change stays `a.txt`.
+The scenario reuses `agent-rail-tabs`'s fixture agent, project and teardown, with three markdown files added to its repo.
+`agent-rail-tabs` itself must not change what it sees: without the new option its fixture is byte for byte what it is
+today.
+
+How a file reaches the rendered diff (read before writing the steps): only Overview's Files changed row
+(`[data-rail-section="files"]`, `openChangedFile` in `agentdetailsrail.tsx:1307`) opens a file with a `diff`; a Cockpit
+card's path link (`railTabsClickLink`, `openAgentPath` in `pathlinkroute.ts`) opens it with none, on Preview, where no
+Diff view exists. The fixture agent is a Claude agent, so Files changed lists its own edits as the transcript rebuilds
+them (`pkg/agentedits`, B..H): a `Write` record gives the file's post-image as written; an `Edit` whose `old_string` is
+not in the file cannot apply, so the post-image is read from the working tree, where a deleted file is absent. The File
+tab then diffs B..H, so no "Committed in" line shows.
 
 **Step 1: The fixture.** Give `railTabsFixture(base)` (scenarios.mjs, `function railTabsFixture`) an optional second
-argument `{ md = false } = {}`. With `md`, before the `seed` commit write `notes.md` with BEFORE below, and after it
-commit AFTER as a second commit (`git("commit", "-qam", "notes")`), so the working copy matches HEAD and the File tab
-shows the commit's change under "Committed in". Add to the transcript, after the `e1` records, an `Edit` of
-`join(repo, "notes.md")` (`old_string: "cat"`, `new_string: "dog"`) and its `ok`, so the Cockpit card has a path link
-for it. Without `md` the fixture is byte for byte what it is today.
+argument `{ md = false } = {}`. With `md`:
+
+- before the `seed` commit, write `notes.md` with BEFORE below and `gone.md` with `# Old page\n\nA page the agent
+  removed.\n`, so both are in `seed`;
+- after the `seed` commit (beside the `a.txt` rewrite), write `notes.md` with AFTER, delete `gone.md` (`rmSync`), and
+  write the untracked `new.md` with `# New page\n\nA page the agent wrote.\n`;
+- in the transcript, after the `e1` records, add with an `ok` result each: `tool("w1", "Write", { file_path:
+  join(repo, "notes.md"), content: AFTER })`, `tool("w2", "Write", { file_path: join(repo, "new.md"), content: <new.md's
+  text> })` and `tool("e2", "Edit", { file_path: join(repo, "gone.md"), old_string: "not in the file", new_string: "x" })`.
 
 BEFORE (`notes.md`):
 
@@ -848,7 +879,9 @@ Closing line to remove.
 ```
 
 AFTER: the same with `cat` → `dog`, a `- third item` line after `- second item`, and the last paragraph and its
-blank line before it removed.
+blank line before it removed. Its rows (Task 2's `diffRows`): a fold of `# Notes` and the intro ("…: Notes"), `## Plan`,
+the modified paragraph, the three items (the third added), `Filler one.`, a fold of `Filler two.` to `## Data`
+("…: Data"), the table, the removed closing line.
 
 **Step 2: Split the arrange.** Move the body of `agentRailTabs.arrange(h)` into `async function railTabsArrange(h, opts = {})`
 that calls `railTabsFixture(base, opts)`; `agentRailTabs.arrange` becomes `arrange: (h) => railTabsArrange(h)`. Keep
@@ -856,25 +889,36 @@ everything else in it as it is.
 
 **Step 3: The scenario** `fileTabMdDiff = { name: "file-tab-md-diff", surface: "agent", arrange: (h) => railTabsArrange(h, { md: true }), assert, teardown: agentRailTabs.teardown }`,
 registered beside `agentRailTabs` in the scenario list (scenarios.mjs, the list holding `agentRailTabs,`). Its
-`assert(h, ctx)`, with `rec` as `agentRailTabs.assert` records its steps and a `h.shot` per step as other steps take
-theirs:
+`assert(h, ctx)` starts as `agentRailTabs.assert` does (step 0: the rail is a tab strip; return when it is not), records
+its steps with the same `rec`, and opens each file with one helper, `mdDiffOpen(name)`: click the strip's Overview tab
+(`[role="tablist"][aria-label="Agent panel"] [role="tab"][aria-label="Overview"]` in `RAIL_TABS_ASIDE`), `polishWaitFor`
+(10 s) until `[data-rail-section="files"]`'s text includes `name`, then click the button of that section whose text
+includes `name`, as step 1b clicks `a.txt`'s. A `h.shot("cdp-shots/file-tab-md-diff-<step>.png")` per step that says so.
 
-- **M1.** `railTabsClickLink(h, (p) => p.endsWith("notes.md"))`, then `polishWaitFor` until
-  `${RAIL_TABS_ASIDE}?.querySelector("[data-md-diff]")` exists. Pass when: no `.monaco-diff-editor` is in the aside; the
-  view switch's selected view is Diff; `[data-file-diff-commit]` is there; `[data-md-diff] ins` holds `dog` and
-  `[data-md-diff] del` holds `cat`; a `[data-md-diff-part="added"]` holds `third item`; a
-  `[data-md-diff-part="removed"]` holds `Closing line to remove`; a `table` is rendered inside `[data-md-diff]`.
-  Shot of the panel.
-- **M2.** A `[data-md-diff-fold]` button exists and its text starts with a number and `unchanged line`; after a click it
-  is gone and `Filler two.` is in `[data-md-diff]`. Shot.
-- **M3.** Open `a.txt` in the File tab the same way (`railTabsClickLink(h, (p) => p === "a.txt")`) and check its Diff is
-  still Monaco: `[data-file-diff] .monaco-diff-editor` exists and `[data-md-diff]` does not. No shot needed.
-- **M4.** Back to `notes.md` (its file tab, `railFileTabPick("notes.md")`): the Wrap long lines item is not in the ⋯
-  menu. Read the menu as the `agent-rail-tabs` steps that open it do, and close it with Escape.
+- **M1.** `mdDiffOpen("notes.md")`, then `polishWaitFor` until `${RAIL_TABS_ASIDE}?.querySelector("[data-md-diff]")`
+  exists. Pass when: `[data-file-view="diff"]` has `aria-pressed="true"`; no `.monaco-diff-editor` is in the aside;
+  `[data-md-diff] ins` holds `dog` and `[data-md-diff] del` holds `cat`; a `[data-md-diff-part="added"]` holds
+  `third item`; a `[data-md-diff-part="removed"]` holds `Closing line to remove`; a `table` is inside `[data-md-diff]`.
+  Shot. Then the What's new picture (decision 7): `await h.whatsnewShot("md-rendered-diff", { selector: "[data-md-diff]" })`
+  in a try/catch that records its error in the step's detail, as `run-review`'s step does; it does not decide the step.
+- **M2.** The `[data-md-diff-fold]` button whose text includes `Data` exists and its text matches
+  `/^\d+ unchanged lines?/`; `Filler two.` is not in `[data-md-diff]` before the click; after a click that button is gone
+  and `Filler two.` is in `[data-md-diff]`. Shot.
+- **M3.** With `notes.md` still on show: `fileMenuJs(RAIL_TABS_ASIDE, "[data-file-wrap]", "has")` is `=== false` (null would mean the menu never opened) and
+  `fileMenuJs(RAIL_TABS_ASIDE, "[data-file-open-diff]", "has")` is `=== true`. `fileMenuJs` closes each menu it opens.
+- **M4.** `mdDiffOpen("new.md")`, wait for `[data-md-diff]` whose text includes `A page the agent wrote`. Pass when
+  `[data-md-diff-new]` exists, holds `New page`, and there is no `[data-md-diff-part="added"]`, no `ins` and no
+  `[data-md-diff-fold]` (the bar, no tint). Shot.
+- **M5.** `mdDiffOpen("gone.md")`, wait for `[data-md-diff]` whose text includes `A page the agent removed`. Pass when
+  exactly one `[data-md-diff-part]` exists, it is `[data-md-diff-part="removed"]`, and it holds both `Old page` and
+  `A page the agent removed`. Shot.
+- **M6.** `mdDiffOpen("a.txt")`: `[data-file-diff] .monaco-diff-editor` appears (`polishWaitFor`, 10 s) and
+  `[data-md-diff]` is not in the aside. No shot needed.
 
-A new file (the spec's no-tint case) has no fixture here: add a `- [ ]` line for it to `docs/hand-checks.md` under
-today's date, "(arcterm) **A new markdown file's Diff reads plain, with one green bar**", naming
-`filetabmddiff.tsx` and what to open (a plan file an agent just wrote, from its Chat turn's file card).
+The scroll place kept per file and a frontmatter part's card have no step: add `- [ ]` lines for them to
+`docs/hand-checks.md` under today's date, "(arcterm) **A markdown file's rendered Diff keeps its scroll place when you
+come back to it**" and "(arcterm) **A changed frontmatter in a markdown file's Diff shows as cards, not `---` lines**",
+each naming `filetabmddiff.tsx` and what to open (a plan file an agent edited, from Overview's Files changed).
 
 **Step 4:** `node --check scripts/cdp/scenarios.mjs`. Expected: no output. Do not run prettier on it.
 
