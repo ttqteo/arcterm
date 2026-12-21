@@ -37,7 +37,7 @@ and a picture given to a line that is not big.
 
 - File tab: a markdown file's Diff shows the document rendered, as Preview draws it, with added parts in green, removed
   ones struck in red, changed words marked inside a paragraph, and unchanged stretches folded into one line you click
-  to open. Other files keep the line diff. <!-- big --> <!-- shot: none -->
+  to open. Other files keep the line diff. <!-- big --> <!-- shot: 1.20.0-md-rendered-diff.webp -->
 
 ### Changed
 
