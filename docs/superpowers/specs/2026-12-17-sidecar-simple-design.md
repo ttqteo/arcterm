@@ -88,6 +88,16 @@ Resources and back, as the small form does today (`SidecarResourcesPanel`). In t
 columns side by side: charts, arcterm, other apps, with End task. While it is closed the page asks for no Resources
 readings (the `resources` act with `open: false`).
 
+**A wide wall (2026-12-21).** The person found a 1920 × 1080 wall half empty and asked for Resources there without a
+click (board `Wall.dc.html` under `.superpowers/design/sidecar-machine/project/`, option A of two). From about 1650 CSS px
+wide, the wall has a third column on the right: the three charts in a row, then arcterm's rows, then the other apps,
+icons and End task as in the view. It is the view's own parts at their own sizes, scaled as one with CSS `zoom` so the
+column is a third of the window's width (zoom 1 to 1.6); it shows only while the agents' list keeps 24 em beside the
+left side (`resourcesColumnFor`, `sidecarlayout.ts`). While it shows the page asks for readings as the open view does,
+so `pkg/resmon` reads the processes outside arcterm every 2 s; a hidden window (minimized, covered whole) asks for none.
+The title bar's figures still open the full view over everything. Disks were drawn and dropped: the person did not
+need them.
+
 While Resources is open and something urgent waits, a line stands above it in both forms: `1 needs you`, with the name of
 the agent (or the item's source) that has waited longest. A click on it goes back to the number and the question.
 Resources never closes by itself. This extends the alert line the small form's view has for a failure or a strain
