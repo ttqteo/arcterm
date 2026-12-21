@@ -32,6 +32,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   down in the File tab, scroll its Diff to the change, switch to Source (it shows the same lines), scroll Source a screen
   further, switch back to Diff (it shows those lines). `filetab.tsx`, `filetabdiff.tsx`; no fixture is long enough to
   scroll.
+- [ ] (arcterm) **Chat's footer is shorter** (`short` in `chatfootermodel.ts`, `ContextRing` in `chatfooter.tsx`; unit
+  test and typecheck only). An agent on Extra high: the chip reads `Opus 5.5 xHigh`, its menu still says Extra high. An
+  agent on a 1M window past the warn line: the ring reads `16%` alone in amber, and hovering it shows the tokens.
 - [ ] (arcterm) **The Chat drift line says the column's width and what grew inside each row** (`widthNote`,
   `insideChange` in `chatdrift.ts`; unit test and typecheck only). Switch to a long Chat you left near its end (77caa8d3
   jumped up ~3,000px on open on 2026-12-21): a `[chat-drift]` line now has `width A -> B` after `view …px`, and each

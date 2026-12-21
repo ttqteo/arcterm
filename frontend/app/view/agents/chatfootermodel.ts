@@ -149,13 +149,14 @@ export function modelCommand(id: string): string {
 }
 
 // The effort menu's choices, with the glyph Claude Code draws for each. A pick types `/effort <level>`; a level the
-// model does not take is answered by Claude Code itself.
-export const EFFORT_CHOICES: { level: EffortLevel; label: string; glyph: string; note: string }[] = [
-    { level: "low", label: "Low", glyph: "○", note: "Quick answers, fewest tokens" },
-    { level: "medium", label: "Medium", glyph: "◐", note: "Balanced speed and depth" },
-    { level: "high", label: "High", glyph: "●", note: "Thinks longer on hard steps" },
-    { level: "xhigh", label: "Extra high", glyph: "◉", note: "Deeper reasoning, slower" },
-    { level: "max", label: "Max", glyph: "◈", note: "The most thinking it allows" },
+// model does not take is answered by Claude Code itself. `short` is the word the footer's model chip shows beside the
+// model ("Opus 5.5 xHigh"), the menus keep `label` (the person asked the line shorter, 2026-12-21)
+export const EFFORT_CHOICES: { level: EffortLevel; label: string; short: string; glyph: string; note: string }[] = [
+    { level: "low", label: "Low", short: "Low", glyph: "○", note: "Quick answers, fewest tokens" },
+    { level: "medium", label: "Medium", short: "Medium", glyph: "◐", note: "Balanced speed and depth" },
+    { level: "high", label: "High", short: "High", glyph: "●", note: "Thinks longer on hard steps" },
+    { level: "xhigh", label: "Extra high", short: "xHigh", glyph: "◉", note: "Deeper reasoning, slower" },
+    { level: "max", label: "Max", short: "Max", glyph: "◈", note: "The most thinking it allows" },
 ];
 
 export function effortChoice(level: EffortLevel) {
