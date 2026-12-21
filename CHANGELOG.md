@@ -39,6 +39,11 @@ and a picture given to a line that is not big.
   row selected), Send to Agent (types the paths at the agent's prompt, as a drag does), Open in Code, and Open in
   Default App for a document or picture; the path copies sit in one Copy submenu, with the name beside them.
 
+### Fixed
+
+- A markdown file's rendered diff and Doc review's suggestion cards mark only the punctuation that changed: `ngày,` →
+  `ngày` strikes the comma, not the whole word beside a new one.
+
 ## 1.19.21 — 2026-12-21
 
 ### Added

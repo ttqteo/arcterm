@@ -343,10 +343,26 @@ describe("replacementFor", () => {
 describe("wordDiff", () => {
     it("marks removed and added words and keeps the rest", () => {
         expect(wordDiff("a defect show up here", "a defect manifest here")).toEqual([
-            { op: "same", text: "a defect " },
-            { op: "delete", text: "show up " },
-            { op: "insert", text: "manifest " },
-            { op: "same", text: "here" },
+            { op: "same", text: "a defect" },
+            { op: "delete", text: "show up" },
+            { op: "same", text: " " },
+            { op: "insert", text: "manifest" },
+            { op: "same", text: " here" },
+        ]);
+    });
+
+    it("marks only the punctuation that came or went around an unchanged word", () => {
+        expect(wordDiff("Một ngày, ngày tốt", "Một ngày ngày tốt")).toEqual([
+            { op: "same", text: "Một ngày" },
+            { op: "delete", text: "," },
+            { op: "same", text: " ngày tốt" },
+        ]);
+        expect(wordDiff("commit 70967c11 here", "commit (70967c11; here")).toEqual([
+            { op: "same", text: "commit " },
+            { op: "insert", text: "(" },
+            { op: "same", text: "70967c11" },
+            { op: "insert", text: ";" },
+            { op: "same", text: " here" },
         ]);
     });
 });

@@ -35,7 +35,10 @@ const TICKS = /`+/y;
 const LINK_DEST = /\]\([^)\n]*\)/y;
 const TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>\n]*)?\/?>|<[A-Za-z][A-Za-z0-9+.-]*:[^<>\s]*>/y;
 const ESCAPE = /\\[^\n]/y;
-const WORD = /[^\s`\]<\\*_~[|#>!]+/y;
+// a word is letters and digits, with the punctuation between them ("R&D", "1.19.21", "don't"); punctuation at a
+// word's edge is a token of its own, one character each, so "ngày," against "ngày" marks only the comma
+const WORD = /[\p{L}\p{N}\p{M}]+(?:[^\s`\]<\\*_~[|#>!\p{L}\p{N}\p{M}]+[\p{L}\p{N}\p{M}]+)*/uy;
+const PUNCT = /[^\s`\]<\\*_~[|#>!]/uy;
 
 function at(re: RegExp, s: string, i: number): string | null {
     re.lastIndex = i;
@@ -87,7 +90,7 @@ export function tokens(src: string): Tok[] {
             push(close === -1 ? "syntax" : "code", close === -1 ? ticks : src.slice(i, close + ticks.length));
         } else if ((m = at(LINK_DEST, src, i) ?? at(TAG, src, i)) != null) {
             push("syntax", m);
-        } else if ((m = at(ESCAPE, src, i) ?? at(WORD, src, i)) != null) {
+        } else if ((m = at(ESCAPE, src, i) ?? at(WORD, src, i) ?? at(PUNCT, src, i)) != null) {
             push("word", m);
         } else {
             push("syntax", c);
