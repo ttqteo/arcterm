@@ -491,24 +491,25 @@
 }
 
 /* The File tab's rendered diff of a markdown file (filetabmddiff.tsx). Its word marks tint as Doc review's Changes tab
-   tints words (INSERTED, DELETED in prosetokens.tsx); a removed part's text is struck in the mid ink. */
-[data-md-diff] ins {
+   tints words (INSERTED, DELETED in prosetokens.tsx); a removed part's text is struck in the mid ink. The marks only sit
+   in a modified part, and outside one a <del> is the author's own ~~strike~~, drawn as Preview draws it. */
+[data-md-diff-part="modified"] ins {
     border-radius: 2px;
     background-color: color-mix(in oklab, var(--color-diff-added) 15%, transparent);
     color: var(--color-primary);
     text-decoration: none;
 }
-[data-md-diff] del,
+[data-md-diff-part="modified"] del,
 .md-diff-removed .content {
     color: var(--color-ink-mid);
     text-decoration: line-through;
     text-decoration-color: var(--color-diff-removed);
 }
-[data-md-diff] del {
+[data-md-diff-part="modified"] del {
     border-radius: 2px;
     background-color: color-mix(in oklab, var(--color-diff-removed) 10%, transparent);
 }
-[data-md-diff] del + ins {
+[data-md-diff-part="modified"] del + ins {
     margin-left: 0.25em;
 }
 .md-diff-part + .md-diff-part {

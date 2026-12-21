@@ -42458,7 +42458,8 @@ const railTabsNap = (ms) => new Promise((r) => setTimeout(r, ms));
 // file-tab-md-diff's three markdown files (railTabsFixture's `md` option). notes.md is in the seed commit as MD_NOTES_BEFORE
 // and on disk as MD_NOTES_AFTER: `cat` is `dog`, `- third item` is added, the closing line is removed. Its rows
 // (mddiff.ts diffRows): a fold of `# Notes` and the intro, `## Plan`, the modified paragraph, the three items (the third
-// added), `Filler one.`, a fold of `Filler two.` to `## Data`, the table, the removed closing line.
+// added), `Filler one, ~~struck~~ by its author.` (an unchanged part with the author's own strikethrough), a fold of
+// `Filler two.` to `## Data`, the table, the removed closing line.
 const MD_NOTES_BEFORE = [
     "# Notes",
     "",
@@ -42471,7 +42472,7 @@ const MD_NOTES_BEFORE = [
     "- first item",
     "- second item",
     "",
-    "Filler one.",
+    "Filler one, ~~struck~~ by its author.",
     "",
     "Filler two.",
     "",
@@ -42499,7 +42500,7 @@ const MD_NOTES_AFTER = [
     "- second item",
     "- third item",
     "",
-    "Filler one.",
+    "Filler one, ~~struck~~ by its author.",
     "",
     "Filler two.",
     "",
@@ -43213,6 +43214,26 @@ const fileTabMdDiff = {
             "M2. the fold of the unchanged run up to Data reads \"N unchanged lines\", hides Filler two. until it is clicked, and is gone with that text drawn after the click",
             before2 != null && /^\d+ unchanged lines?/.test(before2.text) && before2.fillerShown === false && opened2,
             JSON.stringify({ before2, opened2 })
+        );
+
+        // M2b. the author's own ~~strike~~ in an unchanged part is drawn as Preview draws it, with no removed tint, while the
+        // word marks of the modified paragraph keep theirs (tailwindsetup.css scopes them to [data-md-diff-part="modified"])
+        const m2b = await settle(`(() => {
+              const md = ${RAIL_TABS_ASIDE}?.querySelector("[data-md-diff]");
+              const dels = [...(md?.querySelectorAll("del") ?? [])];
+              const own = dels.find((e) => e.textContent.trim() === "struck");
+              const marked = dels.find((e) => e.textContent.includes("cat"));
+              const clear = "rgba(0, 0, 0, 0)";
+              return {
+                  own: own?.closest("[data-md-diff-part]")?.getAttribute("data-md-diff-part") === "same",
+                  untinted: own != null && getComputedStyle(own).backgroundColor === clear,
+                  marked: marked != null && getComputedStyle(marked).backgroundColor !== clear,
+              };
+          })()`);
+        rec(
+            "M2b. the author's own ~~struck~~ in an unchanged part is a del with no removed tint, while the marked cat has it",
+            all(m2b),
+            JSON.stringify(m2b)
         );
 
         // M3. with notes.md still on show: no Wrap long lines in the header's menu (the rendered diff has no lines to wrap),
