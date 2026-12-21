@@ -28730,6 +28730,19 @@ async function launcherPress(h, key, { shift = false, type = false, alt = false 
     await polishNap(150);
 }
 
+// the resume step's way back (Alt+←, from any zone): the card has no Back button. Sent from what has focus in the dialog,
+// else the dialog itself, so a step a click opened (focus left on the body) still takes it
+const LAUNCHER_ALT_BACK = `(() => {
+    const d = document.querySelector('[data-launcher]');
+    const at = d?.contains(document.activeElement) ? document.activeElement : d;
+    at?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }));
+    return at != null;
+})()`;
+async function launcherBack(h) {
+    await h.ev(LAUNCHER_ALT_BACK);
+    await polishNap(150);
+}
+
 // every block of every tab in the window's workspace: a launched terminal is a new tab with one block, which no
 // DOM shows (terminals start in the background)
 async function launcherBlockIds(h) {
@@ -30714,13 +30727,12 @@ const launcherResumeState = `(() => {
         effortName: d.querySelector('[data-launcher-effort-name]') ? flat(d.querySelector('[data-launcher-effort-name]')) : null,
         worktreeSwitch: !!d.querySelector('[data-launcher-task-row] button[role="switch"]'),
         // a picked Claude session is the resume step: the sessions take the project list's place at the right (226px),
-        // the session's messages read above the card at the right, and Back is in the card
+        // the session's messages read above the card at the right, and Alt+← is the way back
         step: !!d.querySelector('[data-launcher-step="resume"]'),
         peek: d.querySelector('[data-launcher-peek]')?.getAttribute('data-peek-session') ?? null,
         peekState: d.querySelector('[data-launcher-peek]')?.getAttribute('data-peek-state') ?? null,
         peekText: flat(d.querySelector('[data-launcher-peek]')),
         crumbs: [...d.querySelectorAll('[data-launcher-crumb]')].map((c) => flat(c)),
-        back: !!d.querySelector('[data-launcher-back]'),
     };
 })()`;
 
@@ -30932,7 +30944,7 @@ const launcherResume = {
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-project-resume]')?.click()`);
         await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
         const viaArrow = await stateWhen((st) => st?.picked === ctx.sessionId, 8000);
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
+        await launcherBack(h);
         await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
         rec(
             "1a. the picked project's row alone shows ›, and clicking it opens the resume step on that project's latest session",
@@ -31000,9 +31012,8 @@ const launcherResume = {
                 s.peek === ctx.sessionId &&
                 s.peekText.includes(LAUNCHER_RESUME_TASK) &&
                 s.crumbs.length === 2 &&
-                s.crumbs[1] === LAUNCHER_RESUME_PROJECT &&
-                s.back,
-            JSON.stringify({ picked: s.picked, step: s.step, peek: s.peek, crumbs: s.crumbs, back: s.back, band, stepBand })
+                s.crumbs[1] === LAUNCHER_RESUME_PROJECT,
+            JSON.stringify({ picked: s.picked, step: s.step, peek: s.peek, crumbs: s.crumbs, band, stepBand })
         );
         const reads = await transcriptCount(h);
         await removeTranscriptCounter(h);
@@ -31052,7 +31063,7 @@ const launcherResume = {
             return {
                 title: [q('[data-launcher-crumb="start"]'), q('[data-launcher-crumb="project"]'), q('[aria-label="Close"]')].map(edge),
                 routesCut: routes.scrollWidth - routes.clientWidth,
-                actions: [q('[data-launcher-back]'), q('[data-launcher-account]'), q('[data-launcher-model]'), q('[data-launcher-primary]')].map(edge),
+                actions: [q('[data-launcher-account]'), q('[data-launcher-model]'), q('[data-launcher-primary]')].map(edge),
                 accountName: (name?.textContent ?? '').trim(),
                 accountTruncated: name != null && name.scrollWidth > name.clientWidth,
             };
@@ -31138,7 +31149,6 @@ const launcherResume = {
                 rResume.rows.every((r) => !/settings\.json/.test(r.text)) &&
                 rResume.picked.modelName === "Opus 5.5" &&
                 rResume.first.primary?.text.startsWith("Resume agent") &&
-                rResume.first.back &&
                 /Write the next message, or leave it empty/.test(rResume.first.placeholder) &&
                 !rResume.first.worktreeSwitch &&
                 rResume.crumbTitles.start !== "" &&
@@ -31157,7 +31167,7 @@ const launcherResume = {
             const card = d?.querySelector('[data-launcher-task-row]')?.getBoundingClientRect();
             const row = d?.querySelector('[data-launcher-card-actions]');
             const parts = [...(row?.querySelectorAll('button, [data-launcher-footer="line"]') ?? [])]
-                .map((el) => ({ name: el.getAttribute('data-launcher-back') != null ? 'back' : el.getAttribute('data-launcher-model') != null ? 'label' : el.getAttribute('data-launcher-primary') != null ? 'primary' : (el.getAttribute('aria-label') ?? el.getAttribute('data-launcher-footer') ?? el.tagName), r: el.getBoundingClientRect() }))
+                .map((el) => ({ name: el.getAttribute('data-launcher-model') != null ? 'label' : el.getAttribute('data-launcher-primary') != null ? 'primary' : (el.getAttribute('aria-label') ?? el.getAttribute('data-launcher-footer') ?? el.tagName), r: el.getBoundingClientRect() }))
                 .filter((p) => p.r.width > 0 && p.r.height > 0);
             const overlaps = [];
             for (let i = 0; i < parts.length; i++) {
@@ -31178,8 +31188,8 @@ const launcherResume = {
         await h.shot("cdp-shots/launcher-resume-2d-tight.png");
         await settingsPin(null);
         rec(
-            "R-tight. with Extra high in the label no two parts of the card's button row overlap or leave the card, Back and Resume agent included",
-            tight.effort === "Extra high" && tight.parts.includes("back") && tight.parts.includes("label") && tight.parts.includes("primary") && tight.overlaps.length === 0 && tight.outside.length === 0 && tight.cut <= 0,
+            "R-tight. with Extra high in the label no two parts of the card's button row overlap or leave the card, Resume agent included",
+            tight.effort === "Extra high" && tight.parts.includes("label") && tight.parts.includes("primary") && tight.overlaps.length === 0 && tight.outside.length === 0 && tight.cut <= 0,
             JSON.stringify(tight)
         );
 
@@ -31197,17 +31207,17 @@ const launcherResume = {
             JSON.stringify(s)
         );
 
-        // Back drops the pick with the step: a launch from the chips never resumes a session out of sight
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
+        // Alt+← drops the pick with the step: a launch from the chips never resumes a session out of sight
+        await launcherBack(h);
         await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]') && !!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
         await polishNap(300);
         s = await state();
         const backBand = await h.ev(launcherBoxExpr);
         await h.shot("cdp-shots/launcher-resume-3-back.png");
         rec(
-            "3a. Back shows the chips again: the agent chips are drawn (step 1c had none), Claude and the first project checked, the session dropped, Launch agent, no Back, focus on the chips",
+            "3a. Alt+← shows the chips again: the agent chips are drawn (step 1c had none), Claude and the first project checked, the session dropped, Launch agent, focus on the chips",
             !s.step && backBand?.agents != null && s.start === "claude" && s.project === LAUNCHER_RESUME_PROJECT && s.picked === null &&
-                !s.back && s.focus === "project" && s.primary?.text.startsWith("Launch agent"),
+                s.focus === "project" && s.primary?.text.startsWith("Launch agent"),
             JSON.stringify({ ...s, agents: backBand?.agents ?? null })
         );
 
@@ -31415,7 +31425,6 @@ const launcherResume = {
             return {
                 peek: d?.querySelector('[data-launcher-peek]')?.getAttribute('aria-label') ?? null,
                 peekSession: d?.querySelector('[data-launcher-peek]')?.getAttribute('data-peek-session') ?? null,
-                back: !!d?.querySelector('[data-launcher-back]'),
                 asleep: !!d?.querySelector('[data-launcher-asleep], [data-peek-asleep]'),
                 primary: [...(d?.querySelectorAll('button') ?? [])].map((b) => flat(b)).find((t) => /^Resume agent/.test(t)) ?? null,
                 picked: d?.querySelector('[data-resume-id][aria-checked="true"]')?.getAttribute('data-resume-id') ?? null,
@@ -31423,11 +31432,10 @@ const launcherResume = {
         })()`);
         await h.shot("cdp-shots/launcher-resume-6-asleep-button.png");
         rec(
-            "6a. a picked Claude session reads in the resume step with its Quick look above the card, which holds Resume agent and Back; the dialog has no Open asleep button (the session is opened asleep from a project Overview's History menu)",
+            "6a. a picked Claude session reads in the resume step with its Quick look above the card, which holds Resume agent; the dialog has no Open asleep button (the session is opened asleep from a project Overview's History menu)",
             footer?.picked === ctx.sessionId &&
                 footer.peek === "Quick look" &&
                 footer.peekSession === ctx.sessionId &&
-                footer.back &&
                 footer.primary != null &&
                 !footer.asleep,
             JSON.stringify(footer)
@@ -32157,8 +32165,8 @@ const launcherSessionPeek = {
             JSON.stringify({ ...s, errorAlert })
         );
 
-        // 9. Back, in the card, returns to the project list and drops the pick; Resume… opens the step again, on A
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
+        // 9. Alt+← returns to the project list and drops the pick; Resume… opens the step again, on A
+        await launcherBack(h);
         await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]') && !!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
         await polishNap(300);
         const closedByBack = await state();
@@ -32588,8 +32596,8 @@ const launcherResumeOlder = {
                 JSON.stringify({ sawLoading, rows: s.ids.length, last: s.ids.at(-1), loading: s.loading, hint: s.hint })
             );
 
-            // 3. a project with no sessions: Back to the project list, the next project (↓), Resume… off, and nothing is asked for
-            await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
+            // 3. a project with no sessions: Alt+← to the project list, the next project (↓), Resume… off, and nothing is asked for
+            await launcherBack(h);
             await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
             await h.ev(focusColumn("project"));
             await launcherPress(h, "ArrowDown");

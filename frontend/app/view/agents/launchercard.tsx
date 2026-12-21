@@ -47,8 +47,6 @@ interface LauncherCardProps {
     busy?: { short: string; full: string } | null;
     // the model label, agents only
     picker?: ReactNode;
-    // the resume step's Back
-    back?: ReactNode;
     primary: ReactNode;
     // a drag of files over the card makes it the drop zone: the box's own props, and whether a drag is over it
     drop?: PromptBox["dropProps"];
@@ -87,7 +85,6 @@ export function LauncherCard({
     blocker,
     busy,
     picker,
-    back,
     primary,
     drop,
     dragging,
@@ -148,7 +145,6 @@ export function LauncherCard({
                         </span>
                     ) : null}
                 </div>
-                {back != null ? <div className="flex shrink-0 items-center pr-1">{back}</div> : null}
                 {/* the label gives way after the muted words: it shrinks, and clips what it cannot fit, so it never
                     reaches the button */}
                 {picker != null ? (

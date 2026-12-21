@@ -498,9 +498,13 @@ export default function (kits) {
                 if (other == null) {
                     rec("10. an agent with no search shows no magnifier in the Session column", false, `no codex, opencode or agy is offered: ${JSON.stringify(offered)}`);
                 } else {
-                    // the step draws no agent chips: Back returns to them first
+                    // the step draws no agent chips: Alt+← returns to them first
                     if (closed?.step) {
-                        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
+                        await h.ev(`(() => {
+                            const d = ${LAUNCHER};
+                            const at = d?.contains(document.activeElement) ? document.activeElement : d;
+                            at?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }));
+                        })()`);
                         await waitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-agents]')`, 3000);
                     }
                     await pickStart(other);
