@@ -8,6 +8,8 @@
 // own, never `bootWaveCore`. Keep that so: frontend/tauri/filewindowimports.test.ts fails when this page's static imports
 // reach the agents view, the boot, Monaco or xterm.
 
+import { PanelErrorBoundary } from "@/app/element/errorboundary";
+import { renderErrorRootOptions } from "@/app/element/rendererror";
 import { globalStore } from "@/app/store/jotaiStore";
 import { initWshrpc } from "@/app/store/wshrpcutil";
 import { FileWindowApp } from "@/app/view/filewindow/filewindowapp";
@@ -45,7 +47,7 @@ function Notice({ title, body }: { title: string; body: string }) {
 }
 
 async function boot(): Promise<void> {
-    const root = createRoot(document.getElementById("filewindow")!);
+    const root = createRoot(document.getElementById("filewindow")!, renderErrorRootOptions("file window", hlog));
     try {
         const init = await invoke<InitData>("get_init");
         installTauriApi(init);
@@ -82,11 +84,13 @@ async function boot(): Promise<void> {
         // `useMenuButton` sets `contextMenuAtom` there), so a hook that fell back to jotai's default store would never see it.
         root.render(
             <Provider store={globalStore}>
-                <FileWindowApp
-                    target={target}
-                    pinned={query.get("pinned") === "1"}
-                    mac={query.get("frame") === "mac"}
-                />
+                <PanelErrorBoundary name="This file window" fill="window">
+                    <FileWindowApp
+                        target={target}
+                        pinned={query.get("pinned") === "1"}
+                        mac={query.get("frame") === "mac"}
+                    />
+                </PanelErrorBoundary>
             </Provider>
         );
     } catch (e) {

@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
 
 - The agent panel's left edge shows a resize cursor on hover while a tab is held wider than its own width, where a
   double-click gives the tab its own width back.
+- A view that breaks while it draws (a file in the File tab, Chat, Doc review, Brainstorm, Canvas, Sidecar, a file
+  window) now shows "… hit an error" with Try again in its place, instead of leaving the whole window blank.
 
 ## 1.19.18 — 2026-12-21
 
