@@ -42518,7 +42518,7 @@ const MD_GONE_BEFORE = "# Old page\n\nA page the agent removed.\n";
 const MD_NEW_AFTER = "# New page\n\nA page the agent wrote.\n";
 
 // `md`: adds notes.md (modified), gone.md (deleted) and new.md (untracked) and the transcript records that make Files
-// changed list them (docs/superpowers/plans/2026-12-21-md-rendered-diff.md, Task 5). Without it the fixture is what
+// changed list them (file-tab-md-diff, docs/superpowers/specs/2026-12-21-md-rendered-diff-design.md). Without it the fixture is what
 // agent-rail-tabs has always had.
 function railTabsFixture(base, { md = false } = {}) {
     const repo = join(base, "repo");
