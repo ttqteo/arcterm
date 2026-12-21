@@ -193,6 +193,19 @@ describe("userTextCount", () => {
         expect(userTextCount(entries, sent)).toBe(1);
     });
 
+    it("counts a message whose hidden characters Claude Code took out, so its bubble goes (2026-12-21)", () => {
+        // a paste copied from a web page held zero-width characters; an interactive Claude Code drops them (and a soft
+        // hyphen, a BOM, a word joiner) from the prompt it records, so the transcript's copy never matched the bubble
+        const sent =
+            'cho tôi 2 comment\n\n<pasted_content from="chat">\nA\u200bB\u200dC\u00adD\uFEFFE\u2060F\n</pasted_content>';
+        const recorded = 'cho tôi 2 comment\n\n<\\pasted_content from="chat">\nABCDEF\n<\\/pasted_content>';
+        expect(userTextCount([user(recorded)], sent)).toBe(1);
+        const p = pendingMessage("p1", sent, [], 0, false);
+        expect(landedIds([p], [user(recorded)])).toEqual(["p1"]);
+        // letters are still compared: a different word is another message
+        expect(userTextCount([user(recorded.replace("ABCDEF", "ABCDEX"))], sent)).toBe(0);
+    });
+
     it("counts a message that carries initiative result lines as the person's own text (result line)", () => {
         const lines = ["initiative: added note to Auth (effort:ab12) › 2", "initiative: dismissed chunk for Auth"];
         const sent = withResultLines(lines, "now the tests");

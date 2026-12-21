@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
 
 - Turning English only off in a Chat that already had English turns now makes the agent reply in your language again;
   before, it kept replying in English.
+- A message with a paste copied from a web page no longer shows twice in Chat. Claude Code drops the page's hidden
+  characters, so the copy Chat drew while sending never cleared.
 
 ## 1.19.16 — 2026-12-20
 
