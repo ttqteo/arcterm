@@ -28,6 +28,16 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **A markdown file's rendered Diff keeps its scroll place when you come back to it**
+  (`filetabmddiff.tsx` `onScroll` + `savedScroll`/`saveScroll`; no scenario step reads it). Open a long plan file an
+  agent edited from Overview's Files changed (a `docs/superpowers/plans/*.md` with changes far down), scroll the rendered
+  Diff past the first fold, switch the panel to another file tab or to Overview and back: the Diff is where you left
+  it, not at the top, and Source and Preview keep their own places.
+- [ ] (arcterm) **A changed frontmatter in a markdown file's Diff shows as cards, not `---` lines**
+  (`filetabmddiff.tsx` `fm()` over `FrontmatterCard`; no scenario fixture has a frontmatter). Open a markdown file
+  whose `---` header an agent changed (edit a plan's `status:` line) from Overview's Files changed: the Diff draws the
+  old header as a struck red card and the new one as a green card with the same fields as Preview's, never the raw
+  `---` lines as a rule and a heading.
 - [ ] (arcterm) **Sidecar's Resources column on your 1920 x 1080 screen** (`SidecarResourcesColumn`, e967d0045,
   `resourcesColumnFor`; CDP `F-column` emulates the size, the real screen and its scale were not tried). Maximize
   Sidecar on the 1920 screen: the right third shows the CPU, RAM and GPU charts in a row, arcterm's rows and Other apps
