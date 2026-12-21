@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Doc review: the list of sections no longer scrolls away with the top of the page. A thin bar stays at the top with
+  the section you are reading; click it for the whole list. The green edge of an added passage sits a little further
+  from its text.
+
 ## 1.19.20 — 2026-12-21
 
 ### Changed
