@@ -5,7 +5,9 @@ import "./tailwind.css";
 import { bootWaveCore } from "@/app/boot/boot-core";
 import { CockpitRoot } from "@/app/cockpit/cockpit-root";
 import { BUILD_COMMIT, deriveVersionInfo, versionInfoAtom } from "@/app/cockpit/versioninfo";
+import { PanelErrorBoundary } from "@/app/element/errorboundary";
 import { installHiddenMotion } from "@/app/element/pagehidden";
+import { renderErrorRootOptions } from "@/app/element/rendererror";
 import { globalStore } from "@/app/store/jotaiStore";
 import { installVaultSyncTriggers } from "@/app/store/vaultsync";
 import { setServiceProbe } from "@/app/store/wos";
@@ -274,9 +276,11 @@ async function boot() {
                 traffic.length = 0;
             });
         };
-        createRoot(document.getElementById("main")).render(
+        createRoot(document.getElementById("main"), renderErrorRootOptions("main", hlog)).render(
             <>
-                <CockpitRoot />
+                <PanelErrorBoundary name="arcterm's window" fill="window">
+                    <CockpitRoot />
+                </PanelErrorBoundary>
                 <FirstFrame onCommit={() => (committed = pageNow())} onFrame={onFirstFrame} />
             </>
         );
