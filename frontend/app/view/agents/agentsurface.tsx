@@ -20,6 +20,7 @@
 // cycle broken.
 
 import { CockpitFocusPane } from "@/app/cockpit/focus-pane";
+import { PanelErrorBoundary } from "@/app/element/errorboundary";
 import { restoringModalFocus, setModalFocusFallback } from "@/app/modals/modalfocus";
 import { atoms } from "@/app/store/global-atoms";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -1552,21 +1553,37 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                             <PairPane model={model} />
                         ) : isEndedWorkerId(agent.id) ? (
                             <LiveAgent model={model} agent={agent}>
-                                {(a) => <EndedTranscript model={model} agent={a} />}
+                                {(a) => (
+                                    <PanelErrorBoundary name="Transcript" resetKey={a.id}>
+                                        <EndedTranscript model={model} agent={a} />
+                                    </PanelErrorBoundary>
+                                )}
                             </LiveAgent>
                         ) : stage != null && agent.id === stage.agent.id ? (
                             <FinalStagePane model={model} run={stage.run} />
                         ) : reviewMode ? (
                             <LiveAgent model={model} agent={agent}>
-                                {(a) => <DocReviewPane model={model} agent={a} />}
+                                {(a) => (
+                                    <PanelErrorBoundary name="Doc review" resetKey={a.id}>
+                                        <DocReviewPane model={model} agent={a} />
+                                    </PanelErrorBoundary>
+                                )}
                             </LiveAgent>
                         ) : brainstormMode ? (
                             <LiveAgent model={model} agent={agent}>
-                                {(a) => <BrainstormPane model={model} agent={a} />}
+                                {(a) => (
+                                    <PanelErrorBoundary name="Brainstorm" resetKey={a.id}>
+                                        <BrainstormPane model={model} agent={a} />
+                                    </PanelErrorBoundary>
+                                )}
                             </LiveAgent>
                         ) : canvasMode ? (
                             <LiveAgent model={model} agent={agent}>
-                                {(a) => <CanvasPane model={model} agent={a} />}
+                                {(a) => (
+                                    <PanelErrorBoundary name="Canvas" resetKey={a.id}>
+                                        <CanvasPane model={model} agent={a} />
+                                    </PanelErrorBoundary>
+                                )}
                             </LiveAgent>
                         ) : appMode ? (
                             <AppPane tabId={agent.id} state={app!} active={surface === "agent"} />

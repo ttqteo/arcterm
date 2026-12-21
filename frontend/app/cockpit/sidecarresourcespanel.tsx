@@ -9,6 +9,7 @@
 // executable). The full window passes `wide`: charts, arcterm and other apps stand as three columns side by side, each
 // scrolling on its own, with no box round them; the small form stacks the same parts and scrolls them as one. Above the
 // body stand the notices (why the window's frame is up, what waits on the person): each a button back to the dashboard.
+// A wide wall also shows the same parts as a column beside the dashboard (SidecarResourcesColumn), with no click.
 // In arcterm's own colours (spec 2026-12-17-sidecar-simple-design.md, "Look"). It runs on the slim page: only the types,
 // the pure models and React.
 
@@ -204,12 +205,13 @@ function Unsupported() {
     );
 }
 
-function Charts({ resources, className }: { resources: SidecarResources | undefined; className?: string }) {
+function Charts(props: { resources: SidecarResources | undefined; row?: boolean; className?: string }) {
     return (
         <SidecarResourceCharts
-            history={resources?.history ?? []}
-            memTotal={resources?.memTotal}
-            className={className}
+            history={props.resources?.history ?? []}
+            memTotal={props.resources?.memTotal}
+            row={props.row}
+            className={props.className}
         />
     );
 }
@@ -319,6 +321,45 @@ function Columns(props: { resources: SidecarResources | undefined; task?: EndTas
                 <OtherRows resources={resources} divider={false} task={task} />
             </Col>
         </div>
+    );
+}
+
+/**
+ * The wall's Resources column, beside the dashboard on a wide window (`resourcesColumnFor` in sidecarlayout.ts; board
+ * Wall.dc.html under .superpowers/design/sidecar-machine/): the charts in a row, arcterm's rows, then the other apps,
+ * as the view shows them, End task included. It is drawn `width` CSS px wide with its parts at their own sizes scaled by
+ * `zoom`, so they grow with the window as the dashboard's do. Its rows scroll inside it.
+ */
+export function SidecarResourcesColumn(props: {
+    resources: SidecarResources | undefined;
+    width: number;
+    zoom: number;
+    onEnd?: (name: string) => void;
+}) {
+    const { resources, zoom } = props;
+    const state = resources?.state ?? "measuring";
+    const task = useEndTask(props.onEnd);
+    return (
+        <aside
+            data-sidecar-resources="column"
+            data-state={state}
+            aria-label="Resources"
+            // `zoom` scales the column's box too: its width is the drawn width over the zoom
+            style={{ zoom, width: props.width / zoom }}
+            className="flex min-h-0 shrink-0 flex-col pb-5 pl-2 pr-8 pt-9"
+        >
+            {state === "unsupported" ? (
+                <Unsupported />
+            ) : (
+                <>
+                    <Charts resources={resources} row className="shrink-0 px-2 pb-4" />
+                    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+                        <ArctermRows resources={resources} divider={false} />
+                        <OtherRows resources={resources} task={task} />
+                    </div>
+                </>
+            )}
+        </aside>
     );
 }
 
