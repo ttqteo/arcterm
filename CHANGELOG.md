@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.18 — 2026-12-21
+
 ### Added
 
 - In New agent, the picked project's row ends in a › while the agent has past sessions there: a click, or →, opens
