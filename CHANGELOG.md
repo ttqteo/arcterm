@@ -54,6 +54,8 @@ and a picture given to a line that is not big.
   headed "Message from" or "Sent to" in purple, in a box with a purple bar at its left edge.
 - New agent's resume step: the card has no Back button any more. Alt+← (or ← from the sessions) and the agent or
   project in the title row still go back to a new session.
+- File tab: switching a file between Diff and Source keeps your place. The other view opens at the line you were
+  reading, instead of at the top.
 
 ### Fixed
 
