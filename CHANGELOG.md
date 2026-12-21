@@ -38,6 +38,11 @@ and a picture given to a line that is not big.
 - An agent that proposed chunks for its initiative shows an amber "N to review" on its sidebar row; a click opens
   Plan to review on the rail. Its Close ✓ waits until the plan is decided.
 
+### Fixed
+
+- Turning English only off in a Chat that already had English turns now makes the agent reply in your language again;
+  before, it kept replying in English.
+
 ## 1.19.16 — 2026-12-20
 
 ### Fixed

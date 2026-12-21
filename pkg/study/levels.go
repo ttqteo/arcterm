@@ -43,6 +43,12 @@ var levelStyle = map[string]string{
 	wshrpc.StudyLevel_Native: "Write as you would to a fluent English speaker.",
 }
 
+// OffLine is the line the UserPromptSubmit hook adds once, on the first message of a session sent after the toggle went
+// off. The context lines of the turns before stay in the transcript and still say to reply in English even to Vietnamese;
+// with nothing newer to say otherwise, the agent kept replying in English.
+const OffLine = "English practice is now off. Reply in the language the person writes in; " +
+	"the earlier lines asking for English no longer apply."
+
 // ContextLine is the line the UserPromptSubmit hook adds to the agent's context while the toggle is on: the level's
 // style and the rules every level shares. A name that is not a level has none.
 func ContextLine(level string) string {
