@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.20 — 2026-12-21
+
 ### Changed
 
 - Chat: the line under the box is shorter. The model reads "Opus 5.5 xHigh", and the context ring shows only its
