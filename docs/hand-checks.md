@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **Source and the line Diff open at each other's line**: open a long code file whose change sits far
+  down in the File tab, scroll its Diff to the change, switch to Source (it shows the same lines), scroll Source a screen
+  further, switch back to Diff (it shows those lines). `filetab.tsx`, `filetabdiff.tsx`; no fixture is long enough to
+  scroll.
 - [ ] (arcterm) **A markdown file's rendered Diff keeps its scroll place when you come back to it**
   (`filetabmddiff.tsx` `onScroll` + `savedScroll`/`saveScroll`; no scenario step reads it). Open a long plan file an
   agent edited from Overview's Files changed (a `docs/superpowers/plans/*.md` with changes far down), scroll the rendered
