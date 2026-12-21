@@ -44,6 +44,8 @@ and a picture given to a line that is not big.
   shows its old and new line numbers apart instead of run together.
 - Sidecar on a wide screen (about 1650 px and up) shows Resources as a column beside the agents, with no click: the
   CPU, RAM and GPU charts, arcterm's rows and the other apps, each with its icon.
+- Chat: a message to or from another session (Claude Desktop, another agent) stands out from the agent's own text,
+  headed "Message from" or "Sent to" in purple, in a box with a purple bar at its left edge.
 
 ### Fixed
 
