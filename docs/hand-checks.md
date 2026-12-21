@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **Chat keeps its place when the Agent panel draws beside it** (`chatwidthhold.ts`): with an agent's
+  Files tab open on a file in the Agent panel, read a long Chat a little above its end, switch to another agent and
+  back; the turn you were reading is still at the top, and `waveapp.log` has no `[chat-drift]` line for it (a
+  `[chat-width]` line says the hold did the work). The CDP step narrows the column by hand, not the panel's real draw.
+  `046acad06`
 - [ ] (arcterm) **The Files tree's Open in Code, Open in Default App and Copy submenu** (`rowMenu` in
   `railtreepane.tsx`, `pathMenuItemsGrouped` in `pathmenu.tsx`): right-click a `.ts` file in an agent's Files tab,
   Open in Code lands on it in Code; on a `.pdf` or `.png` Open in Default App opens it in its viewer, and a `.ts` has
