@@ -503,7 +503,7 @@ function ModelChip({
                     ) : null}
                     <span className="min-w-0 truncate">{modelChipLabel(agent.model)}</span>
                     {effort != null ? (
-                        <span className="flex-none whitespace-nowrap text-muted">{effortChoice(effort).label}</span>
+                        <span className="flex-none whitespace-nowrap text-muted">{effortChoice(effort).short}</span>
                     ) : null}
                 </button>
             )}
@@ -716,8 +716,9 @@ function ContextRing({ pct, max, dim, m }: { pct: number; max?: number; dim: boo
     const level = contextLevel(pct, max);
     const tokens = contextTokens(pct, max);
     const note = contextNote(pct, max);
-    // past the warn line the tokens show beside the percent: on a 1M window 25% reads calm while each turn re-reads 250k
-    const showTokens = !dim && level !== "ok" && tokens != null;
+    // the percent alone: past the warn line its colour says so (on a 1M window 25% reads calm while each turn re-reads
+    // 250k), and the tokens are in the title and the popover. They stood beside it until the person asked the line
+    // shorter (2026-12-21)
     return (
         // the padding and the negative margin leave the ring's own box where the plain ring sat: the hover fill reaches 6px
         // past it each side, as the other chips' does
@@ -753,7 +754,7 @@ function ContextRing({ pct, max, dim, m }: { pct: number; max?: number; dim: boo
                     )}
                 />
             </svg>
-            <span>{showTokens ? `${rounded}% · ${tokens}` : `${rounded}%`}</span>
+            <span>{`${rounded}%`}</span>
         </button>
     );
 }

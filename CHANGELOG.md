@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Chat: the line under the box is shorter. The model reads "Opus 5.5 xHigh", and the context ring shows only its
+  percent; its colour still warns, and the token count is in its tooltip and popover.
+
 ## 1.19.19 — 2026-12-21
 
 ### Added

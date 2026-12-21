@@ -258,6 +258,9 @@ describe("effort choices", () => {
     it("lists Claude Code's five levels in order", () => {
         expect(EFFORT_CHOICES.map((c) => c.level)).toEqual(["low", "medium", "high", "xhigh", "max"]);
         expect(effortChoice("xhigh").glyph).toBe("◉");
+        // the footer chip shows the short word, the menus the full one
+        expect(effortChoice("xhigh").short).toBe("xHigh");
+        expect(effortChoice("xhigh").label).toBe("Extra high");
     });
     it("types /effort with the level", () => {
         expect(effortCommand("high")).toBe("/effort high");
