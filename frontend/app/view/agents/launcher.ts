@@ -618,12 +618,16 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
         return index < ctx.projectCount ? { kind: "pick-project", index } : NONE;
     }
     // the projects are a list down the dialog's right: ↑ ↓ walk them. With Tool picked ← steps over to the tool list at the
-    // card's left, and → there comes back; with anything else picked ← (and →) does nothing here.
+    // card's left, and → there comes back; with anything else picked ← does nothing here. → goes into the picked project's
+    // past sessions (the resume step, the row's › button) while the agent has some there; ← from the sessions comes back.
     if (k.key === "ArrowUp" || k.key === "ArrowDown") {
         return { kind: "move", column: "project", delta: k.key === "ArrowDown" ? 1 : -1 };
     }
     if (k.key === "ArrowLeft") {
         return ctx.third === "tools" ? { kind: "column", to: "third" } : NONE;
+    }
+    if (k.key === "ArrowRight") {
+        return ctx.resumeOffered && !ctx.stepShown ? { kind: "resume-step" } : NONE;
     }
     // / opens the projects' search box, whether or not there is a Task box: it is no letter of a task
     if (k.key === "/") {

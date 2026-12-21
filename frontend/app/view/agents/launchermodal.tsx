@@ -10,7 +10,8 @@
 // ways to start: Quick run, Orchestrate, Tool and Council, each on its Alt digit (launcherroutes.tsx). The card's text (an
 // agent's Task, or a run's Goal) has focus when the dialog opens, so an agent in the project you are in is type and Enter
 // (docs/superpowers/specs/2026-10-30-new-agent-next-design.md); Shift+Enter is its newline. Digits pick a project while the
-// list has focus (0 is No folder), ↑ ↓ walk it, ← steps into the Tool list and → back, and Tab walks the dialog without
+// list has focus (0 is No folder), ↑ ↓ walk it, → (or the picked row's ›) opens the resume step there, ← steps into the
+// Tool list and → back, and Tab walks the dialog without
 // leaving it. A letter typed in the list goes to the Task or Goal box; a pick with neither (a terminal, a tool, a council, a
 // run from a plan file) types it into the projects' filter instead. Every close keeps the draft (launcherstore), which is
 // what lets a click outside close it.
@@ -1603,6 +1604,8 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                         ownFolderTool={ownFolder ? (tool?.name ?? "") : null}
                                         listRef={projectRef}
                                         onPick={pickProject}
+                                        resumeOffered={resumeOffered}
+                                        onResume={openResumeStep}
                                         onFocus={() => setZone("project")}
                                         onLeave={() => {
                                             // a list narrowed by a query you can no longer see reads as projects gone missing

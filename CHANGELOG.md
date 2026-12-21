@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- In New agent, the picked project's row ends in a › while the agent has past sessions there: a click, or →, opens
+  Resume on that project.
+
 ### Fixed
 
 - A file opened from a Chat turn's card shows its change again when the copy on disk differs from the last commit only

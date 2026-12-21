@@ -453,6 +453,16 @@ describe("launcherKey", () => {
         expect(launcherKey(at("project"), key("ArrowLeft"))).toEqual({ kind: "none" });
         expect(launcherKey(at("input"), key("ArrowRight"))).toEqual({ kind: "none" });
     });
+    it("→ in the projects opens the picked project's resume step while the agent has sessions there", () => {
+        const offered: LauncherKeyCtx = { ...at("project"), resumeOffered: true };
+        expect(launcherKey(offered, key("ArrowRight"))).toEqual({ kind: "resume-step" });
+        expect(launcherKey({ ...offered, stepShown: true }, key("ArrowRight"))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...offered, zone: "tools" }, key("ArrowRight"))).toEqual({
+            kind: "column",
+            to: "project",
+        });
+        expect(launcherKey({ ...offered, zone: "task" }, key("ArrowRight"))).toEqual({ kind: "none" });
+    });
     it("0 picks Home in the Project column while Home is offered, so the digits never move when a project is added", () => {
         expect(launcherKey(at("project"), key("0"))).toEqual({ kind: "pick-home" });
         expect(launcherKey({ ...at("project"), homeShown: false }, key("0"))).toEqual({ kind: "none" });

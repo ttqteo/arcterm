@@ -30905,6 +30905,25 @@ const launcherResume = {
         );
         const newFooter = s.footer;
 
+        // the picked project's row ends in a › while the agent has sessions there, and no other row does; the › opens the
+        // resume step on that project, and Back closes it again for the steps below
+        const arrows = await h.ev(
+            `[...(${LAUNCHER}?.querySelectorAll('[data-launcher-project-resume]') ?? [])].map((b) => b.getAttribute('data-launcher-project-resume'))`
+        );
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-project-resume]')?.click()`);
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
+        const viaArrow = await stateWhen((st) => st?.picked === ctx.sessionId, 8000);
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
+        await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
+        rec(
+            "1a. the picked project's row alone shows ›, and clicking it opens the resume step on that project's latest session",
+            arrows?.length === 1 &&
+                arrows[0] === LAUNCHER_RESUME_PROJECT &&
+                viaArrow?.step === true &&
+                viaArrow?.picked === ctx.sessionId,
+            JSON.stringify({ arrows, step: viaArrow?.step, picked: viaArrow?.picked })
+        );
+
         // Resume… opens the step on the latest session, the verify one: the only session of this project
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
         await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
