@@ -16,7 +16,14 @@ import { Check, Ellipsis } from "lucide-react";
 import { lazy, Suspense, useContext, useEffect, useMemo, useState } from "react";
 import type { AgentsViewModel } from "../agents";
 import { formatAgeShort } from "../agentsviewmodel";
-import { defaultAccountName, knownClaudeEmails, quotaLine, rowQuota, type RowQuota } from "../claudeaccount";
+import {
+    DEFAULT_ACCOUNT_PICK,
+    defaultAccountName,
+    knownClaudeEmails,
+    quotaLine,
+    rowQuota,
+    type RowQuota,
+} from "../claudeaccount";
 import { switchClaudeAccount } from "../claudeaccountswitch";
 import { RUNTIME_FLAGS, type Runtime } from "../launch";
 import { naFlagsAtom, naRememberFlagsAtom } from "../naflagsstore";
@@ -337,7 +344,16 @@ function ClaudeAccountCard({ model }: { model: AgentsViewModel }) {
             }
         });
     const usable = (list?.accounts ?? []).filter((a) => !a.notoken);
+    const loginName = defaultAccountName(identity.loginEmail);
+    // a project can be tied to the /login account too (DEFAULT_ACCOUNT_PICK): it then stays on it while another
+    // account is checked
     const accountItems = (name: string, current: string): ContextMenuItem[] => [
+        {
+            label: loginName,
+            type: "checkbox" as const,
+            checked: current === DEFAULT_ACCOUNT_PICK,
+            click: () => setProjectAccount(name, DEFAULT_ACCOUNT_PICK),
+        },
         ...usable.map((a) => ({
             label: a.label,
             type: "checkbox" as const,
@@ -519,8 +535,9 @@ function ClaudeAccountCard({ model }: { model: AgentsViewModel }) {
                     </div>
                     {tied.map((p) => {
                         const own = projects[p.name]?.claudeaccount ?? "";
+                        const onLogin = own === DEFAULT_ACCOUNT_PICK;
                         const account = list?.accounts.find((a) => a.id === own);
-                        const lost = list != null && (account == null || account.notoken);
+                        const lost = !onLogin && list != null && (account == null || account.notoken);
                         return (
                             <div
                                 key={p.name}
@@ -541,7 +558,7 @@ function ClaudeAccountCard({ model }: { model: AgentsViewModel }) {
                                 </div>
                                 <Select
                                     value={own}
-                                    label={account?.label ?? "Removed account"}
+                                    label={onLogin ? loginName : (account?.label ?? "Removed account")}
                                     ariaLabel={`Claude account for ${p.name}`}
                                     items={accountItems(p.name, own)}
                                 />

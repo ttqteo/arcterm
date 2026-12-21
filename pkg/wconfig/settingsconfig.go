@@ -191,8 +191,8 @@ type FullConfigType struct {
 
 type ProjectKeywords struct {
 	Path string `json:"path,omitempty"`
-	// the Claude account (a pkg/claudeaccount id) agents and terminals launched into this project run on; empty
-	// follows the app's active account (claude:activeaccount)
+	// the Claude account (a pkg/claudeaccount id, or claudeaccount.DefaultPick for the /login account) agents and
+	// terminals launched into this project run on; empty follows the app's active account (claude:activeaccount)
 	ClaudeAccount string `json:"claudeaccount,omitempty"`
 	// Label is the name the project switcher shows in place of the key; empty shows the key. The key stays the
 	// project's identity everywhere (agents, channels, efforts), so a label renames nothing.

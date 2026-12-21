@@ -228,19 +228,31 @@ export function heldAccountMeta(pick: string | undefined): Record<string, string
     return pick ? { [CLAUDE_ACCOUNT_META]: pick } : {};
 }
 
-// The account a launch into a project runs on: the project's own account (ProjectKeywords.claudeaccount) while it is
-// still on this machine with its token, else the active one. wavesrv makes the same choice at spawn time
-// (blockcontroller projectClaudeEnv).
+// The account a project is tied to (ProjectKeywords.claudeaccount): "" for the /login account (DEFAULT_ACCOUNT_PICK),
+// an account id while that account is still on this machine with its token, null when the project follows the active
+// account (untied, or tied to an account that is gone).
+export function projectOwnAccount(
+    projectAccount: string | undefined,
+    accounts: { id: string; notoken?: boolean }[]
+): string | null {
+    const own = projectAccount ?? "";
+    if (own === DEFAULT_ACCOUNT_PICK) {
+        return "";
+    }
+    if (own !== "" && accounts.some((a) => a.id === own && !a.notoken)) {
+        return own;
+    }
+    return null;
+}
+
+// The account a launch into a project runs on: the project's own account (projectOwnAccount), else the active one.
+// wavesrv makes the same choice at spawn time (claudeaccount.ProjectLaunchEnv).
 export function projectLaunchAccount(
     activeId: string,
     projectAccount: string | undefined,
     accounts: { id: string; notoken?: boolean }[]
 ): string {
-    const own = projectAccount ?? "";
-    if (own !== "" && accounts.some((a) => a.id === own && !a.notoken)) {
-        return own;
-    }
-    return activeId;
+    return projectOwnAccount(projectAccount, accounts) ?? activeId;
 }
 
 // The projects that run on an account of their own, by name: a switch of the active account does not move their
@@ -251,7 +263,7 @@ export function projectsWithOwnAccount(
 ): Set<string> {
     const out = new Set<string>();
     for (const [name, p] of Object.entries(projects ?? {})) {
-        if (projectLaunchAccount("", p?.claudeaccount, accounts) !== "") {
+        if (projectOwnAccount(p?.claudeaccount, accounts) != null) {
             out.add(name);
         }
     }

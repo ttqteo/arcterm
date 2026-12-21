@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **A project can be tied to the /login account** (Settings → Agents → Claude account): with an added
+  account checked, "+ Project account" → a project → your /login email. The project's row shows that email in its
+  dropdown, a new agent there runs on /login (its account badge), and checking another account does not offer to
+  restart that project's agents. Branch `feat/project-login-account`.
 - [ ] (arcterm) **Source and the line Diff open at each other's line**: open a long code file whose change sits far
   down in the File tab, scroll its Diff to the change, switch to Source (it shows the same lines), scroll Source a screen
   further, switch back to Diff (it shows those lines). `filetab.tsx`, `filetabdiff.tsx`; no fixture is long enough to

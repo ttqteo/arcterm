@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- Settings → Agents: a project can be tied to your /login account too, under "+ Project account", so its agents stay
+  on it while another account is checked.
+
 ## 1.19.20 — 2026-12-21
 
 ### Changed

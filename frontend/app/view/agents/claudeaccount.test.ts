@@ -385,13 +385,18 @@ describe("projectLaunchAccount / projectsWithOwnAccount", () => {
         expect(projectLaunchAccount("a1", "a2", accounts)).toBe("a1");
         expect(projectLaunchAccount("", "gone", accounts)).toBe("");
     });
+    it("runs a project tied to the /login account on it, whatever account is active", () => {
+        expect(projectLaunchAccount("a1", DEFAULT_ACCOUNT_PICK, accounts)).toBe("");
+        expect(projectLaunchAccount("", DEFAULT_ACCOUNT_PICK, accounts)).toBe("");
+    });
     it("lists the projects a switch of the active account does not move", () => {
         const projects = {
             work: { path: "/w", claudeaccount: "a1" },
             lost: { path: "/l", claudeaccount: "a2" },
+            home: { path: "/h", claudeaccount: DEFAULT_ACCOUNT_PICK },
             plain: { path: "/p" },
         };
-        expect([...projectsWithOwnAccount(projects, accounts)]).toEqual(["work"]);
+        expect([...projectsWithOwnAccount(projects, accounts)]).toEqual(["work", "home"]);
         expect(projectsWithOwnAccount(null, accounts).size).toBe(0);
     });
 });

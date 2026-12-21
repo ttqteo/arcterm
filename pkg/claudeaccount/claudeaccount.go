@@ -267,11 +267,11 @@ func PickedLaunchEnv(pick string) map[string]string {
 	return env
 }
 
-// ProjectLaunchEnv is LaunchEnv for the Claude account of a launch's project: the named project, else the registered
-// project whose path holds dir. nil when that project has no account (or there is none), so the launch inherits the
-// active account.
+// ProjectLaunchEnv is PickedLaunchEnv for the Claude account of a launch's project: the named project, else the
+// registered project whose path holds dir. A project's account is an account id or DefaultPick (the /login account).
+// nil when that project has no account (or there is none), so the launch inherits the active account.
 func ProjectLaunchEnv(project, dir string, projects map[string]wconfig.ProjectKeywords, home string) map[string]string {
-	return projectLaunchEnv(project, dir, projects, home, LaunchEnv)
+	return projectLaunchEnv(project, dir, projects, home, PickedLaunchEnv)
 }
 
 func projectLaunchEnv(project, dir string, projects map[string]wconfig.ProjectKeywords, home string, launchEnv func(string) map[string]string) map[string]string {

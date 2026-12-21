@@ -248,6 +248,11 @@ func TestPickedLaunchEnv(t *testing.T) {
 	if v, ok := env[accountVar]; !ok || v != "" {
 		t.Fatalf("Default pick account var: %v", env)
 	}
+	// a project tied to the /login account launches the way the Default pick does
+	projects := map[string]wconfig.ProjectKeywords{"home": {Path: "/code/home", ClaudeAccount: DefaultPick}}
+	if got := ProjectLaunchEnv("home", "", projects, "/home/u"); got[tokenVar] != "inherited" || got[accountVar] != "" {
+		t.Fatalf("a project on the /login account: %v", got)
+	}
 	if env := PickedLaunchEnv(""); env != nil {
 		t.Fatalf("no pick: %v, want nil", env)
 	}
