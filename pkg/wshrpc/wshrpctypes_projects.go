@@ -33,7 +33,7 @@ type CommandDeleteProjectData struct {
 
 type CommandSetProjectClaudeAccountData struct {
 	Name    string `json:"name"`
-	Account string `json:"account"` // a claude account id; "" follows the active account
+	Account string `json:"account"` // a claude account id, or "login" for the /login account; "" follows the active account
 }
 
 // CommandSetProjectDisplayData sets both fields at once: "" clears one, and a Label equal to Name clears it too.

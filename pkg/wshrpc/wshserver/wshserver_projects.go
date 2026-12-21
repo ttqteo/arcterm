@@ -112,6 +112,10 @@ func (ws *WshServer) SetProjectClaudeAccountCommand(ctx context.Context, data ws
 	if account == "" {
 		return wconfig.SetProjectConfigValue(name, waveobj.MetaMapType{"claudeaccount": nil})
 	}
+	if account == claudeaccount.DefaultPick {
+		// the /login account: the project stays on it while another account is the active one
+		return wconfig.SetProjectConfigValue(name, waveobj.MetaMapType{"claudeaccount": account})
+	}
 	list, err := claudeaccount.List()
 	if err != nil {
 		return fmt.Errorf("listing claude accounts: %w", err)
