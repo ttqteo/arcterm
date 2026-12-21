@@ -6,6 +6,7 @@ import { createContentBlockPlugin } from "@/app/element/markdown-contentblock-pl
 import { tableClipboard } from "@/app/element/markdown-table";
 import {
     cachedLocalImage,
+    imgSrcStep,
     MarkdownContentBlockType,
     resolveRemoteFile,
     resolveSrcSet,
@@ -53,6 +54,10 @@ const Link = ({
 }) => {
     const onClick = (e: React.MouseEvent) => {
         e.preventDefault();
+        // the Preview's sanitizer drops an href whose scheme is not a web one (`[a](D:/a.md)`): nothing to open
+        if (!props.href) {
+            return;
+        }
         if (props.href.startsWith("#")) {
             setFocusedHeading(props.href);
         } else if (!onClickLink?.(props.href)) {
@@ -204,13 +209,20 @@ const MarkdownImg = ({
     const [resolving, setResolving] = useState<boolean>(cached == null);
 
     useEffect(() => {
-        if (props.src.startsWith("data:image/")) {
+        const step = imgSrcStep(props.src, props.srcSet, resolveOpts != null);
+        if (step === "none") {
+            setResolving(false);
+            setResolvedSrc(null);
+            setResolvedStr(null);
+            return;
+        }
+        if (step === "data") {
             setResolving(false);
             setResolvedSrc(props.src);
             setResolvedStr(null);
             return;
         }
-        if (resolveOpts == null) {
+        if (step === "text") {
             setResolving(false);
             setResolvedSrc(null);
             setResolvedStr(`[img:${props.src}]`);

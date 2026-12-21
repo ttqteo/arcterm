@@ -64,8 +64,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   stopped drawing" with Try again, Chat and the tree still work, and another file draws once the throw is gone;
   `waveapp.log` has a `RENDER ERROR (caught, main)` line naming `FileTab` under `components:`. The same with a throw in
   `CockpitRoot`: the window shows "arcterm's window hit an error" with Reload window, not a blank page. The crash it
-  came from: 2026-12-21 11:28:04, 19× `reading 'startsWith'` when `2026-12-21-md-rendered-diff.md` opened; its view is
-  still unnamed, the next one's log line will name it.
+  came from: 2026-12-21 11:28:04, 19× `reading 'startsWith'`; v1.19.20's log named it at 14:05:47: `MarkdownImg`'s
+  effect, an img the sanitizer left without a src (fixed on `fix/md-img-src`, the next item).
+- [ ] (arcterm) **An image the Preview's sanitizer strips shows `[img]`** (`imgSrcStep` in `markdown-util.ts`; unit
+  tests and the typecheck only, branch `fix/md-img-src`). Write a `.md` with `![a](D:/x.png)`, `![b](file:///C:/x.png)`
+  and `<img alt="c">`, open it in the File tab's Preview: three `[img]` in their places, the rest of the document drawn,
+  no "File hit an error" and no `RENDER ERROR` in `waveapp.log`. A `[d](D:/x.md)` link in it does nothing on a click.
 - [ ] (arcterm) **The agent panel's held-width edge shows a resize cursor** (`RailHoldEdge` `cursor-e-resize`;
   not tried in the app, 62116307d). Open a wide tab on the agent panel (Changes), widen it, then switch to Overview:
   hovering the panel's left edge shows ↔ instead of the arrow, with the tooltip; a double-click shrinks it.

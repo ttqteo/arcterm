@@ -190,6 +190,24 @@ const localImages = new BlobCache(LOCAL_IMAGE_BUDGET, (url) => setTimeout(() => 
 const reading = new Map<string, Promise<string | null>>();
 
 const isWebSrc = (src: string) => src.startsWith("http://") || src.startsWith("https://");
+
+/** What MarkdownImg does with an img: "none" draws its [img] placeholder, "data" draws a data: image as it is, "text"
+ * shows its path as text (no resolveOpts to read it with), "resolve" reads it. The Preview's sanitizer keeps only
+ * http(s) and relative srcs, so `![a](D:/a.png)`, `file:///…` or a raw `<img>` without one reach it with src
+ * undefined: that is "none", never a read of src (2026-12-21: it threw in the effect and blanked the window). */
+export function imgSrcStep(
+    src: string | undefined,
+    srcSet: string | undefined,
+    hasResolveOpts: boolean
+): "none" | "data" | "text" | "resolve" {
+    if (!src) {
+        return srcSet && hasResolveOpts ? "resolve" : "none";
+    }
+    if (src.startsWith("data:image/")) {
+        return "data";
+    }
+    return hasResolveOpts ? "resolve" : "text";
+}
 const localImageKey = (filepath: string, resolveOpts: MarkdownResolveOpts) =>
     `${resolveOpts.connName ?? ""}|${resolveOpts.baseDir}|${filepath}`;
 

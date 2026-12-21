@@ -38,6 +38,11 @@ and a picture given to a line that is not big.
 - Settings → Agents: a project can be tied to your /login account too, under "+ Project account", so its agents stay
   on it while another account is checked.
 
+### Fixed
+
+- A markdown Preview with an image at a Windows or `file:` path (`![a](D:/a.png)`), or a raw `<img>` without a
+  `src`, shows `[img]` in its place instead of breaking the view.
+
 ## 1.19.20 — 2026-12-21
 
 ### Changed
