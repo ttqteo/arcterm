@@ -43,6 +43,11 @@ and a picture given to a line that is not big.
 - File tab Diff: rows have more room between them and the +/- stands clear of the text, and a file past line 999
   shows its old and new line numbers apart instead of run together.
 
+### Fixed
+
+- The agent panel's left edge shows a resize cursor on hover while a tab is held wider than its own width, where a
+  double-click gives the tab its own width back.
+
 ## 1.19.18 — 2026-12-21
 
 ### Added
