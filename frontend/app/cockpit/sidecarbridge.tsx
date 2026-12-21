@@ -116,6 +116,7 @@ import {
     type SidecarResourcePoint,
     type SidecarSnapshot,
     type SidecarStrain,
+    type SidecarUsage,
 } from "./sidecartypes";
 import { showMain } from "./traybridge";
 
@@ -135,6 +136,8 @@ declare global {
         // the heavy-agent readings used in place of the consumers and CPU polls while it is set; with it set a stop or
         // sleep act is logged in __sidecarActs and not run, and the row's note reads "Not run (fixture)"
         __sidecarHeavy?: { consumers?: CommandGetConsumersRtnData; agentcpu?: AgentCpuData };
+        // the plan windows used in place of the ones read from the rate limits while it is set
+        __sidecarUsage?: SidecarUsage;
         // re-reads the seams and rebuilds now, so a scenario needs no 5 s wait
         __sidecarRefresh?: () => Promise<void>;
         // starts the strain track over and pushes these readings through it in order, then rebuilds: the scenario feeds
@@ -375,15 +378,17 @@ export function SidecarBridge({ model }: { model: AgentsViewModel }) {
             const list = listTiles(shown.tiles, waiting, runLeads);
 
             // ---- the plan rings (decision 7)
-            const usage = usageOf(
-                planDonuts(
-                    agents,
-                    globalStore.get(savedRateLimitsAtom),
-                    globalStore.get(activeClaudeKeyAtom),
-                    globalStore.get(claudeIdentityAtom),
-                    base.now
-                )
-            );
+            const usage =
+                (import.meta.env.DEV ? window.__sidecarUsage : undefined) ??
+                usageOf(
+                    planDonuts(
+                        agents,
+                        globalStore.get(savedRateLimitsAtom),
+                        globalStore.get(activeClaudeKeyAtom),
+                        globalStore.get(claudeIdentityAtom),
+                        base.now
+                    )
+                );
 
             const state = strainNow(track);
             let strain: SidecarStrain | undefined;

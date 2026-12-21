@@ -1,6 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { usageLevel } from "@/app/view/agents/agentsviewmodel";
 import { describe, expect, it } from "vitest";
 import {
     agentGroup,
@@ -23,6 +24,7 @@ import {
     screenState,
     selectionAfter,
     splitNeeds,
+    usageMeter,
     waitingIds,
     waitingLine,
     waitingText,
@@ -705,5 +707,18 @@ describe("selectionAfter", () => {
     it("an emptied list leaves no selection", () => {
         expect(selectionAfter({ area: "needs", index: 0, key: "a" }, [], t("x"))).toBeNull();
         expect(selectionAfter({ area: "agents", index: 0, key: "x" }, n("a"), [])).toBeNull();
+    });
+});
+
+describe("usageMeter", () => {
+    it("colours a window as the app bar's meters do", () => {
+        for (const pct of [0, 30, 60, 60.5, 61, 85, 85.5, 86, 100, 120]) {
+            expect(usageMeter(pct)?.tone).toBe(usageLevel(pct));
+        }
+    });
+
+    it("has no meter without a reading", () => {
+        expect(usageMeter(undefined)).toBeNull();
+        expect(usageMeter(Number.NaN)).toBeNull();
     });
 });
