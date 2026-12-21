@@ -156,6 +156,14 @@ describe("loadDiffBase", () => {
         });
     });
 
+    it("takes a working copy that differs from HEAD only in line endings as matching it", async () => {
+        // core.autocrlf: git keeps the blob in LF and calls the file clean, while a CRLF line on disk makes the texts
+        // differ; read as a change, the diff was one Monaco draws as nothing, unfolded and at the top
+        repoAnswers({ HEAD: { content: "v2\nend\n" } }, { content: "v1\n", commit: "abc", subject: "make it v2" });
+        const r = await loadDiffBase({ ...where, base: "", modified: "v2\r\nend\r\n" });
+        expect(r).toMatchObject({ kind: "text", text: "v1\n", commit: { hash: "abc", subject: "make it v2" } });
+    });
+
     it("looks for the newest commit's change for HEAD named as the base, too", async () => {
         repoAnswers({ HEAD: { content: "same\n" } }, { content: "", commit: "abc", subject: "add it" });
         const r = await loadDiffBase({ ...where, base: "HEAD", modified: "same\n" });
@@ -259,6 +267,20 @@ describe("shownDiff", () => {
     it("goes back to the diff against HEAD once the file is edited after that commit, and drops the name", () => {
         const loaded = text("v1\n", { commit: { hash: "abc123", subject: "make it v2", head: "v2\n" } });
         expect(shownDiff(loaded, "v3\n", "")).toEqual({ kind: "diff", before: "v2\n", after: "v3\n" });
+    });
+
+    it("keeps the newest commit's change, named, when the working copy differs from HEAD only in line endings", () => {
+        const loaded = text("v1\n", { commit: { hash: "abc123", subject: "make it v2", head: "v2\nend\n" } });
+        expect(shownDiff(loaded, "v2\nend\r\n", "")).toEqual({
+            kind: "diff",
+            before: "v1\n",
+            after: "v2\nend\r\n",
+            commit: { hash: "abc123", subject: "make it v2" },
+        });
+    });
+
+    it("is the same when the working copy differs from HEAD only in line endings and no commit changed it", () => {
+        expect(shownDiff(text("x\ny\n"), "x\r\ny\r\n", "")).toEqual({ kind: "same" });
     });
 
     it("is never the same while a commit changed the file", () => {

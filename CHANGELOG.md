@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A file opened from a Chat turn's card shows its change again when the copy on disk differs from the last commit only
+  in line endings, instead of the whole file from the top with nothing marked.
+
 ## 1.19.17 — 2026-12-21
 
 ### Added
