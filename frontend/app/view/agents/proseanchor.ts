@@ -197,8 +197,11 @@ export type WordOp = { op: "same" | "delete" | "insert"; text: string };
 
 // a word-level diff of two source strings (an LCS over word tokens), adjacent runs of one op merged
 export function wordDiff(before: string, after: string): WordOp[] {
-    // each word with the whitespace after it, so a diff never pairs up the spaces between changed words
-    const words = (text: string) => text.match(/^\s+|\S+\s*/g) ?? [];
+    // each word with the whitespace after it, so a diff never pairs up the spaces between changed words. A word is
+    // letters and digits with the punctuation between them ("R&D", "1.19.21"); punctuation at its edge is a token of
+    // its own, one character each, so "ngày," against "ngày" marks only the comma
+    const words = (text: string) =>
+        text.match(/^\s+|(?:[\p{L}\p{N}\p{M}]+(?:[^\s\p{L}\p{N}\p{M}]+[\p{L}\p{N}\p{M}]+)*|\S)\s*/gu) ?? [];
     const a = words(before);
     const b = words(after);
     // a word is the same with or without the space after it: the last word of a paragraph has none until text follows
@@ -233,6 +236,46 @@ export function wordDiff(before: string, after: string): WordOp[] {
             push("insert", b[j]);
             j++;
         }
+    }
+    return hugSpaces(out);
+}
+
+// a mark hugs its text: an inserted run's closing spaces move out of it, and a struck run that closes with spaces
+// takes the spaces of the kept text before it to after it ("ngày ~~, ~~ngày" reads "ngày~~,~~ ngày"). The text
+// without the struck runs still reads exactly as the new text.
+function hugSpaces(runs: WordOp[]): WordOp[] {
+    const out: WordOp[] = [];
+    const push = (op: WordOp["op"], text: string) => {
+        const last = out[out.length - 1];
+        if (text === "") {
+            return;
+        }
+        if (last?.op === op) {
+            last.text += text;
+        } else {
+            out.push({ op, text });
+        }
+    };
+    const tail = (text: string) => /\s*$/.exec(text)?.[0] ?? "";
+    for (const r of runs) {
+        const space = tail(r.text);
+        if (r.op === "insert") {
+            push("insert", r.text.slice(0, r.text.length - space.length));
+            push("same", space);
+            continue;
+        }
+        const last = out[out.length - 1];
+        if (r.op === "delete" && space !== "" && last?.op === "same" && tail(last.text) !== "") {
+            const kept = tail(last.text);
+            last.text = last.text.slice(0, last.text.length - kept.length);
+            if (last.text === "") {
+                out.pop();
+            }
+            push("delete", r.text.slice(0, r.text.length - space.length));
+            push("same", kept);
+            continue;
+        }
+        push(r.op, r.text);
     }
     return out;
 }

@@ -28,6 +28,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **Word marks split punctuation off a word** (`WORD`/`PUNCT` in `mdwords.ts`, `wordDiff` in
+  `proseanchor.ts`): in a `.md` file's rendered diff on the Diff surface, an edit from `ngày,` to `ngày` strikes only
+  the comma and `70967c11` to `(70967c11;` tints only `(` and `;`; a Doc review suggestion card shows the same.
 - [ ] (arcterm) **The Files tree's Open in Code, Open in Default App and Copy submenu** (`rowMenu` in
   `railtreepane.tsx`, `pathMenuItemsGrouped` in `pathmenu.tsx`): right-click a `.ts` file in an agent's Files tab,
   Open in Code lands on it in Code; on a `.pdf` or `.png` Open in Default App opens it in its viewer, and a `.ts` has

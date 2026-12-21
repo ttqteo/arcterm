@@ -41,6 +41,19 @@ describe("a modified part's changed words", () => {
         );
     });
 
+    it("marks only the punctuation that came or went around an unchanged word", () => {
+        expect(mark("Một ngày, ngày tốt.", "Một ngày ngày tốt.")).toBe('Một ngày<del cite="md-diff">,</del> ngày tốt.');
+        expect(mark("commit 70967c11 here", "commit (70967c11; here")).toBe(
+            'commit <ins cite="md-diff">(</ins>70967c11<ins cite="md-diff">;</ins> here'
+        );
+    });
+
+    it("keeps punctuation inside a word part of it", () => {
+        expect(mark("ship 1.19.21 now", "ship 1.19.22 now")).toBe(
+            'ship <del cite="md-diff">1.19.21</del><ins cite="md-diff">1.19.22</ins> now'
+        );
+    });
+
     it("escapes an ampersand in a struck word", () => {
         expect(mark("Our R&D team.", "Our research team.")).toBe(
             'Our <del cite="md-diff">R&amp;D</del><ins cite="md-diff">research</ins> team.'
