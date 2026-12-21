@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.19 — 2026-12-21
+
 ### Added
 
 - File tab: a markdown file's Diff shows the document rendered, as Preview draws it, with added parts in green, removed
