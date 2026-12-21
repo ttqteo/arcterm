@@ -27,6 +27,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-21
+- [ ] (arcterm) **A message with hidden characters shows once** (`chatpending.ts` HIDDEN; unit tests and the typecheck
+  only). Copy a Facebook post (or any text with a zero-width space) into Chat's box as a long paste and send it, to an
+  idle agent and to a new agent from New agent: once the transcript takes it, one bubble of yours stays, not two.
+
 ## 2026-12-20
 - [ ] (arcterm) **A proposed plan shows on the agent's sidebar row** (`planReviewsByAgent`, the `data-agent-plan-review`
   chip in `agenttree.tsx` ParentRow; unit tests and the typecheck only). Have an agent linked to an initiative run

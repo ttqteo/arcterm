@@ -143,8 +143,15 @@ function unwrapped(s: string): string {
     return cur;
 }
 
+// characters that draw nothing: format characters (zero-width space and joiners, soft hyphen, BOM, word joiner,
+// direction marks), variation selectors and the Hangul fillers. An interactive Claude Code drops them from a prompt
+// before it records it (seen on 2.1.353: `\u200b`, `\u200d`, `\u00ad`, `\ufeff`, `\u2060` gone, an emoji's VS16 kept), so
+// a paste copied from a web page never matched its record and its bubble stood under the transcript's copy (2026-12-21).
+// Dropped from both sides, so it matches whichever of them Claude Code keeps.
+const HIDDEN = /\p{Cf}|\p{Variation_Selector}|\u034f|\u17b4|\u17b5|[\u115f\u1160\u3164\uffa0]/gu;
+
 // what a message of yours is compared by: a sent text and a transcript record (its result lines dropped) alike
-const ownFlat = (s: string): string => flat(unwrapped(s));
+const ownFlat = (s: string): string => flat(unwrapped(s).replace(HIDDEN, ""));
 
 // the command of a bash-mode `! cmd`, every run of whitespace one space, or null for anything else (a bare ! included)
 function bashCommand(text: string): string | null {
