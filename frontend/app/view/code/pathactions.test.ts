@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { pathActions, revealLabel } from "./pathactions";
+import { copyActions, pathActions, revealLabel } from "./pathactions";
+
+describe("copyActions", () => {
+    it("copies the relative path, the absolute one, then the name", () => {
+        expect(copyActions("/repo/slides/a.html", "slides/a.html")).toEqual([
+            { label: "Relative Path", text: "slides/a.html" },
+            { label: "Absolute Path", text: "/repo/slides/a.html" },
+            { label: "Name", text: "a.html" },
+        ]);
+    });
+
+    it("names a Windows path's last part, and has no relative path outside the folder", () => {
+        expect(copyActions("D:\\work\\notes", null)).toEqual([
+            { label: "Absolute Path", text: "D:\\work\\notes" },
+            { label: "Name", text: "notes" },
+        ]);
+    });
+});
 
 describe("revealLabel", () => {
     it("names each OS's file manager", () => {

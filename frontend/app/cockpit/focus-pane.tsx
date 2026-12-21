@@ -13,28 +13,13 @@
 // isAgentDrag).
 import { makeViewModel } from "@/app/block/blockregistry";
 import { pushToast } from "@/app/cockpit/notificationstore";
-import { globalStore } from "@/app/store/jotaiStore";
 import { getTabModelByTabId, TabModelContext } from "@/app/store/tab-model";
-import * as WOS from "@/app/store/wos";
-import { resolveCwd } from "@/app/view/agents/agentcwdresolve";
-import { devRosterAtom } from "@/app/view/agents/devmock";
 import { readDropPaths } from "@/app/view/agents/droppaths";
-import { dropTargetFor } from "@/app/view/agents/droptarget";
 import { isAgentDrag } from "@/app/view/agents/griddrop";
-import { liveAgentsAtom } from "@/app/view/agents/liveagents";
-import {
-    decodePathsDrag,
-    draggedPathsCount,
-    formatDroppedPaths,
-    isPathsDrag,
-    RAIL_PATHS_MIME,
-    splitDroppable,
-    type DropTarget,
-} from "@/app/view/agents/pathdrop";
+import { decodePathsDrag, draggedPathsCount, isPathsDrag, RAIL_PATHS_MIME } from "@/app/view/agents/pathdrop";
+import { typePaths } from "@/app/view/agents/typepaths";
 import { collectDroppedFiles, isFileDrag } from "@/app/view/agents/uploadfile";
 import { ingestFiles } from "@/app/view/agents/uploadsingest";
-import { baseName } from "@/app/view/agents/uploadsstore";
-import { focusTerm, pasteIntoTerm } from "@/app/view/term/termpaste";
 import { useWaveEnv } from "@/app/waveenv/waveenv";
 import { fireAndForget } from "@/util/util";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
@@ -49,17 +34,6 @@ function dragHintFor(types: readonly string[]): DragHint | null {
         return draggedPathsCount() > 1 ? "paths" : "path";
     }
     return isFileDrag(types) ? "file" : null;
-}
-
-// The dropped-on block as pathdrop.ts's formatDroppedPaths wants it. Which rows are agents is the cockpit roster's
-// (the base of the Agent surface's agentsAtom, as agents.tsx picks it: pending launches have no block yet); an agent's
-// cwd is resolved as the Files tab roots at it, and a plain terminal's is its `cmd:cwd` meta.
-async function dropTargetOf(blockId: string): Promise<DropTarget> {
-    const roster = globalStore.get(import.meta.env.DEV ? devRosterAtom : liveAgentsAtom);
-    const agent = roster.find((a) => a.kind !== "terminal" && a.blockId === blockId);
-    const agents = agent == null ? [] : [{ blockId, cwd: await resolveCwd(agent.transcriptPath, blockId) }];
-    const meta = WOS.getObjectValue<Block>(WOS.makeORef("block", blockId))?.meta?.["cmd:cwd"];
-    return dropTargetFor(blockId, agents, typeof meta === "string" ? meta : null);
 }
 
 // Types the dragged paths at the prompt of the block's terminal: one paste, no Enter, then the terminal takes focus.
@@ -98,35 +72,6 @@ async function insertFilePaths(
         return;
     }
     await typePaths(blockId, paths);
-}
-
-async function typePaths(blockId: string, paths: string[]): Promise<void> {
-    const { ok, refused } = splitDroppable(paths);
-    if (refused.length > 0) {
-        pushToast({
-            title: refused.length === 1 ? "A path was left out" : `${refused.length} paths were left out`,
-            message: `A name holding a line break, a control character or a double quote would be typed as another path: ${refused.map(baseName).join(", ")}`,
-            level: "warn",
-        });
-    }
-    if (ok.length === 0) {
-        return;
-    }
-    try {
-        const text = formatDroppedPaths(ok, await dropTargetOf(blockId));
-        if (!pasteIntoTerm(blockId, text)) {
-            pushToast({ title: "The terminal is not ready for input", message: "", level: "warn" });
-            return;
-        }
-        focusTerm(blockId);
-    } catch (err) {
-        console.error("paths drop: could not insert the paths", err);
-        pushToast({
-            title: "Could not insert the paths",
-            message: err instanceof Error ? err.message : String(err),
-            level: "error",
-        });
-    }
 }
 
 export function CockpitFocusPane({ blockId, tabId }: { blockId: string; tabId: string }) {

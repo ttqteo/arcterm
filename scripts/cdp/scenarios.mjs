@@ -46001,6 +46001,32 @@ const rwfClick = (h, path, mods = {}, type = "click") =>
         return true;
     })()`);
 
+// A row's right-click menu: opened on the row, its top-level labels read (a submenu's rows are not drawn until hovered)
+async function rwfRowMenu(h, path) {
+    await h.ev(`(() => {
+        const el = ${rwfRow(path)};
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 24, clientY: r.top + r.height / 2, button: 2 }));
+        return true;
+    })()`);
+    if (!(await polishWaitFor(h, `!!document.querySelector("[data-context-menu] [data-menu-item]")`, 3000))) return null;
+    return h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((el) => el.getAttribute("data-menu-item"))`);
+}
+
+// clicks the open menu's row carrying the data attribute (railtreepane.tsx rowMenu's attrs)
+const rwfMenuClick = (h, attr) =>
+    h.ev(`(() => { const el = document.querySelector("[data-context-menu] [${attr}]"); el?.click(); return !!el; })()`);
+
+// the confirm dialog whose text has `title`, its `label` button clicked (the label leads: a key hint follows it)
+const rwfConfirm = (h, title, label) =>
+    h.ev(`(() => {
+        const d = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find((x) => (x.textContent ?? "").includes(${JSON.stringify(title)}));
+        const b = d && [...d.querySelectorAll("button")].find((x) => (x.textContent ?? "").trim().startsWith(${JSON.stringify(label)}));
+        b?.click();
+        return !!b;
+    })()`);
+
 // the tree owns the keys while it holds focus, and a click made from the page does not give it focus
 const rwfFocusTree = (h) => h.ev(`(() => { const t = ${RWF_ASIDE}?.querySelector('[role="tree"]'); t?.focus(); return document.activeElement === t; })()`);
 
@@ -46654,6 +46680,43 @@ const agentRailWorktreeFiles = {
             await shot("9-refreshed");
             rec("9. a file written since, then Refresh: a NEW.md row appears", newRow, rwfPaths(await snap()));
 
+            // --- 9b. Rename and Delete --------------------------------------------------------------------------------
+            const menu9b = await rwfRowMenu(h, "NEW.md");
+            await shot("9b-row-menu");
+            const renameOpened = menu9b != null && (await rwfMenuClick(h, "data-rail-tree-rename"));
+            const box9b = renameOpened && (await polishWaitFor(h, `${RWF_ASIDE}?.querySelector("input[data-code-name-input]")?.value === "NEW.md"`, 3000));
+            await h.ev(`(() => {
+                const el = ${RWF_ASIDE}?.querySelector("input[data-code-name-input]");
+                if (!el) return false;
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "RENAMED.md");
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                return true;
+            })()`);
+            await polishNap(150);
+            await h.ev(`${RWF_ASIDE}?.querySelector("input[data-code-name-input]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+            const renamed9b = (await rwfHasRows(h, ["RENAMED.md"], 10000)) && !rwfPaths(await snap()).includes("NEW.md");
+            const onDisk9b = existsSync(join(ctx.repo, "RENAMED.md")) && !existsSync(join(ctx.repo, "NEW.md"));
+            await shot("9b-renamed");
+            // the renamed row is under the cursor: the Delete key on the focused tree asks first
+            await rwfFocusTree(h);
+            await h.ev(`${RWF_ASIDE}?.querySelector('[role="tree"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }))`);
+            const asked9b = await polishWaitFor(h, `[...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some((x) => (x.textContent ?? "").includes('Delete "RENAMED.md"?'))`, 3000);
+            await shot("9b-delete-confirm");
+            const confirmed9b = asked9b && (await rwfConfirm(h, "Delete file", "Delete"));
+            const deleted9b = confirmed9b && (await polishWaitFor(h, `!${rwfRow("RENAMED.md")}`, 10000));
+            const goneOnDisk9b = !existsSync(join(ctx.repo, "RENAMED.md"));
+            await shot("9b-deleted");
+            // the delete took the selection with it; step 10 compares one, so a row is selected again (Ctrl opens nothing)
+            await rwfClick(h, "src/util.ts", { ctrlKey: true });
+            await polishNap(200);
+            rec(
+                "9b. a file's menu has Send to Agent, Rename, Delete, Open in Code and one Copy submenu; Rename renames NEW.md to RENAMED.md in place and on disk; the Delete key asks, and Delete removes it",
+                menu9b != null && menu9b.includes("Send to Agent") && menu9b.includes("Rename") && menu9b.includes("Delete") &&
+                    menu9b.includes("Open in Code") && menu9b.includes("Copy") && !menu9b.includes("Copy Absolute Path") &&
+                    box9b && renamed9b && onDisk9b && asked9b && confirmed9b && deleted9b && goneOnDisk9b,
+                { menu9b, box9b, renamed9b, onDisk9b, asked9b, confirmed9b, deleted9b, goneOnDisk9b }
+            );
+
             // --- 10. the surface switch ------------------------------------------------------------------------------
             const before10 = await snap();
             await h.goto("cockpit");
@@ -46739,6 +46802,18 @@ const agentRailWorktreeFiles = {
                 "14. a row dragged on its own types @\"docs/my notes.md\" with quotes for the space, and a directory as @src/",
                 quoted14.ok && dir14.ok,
                 { quoted14, dir14 }
+            );
+
+            // --- 14a. Send to Agent from the row menu --------------------------------------------------------------
+            const clear14a = shellA && (await rwfClearLine(h, termA.blockId, promptA));
+            const menu14a = await rwfRowMenu(h, "README.md");
+            const sent14a = menu14a != null && (await rwfMenuClick(h, "data-rail-tree-send"));
+            const typed14a = shellA ? await rwfTyped(h, termA.blockId, "@README.md ") : { ok: false, line: null };
+            await shot("14a-send-to-agent");
+            rec(
+                "14a. Send to Agent on README.md types @README.md at agent A's prompt, as a drop does",
+                shellA && clear14a && sent14a && typed14a.ok,
+                { clear14a, menu14a, sent14a, line: typed14a.line }
             );
 
             // --- 14b. an agent row dragged over the terminal ---------------------------------------------------------

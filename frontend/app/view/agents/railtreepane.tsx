@@ -11,12 +11,16 @@
 // are copied into the folder under the pointer (railfiledrop.ts); the originals stay where they are. The tree's own rows
 // dropped on one of its folders move there (railmove.ts). New File and New Folder (the row menu, a right-click on the
 // tree's blank space for the root, n and Shift+N) make an entry in the folder pointed at, named in a row typed in place.
+// Rename (F2) names a row again in place; Delete (the Delete key) removes the rows selected, after a confirm. Send to
+// Agent types the rows' paths at the agent's prompt, as a drag onto its terminal does.
 
 import { isUnderRoot, toRel } from "@/app/cockpit/openfileroute";
 import { FileIcon } from "@/app/element/fileicon";
 import { SkeletonLine } from "@/app/element/skeleton";
 import { ContextMenuModel } from "@/app/store/contextmenu";
+import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
+import { modalsModel } from "@/app/store/modalmodel";
 import { provisionalIndex } from "@/app/view/code/codemutate";
 import { pinsFor } from "@/app/view/code/codepins";
 import { codePinsAtom } from "@/app/view/code/codepinsstore";
@@ -24,7 +28,7 @@ import { toggleCodePinIn } from "@/app/view/code/codestore";
 import { visibleRows, type TreeRow } from "@/app/view/code/codetree";
 import { treeKeyAction, type TreeKey } from "@/app/view/code/codetreekeys";
 import { NameInput } from "@/app/view/code/nameinput";
-import { pathMenuItems } from "@/app/view/code/pathmenu";
+import { pathMenuItemsGrouped } from "@/app/view/code/pathmenu";
 import { revealInList } from "@/app/view/code/treescroll";
 import { joinRepoPath, repoBasename } from "@/util/paths";
 import { cn, fireAndForget } from "@/util/util";
@@ -33,25 +37,44 @@ import {
     ChevronDown,
     ChevronRight,
     ChevronsDownUp,
+    Code,
+    ExternalLink,
     FilePlus,
     FolderPlus,
+    Pencil,
     Pin,
     PinOff,
     RefreshCw,
     Search,
+    SendHorizontal,
     TextSearch,
+    Trash2,
     X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { openFileInPanel, previewFileInPanel, railFilterFocusAtom, railPanelsAtom } from "./agentrailstore";
+import {
+    openFileInPanel,
+    openRefInCode,
+    previewFileInPanel,
+    railFilterFocusAtom,
+    railPanelsAtom,
+} from "./agentrailstore";
 import { activeFile } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
+import { canOpenInOsApp } from "./filetabload";
 import { encodePathsDrag, isPathsDrag, setDraggedPathsCount } from "./pathdrop";
 import { searchFolderInCode } from "./pathlinkroute";
 import { dropDirFor, dropHintLabel, type DropEntryLike } from "./railfiledrop";
-import { copyDropInto, moveRowsInto, railDropProgressAtom } from "./railfiledropstore";
+import {
+    copyDropInto,
+    deleteRailEntries,
+    moveRowsInto,
+    railDropProgressAtom,
+    renameRailEntry,
+} from "./railfiledropstore";
 import { filterRows, isPathQuery, rowMatchSpan } from "./railfilter";
 import { moveHintLabel, planMove, setTreeDrag, treeDrag } from "./railmove";
+import { deleteConfirm, deleteLabel, parentDir, railTargets, type RailTarget } from "./railmutate";
 import {
     clickRow,
     collapseAll,
@@ -78,6 +101,7 @@ import {
     railTreeStateAtom,
     reloadTree,
 } from "./railtreestore";
+import { typePaths } from "./typepaths";
 import { isFileDrag } from "./uploadfile";
 
 const KEYS: Record<string, TreeKey> = {
@@ -97,16 +121,25 @@ function clickMod(ev: MouseEvent): ClickMod {
     return ev.shiftKey ? "range" : ev.ctrlKey || ev.metaKey ? "toggle" : "none";
 }
 
+// The terminal Send to Agent types into: the panel's agent's block, `agent` false for a plain shell (the menu then says
+// Terminal). Null for a board's panel, which has no terminal.
+export interface RailSendTarget {
+    blockId: string;
+    agent: boolean;
+}
+
 export function RailTreePane({
     model,
     owner,
     cwd,
     agentState,
+    sendTo = null,
 }: {
     model: AgentsViewModel;
     owner: string;
     cwd: string;
     agentState: string | null | undefined;
+    sendTo?: RailSendTarget | null;
 }) {
     const listing = useAtomValue(railListingAtom(cwd));
     const listed = useAtomValue(railListedAtom(cwd));
@@ -150,6 +183,8 @@ export function RailTreePane({
     }, [filterFocusFor, owner]);
     // New File / New Folder waiting on its name: the folder it goes in ("" the root)
     const [creating, setCreating] = useState<{ dir: string; isDir: boolean } | null>(null);
+    // the row Rename is naming again, shown as a name box in its place
+    const [renaming, setRenaming] = useState<string | null>(null);
 
     // The pane only exists while the Files tab shows, so mounting is the tab being shown, and a later change of the
     // agent's state is one while it shows (a turn ending may have created files; a board's panel has no agent, so its
@@ -290,6 +325,111 @@ export function RailTreePane({
         },
     ];
 
+    const startRename = (path: string) => {
+        setCreating(null);
+        setRenaming(path);
+    };
+    const commitRename = (rel: string, name: string) => {
+        setRenaming(null);
+        treeRef.current?.focus();
+        fireAndForget(() => renameRailEntry(cwd, owner, rel, name));
+    };
+    const confirmDelete = (targets: RailTarget[]) => {
+        if (targets.length === 0) {
+            return;
+        }
+        const { title, message } = deleteConfirm(targets, listing?.plain === true);
+        modalsModel.pushModal("ConfirmModal", {
+            title,
+            message,
+            confirmLabel: "Delete",
+            destructive: true,
+            onConfirm: () => fireAndForget(() => deleteRailEntries(cwd, owner, targets)),
+        });
+    };
+    const sendPaths = (targets: RailTarget[]) => {
+        if (sendTo == null) {
+            return;
+        }
+        // a folder keeps a trailing "/", so the typed text shows it is one
+        const paths = targets.map((t) => joinRepoPath(cwd, t.rel) + (t.isDir ? "/" : ""));
+        fireAndForget(() => typePaths(sendTo.blockId, paths));
+    };
+
+    // A row's menu. What it acts on (Send, Delete) is the selection when the row is in it, as a drag carries; Rename,
+    // Pin and the opens are the row's own.
+    const rowMenu = (row: TreeRow): ContextMenuItem[] => {
+        const { s, rows: now } = current();
+        const targets = railTargets(s, now, row.path);
+        const many = targets.length > 1;
+        const abs = joinRepoPath(cwd, row.path);
+        const on = pinned.includes(row.path);
+        const items: ContextMenuItem[] = [];
+        if (sendTo != null) {
+            items.push(
+                {
+                    label: sendTo.agent ? "Send to Agent" : "Send to Terminal",
+                    sublabel: many ? `${targets.length} items` : undefined,
+                    icon: <SendHorizontal size={13} strokeWidth={1.8} />,
+                    attrs: { "data-rail-tree-send": "" },
+                    click: () => sendPaths(targets),
+                },
+                { type: "separator" }
+            );
+        }
+        if (row.kind === "file") {
+            // a folder has no pin: pins are files
+            items.push(
+                {
+                    label: on ? "Unpin" : "Pin",
+                    icon: on ? <PinOff size={13} strokeWidth={1.8} /> : <Pin size={13} strokeWidth={1.8} />,
+                    click: () => toggleCodePinIn(cwd, row.path),
+                },
+                { type: "separator" }
+            );
+        }
+        items.push(
+            ...createItems(dropDirFor(row)),
+            { type: "separator" },
+            {
+                label: "Rename",
+                icon: <Pencil size={13} strokeWidth={1.8} />,
+                accel: "F2",
+                enabled: !many,
+                attrs: { "data-rail-tree-rename": "" },
+                click: () => startRename(row.path),
+            },
+            {
+                label: deleteLabel(targets.length),
+                icon: <Trash2 size={13} strokeWidth={1.8} />,
+                accel: "Delete",
+                danger: true,
+                attrs: { "data-rail-tree-delete": "" },
+                click: () => confirmDelete(targets),
+            }
+        );
+        if (row.kind === "file") {
+            items.push(
+                { type: "separator" },
+                {
+                    label: "Open in Code",
+                    icon: <Code size={13} strokeWidth={1.8} />,
+                    click: () => fireAndForget(() => openRefInCode(model, refOf(row.path))),
+                }
+            );
+            // only a document or media file: the OS's default app for a script would run it
+            if (canOpenInOsApp(row.path)) {
+                items.push({
+                    label: "Open in Default App",
+                    icon: <ExternalLink size={13} strokeWidth={1.8} />,
+                    click: () => getApi().openPath(abs),
+                });
+            }
+        }
+        items.push({ type: "separator" }, ...pathMenuItemsGrouped(abs, row.path));
+        return items;
+    };
+
     // Esc leaves the filter with the cursor where it was, revealed in the whole tree
     const clearFilter = () => {
         setQuery("");
@@ -341,6 +481,19 @@ export function RailTreePane({
             ev.preventDefault();
             ev.stopPropagation();
             clearFilter();
+            return;
+        }
+        if ((ev.key === "F2" || ev.key === "Delete") && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) {
+            const { s, rows: now } = current();
+            if (s.cursor == null || !now.some((r) => r.path === s.cursor)) {
+                return;
+            }
+            ev.preventDefault();
+            if (ev.key === "F2") {
+                startRename(s.cursor);
+            } else {
+                confirmDelete(railTargets(s, now, s.cursor));
+            }
             return;
         }
         if ((ev.key === "n" || ev.key === "N") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
@@ -428,6 +581,22 @@ export function RailTreePane({
     };
 
     const renderRow = (row: TreeRow) => {
+        if (row.path === renaming) {
+            return (
+                <NameInput
+                    key={row.path}
+                    initial={row.name}
+                    dir={parentDir(row.path)}
+                    depth={row.depth}
+                    existing={existing}
+                    onCommit={(name) => commitRename(row.path, name)}
+                    onCancel={() => {
+                        setRenaming(null);
+                        treeRef.current?.focus();
+                    }}
+                />
+            );
+        }
         const selected = state.selected.includes(row.path);
         const isCursor = row.path === state.cursor;
         const dropInto = dropDir != null && dropDir !== "" && row.kind === "dir" && row.path === dropDir;
@@ -481,32 +650,7 @@ export function RailTreePane({
                     setTreeDrag(null);
                     setDropDir(null);
                 }}
-                onContextMenu={(ev) => {
-                    // a folder has only the path items: pins are files
-                    const on = pinned.includes(row.path);
-                    ContextMenuModel.getInstance().showContextMenu(
-                        [
-                            ...(row.kind === "file"
-                                ? [
-                                      {
-                                          label: on ? "Unpin" : "Pin",
-                                          icon: on ? (
-                                              <PinOff size={13} strokeWidth={1.8} />
-                                          ) : (
-                                              <Pin size={13} strokeWidth={1.8} />
-                                          ),
-                                          click: () => toggleCodePinIn(cwd, row.path),
-                                      },
-                                      { type: "separator" as const },
-                                  ]
-                                : []),
-                            ...createItems(dropDirFor(row)),
-                            { type: "separator" as const },
-                            ...pathMenuItems(joinRepoPath(cwd, row.path), row.path),
-                        ],
-                        ev
-                    );
-                }}
+                onContextMenu={(ev) => ContextMenuModel.getInstance().showContextMenu(rowMenu(row), ev)}
                 style={{ paddingLeft: 8 + row.depth * 12 }}
                 className={cn(
                     "flex w-full cursor-pointer items-center gap-1.5 py-[3px] pr-2 text-left text-[12.5px]",
@@ -631,7 +775,7 @@ export function RailTreePane({
                             return; // the row's own menu
                         }
                         ContextMenuModel.getInstance().showContextMenu(
-                            [...createItems(""), { type: "separator" }, ...pathMenuItems(cwd, null)],
+                            [...createItems(""), { type: "separator" }, ...pathMenuItemsGrouped(cwd, null)],
                             ev
                         );
                     }}
@@ -854,7 +998,7 @@ function PinnedFiles({
                                             click: () => onUnpin(rel),
                                         },
                                         { type: "separator" },
-                                        ...pathMenuItems(joinRepoPath(cwd, rel), rel),
+                                        ...pathMenuItemsGrouped(joinRepoPath(cwd, rel), rel),
                                     ],
                                     ev
                                 )
