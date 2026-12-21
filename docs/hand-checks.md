@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **A turn's file whose disk copy has CRLF lands on its change** (`filetabdiffload.ts` sameText; unit tests
+  and the typecheck only). In the EvoPoV agent's Chat, click `PREREG_EVOPOV.md` on the turn's file card (its last line
+  ends in CRLF on disk, LF in git): the panel shows "Committed in 3b2fb8738" over a diff folded to the hunks near line
+  1490, not the file from line 1 with nothing marked.
 - [ ] (arcterm) **A message with hidden characters shows once** (`chatpending.ts` HIDDEN; unit tests and the typecheck
   only). Copy a Facebook post (or any text with a zero-width space) into Chat's box as a long paste and send it, to an
   idle agent and to a new agent from New agent: once the transcript takes it, one bubble of yours stays, not two.

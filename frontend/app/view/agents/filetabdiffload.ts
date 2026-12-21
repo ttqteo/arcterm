@@ -22,6 +22,12 @@ export async function inGitTree(cwd: string, rel: string): Promise<boolean> {
     }
 }
 
+// Two copies of a file are the same text whatever their line endings: git (core.autocrlf) keeps the blob in LF and calls
+// a CRLF working copy clean, and Monaco draws a diff of line endings alone as no change at all
+function sameText(a: string, b: string): boolean {
+    return a === b || a.replace(/\r\n/g, "\n") === b.replace(/\r\n/g, "\n");
+}
+
 // The committed side of a file's diff, as read. `commit`: the committed copy matched the working copy, so `text` is the
 // side before the newest commit that changed the file, and the diff shows that commit's change (a Chat turn's file
 // whose edit is already committed); `head` is the HEAD copy it matched. `end`: the end commit's copy, which stands in
@@ -66,7 +72,7 @@ export async function loadDiffBase(a: {
                     : { ...next, end: e.content ?? "" };
         }
         // nothing changed since HEAD: the change is committed, so show the newest commit's change to the file
-        if (next.kind === "text" && !end && next.text === modified && (base === "" || base === "HEAD")) {
+        if (next.kind === "text" && !end && sameText(next.text, modified) && (base === "" || base === "HEAD")) {
             const last = await RpcApi.GitFileAtRefCommand(TabRpcClient, {
                 cwd,
                 ref: "HEAD",
@@ -99,12 +105,12 @@ export function shownDiff(orig: LoadedText, modified: string, base: string): Sho
     const after = orig.end ?? modified;
     // the newest commit's change while the working copy still matches HEAD; edited since, the diff against HEAD again
     const c = orig.commit;
-    const stale = c != null && c.head !== modified;
+    const stale = c != null && !sameText(c.head, modified);
     const before = c != null && stale ? c.head : orig.text;
     const commit = c != null && !stale ? { hash: c.hash, subject: c.subject } : undefined;
     // no commit changed it and nothing differs (an undone edit, a new empty file): a diff with every line folded away
     // reads as broken
-    if (commit == null && before === after && (base === "" || base === "HEAD")) {
+    if (commit == null && sameText(before, after) && (base === "" || base === "HEAD")) {
         return { kind: "same" };
     }
     return { kind: "diff", before, after, commit };
