@@ -52,8 +52,6 @@ and a picture given to a line that is not big.
   changed: `ngày,` → `ngày` strikes the comma, not the whole word beside a new one.
 - Brainstorm's review and Chat's Confirm and check cards show a punctuation mark that was removed or added: `lại;` →
   `lại` strikes the semicolon, where the line used to show `lại` as unchanged.
-### Fixed
-
 - Chat no longer jumps up to an older turn when its column gets narrower or wider, such as when the Agent panel opens
   beside it as you switch to an agent: the turn you were reading stays in place, and a Chat at its end stays at the end.
 
