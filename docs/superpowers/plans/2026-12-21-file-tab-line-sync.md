@@ -191,7 +191,7 @@ git commit -m "feat(filetab): each view records the file line at its top, for th
 **Depends on:** Task 1 (uses saveTopLine and startPlace from filescroll.ts)
 **Files:** `frontend/app/view/agents/filetab.tsx`, `frontend/app/view/agents/filetabdiff.tsx`
 
-Shown by scenario `file-tab-md-diff` step M5 (Source opened at the Diff's line). The Monaco Diff of a non-markdown file
+Shown by scenario `file-tab-md-diff` step M7 (Source opened at the Diff's line). The Monaco Diff of a non-markdown file
 has no fixture long enough to scroll: Task 4 adds its hand-check line.
 
 **Step 1: Source.** In `frontend/app/view/agents/filetab.tsx`, the `MonacoCodeEditor`'s `onMount` (the one keyed
@@ -200,7 +200,9 @@ has no fixture long enough to scroll: Task 4 adds its hand-check line.
 - Replace `const place = followingRef.current ? undefined : savedScroll(ref, view);` with
   `const start = followingRef.current ? undefined : startPlace(ref, view);`.
 - In the `onDidScrollChange` handler, inside the `height > 0 && refNow.current != null` branch, after `saveScroll`,
-  add `saveTopLine(refNow.current, view, editor.getVisibleRanges()[0]?.startLineNumber ?? 1);`.
+  add: `const first = editor.getVisibleRanges()[0];` and, only when `first != null`,
+  `saveTopLine(refNow.current, view, first.startLineNumber);`. With no visible range yet (the editor not laid out),
+  save nothing: a fallback line 1 would overwrite the other view's line and send the reader to the top.
 - Replace `if (place != null) { editor.setScrollTop(place); }` with: when `start?.kind === "top"`,
   `editor.setScrollTop(start.top)`; when `start?.kind === "line"`, `editor.setScrollTop(editor.getTopForLineNumber(start.line))`.
 - The `if (place == null) { revealLineInCenter… }` test becomes `if (start == null)`.
@@ -214,9 +216,9 @@ has no fixture long enough to scroll: Task 4 adds its hand-check line.
   `ed.setScrollTop(ed.getTopForLineNumber(start.line))` for `kind === "line"`, and does nothing without a `start`. It
   still runs once at mount and once more on the first `onDidUpdateDiff`, as today (the folds and removed lines change
   the heights under the first restore).
-- In the `onDidScrollChange` handler, after `saveScroll`, add
-  `saveTopLine(refNow.current, "diff", ed.getVisibleRanges()[0]?.startLineNumber ?? 1);` (`ed` is the modified editor:
-  its line numbers are the working copy's).
+- In the `onDidScrollChange` handler, after `saveScroll`, add `const first = ed.getVisibleRanges()[0];` and, only
+  when `first != null`, `saveTopLine(refNow.current, "diff", first.startLineNumber);` (`ed` is the modified editor: its
+  line numbers are the working copy's). No visible range yet: save nothing, as in Step 1.
 - Fix the imports the same way as Step 1.
 
 **Step 3:** `npx eslint` and `npx prettier --check` on the two files, then `task check:ts` (in the background in a run
@@ -232,7 +234,7 @@ git commit -m "feat(filetab): Source and the line Diff open at the line the othe
 **Depends on:** Task 1 (uses saveTopLine, startPlace, lineAt, topFor and foldHolding)
 **Files:** `frontend/app/view/agents/filetabmddiff.tsx`
 
-Shown by scenario `file-tab-md-diff` step M5 (Diff reopened at Source's line, its fold opened).
+Shown by scenario `file-tab-md-diff` step M7 (Diff reopened at Source's line, its fold opened).
 
 **Step 1: Mark the rows.** In `frontend/app/view/agents/filetabmddiff.tsx`, every drawn row that has a line of the new
 text carries it as `data-md-line`:
@@ -264,14 +266,18 @@ undefined, `saveTopLine(refNow.current, "diff", line)`.
 **Step 4: Restore it.** Replace the `useLayoutEffect` on `[abs]` that sets `scrollTop` from `savedScroll(fileRef, "diff")`:
 
 - `const start = startPlace(fileRef, "diff")`. `kind === "top"`: set `scrollTop` to `start.top`, as today.
-- `kind === "line"`: `const fold = foldHolding(rows, start.line)`. When it names a fold not in `opened`, store the line
-  in a ref (`pendingLine`) and `setOpened((s) => new Set(s).add(fold))`; otherwise set
+- `kind === "line"`: `const fold = foldHolding(rows, start.line)`. When it names a fold not in `opened`, store both in
+  a ref, `pending.current = { line: start.line, fold }`, and `setOpened((s) => new Set(s).add(fold))`; otherwise set
   `scrollTop` to `topFor(marksOf(scroller), start.line)` at once.
-- A second `useLayoutEffect` on `[opened]`: when `pendingLine.current` is set and the scroller is there, set its
-  `scrollTop` to `topFor(marksOf(scroller), pendingLine.current)` and clear the ref.
-- The effect that resets `opened` to an empty set on `[before, after]` must not run after this restore on mount and
-  close the fold again (`useEffect` runs after `useLayoutEffect`, mount included). If it does, make it skip the mount:
-  keep the last `before`/`after` in a ref and reset only when either changed.
+- A second `useLayoutEffect` on `[opened]`, declared after the restore effect: it acts only when `pending.current` is
+  set, the scroller is there and `opened.has(pending.current.fold)`; then it sets `scrollTop` to
+  `topFor(marksOf(scroller), pending.current.line)` and clears the ref. The fold check is required: both layout effects
+  run in the mount commit, in order, so this effect runs right after the restore with `opened` still empty; without the
+  check it would scroll by the marks of the shut fold (landing on the fold row) and clear the ref, and nothing would
+  scroll again once the fold opened.
+- The effect that resets `opened` to an empty set on `[before, after]` must skip the mount: keep the last
+  `before`/`after` in a ref and reset only when either changed. This is required, not conditional: that effect is
+  passive, so on mount its updater queues after the restore's add and would close the fold again.
 
 **Step 5:** `npx eslint` and `npx prettier --check` on the file, then `task check:ts` (in the background in a run
 worktree). Expected: clean.
@@ -282,29 +288,34 @@ worktree). Expected: clean.
 git commit -m "feat(filetab): the rendered markdown Diff keeps the reader's line across Source and back" -- frontend/app/view/agents/filetabmddiff.tsx
 ```
 
-### Task 4: The M5 scenario step, the changelog and the hand check
-**Depends on:** Task 2 (M5 checks Source opens at the Diff's line), Task 3 (M5 checks the data-md-line rows and the reopened fold)
+### Task 4: The M7 scenario step, the changelog and the hand check
+**Depends on:** Task 2 (M7 checks Source opens at the Diff's line), Task 3 (M7 checks the data-md-line rows and the reopened fold)
 **Files:** `scripts/cdp/scenarios.mjs`, `CHANGELOG.md`, `docs/hand-checks.md`
 
 **Step 1: A longer notes.md.** In `railTabsFixture`'s `md` branch (`scripts/cdp/scenarios.mjs`), BEFORE and AFTER both
 get 60 paragraphs `Log 1.` … `Log 60.`, each its own paragraph (blank line between), inserted between the `## Data`
 heading and its table, the same in both texts. They join the unchanged run already folded there (`Filler two.` to
-`## Data`), so there is still one fold, the table still shows as context of the removed last line, and M1 and M2 keep
-passing unchanged. Run them in your head against the new text: if M2 checks that no fold is left after its click, it
+`## Data`), so there is still one Data fold, the table still shows as context of the removed last line, and M1 and M2
+keep passing unchanged. Run them in your head against the new text: if M2 checks that no fold is left after its click, it
 still holds, since there is one fold.
 
-**Step 2: Step M5** in `fileTabMdDiff.assert`, after M4, recorded with `rec` and a `h.shot` like the others. The fold
-is open from M2 (if M4 left the view, click `[data-file-view="diff"]` and open the fold again first):
+**Step 2: Step M7** in `fileTabMdDiff.assert`, after M6 (M5 and M6 already exist: gone.md and a.txt), recorded with
+`rec` and a `h.shot` like the others (`cdp-shots/file-tab-md-diff-m7-source.png`, `…-m7-diff.png`). After M6 the panel
+shows a.txt, so start over on notes.md:
 
-1. In the aside, find the `[data-md-diff]` scroller and the row holding `Log 40.`; set the scroller's `scrollTop` to
+1. `mdDiffOpen("notes.md")`, `polishWaitFor` `!!${MD_DIFF}`, then click `MD_DIFF_DATA_FOLD` and `polishWaitFor` that
+   `Log 40.` is in `MD_DIFF_TEXT` (a fresh open has every fold shut, as in M2).
+2. In the aside, find the `[data-md-diff]` scroller and the row holding `Log 40.`; set the scroller's `scrollTop` to
    the row's top within the scroller's content (`row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
    + scroller.scrollTop`), and wait two animation frames so its `onScroll` ran.
-2. Click `[data-file-view="source"]` in the aside and `polishWaitFor` its `.monaco-editor .view-lines`.
-3. Pass when the Source editor's `.view-lines` text holds `Log 40.` and does not hold `# Notes` (the file's first
-   line). Shot of the panel.
+3. Click `[data-file-view="source"]` in the aside and `polishWaitFor` its `.monaco-editor .view-lines`. Read the
+   `.view-lines` text with `.replace(/\u00a0/g, " ")` first (Monaco draws spaces as NBSP; see the same replace near
+   `scenarios.mjs:13410`). Pass when that text holds `Log 40.` and does not hold `# Notes` (the file's first line).
+   Shot of the panel.
 4. Click `[data-file-view="diff"]` and `polishWaitFor` the `[data-md-diff]` scroller. Pass when no
    `[data-md-diff-fold]` holds the `Log` run any more (the fold was opened) and the `Log 40.` row's rect lies inside
-   the scroller's rect. Shot.
+   the scroller's rect with 2 px of slack on each edge (after `scrollTop` rounds, the row's top can sit a sub-pixel
+   above the scroller's). Shot.
 
 **Step 3:** `node --check scripts/cdp/scenarios.mjs`. Expected: no output. Do not run prettier on it.
 
