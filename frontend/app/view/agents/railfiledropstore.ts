@@ -5,7 +5,7 @@
 // file goes to wavesrv in chunks (FileDropWriteCommand), a dropped folder is made first and its files written under it,
 // then the tree reloads with the copies selected. A strip in the pane says how far the copy is, and one toast names
 // whatever was not copied. The tree's own rows dropped on one of its folders move there instead (moveRowsInto,
-// railmove.ts). Impure glue.
+// railmove.ts), and the row menu's Rename and Delete write here too (renameRailEntry, deleteRailEntries). Impure glue.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { isUnderRoot, toRel } from "@/app/cockpit/openfileroute";
@@ -13,12 +13,12 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { renamedPath } from "@/app/view/code/codemutate";
-import { renameCodePinsIn } from "@/app/view/code/codestore";
+import { renameCodePinsIn, unpinCodeUnderIn } from "@/app/view/code/codestore";
 import { joinRepoPath } from "@/util/paths";
 import { arrayToBase64 } from "@/util/util";
 import { atom, type PrimitiveAtom } from "jotai";
 import { railPanelsAtom } from "./agentrailstore";
-import type { FileRef } from "./agentrailtabs";
+import { closeFile, type FileRef } from "./agentrailtabs";
 import {
     afterDropState,
     chunkRanges,
@@ -29,6 +29,8 @@ import {
     type DropEntryLike,
 } from "./railfiledrop";
 import { moveFailedToast, planMove } from "./railmove";
+import { renamedRel, type RailTarget } from "./railmutate";
+import { revealRow } from "./railtree";
 import { railMadeDirsAtom, railTreeStateAtom, reloadTree } from "./railtreestore";
 
 const CHUNK_TIMEOUT_MS = 30000;
@@ -233,5 +235,82 @@ function carryPanelFiles(cwd: string, owner: string, from: string, to: string): 
             forward: f.forward.map(carry),
         }));
         return { ...panels, [owner]: { ...p, files } };
+    });
+}
+
+// Rename: `rel` takes `name` in the same folder. What follows a move follows it too (the folders New Folder made, the
+// pins, the panel's open files), then the tree reloads with the renamed row under the cursor. A failure is a toast, and
+// the tree reloads either way, so it shows what is there.
+export async function renameRailEntry(cwd: string, owner: string, rel: string, name: string): Promise<void> {
+    const next = renamedRel(rel, name);
+    if (next === rel) {
+        return;
+    }
+    let ok = true;
+    try {
+        await RpcApi.FileMoveCommand(TabRpcClient, {
+            srcuri: joinRepoPath(cwd, rel),
+            desturi: joinRepoPath(cwd, next),
+            opts: { recursive: true },
+        });
+    } catch (e) {
+        ok = false;
+        pushToast({ title: `Could not rename ${rel}`, message: moveReason(e), level: "warn" });
+    }
+    if (ok) {
+        globalStore.set(railMadeDirsAtom, (m) =>
+            m[cwd] == null ? m : { ...m, [cwd]: m[cwd].map((d) => renamedPath(d, rel, next)) }
+        );
+        renameCodePinsIn(cwd, rel, next);
+        carryPanelFiles(cwd, owner, rel, next);
+    }
+    await reloadTree(cwd, owner);
+    if (ok) {
+        const stateAtom = railTreeStateAtom(owner);
+        globalStore.set(stateAtom, revealRow(globalStore.get(stateAtom), next));
+    }
+}
+
+// Delete, after the confirm (railtreepane.tsx): each target goes, a folder with what is inside it. The pins under what
+// went are dropped, and the panel's tabs showing a file that went close. One toast names whatever could not be deleted.
+export async function deleteRailEntries(cwd: string, owner: string, targets: readonly RailTarget[]): Promise<void> {
+    const failed: string[] = [];
+    for (const t of targets) {
+        try {
+            await RpcApi.FileDeleteCommand(TabRpcClient, { path: joinRepoPath(cwd, t.rel), recursive: t.isDir });
+        } catch (e) {
+            failed.push(`${t.rel}: ${e instanceof Error ? e.message : String(e)}`);
+            continue;
+        }
+        const under = (p: string) => p === t.rel || p.startsWith(`${t.rel}/`);
+        globalStore.set(railMadeDirsAtom, (m) =>
+            m[cwd] == null ? m : { ...m, [cwd]: m[cwd].filter((d) => !under(d)) }
+        );
+        unpinCodeUnderIn(cwd, t.rel);
+        closePanelFilesUnder(cwd, owner, under);
+    }
+    if (failed.length > 0) {
+        pushToast({
+            title: failed.length === 1 ? "Could not delete an item" : `Could not delete ${failed.length} items`,
+            message: failed.join("\n"),
+            level: "warn",
+        });
+    }
+    await reloadTree(cwd, owner);
+}
+
+function closePanelFilesUnder(cwd: string, owner: string, under: (rel: string) => boolean): void {
+    globalStore.set(railPanelsAtom, (panels) => {
+        let p = panels[owner];
+        if (p == null) {
+            return panels;
+        }
+        for (const f of p.files) {
+            const abs = f.current?.abs;
+            if (abs != null && isUnderRoot(cwd, abs) && under(toRel(cwd, abs))) {
+                p = closeFile(p, f.id);
+            }
+        }
+        return p === panels[owner] ? panels : { ...panels, [owner]: p };
     });
 }
