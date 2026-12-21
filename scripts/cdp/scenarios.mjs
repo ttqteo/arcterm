@@ -42455,7 +42455,71 @@ const railTabsFileText = `(${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file]")
 const railTabsMax = `Number(${RAIL_TABS_ASIDE}?.querySelector('[role="separator"]')?.getAttribute("aria-valuemax") ?? NaN)`;
 const railTabsNap = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function railTabsFixture(base) {
+// file-tab-md-diff's three markdown files (railTabsFixture's `md` option). notes.md is in the seed commit as MD_NOTES_BEFORE
+// and on disk as MD_NOTES_AFTER: `cat` is `dog`, `- third item` is added, the closing line is removed. Its rows
+// (mddiff.ts diffRows): a fold of `# Notes` and the intro, `## Plan`, the modified paragraph, the three items (the third
+// added), `Filler one.`, a fold of `Filler two.` to `## Data`, the table, the removed closing line.
+const MD_NOTES_BEFORE = [
+    "# Notes",
+    "",
+    "Intro paragraph that stays the same.",
+    "",
+    "## Plan",
+    "",
+    "The cat sat on the mat today, as planned.",
+    "",
+    "- first item",
+    "- second item",
+    "",
+    "Filler one.",
+    "",
+    "Filler two.",
+    "",
+    "Filler three.",
+    "",
+    "## Data",
+    "",
+    "| a | b |",
+    "|---|---|",
+    "| 1 | 2 |",
+    "",
+    "Closing line to remove.",
+    "",
+].join("\n");
+const MD_NOTES_AFTER = [
+    "# Notes",
+    "",
+    "Intro paragraph that stays the same.",
+    "",
+    "## Plan",
+    "",
+    "The dog sat on the mat today, as planned.",
+    "",
+    "- first item",
+    "- second item",
+    "- third item",
+    "",
+    "Filler one.",
+    "",
+    "Filler two.",
+    "",
+    "Filler three.",
+    "",
+    "## Data",
+    "",
+    "| a | b |",
+    "|---|---|",
+    "| 1 | 2 |",
+    "",
+].join("\n");
+// gone.md is in the seed and deleted on disk; new.md is untracked
+const MD_GONE_BEFORE = "# Old page\n\nA page the agent removed.\n";
+const MD_NEW_AFTER = "# New page\n\nA page the agent wrote.\n";
+
+// `md`: adds notes.md (modified), gone.md (deleted) and new.md (untracked) and the transcript records that make Files
+// changed list them (docs/superpowers/plans/2026-12-21-md-rendered-diff.md, Task 5). Without it the fixture is what
+// agent-rail-tabs has always had.
+function railTabsFixture(base, { md = false } = {}) {
     const repo = join(base, "repo");
     const files = join(base, "files");
     mkdirSync(repo);
@@ -42464,9 +42528,18 @@ function railTabsFixture(base) {
         execFileSync("git", ["-C", repo, "-c", "user.email=v@v", "-c", "user.name=v", ...args], { stdio: "pipe" });
     git("init", "-q", "--initial-branch=main");
     writeFileSync(join(repo, "a.txt"), "one\ntwo\nthree\nfour\n");
+    if (md) {
+        writeFileSync(join(repo, "notes.md"), MD_NOTES_BEFORE);
+        writeFileSync(join(repo, "gone.md"), MD_GONE_BEFORE);
+    }
     git("add", ".");
     git("commit", "-qm", "seed");
     writeFileSync(join(repo, "a.txt"), "one\nTWO\nthree\nfour\n");
+    if (md) {
+        writeFileSync(join(repo, "notes.md"), MD_NOTES_AFTER);
+        rmSync(join(repo, "gone.md"));
+        writeFileSync(join(repo, "new.md"), MD_NEW_AFTER);
+    }
     // outside the repo, so the repo's only change is a.txt
     writeFileSync(join(files, "big.txt"), "x".repeat(3 * 1024 * 1024)); // over the panel's 2 MB
     writeFileSync(join(files, "blob.bin"), Buffer.from([0, 1, 2, 0, 255, 0]));
@@ -42478,11 +42551,23 @@ function railTabsFixture(base) {
         rec({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } });
     const ok = (id) =>
         rec({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, is_error: false }] } });
+    // Files changed (pkg/agentedits) rebuilds each file's after-image from these: a Write is the file as written, and an
+    // Edit whose old_string is not in the file cannot apply, so its post-image is read from the working tree, where
+    // gone.md is absent (a deleted file)
+    const mdRecords = md
+        ? tool("w1", "Write", { file_path: join(repo, "notes.md"), content: MD_NOTES_AFTER }) +
+          ok("w1") +
+          tool("w2", "Write", { file_path: join(repo, "new.md"), content: MD_NEW_AFTER }) +
+          ok("w2") +
+          tool("e2", "Edit", { file_path: join(repo, "gone.md"), old_string: "not in the file", new_string: "x" }) +
+          ok("e2")
+        : "";
     writeFileSync(
         transcript,
         rec({ type: "user", message: { role: "user", content: [{ type: "text", text: "capitalise line two" }] } }) +
             tool("e1", "Edit", { file_path: join(repo, "a.txt"), old_string: "two", new_string: "TWO" }) +
             ok("e1") +
+            mdRecords +
             rec({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Line `a.txt:3` is next." }] } }) +
             tool("r1", "Read", { file_path: join(files, "big.txt") }) +
             ok("r1") +
@@ -42527,98 +42612,101 @@ async function railTabsClickLink(h, test) {
     return true;
 }
 
+// The fixture agent, its project and its terminals, arranged for agent-rail-tabs and (opts.md) file-tab-md-diff
+async function railTabsArrange(h, opts = {}) {
+    const base = mkdtempSync(join(tmpdir(), "verify-rail-tabs-"));
+    const ctx = {
+        base,
+        terminals: [],
+        prevFixture: existsSync(TREE_RAIL_FIXTURE) ? readFileSync(TREE_RAIL_FIXTURE, "utf8") : null,
+        prevKeys: {},
+    };
+    try {
+        for (const k of RAIL_TABS_KEYS) {
+            ctx.prevKeys[k] = await h.ev(`localStorage.getItem(${JSON.stringify(k)})`);
+        }
+        Object.assign(ctx, railTabsFixture(base, opts));
+        await h.rpc("createproject", { name: RAIL_TABS_PROJECT, path: ctx.repo });
+        ctx.project = RAIL_TABS_PROJECT;
+        // the reload below must boot a frontend whose project list already has it
+        await waitForProjectInConfig(h, RAIL_TABS_PROJECT);
+        const bootTab = String(await h.ev("window.TabRpcClient.routeId")).replace(/^tab:/, "");
+        const wslist = await h.rpc("workspacelist", null);
+        const ws = wslist.find((w) => (w.workspacedata?.tabids ?? []).includes(bootTab)) ?? wslist[0];
+        ctx.workspaceId = ws.workspacedata.oid;
+        await openRailTerminal(h, ctx, RAIL_TABS_PROJECT);
+        // the fixture agent's own terminal block, a real one: the pane of an agent shown on Terminal starts its
+        // block's controller, and a block id the store lacks makes that start fail, which folds the agent to idle
+        // ("failed to start", agentcontrollerstore.ts withStartError) and takes its card off the Cockpit grid.
+        // It is the second terminal, so ctx.terminals[0] stays the one that prints the path. Without cmd:cwd:
+        // that key is read before the transcript's (agentcwdresolve.ts), and the repo must come from the transcript
+        await openRailTerminal(h, ctx, RAIL_TABS_PROJECT);
+        ctx.agentBlock = ctx.terminals[1].blockId;
+        await h.rpc("setmeta", { oref: `block:${ctx.agentBlock}`, meta: { "cmd:cwd": null } });
+        mkdirSync(new URL(".", TREE_RAIL_FIXTURE), { recursive: true });
+        writeFileSync(
+            TREE_RAIL_FIXTURE,
+            JSON.stringify(
+                [
+                    {
+                        id: RAIL_TABS_AGENT,
+                        name: "rail tabs agent",
+                        project: RAIL_TABS_PROJECT,
+                        task: "capitalise line two",
+                        state: "working",
+                        agent: "claude",
+                        model: "opus",
+                        activeMs: 60_000,
+                        blockId: ctx.agentBlock,
+                        transcriptPath: ctx.transcript,
+                    },
+                ],
+                null,
+                2
+            )
+        );
+        ctx.wroteFixture = true;
+        // a known rail: open, every section at its default, Overview, the default width; the palette's project
+        await h.ev(`(() => {
+            localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, "true");
+            for (const k of ${JSON.stringify([RAIL_SECTIONS_KEY, "agent.rail.tab", "agent.rail.wideWidth", "agent.rail.filesWidth", "agent.rail.filesTree"])}) localStorage.removeItem(k);
+            localStorage.setItem("agent.launch.recentprojects", ${JSON.stringify(JSON.stringify([RAIL_TABS_PROJECT]))});
+            // the Cockpit's grid of every project, as cards: both are read at boot, so an earlier scenario's
+            // project scope or the Office cannot keep the fixture agent's card off it
+            localStorage.setItem("agent.projectFilter", ${JSON.stringify(JSON.stringify("all"))});
+            localStorage.setItem("cockpit.view", ${JSON.stringify(JSON.stringify("cards"))});
+            // the Transcript tab belongs to an agent showing its terminal: a Claude agent opens in Chat, which has no
+            // such tab, so the fixture agent is pinned to Terminal (read at boot; the restore loop puts the key back)
+            localStorage.setItem("agent.chatmode", ${JSON.stringify(JSON.stringify({ [RAIL_TABS_AGENT]: "terminal" }))});
+        })()`);
+        if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
+        await h.goto("agent");
+        ctx.inRoster = await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${RAIL_TABS_AGENT}"]')`, 15000);
+        if (!ctx.inRoster) return ctx;
+        // a pane starts its shell when it is first shown (a hidden one has no size to start it at, and its block has no
+        // controller to type into), so the terminal is shown first; the agent is shown again below
+        const term = ctx.terminals[0];
+        await h.rpc("uireveal", { address: `agent:${term.tabId}` }, UI_ROUTE);
+        ctx.shellUp = await uploadsShellUp(h, term.blockId);
+        // forward slashes in single quotes: the same in Git Bash, pwsh and cmd
+        ctx.printedPath = `${ctx.repo.replace(/\\/g, "/")}/a.txt:2`;
+        await h.rpc("controllerinput", {
+            blockid: term.blockId,
+            inputdata64: Buffer.from(`echo '${ctx.printedPath}'\r`).toString("base64"),
+        });
+        // a fresh shell's prompt and echo took past 5 s beside 6 CPU burners (2026-11-17)
+        ctx.printed = (await uploadsTermHas(h, term.blockId, "a.txt:2", 15000)).seen;
+        await h.rpc("uireveal", { address: `agent:${RAIL_TABS_AGENT}` }, UI_ROUTE);
+    } catch (e) {
+        ctx.arrangeError = String(e?.message ?? e);
+    }
+    return ctx;
+}
+
 const agentRailTabs = {
     name: "agent-rail-tabs",
     surface: "agent",
-    async arrange(h) {
-        const base = mkdtempSync(join(tmpdir(), "verify-rail-tabs-"));
-        const ctx = {
-            base,
-            terminals: [],
-            prevFixture: existsSync(TREE_RAIL_FIXTURE) ? readFileSync(TREE_RAIL_FIXTURE, "utf8") : null,
-            prevKeys: {},
-        };
-        try {
-            for (const k of RAIL_TABS_KEYS) {
-                ctx.prevKeys[k] = await h.ev(`localStorage.getItem(${JSON.stringify(k)})`);
-            }
-            Object.assign(ctx, railTabsFixture(base));
-            await h.rpc("createproject", { name: RAIL_TABS_PROJECT, path: ctx.repo });
-            ctx.project = RAIL_TABS_PROJECT;
-            // the reload below must boot a frontend whose project list already has it
-            await waitForProjectInConfig(h, RAIL_TABS_PROJECT);
-            const bootTab = String(await h.ev("window.TabRpcClient.routeId")).replace(/^tab:/, "");
-            const wslist = await h.rpc("workspacelist", null);
-            const ws = wslist.find((w) => (w.workspacedata?.tabids ?? []).includes(bootTab)) ?? wslist[0];
-            ctx.workspaceId = ws.workspacedata.oid;
-            await openRailTerminal(h, ctx, RAIL_TABS_PROJECT);
-            // the fixture agent's own terminal block, a real one: the pane of an agent shown on Terminal starts its
-            // block's controller, and a block id the store lacks makes that start fail, which folds the agent to idle
-            // ("failed to start", agentcontrollerstore.ts withStartError) and takes its card off the Cockpit grid.
-            // It is the second terminal, so ctx.terminals[0] stays the one that prints the path. Without cmd:cwd:
-            // that key is read before the transcript's (agentcwdresolve.ts), and the repo must come from the transcript
-            await openRailTerminal(h, ctx, RAIL_TABS_PROJECT);
-            ctx.agentBlock = ctx.terminals[1].blockId;
-            await h.rpc("setmeta", { oref: `block:${ctx.agentBlock}`, meta: { "cmd:cwd": null } });
-            mkdirSync(new URL(".", TREE_RAIL_FIXTURE), { recursive: true });
-            writeFileSync(
-                TREE_RAIL_FIXTURE,
-                JSON.stringify(
-                    [
-                        {
-                            id: RAIL_TABS_AGENT,
-                            name: "rail tabs agent",
-                            project: RAIL_TABS_PROJECT,
-                            task: "capitalise line two",
-                            state: "working",
-                            agent: "claude",
-                            model: "opus",
-                            activeMs: 60_000,
-                            blockId: ctx.agentBlock,
-                            transcriptPath: ctx.transcript,
-                        },
-                    ],
-                    null,
-                    2
-                )
-            );
-            ctx.wroteFixture = true;
-            // a known rail: open, every section at its default, Overview, the default width; the palette's project
-            await h.ev(`(() => {
-                localStorage.setItem(${JSON.stringify(RAIL_VISIBLE_KEY)}, "true");
-                for (const k of ${JSON.stringify([RAIL_SECTIONS_KEY, "agent.rail.tab", "agent.rail.wideWidth", "agent.rail.filesWidth", "agent.rail.filesTree"])}) localStorage.removeItem(k);
-                localStorage.setItem("agent.launch.recentprojects", ${JSON.stringify(JSON.stringify([RAIL_TABS_PROJECT]))});
-                // the Cockpit's grid of every project, as cards: both are read at boot, so an earlier scenario's
-                // project scope or the Office cannot keep the fixture agent's card off it
-                localStorage.setItem("agent.projectFilter", ${JSON.stringify(JSON.stringify("all"))});
-                localStorage.setItem("cockpit.view", ${JSON.stringify(JSON.stringify("cards"))});
-                // the Transcript tab belongs to an agent showing its terminal: a Claude agent opens in Chat, which has no
-                // such tab, so the fixture agent is pinned to Terminal (read at boot; the restore loop puts the key back)
-                localStorage.setItem("agent.chatmode", ${JSON.stringify(JSON.stringify({ [RAIL_TABS_AGENT]: "terminal" }))});
-            })()`);
-            if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
-            await h.goto("agent");
-            ctx.inRoster = await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${RAIL_TABS_AGENT}"]')`, 15000);
-            if (!ctx.inRoster) return ctx;
-            // a pane starts its shell when it is first shown (a hidden one has no size to start it at, and its block has no
-            // controller to type into), so the terminal is shown first; the agent is shown again below
-            const term = ctx.terminals[0];
-            await h.rpc("uireveal", { address: `agent:${term.tabId}` }, UI_ROUTE);
-            ctx.shellUp = await uploadsShellUp(h, term.blockId);
-            // forward slashes in single quotes: the same in Git Bash, pwsh and cmd
-            ctx.printedPath = `${ctx.repo.replace(/\\/g, "/")}/a.txt:2`;
-            await h.rpc("controllerinput", {
-                blockid: term.blockId,
-                inputdata64: Buffer.from(`echo '${ctx.printedPath}'\r`).toString("base64"),
-            });
-            // a fresh shell's prompt and echo took past 5 s beside 6 CPU burners (2026-11-17)
-            ctx.printed = (await uploadsTermHas(h, term.blockId, "a.txt:2", 15000)).seen;
-            await h.rpc("uireveal", { address: `agent:${RAIL_TABS_AGENT}` }, UI_ROUTE);
-        } catch (e) {
-            ctx.arrangeError = String(e?.message ?? e);
-        }
-        return ctx;
-    },
+    arrange: (h) => railTabsArrange(h),
     async assert(h, ctx) {
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
@@ -43032,6 +43120,154 @@ const agentRailTabs = {
         await step("reload onto the restored roster", () => ahReload(h));
         await step("remove the temp dir", () => rmSync(ctx.base, { recursive: true, force: true }));
     },
+};
+
+// file-tab-md-diff (docs/superpowers/specs/2026-12-21-md-rendered-diff-design.md): a markdown file's Diff in the agent
+// panel's File tab is the document rendered (filetabmddiff.tsx), not Monaco's lines. agent-rail-tabs's fixture agent with
+// three markdown files added to its repo (railTabsFixture's `md`): notes.md modified, new.md untracked, gone.md deleted.
+// Only Overview's Files changed row opens a file on its Diff (openChangedFile, agentdetailsrail.tsx): a Cockpit card's
+// path link opens it on Preview, where no Diff view exists. The fixture agent is a Claude agent, so that row lists its own
+// edits as the transcript rebuilds them (pkg/agentedits), and the File tab diffs B..H, with no "Committed in" line.
+const MD_DIFF = `${RAIL_TABS_ASIDE}?.querySelector("[data-md-diff]")`;
+const MD_DIFF_TEXT = `(${MD_DIFF}?.textContent ?? "")`;
+// the Data fold's button: the one whose label names its heading (the first fold's names Notes)
+const MD_DIFF_DATA_FOLD = `[...(${MD_DIFF}?.querySelectorAll("[data-md-diff-fold]") ?? [])].find((b) => b.textContent.includes("Data"))`;
+
+const fileTabMdDiff = {
+    name: "file-tab-md-diff",
+    surface: "agent",
+    arrange: (h) => railTabsArrange(h, { md: true }),
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const ready = ctx.arrangeError == null && ctx.inRoster === true;
+        const strip = ready && (await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector('[role="tablist"]')`, 8000));
+        rec("0. the fixture agent is focused and its rail is a tab strip", strip, ctx.arrangeError ?? JSON.stringify({ inRoster: ctx.inRoster, strip }));
+        if (!strip) return steps;
+
+        // a file on the File tab's Diff: Overview, then its row in Files changed. false when the row never lists it
+        const mdDiffOpen = async (name) => {
+            await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[role="tablist"][aria-label="Agent panel"] [role="tab"][aria-label="Overview"]')?.click()`);
+            const listed = await polishWaitFor(h, `(${RAIL_TABS_ASIDE}?.querySelector('[data-rail-section="files"]')?.textContent ?? "").includes(${JSON.stringify(name)})`, 10000);
+            if (!listed) return false;
+            await h.ev(`[...(${RAIL_TABS_ASIDE}?.querySelectorAll('[data-rail-section="files"] button') ?? [])].find((b) => b.textContent.includes(${JSON.stringify(name)}))?.click()`);
+            return true;
+        };
+        // the probe's value once every field of it holds, or its last value when that does not happen in `ms`
+        const settle = async (probe, ms = 10000) => {
+            let v = null;
+            for (let waited = 0; waited < ms; waited += 250) {
+                v = await h.ev(probe).catch(() => null);
+                if (v != null && Object.values(v).every(Boolean)) return v;
+                await railTabsNap(250);
+            }
+            return v;
+        };
+        const all = (v) => v != null && Object.values(v).every(Boolean);
+
+        // M1. notes.md: the document rendered, its changes marked, no Monaco
+        const opened1 = await mdDiffOpen("notes.md");
+        const shown1 = opened1 && (await polishWaitFor(h, `!!${MD_DIFF}`, 10000));
+        const m1 = shown1
+            ? await settle(`(() => {
+                  const aside = ${RAIL_TABS_ASIDE};
+                  const md = aside?.querySelector("[data-md-diff]");
+                  const holds = (sel, text) => [...(md?.querySelectorAll(sel) ?? [])].some((e) => e.textContent.includes(text));
+                  return {
+                      diffPressed: aside?.querySelector('[data-file-view="diff"]')?.getAttribute("aria-pressed") === "true",
+                      noMonaco: aside?.querySelector(".monaco-diff-editor") == null,
+                      ins: holds("ins", "dog"),
+                      del: holds("del", "cat"),
+                      added: holds('[data-md-diff-part="added"]', "third item"),
+                      removed: holds('[data-md-diff-part="removed"]', "Closing line to remove"),
+                      table: md?.querySelector("table") != null,
+                  };
+              })()`)
+            : null;
+        await h.shot("cdp-shots/file-tab-md-diff-m1.png");
+        // the What's new picture (the CHANGELOG line's shot): taken here, with every fold shut. It does not decide the step
+        let picture;
+        try {
+            picture = await h.whatsnewShot("md-rendered-diff", { selector: "[data-md-diff]" });
+        } catch (e) {
+            picture = { error: String(e?.message ?? e) };
+        }
+        rec(
+            "M1. notes.md opens on the File tab's Diff as the rendered document: dog inserted and cat deleted inside the paragraph, the third item added, the closing line removed, the table drawn, and no Monaco",
+            all(m1),
+            JSON.stringify({ opened1, shown1, m1, picture: picture.error ?? picture.file })
+        );
+
+        // M2. a fold opens on a click
+        const before2 = await h.ev(`(() => { const b = ${MD_DIFF_DATA_FOLD}; return b == null ? null : { text: b.textContent.trim(), fillerShown: ${MD_DIFF_TEXT}.includes("Filler two.") }; })()`);
+        await h.ev(`${MD_DIFF_DATA_FOLD}?.click()`);
+        const opened2 = await polishWaitFor(h, `${MD_DIFF_DATA_FOLD} == null && ${MD_DIFF_TEXT}.includes("Filler two.")`, 5000);
+        await h.shot("cdp-shots/file-tab-md-diff-m2.png");
+        rec(
+            "M2. the fold of the unchanged run up to Data reads \"N unchanged lines\", hides Filler two. until it is clicked, and is gone with that text drawn after the click",
+            before2 != null && /^\d+ unchanged lines?/.test(before2.text) && before2.fillerShown === false && opened2,
+            JSON.stringify({ before2, opened2 })
+        );
+
+        // M3. with notes.md still on show: no Wrap long lines in the header's menu (the rendered diff has no lines to wrap),
+        // and the way to the agent's whole Diff stays. null would mean the menu never opened
+        const wrap3 = await h.ev(fileMenuJs(RAIL_TABS_ASIDE, "[data-file-wrap]", "has"));
+        const openDiff3 = await h.ev(fileMenuJs(RAIL_TABS_ASIDE, "[data-file-open-diff]", "has"));
+        rec("M3. the ⋯ menu of the rendered diff has no Wrap long lines and still offers Open in Diff", wrap3 === false && openDiff3 === true, JSON.stringify({ wrap3, openDiff3 }));
+
+        // M4. a new file: the bar, no tint, nothing marked or folded
+        const opened4 = await mdDiffOpen("new.md");
+        const shown4 = opened4 && (await polishWaitFor(h, `${MD_DIFF_TEXT}.includes("A page the agent wrote")`, 10000));
+        const m4 = shown4
+            ? await h.ev(`(() => {
+                  const md = ${MD_DIFF};
+                  const whole = md?.querySelector("[data-md-diff-new]");
+                  return {
+                      whole: whole != null,
+                      title: (whole?.textContent ?? "").includes("New page"),
+                      noAdded: md?.querySelector('[data-md-diff-part="added"]') == null,
+                      noIns: md?.querySelector("ins") == null,
+                      noFold: md?.querySelector("[data-md-diff-fold]") == null,
+                  };
+              })()`)
+            : null;
+        await h.shot("cdp-shots/file-tab-md-diff-m4.png");
+        rec(
+            "M4. new.md, an untracked file, is one whole document with the bar and no tint: no added part, no inserted words and no fold",
+            all(m4),
+            JSON.stringify({ opened4, shown4, m4 })
+        );
+
+        // M5. a deleted file: the whole document, removed
+        const opened5 = await mdDiffOpen("gone.md");
+        const shown5 = opened5 && (await polishWaitFor(h, `${MD_DIFF_TEXT}.includes("A page the agent removed")`, 10000));
+        const m5 = shown5
+            ? await h.ev(`(() => {
+                  const parts = [...(${MD_DIFF}?.querySelectorAll("[data-md-diff-part]") ?? [])];
+                  const text = parts[0]?.textContent ?? "";
+                  return {
+                      one: parts.length === 1,
+                      removed: parts[0]?.getAttribute("data-md-diff-part") === "removed",
+                      title: text.includes("Old page"),
+                      body: text.includes("A page the agent removed"),
+                  };
+              })()`)
+            : null;
+        await h.shot("cdp-shots/file-tab-md-diff-m5.png");
+        rec(
+            "M5. gone.md, a deleted file, is one removed part holding the whole old document",
+            all(m5),
+            JSON.stringify({ opened5, shown5, m5 })
+        );
+
+        // M6. a file that is not markdown keeps Monaco's diff in the same tab
+        const opened6 = await mdDiffOpen("a.txt");
+        const monaco6 = opened6 && (await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-file-diff] .monaco-diff-editor")`, 10000));
+        const mdGone6 = await h.ev(`${MD_DIFF} == null`);
+        rec("M6. a.txt still opens on Monaco's diff, with no rendered diff in the panel", monaco6 === true && mdGone6 === true, JSON.stringify({ opened6, monaco6, mdGone6 }));
+        return steps;
+    },
+    teardown: agentRailTabs.teardown,
 };
 
 // md-comments (docs/superpowers/specs/2026-10-06-md-comments-design.md): an agent whose transcript names
@@ -86364,6 +86600,7 @@ export const SCENARIOS = [
     agentGrid,
     agentUploads,
     agentRailTabs,
+    fileTabMdDiff,
     ...railTranscriptScenarios(RT_KIT),
     ...railCouncilScenarios(RC_KIT),
     ...xmasTreeScenarios(XMAS_TREE_KIT),
