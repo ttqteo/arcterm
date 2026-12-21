@@ -134,6 +134,20 @@ export function diffRows(changes: PartChange[], context = 1): DiffRow[] {
     return rows;
 }
 
+// the fold whose unchanged run spans a line of the new text, so a place restored inside it opens it first
+export function foldHolding(rows: DiffRow[], line: number): number | undefined {
+    for (const r of rows) {
+        if (
+            r.kind === "fold" &&
+            line >= r.changes[0].after!.start &&
+            line <= r.changes[r.changes.length - 1].after!.end
+        ) {
+            return r.id;
+        }
+    }
+    return undefined;
+}
+
 export function foldLabel(row: Extract<DiffRow, { kind: "fold" }>): string {
     const lines = `${row.lines} unchanged line${row.lines === 1 ? "" : "s"}`;
     const h = row.headings;
