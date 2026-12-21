@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **Sidecar's Resources column on your 1920 x 1080 screen** (`SidecarResourcesColumn`,
+  `resourcesColumnFor`; CDP `F-column` emulates the size, the real screen and its scale were not tried). Maximize
+  Sidecar on the 1920 screen: the right third shows the CPU, RAM and GPU charts in a row, arcterm's rows and Other apps
+  with their icons, with no click; at 125% scale (1536 CSS px) it stays as before. Hover an app row: the × ends it.
 - [ ] (arcterm) **The agent panel's held-width edge shows a resize cursor** (`RailHoldEdge` `cursor-e-resize`;
   not tried in the app, 62116307d). Open a wide tab on the agent panel (Changes), widen it, then switch to Overview:
   hovering the panel's left edge shows ↔ instead of the arrow, with the tooltip; a double-click shrinks it.

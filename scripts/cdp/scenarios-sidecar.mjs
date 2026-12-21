@@ -8,7 +8,7 @@
 // sidecar-full is the full window, the page pinned to 1280x800 (the board's size, where the root font size is 16 px, so the
 // board's pixels are exact): the window calls, the waiting state before the first snapshot, F11, then the named states
 // (F-calm, F-ask, F-many, F-long, F-slow, F-keys, F-run, F-worker, F-elsewhere, F-failed, F-strain, F-critical, F-overflow,
-// F-resources, F-resources-ask, F-sizes, F-light). sidecar-small is the small form: at 900 px wide, the real S button (the
+// F-resources, F-resources-ask, F-column, F-sizes, F-light). sidecar-small is the small form: at 900 px wide, the real S button (the
 // window shrinks to 340x640 and pins), the states the small form has (S-calm, S-ask, S-slow, S-keys, S-run, S-failed,
 // S-critical, S-overflow, S-resources, S-resources-ask), the pin and S again. A step's text starts with its id; each has its
 // own shot, named after it.
@@ -2146,6 +2146,90 @@ async function resourcesAskStep(env) {
     }
 }
 
+// ---- the wide wall's Resources column (F-column) ----------------------------------------------------------------------
+
+const WIDE_VIEWPORT = { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false };
+
+// where the column stands beside the dashboard, and what it holds
+const COLUMN_READ = `(() => {
+    const col = document.querySelector('[data-sidecar-resources="column"]');
+    if (col == null) return null;
+    const rect = (el) => {
+        const b = el?.getBoundingClientRect();
+        return b == null ? null : { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height };
+    };
+    const charts = [...col.querySelectorAll("[data-sidecar-chart]")];
+    return {
+        state: col.dataset.state ?? null,
+        col: rect(col),
+        list: rect(document.querySelector('[data-sidecar-dashboard="full"]')),
+        innerWidth: window.innerWidth,
+        chartTitles: charts.map((c) => c.dataset.sidecarChart),
+        chartTops: charts.map((c) => Math.round(c.getBoundingClientRect().top)),
+        chartLines: col.querySelectorAll("[data-sidecar-chart-line]").length,
+        rows: col.querySelectorAll("[data-sidecar-resource]").length,
+        marks: col.querySelectorAll("[data-sidecar-resource-mark]").length,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
+        panel: !!document.querySelector('[data-sidecar-resources="panel"]'),
+    };
+})()`;
+
+// F-column: at 1920 x 1080 the wall has the Resources column on its right with no click (the charts in one row, arcterm's
+// rows with their marks), the page asks for readings on its own, and the dashboard ends where the column starts; back at
+// 1280 x 800 the column goes and the page sends `open: false`
+async function columnStep(env) {
+    const { h, ctx, side, rec, shot } = env;
+    const win = process.platform === "win32";
+    const what = `${stepName(env, "column")}: at 1920 x 1080 the wall shows the Resources column on its right with no click (CPU, RAM and GPU charts in one row, arcterm's rows with their marks${win ? ", a chart line within 15 s" : ""}), the page sends \`resources\` \`open: true\` on its own and the dashboard ends where the column starts; at 1280 x 800 the column goes and \`open: false\` is sent`;
+    let detail = {};
+    try {
+        await applyState(h, ctx, "calm");
+        const settled = await settleState(side, "calm", env.form);
+        const mark = await actCount(h);
+        await side.cdp("Emulation.setDeviceMetricsOverride", WIDE_VIEWPORT);
+        const shown = await waitFor(side.ev, has('[data-sidecar-resources="column"]'), 3000);
+        const chartLine = win ? await waitFor(side.ev, has('[data-sidecar-resources="column"] [data-sidecar-chart-line]'), CHART_WAIT_MS) : null;
+        await waitFor(side.ev, has('[data-sidecar-resources="column"] [data-sidecar-resource]'), CHART_WAIT_MS);
+        const read = await side.ev(COLUMN_READ);
+        await shot(side, shotName(env, "column"));
+        const opened = (await actsSince(h, mark)).filter((a) => a?.kind === "resources");
+        const back = await actCount(h);
+        await side.cdp("Emulation.setDeviceMetricsOverride", FULL_VIEWPORT);
+        const gone = await waitFor(side.ev, `!${has('[data-sidecar-resources="column"]')}`, 3000);
+        await sleep(500);
+        const closed = (await actsSince(h, back)).filter((a) => a?.kind === "resources");
+        const supported = read?.state !== "unsupported";
+        const near = (a, b) => Math.abs(a - b) <= 1;
+        const layoutOk =
+            read != null &&
+            !read.panel &&
+            !read.overflowX &&
+            near(read.col.right, read.innerWidth) &&
+            read.col.width > 560 &&
+            read.list != null &&
+            read.list.right <= read.col.left + 1 &&
+            (supported
+                ? same(read.chartTitles, ["cpu", "ram", "gpu"]) && read.chartTops.every((t) => Math.abs(t - read.chartTops[0]) <= 1) && read.rows >= 1 && read.marks >= read.rows
+                : true);
+        detail = { settled, shown, chartLine: chartLine ?? "skipped: Windows only", read, opened, closed, gone };
+        rec(
+            what + (supported ? "" : " (unsupported platform: the figures are not read)"),
+            settled &&
+                shown &&
+                layoutOk &&
+                (win && supported ? chartLine === true : true) &&
+                opened.some((a) => a.open === true) &&
+                gone &&
+                closed.at(-1)?.open === false,
+            detail
+        );
+    } catch (e) {
+        rec(what, false, { ...detail, error: String(e?.message ?? e) });
+    } finally {
+        await side.cdp("Emulation.setDeviceMetricsOverride", FULL_VIEWPORT).catch(() => {});
+    }
+}
+
 // ---- sizes and light (F-sizes, F-light) -------------------------------------------------------------------------------
 
 // F-sizes: names grow with the window: at 1100 x 700, 1920 x 1080 and 2560 x 1440 a name's computed size is at least 19, 30
@@ -2439,6 +2523,7 @@ export default function () {
                     await guarded(env, "overflow", overflowStep);
                     await guarded(env, "resources", resourcesStep);
                     await guarded(env, "resources-ask", resourcesAskStep);
+                    await guarded(env, "column", columnStep);
                     await guarded(env, "sizes", sizesStep);
                     await guarded(env, "light", lightStep);
                 } catch (e) {

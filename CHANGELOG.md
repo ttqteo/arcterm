@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
   paragraph.
 - File tab Diff: rows have more room between them and the +/- stands clear of the text, and a file past line 999
   shows its old and new line numbers apart instead of run together.
+- Sidecar on a wide screen (about 1650 px and up) shows Resources as a column beside the agents, with no click: the
+  CPU, RAM and GPU charts, arcterm's rows and the other apps, each with its icon.
 
 ### Fixed
 
