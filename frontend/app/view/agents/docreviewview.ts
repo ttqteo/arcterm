@@ -321,6 +321,23 @@ export function outlineEntries(sections: { level: number; label: string; title: 
     }));
 }
 
+// the outline entry the reader is in: the last whose heading's top has reached `line`; a heading not on the page
+// (folded away) is skipped, and null means the reader is still above the first heading
+export function currentOutline(entries: OutlineEntry[], topOf: (sectionIndex: number) => number | null, line: number) {
+    let at: number | null = null;
+    for (let i = 0; i < entries.length; i++) {
+        const top = topOf(entries[i].sectionIndex);
+        if (top == null) {
+            continue;
+        }
+        if (top > line) {
+            break;
+        }
+        at = i;
+    }
+    return at;
+}
+
 // GitHub's heading slug: lower case, punctuation dropped (letters and marks of any script kept), spaces to hyphens
 export function headingId(title: string): string {
     return title

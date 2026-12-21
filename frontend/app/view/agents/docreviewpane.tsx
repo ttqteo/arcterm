@@ -14,8 +14,8 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ArrowDown, Check, FileText, MessageSquarePlus, Pencil, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, Check, ChevronDown, FileText, MessageSquarePlus, Pencil, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { AgentsViewModel } from "./agents";
 import { askSentKey, type AgentVM } from "./agentsviewmodel";
 import { PdfPanel, PdfToolbar } from "./docpdfpane";
@@ -36,6 +36,7 @@ import {
 import {
     anchorTarget,
     commentNumbers,
+    currentOutline,
     focusTarget,
     imageMark,
     isNarrow,
@@ -76,11 +77,12 @@ const GRID = "grid grid-cols-[minmax(0,1fr)_300px] gap-x-[40px]";
 const PROSE = "text-[15px] leading-[1.75] text-secondary";
 const META_TEXT = "text-[10.5px] text-muted";
 // a wholly added paragraph or heading (addedMark "edge"): one diff-added bar in the gutter left of it, clear of the
-// paragraph's pencil at -26px; the heading row's bar starts under its 26px top pad
+// paragraph's pencil (-28px to -11px), with 7px of air before the text; the heading row's bar starts under its 26px
+// top pad
 const ADDED_EDGE =
-    "relative before:absolute before:-left-[7px] before:top-[4px] before:bottom-[4px] before:w-[3px] before:rounded-full before:bg-diff-added";
+    "relative before:absolute before:-left-[10px] before:top-[4px] before:bottom-[4px] before:w-[3px] before:rounded-full before:bg-diff-added";
 const SECTION_ADDED_EDGE =
-    "relative before:absolute before:-left-[7px] before:top-[30px] before:bottom-[2px] before:w-[3px] before:rounded-full before:bg-diff-added";
+    "relative before:absolute before:-left-[10px] before:top-[30px] before:bottom-[2px] before:w-[3px] before:rounded-full before:bg-diff-added";
 
 const ACCENT_BTN =
     "flex cursor-pointer items-center gap-2 rounded-[8px] bg-accent px-3.5 py-[7px] text-[12.5px] font-semibold text-background hover:bg-accenthover disabled:cursor-default disabled:opacity-50";
@@ -477,6 +479,14 @@ function Changes(p: {
             data-doc-review-scroll
             className="relative min-h-0 flex-1 overflow-y-auto bg-background px-[28px] pb-[28px] pt-[22px]"
         >
+            {load?.current != null && outline.length > 0 ? (
+                <SectionBar
+                    outline={outline}
+                    scrollRef={scrollRef}
+                    rows={rows}
+                    onSection={(sectionIndex) => scrollTo({ sectionIndex })}
+                />
+            ) : null}
             <div ref={bodyRef} className="mx-auto flex max-w-[1000px] flex-col">
                 <Head
                     agent={agent}
@@ -495,8 +505,6 @@ function Changes(p: {
                         const target = focusTarget(text, afterSections);
                         return target != null ? afterSections[target.sectionIndex].title : null;
                     }}
-                    outline={outline}
-                    onSection={(sectionIndex) => scrollTo({ sectionIndex })}
                 />
                 {load == null ? (
                     <div aria-hidden="true" className="flex flex-col gap-2.5 pt-[26px]">
@@ -594,7 +602,7 @@ function scrollToNode(scroller: HTMLElement | null, target: { sectionIndex: numb
         return false;
     }
     const top = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-    scroller.scrollTo({ top: Math.max(0, top - 12) });
+    scroller.scrollTo({ top: Math.max(0, top - sectionBarHeight(scroller) - 12) });
     return true;
 }
 
@@ -607,8 +615,6 @@ function Head(p: {
     narrow: boolean;
     onFocus: (text: string) => void;
     focusTitle: (text: string) => string | null;
-    outline: OutlineEntry[];
-    onSection: (sectionIndex: number) => void;
 }) {
     const items = (p.review?.items ?? []).map(focusItem);
     const numbered = items.filter((i) => i.n != null);
@@ -686,31 +692,141 @@ function Head(p: {
                         ? "Only what changed since your last review is marked."
                         : "Select text in the document to comment on it."}
                 </span>
-                {/* narrow, the column sits above the document, where a list of headings would only push it down */}
-                {!p.narrow && p.outline.length > 0 ? (
-                    <nav aria-label="Sections" data-doc-review-outline className="mt-[14px] flex min-h-0 flex-col">
-                        <span className="pb-[4px] text-[10.5px] font-bold uppercase tracking-[0.1em] text-muted">
-                            Sections
+            </div>
+        </div>
+    );
+}
+
+const OUTLINE_INDENT = ["pl-[8px]", "pl-[20px]", "pl-[32px]"];
+
+// the strip that stays at the top of the scroll while the document moves under it: the section being read, and the
+// whole outline a click away. It pins at the scroller's top edge (-top/-mt undo the scroller's 22px top pad) and spans
+// its full width; its inner row lines up with the 1000px body.
+function SectionBar(p: {
+    outline: OutlineEntry[];
+    scrollRef: RefObject<HTMLDivElement | null>;
+    rows: ReviewRow[];
+    onSection: (sectionIndex: number) => void;
+}) {
+    const barRef = useRef<HTMLDivElement>(null);
+    const [at, setAt] = useState<number | null>(null);
+    const [open, setOpen] = useState(false);
+
+    // re-read on scroll and whenever the rows change (folding or unfolding moves every heading)
+    useEffect(() => {
+        const scroller = p.scrollRef.current;
+        if (scroller == null) {
+            return;
+        }
+        let frame = 0;
+        const measure = () => {
+            frame = 0;
+            // a heading counts once its text is just under the bar (its row has a 26px top pad)
+            const line = scroller.getBoundingClientRect().top + sectionBarHeight(scroller) + 24;
+            const topOf = (i: number) =>
+                scroller.querySelector(`[data-doc-section="${i}"]`)?.getBoundingClientRect().top ?? null;
+            setAt(currentOutline(p.outline, topOf, line));
+        };
+        const onScroll = () => {
+            if (frame === 0) {
+                frame = requestAnimationFrame(measure);
+            }
+        };
+        measure();
+        scroller.addEventListener("scroll", onScroll, { passive: true });
+        return () => {
+            scroller.removeEventListener("scroll", onScroll);
+            cancelAnimationFrame(frame);
+        };
+    }, [p.outline, p.rows, p.scrollRef]);
+
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+        const down = (e: MouseEvent) => {
+            if (!barRef.current?.contains(e.target as Node)) {
+                setOpen(false);
+            }
+        };
+        const key = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", down);
+        document.addEventListener("keydown", key, true);
+        return () => {
+            document.removeEventListener("mousedown", down);
+            document.removeEventListener("keydown", key, true);
+        };
+    }, [open]);
+
+    const cur = at != null ? p.outline[at] : null;
+    return (
+        <div
+            ref={barRef}
+            data-doc-review-sectionbar
+            className="sticky -top-[22px] z-20 -mx-[28px] -mt-[22px] mb-[14px] border-b border-edge-faint bg-background"
+        >
+            <div className="relative mx-auto flex max-w-[1056px] items-center px-[28px] py-[6px]">
+                <button
+                    type="button"
+                    data-doc-review-sectionbar-toggle
+                    aria-haspopup="true"
+                    aria-expanded={open}
+                    onClick={() => setOpen((o) => !o)}
+                    className="-ml-[8px] flex min-w-0 cursor-pointer items-center gap-[6px] rounded-[6px] px-[8px] py-[3px] text-left text-[12.5px] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                    {cur != null ? (
+                        <>
+                            {cur.label != null ? (
+                                <span className="flex-none text-[11px] text-muted">{cur.label}</span>
+                            ) : null}
+                            <span data-doc-review-sectionbar-current className="truncate font-semibold text-primary">
+                                {cur.title}
+                            </span>
+                        </>
+                    ) : (
+                        <span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-muted">Sections</span>
+                    )}
+                    <ChevronDown size={13} strokeWidth={2} className="flex-none text-muted" aria-hidden />
+                    {at != null ? (
+                        <span className="flex-none text-[11px] tabular-nums text-muted">
+                            {at + 1}/{p.outline.length}
                         </span>
-                        <div className="flex max-h-[360px] flex-col overflow-y-auto">
-                            {p.outline.map((e) => (
-                                <button
-                                    key={e.sectionIndex}
-                                    type="button"
-                                    data-doc-review-outline-entry={e.sectionIndex}
-                                    onClick={() => p.onSection(e.sectionIndex)}
-                                    className={cn(
-                                        "flex min-w-0 cursor-pointer items-baseline gap-[6px] rounded-[5px] py-[3px] pr-[6px] text-left text-[12.5px] text-secondary hover:bg-surface-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                                        OUTLINE_INDENT[e.depth]
-                                    )}
-                                >
-                                    {e.label != null ? (
-                                        <span className="flex-none text-[11px] text-muted">{e.label}</span>
-                                    ) : null}
-                                    <span className="truncate">{e.title}</span>
-                                </button>
-                            ))}
-                        </div>
+                    ) : null}
+                </button>
+                {open ? (
+                    <nav
+                        aria-label="Sections"
+                        data-doc-review-outline
+                        className="frost absolute left-[20px] top-full z-30 mt-[4px] flex max-h-[360px] w-[360px] max-w-[calc(100%-40px)] flex-col overflow-y-auto rounded-[8px] border border-edge-mid p-[4px] shadow-popover-md"
+                    >
+                        {p.outline.map((e, i) => (
+                            <button
+                                key={e.sectionIndex}
+                                type="button"
+                                data-doc-review-outline-entry={e.sectionIndex}
+                                aria-current={i === at ? "location" : undefined}
+                                onClick={() => {
+                                    setOpen(false);
+                                    p.onSection(e.sectionIndex);
+                                }}
+                                className={cn(
+                                    "flex min-w-0 flex-none cursor-pointer items-baseline gap-[6px] rounded-[5px] py-[4px] pr-[8px] text-left text-[12.5px] hover:bg-surface-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                                    i === at ? "bg-surface-selected text-primary" : "text-secondary",
+                                    OUTLINE_INDENT[e.depth]
+                                )}
+                            >
+                                {e.label != null ? (
+                                    <span className="flex-none text-[11px] text-muted">{e.label}</span>
+                                ) : null}
+                                <span className="truncate">{e.title}</span>
+                            </button>
+                        ))}
                     </nav>
                 ) : null}
             </div>
@@ -718,7 +834,10 @@ function Head(p: {
     );
 }
 
-const OUTLINE_INDENT = ["pl-[6px]", "pl-[18px]", "pl-[30px]"];
+// the sticky section bar covers the scroller's top edge: a scroll to a heading lands below it
+function sectionBarHeight(scroller: HTMLElement): number {
+    return scroller.querySelector<HTMLElement>("[data-doc-review-sectionbar]")?.offsetHeight ?? 0;
+}
 
 // a focus item that names a section scrolls to it, and its arrow says so; one that names none is inert
 function FocusLink(p: {
@@ -900,7 +1019,7 @@ function ParagraphRow(p: {
                             title="Suggest an edit to this paragraph's source"
                             aria-label="Suggest an edit to this paragraph"
                             onClick={edit}
-                            className="absolute -left-[26px] top-[6px] hidden cursor-pointer rounded-[5px] p-[3px] text-muted hover:bg-surface-hover hover:text-primary group-hover/para:flex"
+                            className="absolute -left-[28px] top-[6px] hidden cursor-pointer rounded-[5px] p-[2px] text-muted hover:bg-surface-hover hover:text-primary group-hover/para:flex"
                         >
                             <Pencil size={13} strokeWidth={2} aria-hidden />
                         </button>

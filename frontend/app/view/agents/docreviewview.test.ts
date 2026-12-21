@@ -6,6 +6,7 @@ import { toProse } from "./docprose";
 import {
     anchorTarget,
     commentNumbers,
+    currentOutline,
     focusTarget,
     headingId,
     imageMark,
@@ -354,6 +355,33 @@ describe("outlineEntries", () => {
     it("is empty for a document with one heading or none", () => {
         expect(outlineEntries(md("# Only\n\nText.").sections)).toEqual([]);
         expect(outlineEntries(md("Just prose.").sections)).toEqual([]);
+    });
+});
+
+describe("currentOutline", () => {
+    const entries = [3, 5, 8].map((sectionIndex) => ({
+        sectionIndex,
+        label: null,
+        title: `s${sectionIndex}`,
+        depth: 0,
+    }));
+    const tops: Record<number, number | null> = { 3: 100, 5: 400, 8: 900 };
+    const at = (line: number, t = tops) => currentOutline(entries, (i) => t[i] ?? null, line);
+
+    it("is null above the first heading", () => {
+        expect(at(99)).toBeNull();
+    });
+
+    it("is the last heading whose top has reached the line", () => {
+        expect(at(100)).toBe(0);
+        expect(at(399)).toBe(0);
+        expect(at(400)).toBe(1);
+        expect(at(5000)).toBe(2);
+    });
+
+    it("skips a heading folded off the page", () => {
+        expect(at(950, { 3: 100, 5: null, 8: 900 })).toBe(2);
+        expect(at(500, { 3: 100, 5: null, 8: 900 })).toBe(0);
     });
 });
 
