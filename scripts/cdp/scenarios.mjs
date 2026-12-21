@@ -7110,8 +7110,8 @@ const diffLogTab = {
         // Escape closes the menu and stays on the Diff surface, whose panel step 8 drags
         const stayed7 = await wait(`document.querySelector('[data-diff-panel="open"]')`, 3000);
         rec(
-            "7. data-diff-options lists split, whitespace, wrap, Open in editor and Open in Code; wrap reads on, then off, then on again; Escape closes the menu and stays on Diff",
-            settled7 && menu7 && items7.join() === "split,whitespace,wrap,editor,code" && on7 && off7 && back7 && closed7 && stayed7,
+            "7. data-diff-options lists split, whitespace, wrap and Open in Code; wrap reads on, then off, then on again; Escape closes the menu and stays on Diff",
+            settled7 && menu7 && items7.join() === "split,whitespace,wrap,code" && on7 && off7 && back7 && closed7 && stayed7,
             JSON.stringify({ settled7, menu7, items7, on7, off7, back7, closed7, stayed7 })
         );
 
