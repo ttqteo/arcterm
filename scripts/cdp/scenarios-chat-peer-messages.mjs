@@ -143,9 +143,9 @@ export default function (kit) {
                     const c = checks();
                     c.is("four message rows drew", loaded, got.rows.length);
                     c.eq("their directions", got.rows.map((r) => r.dir), ["out", "in", "in", "out"]);
-                    c.eq("the sent one names where it went, without its [ref]", sent?.head, `To ${DESKTOP}`);
+                    c.eq("the sent one names where it went, without its [ref]", sent?.head, `Sent to ${DESKTOP}`);
                     c.eq("the sent one shows its text", sent?.body, PING);
-                    c.eq("the reply names who sent it", reply?.head, `From ${DESKTOP}`);
+                    c.eq("the reply names who sent it", reply?.head, `Message from ${DESKTOP}`);
                     c.eq("the reply shows its text", reply?.body, "pong");
                     rec(`${NAME}: 1. a message the agent sent and the reply that came in mid-turn draw as rows with their text`, c, got.rows);
 
@@ -156,7 +156,7 @@ export default function (kit) {
                     rec(`${NAME}: 2. a message that reached the agent idle draws, the idle notice beside it does not, and no Task card stands in for a message`, c2, got);
 
                     const c3 = checks();
-                    c3.eq("a refused send says Not sent", refused?.head, "To lead Not sent");
+                    c3.eq("a refused send says Not sent", refused?.head, "Sent to lead Not sent");
                     c3.eq("and keeps its text", refused?.body, "Desktop answered twice.");
                     rec(`${NAME}: 3. a send that was refused says Not sent`, c3, refused);
                 } catch (e) {

@@ -824,19 +824,22 @@ export function OpenSubagentButton({ subagentId, onOpen }: { subagentId: string;
 
 // A message between this agent and another session (SendMessage; a Claude Code or Claude Desktop session): who it came
 // from or went to, and its text shown, not folded, since the talk is what the person follows. A long one scrolls in its
-// box. A send that was refused says so.
+// box. A send that was refused says so. The purple label and the box's purple rail set it apart from the agent's own
+// prose, from tool output (the plain surface box) and from the person's own prompt (the accent bubble).
 export function PeerMessageRow({ peer, text }: { peer: PeerMessage; text?: string }) {
     const out = peer.dir === "out";
     const Icon = out ? Send : MessageSquare;
     return (
         <div data-peer-message={peer.dir} className="mt-2 flex gap-2.5">
-            <span className="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] border border-edge-mid bg-surface text-secondary">
+            <span className="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] bg-skill/15 text-skill-soft">
                 <Icon size={11} strokeWidth={2.2} aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-1.5 text-[12px] leading-5">
-                    <span className="shrink-0 text-muted">{out ? "To" : "From"}</span>
-                    <span className="min-w-0 truncate font-medium text-secondary">{peer.name ?? "another agent"}</span>
+                    <span className="shrink-0 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-skill-soft">
+                        {out ? "Sent to" : "Message from"}
+                    </span>
+                    <span className="min-w-0 truncate font-medium text-primary">{peer.name ?? "another agent"}</span>
                     {peer.failed ? (
                         <span className="shrink-0 rounded-[4px] bg-warning/15 px-1.5 py-px text-[10.5px] font-semibold uppercase tracking-[0.06em] text-warning">
                             Not sent
@@ -844,7 +847,7 @@ export function PeerMessageRow({ peer, text }: { peer: PeerMessage; text?: strin
                     ) : null}
                 </div>
                 {text ? (
-                    <div className="mt-1 max-h-80 overflow-y-auto rounded-[8px] border border-edge-mid bg-surface px-3 py-2">
+                    <div className="mt-1 max-h-80 overflow-y-auto rounded-[8px] border border-l-[3px] border-skill/25 border-l-skill bg-skill/6 px-3 py-2">
                         <MarkdownMessage
                             text={text}
                             className="min-w-0 break-words text-[13px] leading-[1.55] text-primary"
