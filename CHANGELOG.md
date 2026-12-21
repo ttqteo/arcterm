@@ -40,6 +40,8 @@ and a picture given to a line that is not big.
 - Doc review: a new file (a plan, a report) reads as plain text instead of every word highlighted green, and a
   paragraph or heading added whole gets one green bar beside it. Word highlights stay for what changed inside a
   paragraph.
+- File tab Diff: rows have more room between them and the +/- stands clear of the text, and a file past line 999
+  shows its old and new line numbers apart instead of run together.
 
 ## 1.19.18 — 2026-12-21
 

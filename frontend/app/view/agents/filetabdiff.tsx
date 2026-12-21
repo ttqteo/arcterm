@@ -14,7 +14,7 @@ import { fireAndForget } from "@/util/util";
 import type * as MonacoTypes from "monaco-editor";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { FileRef } from "./agentrailtabs";
-import { isNewFile } from "./diffoptions";
+import { isNewFile, lineNumberChars } from "./diffoptions";
 import { savedScroll, saveScroll } from "./filescroll";
 import { loadDiffBase, shownDiff, type LoadedBase } from "./filetabdiffload";
 
@@ -34,7 +34,9 @@ const OPTIONS: MonacoTypes.editor.IDiffEditorOptions = {
     fontSize: 12,
     fontFamily: "var(--font-mono)",
     fontLigatures: true,
-    lineNumbersMinChars: 3,
+    // a line of prose wraps over several rows: more room between rows, and between the +/- and the text
+    lineHeight: 18,
+    lineDecorationsWidth: 14,
     scrollbar: { useShadows: false, verticalScrollbarSize: 5, horizontalScrollbarSize: 5 },
 };
 
@@ -76,13 +78,15 @@ export function FileTabDiff({
     // a new file is drawn as "replace line 1 with everything": its markers and bands say nothing, as on the Diff
     // surface ([data-diff-new-file] in tailwindsetup.css)
     const newFile = shown?.kind === "diff" && isNewFile(shown.before, shown.after);
+    const numberChars = shown?.kind === "diff" ? lineNumberChars(shown.before, shown.after) : 3;
     const options = useMemo(
         () => ({
             ...OPTIONS,
             ...(newFile ? { renderIndicators: false } : {}),
+            lineNumbersMinChars: numberChars,
             wordWrap: wrap ? ("on" as const) : ("off" as const),
         }),
-        [wrap, newFile]
+        [wrap, newFile, numberChars]
     );
     useEffect(() => {
         let live = true;
