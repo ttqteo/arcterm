@@ -42467,7 +42467,10 @@ const railTabsNap = (ms) => new Promise((r) => setTimeout(r, ms));
 // and on disk as MD_NOTES_AFTER: `cat` is `dog`, `- third item` is added, the closing line is removed. Its rows
 // (mddiff.ts diffRows): a fold of `# Notes` and the intro, `## Plan`, the modified paragraph (its unchanged `~~late~~` is
 // the author's own strike, beside the marks), the three items (the third added), `Filler one, ~~struck~~ by its author.` (an unchanged part with the author's own strikethrough), a fold of
-// `Filler two.` to `## Data`, the table, the removed closing line.
+// `Filler two.` to `## Data`, the table, the removed closing line. Sixty one-line paragraphs, `Log 1.` to `Log 60.`, sit
+// between `## Data` and its table in both texts, so notes.md is long enough to scroll and the Data fold still is one
+// fold: `Log N.` is on line 19 + 2N of the new text (file-tab-md-diff M7 puts the Diff and Source on `Log 40.`, line 99).
+const MD_LOGS = Array.from({ length: 60 }, (_, k) => [`Log ${k + 1}.`, ""]).flat();
 const MD_NOTES_BEFORE = [
     "# Notes",
     "",
@@ -42488,6 +42491,7 @@ const MD_NOTES_BEFORE = [
     "",
     "## Data",
     "",
+    ...MD_LOGS,
     "| a | b |",
     "|---|---|",
     "| 1 | 2 |",
@@ -42516,6 +42520,7 @@ const MD_NOTES_AFTER = [
     "",
     "## Data",
     "",
+    ...MD_LOGS,
     "| a | b |",
     "|---|---|",
     "| 1 | 2 |",
@@ -43309,6 +43314,65 @@ const fileTabMdDiff = {
         const monaco6 = opened6 && (await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-file-diff] .monaco-diff-editor")`, 10000));
         const mdGone6 = await h.ev(`${MD_DIFF} == null`);
         rec("M6. a.txt still opens on Monaco's diff, with no rendered diff in the panel", monaco6 === true && mdGone6 === true, JSON.stringify({ opened6, monaco6, mdGone6 }));
+
+        // M7. the reader's line goes from the Diff to Source and back (filescroll.ts startPlace). notes.md is long enough to
+        // scroll (MD_LOGS): Log 40. is line 99 of the new text, in the Data fold, which a fresh open has shut. The Diff is
+        // scrolled to that row, so Source opens at line 99 and not at `# Notes`; Source's line then opens the Diff with the
+        // fold open and the Log 40. row on show. After M6 the panel shows a.txt, so start over on notes.md
+        const opened7 = await mdDiffOpen("notes.md");
+        const shown7 = opened7 && (await polishWaitFor(h, `!!${MD_DIFF}`, 10000));
+        await h.ev(`${MD_DIFF_DATA_FOLD}?.click()`);
+        const unfolded7 = shown7 && (await polishWaitFor(h, `${MD_DIFF_TEXT}.includes("Log 40.")`, 5000));
+        // the row of the paragraph `Log 40.`: each paragraph is a part of its own
+        const LOG40 = `[...(${MD_DIFF}?.querySelectorAll("[data-md-diff-part]") ?? [])].find((r) => r.textContent.includes("Log 40."))`;
+        // the Diff's own scroller; two frames after the set, so its onScroll has run and recorded the line
+        const scrolled7 = unfolded7
+            ? await h.ev(`(async () => {
+                  const md = ${MD_DIFF};
+                  const row = ${LOG40};
+                  if (md == null || row == null) return null;
+                  const want = row.getBoundingClientRect().top - md.getBoundingClientRect().top + md.scrollTop;
+                  md.scrollTop = want;
+                  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                  return { line: Number(row.dataset.mdLine), want: Math.round(want), got: Math.round(md.scrollTop) };
+              })()`)
+            : null;
+        // Monaco draws every space as U+00A0
+        const SOURCE7 = `(${RAIL_TABS_ASIDE}?.querySelector(".monaco-editor .view-lines")?.textContent ?? "").replace(/\\u00a0/g, " ")`;
+        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-file-view="source"]')?.click()`);
+        const drawn7 = scrolled7 != null && (await polishWaitFor(h, `${SOURCE7} !== ""`, 10000));
+        const atLine7 = drawn7 && (await polishWaitFor(h, `${SOURCE7}.includes("Log 40.")`, 5000));
+        const source7 = String((await h.ev(SOURCE7).catch(() => null)) ?? "");
+        await h.shot("cdp-shots/file-tab-md-diff-m7-source.png");
+        await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-file-view="diff"]')?.click()`);
+        const back7 = (await polishWaitFor(h, `!!${MD_DIFF}`, 10000))
+            ? await settle(`(() => {
+                  const md = ${MD_DIFF};
+                  const row = ${LOG40};
+                  const s = md?.getBoundingClientRect();
+                  const r = row?.getBoundingClientRect();
+                  return {
+                      foldOpen: ${MD_DIFF_DATA_FOLD} == null,
+                      row: row != null,
+                      // 2px of slack: scrollTop rounds, so the row's top can sit a sub-pixel above the scroller's
+                      inside: r != null && s != null && r.top >= s.top - 2 && r.bottom <= s.bottom + 2,
+                  };
+              })()`)
+            : null;
+        await h.shot("cdp-shots/file-tab-md-diff-m7-diff.png");
+        rec(
+            "M7. notes.md's Diff scrolled to Log 40. opens Source at that line (Log 40. drawn, # Notes not), and Source opens the Diff again with the Data fold open and the Log 40. row inside the scroller",
+            all({
+                unfolded: unfolded7 === true,
+                // the row carries its file line (data-md-line): Log N. is line 19 + 2N
+                line: scrolled7?.line === 99,
+                sourceAtLine: atLine7 === true,
+                sourceNotTop: source7 !== "" && !source7.includes("# Notes"),
+                foldOpen: back7?.foldOpen === true,
+                rowInside: back7?.row === true && back7?.inside === true,
+            }),
+            JSON.stringify({ opened7, shown7, unfolded7, scrolled7, drawn7, atLine7, source7: source7.slice(0, 60), back7 })
+        );
         return steps;
     },
     teardown: agentRailTabs.teardown,

@@ -16,7 +16,7 @@ import type * as MonacoTypes from "monaco-editor";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { FileRef } from "./agentrailtabs";
 import { isNewFile, lineNumberChars } from "./diffoptions";
-import { savedScroll, saveScroll } from "./filescroll";
+import { saveScroll, saveTopLine, startPlace } from "./filescroll";
 import { loadDiffBase, shownDiff, type LoadedBase } from "./filetabdiffload";
 import { FileTabMdDiff } from "./filetabmddiff";
 
@@ -169,8 +169,17 @@ export function FileTabDiff({
                                 if (editorRef != null) {
                                     editorRef.current = ed;
                                 }
-                                const place = savedScroll(fileRef, "diff");
-                                const restore = () => place != null && ed.setScrollTop(place);
+                                // a line when the Source was scrolled after the Diff: the Diff's own pixels differ from the
+                                // Source's by its removed lines and folds. ed's text is the working copy, so its line
+                                // numbers are the file's
+                                const start = startPlace(fileRef, "diff");
+                                const restore = () => {
+                                    if (start?.kind === "top") {
+                                        ed.setScrollTop(start.top);
+                                    } else if (start?.kind === "line") {
+                                        ed.setScrollTop(ed.getTopForLineNumber(start.line));
+                                    }
+                                };
                                 restore();
                                 const computed = diff.onDidUpdateDiff(() => {
                                     computed.dispose();
@@ -180,6 +189,12 @@ export function FileTabDiff({
                                     // a hidden editor lays out at no height and clamps to the top: not the reader's place
                                     if (e.scrollTopChanged && ed.getLayoutInfo().height > 0) {
                                         saveScroll(refNow.current, "diff", e.scrollTop);
+                                        // no visible range yet (not laid out) saves nothing: a line 1 would send the
+                                        // Source to the top
+                                        const first = ed.getVisibleRanges()[0];
+                                        if (first != null) {
+                                            saveTopLine(refNow.current, "diff", first.startLineNumber);
+                                        }
                                     }
                                 });
                                 return () => {

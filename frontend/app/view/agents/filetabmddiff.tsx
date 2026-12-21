@@ -11,8 +11,8 @@ import { FrontmatterCard } from "@/app/view/code/frontmattercard";
 import { cn } from "@/util/util";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FileRef } from "./agentrailtabs";
-import { savedScroll, saveScroll } from "./filescroll";
-import { diffParts, diffRows, foldLabel, type DiffRow, type PartChange, type PartOp } from "./mddiff";
+import { lineAt, saveScroll, saveTopLine, startPlace, topFor, type LineMark } from "./filescroll";
+import { diffParts, diffRows, foldHolding, foldLabel, type DiffRow, type PartChange, type PartOp } from "./mddiff";
 import { mdParts, type MdPart } from "./mdparts";
 import { markWords } from "./mdwords";
 
@@ -33,12 +33,35 @@ const BODY: Record<PartOp, string> = {
     removed: "md-diff-removed rounded-md bg-[var(--diff-removed-tint)] py-1.5 pr-2.5",
 };
 
-function PartRow({ op, kind, isNew, children }: { op: PartOp; kind: string; isNew?: boolean; children: ReactNode }) {
+// where each row with a line starts in the scroller's content, top to bottom
+function marksOf(scroller: HTMLElement): LineMark[] {
+    const base = scroller.getBoundingClientRect().top - scroller.scrollTop;
+    return [...scroller.querySelectorAll<HTMLElement>("[data-md-line]")].map((el) => ({
+        top: el.getBoundingClientRect().top - base,
+        line: Number(el.dataset.mdLine),
+    }));
+}
+
+// line: the first line of the new text the row shows, for the rows that have one (a removed row has none)
+function PartRow({
+    op,
+    kind,
+    isNew,
+    line,
+    children,
+}: {
+    op: PartOp;
+    kind: string;
+    isNew?: boolean;
+    line?: number;
+    children: ReactNode;
+}) {
     return (
         <div
             data-md-diff-part={op}
             data-kind={kind}
             data-md-diff-new={isNew ? "" : undefined}
+            data-md-line={line}
             className="md-diff-part grid grid-cols-[18px_minmax(0,1fr)]"
         >
             <span aria-hidden className={cn("w-[3px] rounded-[2px]", BAR[op])} />
@@ -107,21 +130,56 @@ export function FileTabMdDiff({
         return out;
     }, [rows]);
     const [opened, setOpened] = useState<ReadonlySet<number>>(() => new Set());
-    // the fold ids belong to one diff; the tab rereads the file every second, and equal strings do not rerun this
+    // the fold ids belong to one diff; the tab rereads the file every second, and equal strings do not rerun this. Not on
+    // mount: this effect is passive, so there it would queue after the restore's add of the fold holding the reader's line
+    // and shut it again
+    const diffSeen = useRef({ before, after });
     useEffect(() => {
+        if (diffSeen.current.before === before && diffSeen.current.after === after) {
+            return;
+        }
+        diffSeen.current = { before, after };
         setOpened((s) => (s.size === 0 ? s : new Set()));
     }, [before, after]);
 
     const refNow = useRef(fileRef);
     refNow.current = fileRef;
     const scroller = useRef<HTMLDivElement>(null);
-    // back where the reader left this file's Diff
+    // a line to scroll to once the fold holding it is open
+    const pending = useRef<{ line: number; fold: number } | null>(null);
+    // back where the reader left this file's Diff: at the line the other view recorded, else at its own pixel offset
     useLayoutEffect(() => {
-        const place = savedScroll(refNow.current, "diff");
-        if (scroller.current != null && place != null) {
-            scroller.current.scrollTop = place;
+        const el = scroller.current;
+        const start = startPlace(refNow.current, "diff");
+        if (el == null || start == null) {
+            return;
         }
+        if (start.kind === "top") {
+            el.scrollTop = start.top;
+            return;
+        }
+        // a line inside a folded run opens that fold: the reader sees the text they left
+        const fold = foldHolding(rows, start.line);
+        if (fold != null && !opened.has(fold)) {
+            pending.current = { line: start.line, fold };
+            setOpened((s) => new Set(s).add(fold));
+        } else {
+            el.scrollTop = topFor(marksOf(el), start.line);
+        }
+        // rows and opened are read as this file opens: a rows or opened change after that is not a new place to start at
     }, [abs]);
+    // once that fold is drawn open its rows have marks. Both layout effects run in the mount commit, in order, so this
+    // one first runs right after the restore with the fold still shut: it waits for the fold, or it would scroll by the
+    // shut fold's row and clear the line before the fold opens
+    useLayoutEffect(() => {
+        const want = pending.current;
+        const el = scroller.current;
+        if (want == null || el == null || !opened.has(want.fold)) {
+            return;
+        }
+        el.scrollTop = topFor(marksOf(el), want.line);
+        pending.current = null;
+    }, [opened]);
 
     const md = (source: string, side: Side) => (
         <Markdown
@@ -172,7 +230,7 @@ export function FileTabMdDiff({
         const op = as ?? change.op;
         if (op === "same" || op === "added") {
             return (
-                <PartRow key={key} op={op} kind={part.kind}>
+                <PartRow key={key} op={op} kind={part.kind} line={change.after!.start}>
                     {drawn(change.after!, "after")}
                 </PartRow>
             );
@@ -187,7 +245,7 @@ export function FileTabMdDiff({
         const mark = marks.get(change) ?? null;
         if (mark != null) {
             return (
-                <PartRow key={key} op="modified" kind={part.kind}>
+                <PartRow key={key} op="modified" kind={part.kind} line={change.after!.start}>
                     {md(mark, "after")}
                 </PartRow>
             );
@@ -197,7 +255,7 @@ export function FileTabMdDiff({
                 <PartRow op="removed" kind={part.kind}>
                     {drawn(change.before!, "before")}
                 </PartRow>
-                <PartRow op="added" kind={part.kind}>
+                <PartRow op="added" kind={part.kind} line={change.after!.start}>
                     {drawn(change.after!, "after")}
                 </PartRow>
             </Fragment>
@@ -216,7 +274,11 @@ export function FileTabMdDiff({
             );
         }
         return (
-            <div key={`f${row.id}`} className="md-diff-part grid grid-cols-[18px_minmax(0,1fr)]">
+            <div
+                key={`f${row.id}`}
+                data-md-line={row.changes[0].after!.start}
+                className="md-diff-part grid grid-cols-[18px_minmax(0,1fr)]"
+            >
                 <span />
                 <button
                     type="button"
@@ -240,6 +302,11 @@ export function FileTabMdDiff({
                 // a hidden view lays out at no height and clamps to the top: not the reader's place
                 if (e.currentTarget.clientHeight > 0) {
                     saveScroll(refNow.current, "diff", e.currentTarget.scrollTop);
+                    // the file line at the top, for Source to open at
+                    const line = lineAt(marksOf(e.currentTarget), e.currentTarget.scrollTop);
+                    if (line !== undefined) {
+                        saveTopLine(refNow.current, "diff", line);
+                    }
                 }
             }}
             className="min-h-0 flex-1 overflow-y-auto bg-background outline-none"
