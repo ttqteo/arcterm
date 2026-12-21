@@ -42,6 +42,7 @@ and a picture given to a line that is not big.
 
 - A markdown Preview with an image at a Windows or `file:` path (`![a](D:/a.png)`), or a raw `<img>` without a
   `src`, shows `[img]` in its place instead of breaking the view.
+
 ### Changed
 
 - Doc review: the list of sections no longer scrolls away with the top of the page. A thin bar stays at the top with
