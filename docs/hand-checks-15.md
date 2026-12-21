@@ -127,8 +127,8 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   environment is covered by no test, and no real turn was watched). In a Claude agent of a real tab (not an engine run's
   agent), turn English only on (Easy) and send `why does the build fail`: the reply is in short English sentences (under
   about 15 words), common words, no idioms, technical terms as they are. Send `ok merge vào main đi`: the reply is still
-  English. Turn English only off: the next reply is in the language you write, and the hook adds nothing (no study line in
-  the hook's debug log).
+  English. Turn English only off: the next reply is in the language you write (the hook adds the one "English practice is
+  now off" line, `study.OffLine`, on that message only), and the hook adds nothing on the messages after it.
 - [ ] (arcterm) **A real correction lands 1-2 s after the message** (`studyCall` in `claude/arc-mod/hooks/register.ts`,
   `pkg/study` Hooks, `6ff7f63f1`; unit tests and stubbed scenarios only, no live haiku call). With English only on, send
   `can you check why the build is fail`: it goes at once, `Checking your English` shows under it, and 1-2 s later the

@@ -282,7 +282,8 @@ func (s *Service) englishOn(st VaultState, blockId string) bool {
 // (the toggle is off, or the agent is in a project it leaves alone, and the block is no study agent) or there is no block
 // or session to keep a record under (the hook has already left out a run's agent and a nested session). While on, a
 // message worth a correction also gets its pending note and the toggle line due on it. While off, the first message after
-// a stretch with the toggle on gets the `off` line. A record that cannot be made is logged and does not cost the line.
+// a stretch with the toggle on gets the `off` line, and OffLine as its context: the earlier context lines are still in the
+// transcript. A record that cannot be made is logged and does not cost the line.
 func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (string, error) {
 	if d.BlockId == "" || d.Session == "" || strings.TrimSpace(d.Prompt) == "" {
 		return "", nil
@@ -290,8 +291,12 @@ func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (
 	st := s.vaultState()
 	if !s.englishOn(st, d.BlockId) {
 		s.setLastStudy(d.Session, false)
-		if err := s.markOff(d.Session, d.Prompt, st.Level); err != nil {
+		turnedOff, err := s.markOff(d.Session, d.Prompt, st.Level)
+		if err != nil {
 			log.Printf("[study] recording the off line: %v", err)
+		}
+		if turnedOff {
+			return OffLine, nil
 		}
 		return "", nil
 	}
@@ -308,14 +313,15 @@ func (s *Service) Prompt(ctx context.Context, d wshrpc.CommandStudyPromptData) (
 
 // markOff records the `off` line on the first message of a session sent while the toggle is off, when the session had
 // study messages before (a note of kind mark with no correction, so Chat can find the message by its key). A command is
-// passed over, as it is no message in the transcript to draw a line over.
-func (s *Service) markOff(session, prompt, level string) error {
+// passed over, as it is no message in the transcript to draw a line over. It says whether the message is the one the line
+// is due on, even when the record could not be made, so the agent still hears that English is off.
+func (s *Service) markOff(session, prompt, level string) (bool, error) {
 	text := strings.TrimSpace(prompt)
 	if slashCommandRe.MatchString(text) || bashCommandRe.MatchString(text) {
-		return nil
+		return false, nil
 	}
 	if s.notes.MarkFor(session, false, level) != "off" {
-		return nil
+		return false, nil
 	}
 	err := s.notes.Put(wshrpc.StudyNote{
 		Session: session,
@@ -325,10 +331,10 @@ func (s *Service) markOff(session, prompt, level string) error {
 		State:   wshrpc.StudyNoteState_Done,
 	})
 	if err != nil {
-		return err
+		return true, err
 	}
 	s.emit(wshrpc.StudyPart_Notes, session)
-	return nil
+	return true, nil
 }
 
 // HookBegin is the mod's ask for the call to run in the agent's own claude: the key to end it with, the system prompt and

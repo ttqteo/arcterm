@@ -316,7 +316,7 @@ func TestServiceAMessageArctermSentGetsNoCheck(t *testing.T) {
 	}
 }
 
-func TestServicePromptWhileOffGivesNothingAndOneOffMark(t *testing.T) {
+func TestServicePromptWhileOffGivesTheOffLineOnceWithItsMark(t *testing.T) {
 	e := newSvcEnv(t)
 
 	// a session that never had a study message gets no line
@@ -336,8 +336,10 @@ func TestServicePromptWhileOffGivesNothingAndOneOffMark(t *testing.T) {
 	}
 	before := e.events.count(wshrpc.StudyPart_Notes, svcSession)
 	msg := "ok merge vào main đi"
-	if line := e.prompt(t, msg); line != "" {
-		t.Fatalf("Prompt while off = %q, want nothing", line)
+	// the turns before still carry "reply in English" in the transcript: the message the off line is drawn over tells the
+	// agent that is over
+	if line := e.prompt(t, msg); line != OffLine {
+		t.Fatalf("Prompt on the first message after turning off = %q, want OffLine", line)
 	}
 	mark := e.note(t, wshrpc.StudyKind_Mark, msg)
 	if mark.Mark != "off" || mark.State != wshrpc.StudyNoteState_Done {
@@ -346,7 +348,9 @@ func TestServicePromptWhileOffGivesNothingAndOneOffMark(t *testing.T) {
 	if e.events.count(wshrpc.StudyPart_Notes, svcSession) != before+1 {
 		t.Error("the off line was not published")
 	}
-	e.prompt(t, "and one more message while it is off")
+	if line := e.prompt(t, "and one more message while it is off"); line != "" {
+		t.Fatalf("Prompt on a later message while off = %q, want nothing", line)
+	}
 	marks := 0
 	for _, n := range e.notes.List(svcSession) {
 		if n.Kind == wshrpc.StudyKind_Mark {
@@ -1014,8 +1018,12 @@ func TestServiceSetChangesTheToggleTheLevelAndTheSnooze(t *testing.T) {
 		t.Errorf("after Snooze: %+v, %v", st, err)
 	}
 	e.svc = e.service()
-	if line := e.prompt(t, svcMsg); line != "" {
-		t.Errorf("Prompt after a restart while off = %q", line)
+	// the session had study turns, so its first message while off gets the off line, and no English line after it
+	if line := e.prompt(t, svcMsg); line != OffLine {
+		t.Errorf("Prompt after a restart while off = %q, want OffLine", line)
+	}
+	if line := e.prompt(t, "another message that is long enough"); line != "" {
+		t.Errorf("a later Prompt while off = %q, want nothing", line)
 	}
 }
 
@@ -1030,8 +1038,8 @@ func TestServiceTheStateIsReadAgainWhenAnotherMachineChangesIt(t *testing.T) {
 	if err := other.SetEnglish(false); err != nil {
 		t.Fatal(err)
 	}
-	if line := e.prompt(t, "another message that is long enough"); line != "" {
-		t.Errorf("Prompt = %q after the toggle went off elsewhere", line)
+	if line := e.prompt(t, "another message that is long enough"); line != OffLine {
+		t.Errorf("Prompt = %q after the toggle went off elsewhere, want OffLine", line)
 	}
 }
 
