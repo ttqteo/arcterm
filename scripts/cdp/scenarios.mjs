@@ -64,6 +64,7 @@ import {
 } from "./cockpitofficescenarios.mjs";
 import * as agentPageFixtures from "./agent-page-fixtures.mjs";
 import { installBoardStubs, putBoard, removeBoardStubs } from "./boards-fixtures.mjs";
+import { rpcCalls, stubRpc, unstubRpc } from "./council/fixtures.mjs";
 import { makeCouncilScenarios } from "./councilscenarios.mjs";
 import agentHeaderScenarios from "./scenarios-agent-header.mjs";
 import { cleanSlate } from "./scenarios-clean-slate.mjs";
@@ -21356,15 +21357,20 @@ async function arrangeDocReviewMode(h) {
 }
 
 // a key where the user's focus is, as a keypress would arrive (the dispatcher listens on window capture)
-const drmKey = (h, key, ctrl = false) =>
+const drmKey = (h, key, ctrl = false, alt = false) =>
     h.ev(`(() => {
         const key = ${JSON.stringify(key)};
         const code = key.length === 1 ? "Key" + key.toUpperCase() : key;
         (document.activeElement || document.body).dispatchEvent(
-            new KeyboardEvent("keydown", { key, code, ctrlKey: ${ctrl}, bubbles: true, cancelable: true })
+            new KeyboardEvent("keydown", { key, code, ctrlKey: ${ctrl}, altKey: ${alt}, bubbles: true, cancelable: true })
         );
         return true;
     })()`);
+
+// A Claude fixture agent opens in Chat, where a bare letter is text for its box (bindings.ts chatTakesLetters) and the
+// review comes back with Alt+V. The steps about the terminal itself (its host node, its focus) pin the agent to
+// Terminal, where r and d are the agent's keys, and put Chat back after.
+const drmChatMode = (h, agent, mode) => h.ev(`window.__arcChatMode.set(${JSON.stringify(agent.id)}, ${JSON.stringify(mode)})`);
 
 // back in the terminal its xterm holds focus and would take r or d as typing; leave it the way Shift+Esc does
 const drmLeaveTerminal = (h) =>
@@ -21507,11 +21513,21 @@ const docReviewMode = {
             const detail = ctx.arrangeError ?? (!ctx.rosterLoaded ? "no gone-writer card" : "no __docCompileFixture");
             return [{ step: "0. the fixture roster and the compile fixture loaded", ok: false, detail }];
         }
+        // the roster's asks live only in the page: wavesrv holds no pending question for them and refuses an answer
+        // (agentask.ErrNoPendingAsk), which takes the Sent line back down. The answer is recorded here instead, and
+        // never reaches an agent
+        try {
+            await stubRpc(h, ["AnswerAgentCommand"]);
+        } catch (e) {
+            return [{ step: "0. AnswerAgentCommand stubbed in the page", ok: false, detail: String(e?.message ?? e) }];
+        }
         try {
             await this.steps(h, ctx, rec);
         } catch (e) {
             // the steps already recorded stay, so the table shows where the run stopped
             rec("the run stopped", false, String(e?.message ?? e));
+        } finally {
+            await unstubRpc(h);
         }
         return steps;
     },
@@ -21581,6 +21597,7 @@ const docReviewMode = {
             JSON.stringify({ tagged, focused1, loaded1, main1, tray1 })
         );
         // the terminal host is hidden, never remounted: back to the terminal and into the review again
+        await drmChatMode(h, DRM_PAPER, "terminal");
         await drmKey(h, "r");
         await nap(300);
         const term1 = await h.ev(`({ pane: !!${DRM_PANE}, visible: !(${HOST}?.classList.contains("hidden") ?? true) })`);
@@ -21591,6 +21608,7 @@ const docReviewMode = {
             const t = ${HOST};
             return { mark: t?.getAttribute("data-verify-mark") === ${JSON.stringify(DRM)}, connected: !!t?.isConnected, pane: !!${DRM_PANE} };
         })()`);
+        await drmChatMode(h, DRM_PAPER, "chat");
         rec(
             "1b. r shows the terminal and r again the review; the terminal host is the same node throughout",
             !term1.pane && term1.visible && same1.mark && same1.connected && same1.pane,
@@ -21860,6 +21878,7 @@ const docReviewMode = {
                 border: matte ? getComputedStyle(matte).borderTopWidth : null,
                 borderClass: matte?.className.includes("border-diff-added") ?? false,
                 run: p.querySelector("[data-doc-review-unchanged] span")?.textContent.trim() ?? null,
+                dpr: window.devicePixelRatio,
             };
         })()`);
         await shot("08-note");
@@ -21870,7 +21889,9 @@ const docReviewMode = {
                 note8.caption === "+ image · diagrams/pipeline.svg" &&
                 note8.dataUrl &&
                 note8.matte === DRM_MATTE_RGB &&
-                note8.border === "1px" &&
+                // a 1px border is snapped to whole device pixels: at a 1.1 scale it reads 0.909px
+                parseFloat(note8.border ?? "0") > 0 &&
+                parseFloat(note8.border ?? "0") <= 1 &&
                 note8.borderClass &&
                 note8.run === "1. – 4. · unchanged",
             JSON.stringify(note8)
@@ -22011,15 +22032,20 @@ const docReviewMode = {
         // 10. Note, Approve
         await h.ev(`${DRM_PANE}.querySelector("[data-doc-review-send]")?.click()`);
         await docReviewWait(h, `${DRM_PANE}?.querySelector("[data-doc-review-sent]")`, 3000);
+        // held a beat: a refused answer takes the Sent line down again a few ms after it shows
+        await nap(300);
         const tray10 = await h.ev(`({
             ...${DRM_TRAY},
             live: [...${DRM_PANE}.querySelectorAll("[data-doc-review-tray] button")].filter((b) => !b.disabled).length,
         })`);
+        const answer10 = (await rpcCalls(h, "AnswerAgentCommand")).at(-1)?.data ?? null;
         await shot("10-note-approve");
         rec(
-            "10. Approve with no comments shows Sent: Approve and leaves no tray button to press",
-            (tray10.sent ?? "").startsWith("Sent: Approve") && tray10.live === 0,
-            JSON.stringify(tray10)
+            "10. Approve with no comments shows Sent: Approve, leaves no tray button to press, and answers notes-writer's block",
+            (tray10.sent ?? "").startsWith("Sent: Approve") &&
+                tray10.live === 0 &&
+                (answer10?.oref ?? "").endsWith(DRM_NOTES.blockId),
+            JSON.stringify({ tray10, answer10 })
         );
 
         // 11. Cockpit card: the Review button lands on the agent in review mode
@@ -22074,8 +22100,8 @@ const docReviewMode = {
         const term13 = await h.ev(`({ pane: !!${DRM_PANE}, host: !(${HOST}?.classList.contains("hidden") ?? true) })`);
         const options13 = await drmHeaderOptions(h);
         await shot("13-terminal-mode");
-        await drmLeaveTerminal(h);
-        await drmKey(h, "r");
+        // in Chat r is a letter for the box, which now holds the focus: Alt+V brings the review back
+        await drmKey(h, "v", false, true);
         const review13 = await docReviewWait(h, `!!${DRM_PANE}`, 3000);
         await drmKey(h, "r");
         await nap(300);
@@ -22089,7 +22115,7 @@ const docReviewMode = {
         await docReviewWait(h, `${DRM_HEADER_NAME} === ${JSON.stringify(DRM_PAPER.name)} && !!${DRM_PANE}`, 3000);
         const landed13 = await h.ev(`({ name: ${DRM_HEADER_NAME}, pane: !!${DRM_PANE}, dialog: !!document.querySelector('[role="dialog"]') })`);
         rec(
-            "13. r shows the terminal with the amber dot on Review, r returns; from another agent the tree row's review chip lands on paper-writer in review mode, no dialog",
+            "13. r shows the agent's Chat with the amber dot on Review, Alt+V returns; from another agent the tree row's review chip lands on paper-writer in review mode, no dialog",
             !term13.pane &&
                 term13.host &&
                 options13.find((o) => o.text === "Review")?.dot === true &&
@@ -22152,6 +22178,7 @@ const docReviewMode = {
 
         // 13d. Focus and rail: the review takes focus and keeps the rail; the terminal gets focus back
         const RAIL = `document.querySelector('aside[aria-label="Agent details"]')`;
+        await drmChatMode(h, DRM_PAPER, "terminal");
         await drmKey(h, "r");
         await nap(300);
         const railWas = await h.ev(`!!${RAIL}`);
@@ -22182,6 +22209,7 @@ const docReviewMode = {
         }
         await drmKey(h, "r");
         await docReviewWait(h, `!!${DRM_PANE}`, 3000);
+        await drmChatMode(h, DRM_PAPER, "chat");
         rec(
             "13d. entering review moves focus into the pane and keeps the details rail; r back to the terminal moves focus there",
             in13.focus && in13.rail && !out13.pane && out13.focus && out13.rail,
@@ -22217,7 +22245,8 @@ const docReviewMode = {
         await h.ev(`${DRM_PANE}?.querySelector("[data-doc-review-note]")?.focus()`);
         await drmKey(h, "Enter", true);
         await docReviewWait(h, `${DRM_PANE}?.querySelector("[data-doc-review-sent]")`, 3000);
-        const sent15 = await h.ev(`(() => {
+        await nap(300);
+        const sent15 =await h.ev(`(() => {
             const line = ${DRM_PANE}?.querySelector("[data-doc-review-sent]");
             return {
                 text: line?.innerText.replace(/\\s+/g, " ").trim() ?? null,
@@ -22309,7 +22338,8 @@ const docReviewMode = {
         await h.ev(`${DRM_PANE}?.querySelector("[data-doc-review-note]")?.focus()`);
         await drmKey(h, "Enter", true);
         await docReviewWait(h, `${DRM_PANE}?.querySelector("[data-doc-review-sent]")`, 3000);
-        const sent17 = await h.ev(DRM_TRAY);
+        await nap(300);
+        const sent17 =await h.ev(DRM_TRAY);
         await shot("17-round2-approve");
         rec(
             "17. with no comments, Ctrl+Enter in the general note sends Approve",
