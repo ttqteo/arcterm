@@ -54910,6 +54910,55 @@ const chatScrollKeep = {
                     back: { top: back5.top, marked: back5.marked, height: back5.height },
                 }
             );
+
+            // 6. the column narrows under the reader, as when the Agent panel draws beside Chat a moment after it
+            // (2026-12-21: the turns above wrapped ~1,500px taller and the view landed on an older turn), then widens back;
+            // the row heading the view stays where it was (chatwidthhold.ts). Then the same at the end: it stays at the end
+            const headRow = `(() => {
+                const s = document.querySelector('[data-agent-chat="${A}"] .overflow-y-auto');
+                const box = s.getBoundingClientRect();
+                const row = [...s.querySelectorAll("[data-chat-item]")].find((x) => x.getBoundingClientRect().bottom > box.top);
+                return { key: row?.getAttribute("data-chat-item") ?? null, at: row == null ? null : Math.round(row.getBoundingClientRect().top - box.top),
+                    height: s.scrollHeight, top: Math.round(s.scrollTop), end: s.scrollHeight - s.scrollTop - s.clientHeight < 24 };
+            })()`;
+            // the browser's own scroll anchoring is off for the step: on the real conversation it moved the view 22px of
+            // the 1,348 (2026-12-21), so the step reads what Chat's hold does alone
+            const narrow = (w) =>
+                h.ev(`(() => { const s = document.querySelector('[data-agent-chat="${A}"] .overflow-y-auto'); s.style.width = ${JSON.stringify(w)}; return true; })()`);
+            const anchoring = (v) => h.ev(`(() => { document.querySelector('[data-agent-chat="${A}"] .overflow-y-auto').style.overflowAnchor = ${JSON.stringify(v)}; return true; })()`);
+            await anchoring("none");
+            const at6 = await h.ev(headRow);
+            await narrow("420px");
+            // two frames in: where the first hold put it, before the parts that measure the column drew again
+            const early = await h.ev(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(${headRow}))))`);
+            await new Promise((r) => setTimeout(r, 800));
+            const narrowed = await h.ev(headRow);
+            await narrow("");
+            await new Promise((r) => setTimeout(r, 800));
+            const widened = await h.ev(headRow);
+            rec(
+                "6. the column narrows and widens back under the reader; the row heading the view stays at its place (within 4 px) as the turns wrap",
+                at6.key != null &&
+                    narrowed.key === at6.key &&
+                    Math.abs(narrowed.at - at6.at) <= 4 &&
+                    narrowed.height > at6.height &&
+                    widened.key === at6.key &&
+                    Math.abs(widened.at - at6.at) <= 4,
+                { at6, early, narrowed, widened }
+            );
+            await h.ev(`(() => { const s = document.querySelector('[data-agent-chat="${A}"] .overflow-y-auto'); s.scrollTop = s.scrollHeight; s.dispatchEvent(new Event("scroll")); return true; })()`);
+            await new Promise((r) => setTimeout(r, 600));
+            const atEnd = await h.ev(headRow);
+            await narrow("420px");
+            await new Promise((r) => setTimeout(r, 800));
+            const endNarrowed = await h.ev(headRow);
+            await narrow("");
+            await new Promise((r) => setTimeout(r, 800));
+            await anchoring("");
+            rec("6b. at the end, the column narrows; the view stays at the end", atEnd.end && endNarrowed.end && endNarrowed.height > atEnd.height, {
+                atEnd,
+                endNarrowed,
+            });
         } catch (e) {
             rec("the steps ran to the end", false, String(e?.message ?? e));
         }
