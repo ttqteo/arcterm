@@ -31086,7 +31086,7 @@ const launcherResume = {
         );
         const inOrder = (parts) => parts.every((p, i) => p != null && p.r > p.l && (i === 0 || p.l >= parts[i - 1].r));
         rec(
-            "1f. a long account picked from the account label: the label names it truncated, no part of the step's title row is drawn over another, and the card's Back, account label, model label and Resume agent and the route row are whole, each on one line",
+            "1f. a long account picked from the account label: the label names it truncated, no part of the step's title row is drawn over another, and the card's account label, model label and Resume agent and the route row are whole, each on one line",
             otherAccount != null &&
                 fit.accountName === longEmail &&
                 fit.accountTruncated &&
@@ -31142,7 +31142,7 @@ const launcherResume = {
         }
         const sessionRow = rResume.rows.find((r) => r.id === "claude-sonnet-5-5");
         rec(
-            "R-resume. in the resume step the label names the session's model (Sonnet 5.5) with its row noted this session and no row noted settings.json, a pick of Opus 5.5 changes it, the card asks for the next message with Back and Resume agent in it and no Worktree, and the title row's agent and project each go back to the project list",
+            "R-resume. in the resume step the label names the session's model (Sonnet 5.5) with its row noted this session and no row noted settings.json, a pick of Opus 5.5 changes it, the card asks for the next message with Resume agent in it and no Worktree, and the title row's agent and project each go back to the project list",
             rResume.first.modelName === "Sonnet 5.5" &&
                 sessionRow?.on === true &&
                 /this session/.test(sessionRow.text) &&

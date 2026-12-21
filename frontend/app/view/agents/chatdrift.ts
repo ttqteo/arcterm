@@ -49,10 +49,58 @@ export interface RowSize {
     key: string;
     height: number;
     folded: string | undefined;
+    // how many elements the row holds, and its direct children (a name for each, and its height): a row that grew with
+    // the same elements and the column's width changed is text wrapping again; one that holds more drew a part late
+    nodes?: number;
+    kids?: RowKid[];
+}
+
+export interface RowKid {
+    name: string; // the tag, with the child's first data-* attribute when it has one: "div[data-chat-turn-files]"
+    height: number;
 }
 
 function foldName(f: string | undefined): string {
     return f ?? "no fold";
+}
+
+/** Pure: what changed inside a row that changed height: its count of elements, and the direct child that moved most
+ *  (or the count of children, when that changed). "" when neither was noted or nothing inside changed. */
+export function insideChange(before: RowSize, after: RowSize): string {
+    const out: string[] = [];
+    if (before.nodes != null && after.nodes != null && before.nodes !== after.nodes) {
+        out.push(`nodes ${before.nodes} -> ${after.nodes}`);
+    }
+    const bk = before.kids;
+    const ak = after.kids;
+    if (bk != null && ak != null) {
+        if (bk.length !== ak.length) {
+            out.push(`kids ${bk.length} -> ${ak.length}`);
+        } else {
+            let most = -1;
+            let by = 0;
+            ak.forEach((k, n) => {
+                const d = k.height - bk[n].height;
+                if (Math.abs(d) > Math.abs(by)) {
+                    most = n;
+                    by = d;
+                }
+            });
+            if (most >= 0 && Math.abs(by) >= DRIFT_ROW_MIN_PX) {
+                const sign = by >= 0 ? "+" : "-";
+                out.push(`kid ${most + 1}/${ak.length} ${ak[most].name} ${sign}${Math.round(Math.abs(by))}px`);
+            }
+        }
+    }
+    return out.join(", ");
+}
+
+/** Pure: the column's width across the move, for the `[chat-drift]` line: "width 812" when it held, "width 880 -> 760"
+ *  when it changed (text wrapping again changes every long row's height). */
+export function widthNote(before: number, after: number): string {
+    const b = Math.round(before);
+    const a = Math.round(after);
+    return b === a ? `width ${a}` : `width ${b} -> ${a}`;
 }
 
 /** Pure: names the rows that changed between two notes, biggest change first, for the `[chat-drift]` line: a row that
@@ -84,7 +132,11 @@ export function rowChanges(before: RowSize[], after: RowSize[], above?: string):
         }
         const sign = delta >= 0 ? "+" : "-";
         const fold = flipped ? ` (${foldName(b.folded)} -> ${foldName(r.folded)})` : "";
-        out.push({ size: Math.abs(delta), text: `${mark}${r.key} ${sign}${Math.round(Math.abs(delta))}px${fold}` });
+        const inside = insideChange(b, r);
+        out.push({
+            size: Math.abs(delta),
+            text: `${mark}${r.key} ${sign}${Math.round(Math.abs(delta))}px${fold}${inside ? ` [${inside}]` : ""}`,
+        });
     }
     for (const b of before) {
         if (!now.has(b.key)) {
