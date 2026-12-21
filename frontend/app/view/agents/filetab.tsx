@@ -48,7 +48,7 @@ import type { AgentVM } from "./agentsviewmodel";
 import { hasChatBox } from "./chatinsert";
 import { quoteFileInChat } from "./chatquote";
 import { DocFindBar } from "./docfindbar";
-import { openKey, savedScroll, saveScroll } from "./filescroll";
+import { openKey, saveScroll, saveTopLine, startPlace } from "./filescroll";
 import { FILE_BTN, FileStateMessage } from "./filestatemessage";
 import { FileTabDiff } from "./filetabdiff";
 import { afterReread, readPanelFile, type PanelFile } from "./filetabload";
@@ -466,7 +466,7 @@ export function FileTab({
                         editorRef.current = editor;
                         const toEnd = () => editor.revealLine(editor.getModel()?.getLineCount() ?? 1);
                         // back where the reader left it, unless it follows the output to its end
-                        const place = followingRef.current ? undefined : savedScroll(ref, view);
+                        const start = followingRef.current ? undefined : startPlace(ref, view);
                         // scrolled by the reader (not by the text growing): stuck when it ends at the bottom
                         const scrolled = editor.onDidScrollChange((e) => {
                             if (e.scrollTopChanged) {
@@ -475,6 +475,12 @@ export function FileTab({
                                 // a hidden editor lays out at no height and clamps to the top: not the reader's place
                                 if (height > 0 && refNow.current != null) {
                                     saveScroll(refNow.current, view, e.scrollTop);
+                                    // the line at the top, for the Diff to open at; no visible range yet (not laid
+                                    // out) saves nothing, since a line 1 would send the other view to the top
+                                    const first = editor.getVisibleRanges()[0];
+                                    if (first != null) {
+                                        saveTopLine(refNow.current, view, first.startLineNumber);
+                                    }
                                 }
                             }
                         });
@@ -500,8 +506,10 @@ export function FileTab({
                             quote.forEach((d) => d.dispose());
                             editorRef.current = null;
                         };
-                        if (place != null) {
-                            editor.setScrollTop(place);
+                        if (start?.kind === "top") {
+                            editor.setScrollTop(start.top);
+                        } else if (start?.kind === "line") {
+                            editor.setScrollTop(editor.getTopForLineNumber(start.line));
                         }
                         if (line == null) {
                             if (followingRef.current) {
@@ -509,7 +517,7 @@ export function FileTab({
                             }
                             return unmount;
                         }
-                        if (place == null) {
+                        if (start == null) {
                             editor.revealLineInCenter(line);
                             editor.setPosition({ lineNumber: line, column: 1 });
                         }
