@@ -41,8 +41,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
-- A markdown file's rendered diff and Doc review's suggestion cards mark only the punctuation that changed: `ngày,` →
-  `ngày` strikes the comma, not the whole word beside a new one.
+- A markdown file's rendered diff, Doc review's Changes tab and its suggestion cards mark only the punctuation that
+  changed: `ngày,` → `ngày` strikes the comma, not the whole word beside a new one.
 
 ## 1.19.21 — 2026-12-21
 

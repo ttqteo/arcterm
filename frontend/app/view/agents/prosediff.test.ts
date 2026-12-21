@@ -82,7 +82,8 @@ describe("diffProse", () => {
             ["same", "text", "advisory"],
             ["same", "text", "in"],
             ["same", "text", "the"],
-            ["same", "text", "corpus."],
+            ["same", "text", "corpus"],
+            ["same", "text", "."],
         ]);
         expect(inserted.words).toBeUndefined();
         expect(method.counts).toEqual({ insert: 1, delete: 1, modify: 1 });
@@ -99,7 +100,8 @@ describe("diffProse", () => {
         expect(ops(at[0])).toEqual(["modify"]);
         expect(at[0].counts).toEqual({ insert: 0, delete: 0, modify: 1 });
         const sentence = at[0].paragraphs[0].sentences[0];
-        expect(sentence.words.filter((w) => w.op === "same")).toHaveLength(60);
+        // the 60 shared words and the closing "." the word diff cuts off the last one
+        expect(sentence.words.filter((w) => w.op === "same")).toHaveLength(61);
         expect(sentence.words.filter((w) => w.op === "delete")).toHaveLength(40);
         expect(sentence.words.filter((w) => w.op === "insert")).toHaveLength(40);
     });
@@ -112,12 +114,30 @@ describe("diffProse", () => {
         expect(ops(changes[0])).toEqual(["delete", "insert"]);
     });
 
+    it("strikes only the punctuation that came or went around an unchanged word", () => {
+        const sentence = diffProse(
+            md("Một ngày, ngày tốt cho commit 70967c11 ở đây.\n"),
+            md("Một ngày ngày tốt cho commit (70967c11; ở đây.\n")
+        )[0].paragraphs[0].sentences[0];
+        expect(sentence.op).toBe("modify");
+        expect(words(sentence).filter(([op]) => op !== "same")).toEqual([
+            ["delete", "text", ","],
+            ["insert", "text", "("],
+            ["insert", "text", ";"],
+        ]);
+    });
+
     it("keeps every token of the after sentence, separators included, in a modify's words", () => {
         const before = md("We set $k=3$ for all runs here.\n");
         const after = md("We set $k=5$ for all runs here.\n");
         const sentence = diffProse(before, after)[0].paragraphs[0].sentences[0];
         expect(sentence.op).toBe("modify");
-        expect(sentence.words.filter((w) => w.op !== "delete").map((w) => w.token)).toEqual(sentence.after.tokens);
+        const kept = sentence.words.filter((w) => w.op !== "delete").map((w) => w.token);
+        expect(kept.map((t) => t.text).join("")).toBe(sentence.after.tokens.map((t) => t.text).join(""));
+        // the word diff cuts "here." into "here" and "."; every other token is the after sentence's own
+        expect(kept.filter((t) => t.text !== "here" && t.text !== ".")).toEqual(
+            sentence.after.tokens.filter((t) => t.text !== "here.")
+        );
         expect(
             sentence.words
                 .filter((w) => w.op !== "insert")
