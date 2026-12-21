@@ -39,6 +39,11 @@ and a picture given to a line that is not big.
   row selected), Send to Agent (types the paths at the agent's prompt, as a drag does), Open in Code, and Open in
   Default App for a document or picture; the path copies sit in one Copy submenu, with the name beside them.
 
+### Changed
+
+- The Diff surface: "Open in editor", which did nothing, is gone from the `⋯` menu (Open in Code is beside it), and
+  Enter on a file in its list opens the file in Code.
+
 ### Fixed
 
 - A markdown file's rendered diff, Doc review's Changes tab and its suggestion cards mark only the punctuation that

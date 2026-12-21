@@ -40,11 +40,6 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   Open in Code lands on it in Code; on a `.pdf` or `.png` Open in Default App opens it in its viewer, and a `.ts` has
   no such row; hover Copy and each of Relative Path, Absolute Path and Name puts that text on the clipboard. The CDP
   scenario checks Rename, Delete and Send to Agent, not these.
-- [ ] (arcterm) **Sidecar's agents' list in groups, the selected name whole** (`agentSections` in
-  `sidecarpagemodel.ts`, `AgentList` in `sidecardashboard.tsx`, bc0c4270c): on the wall with a few real agents whose
-  chat titles are long, the list has a `Working N` / `Finished N` heading over each group and no `working` word on the
-  lines, so a name runs to the age; arrow down onto a long one and its whole name wraps over two or three lines, the
-  others staying cut. The CDP fixtures' names are one short word, so the wrap was checked by its style, never seen.
 - [ ] (arcterm) **A project can be tied to the /login account** (Settings → Agents → Claude account): with an added
   account checked, "+ Project account" → a project → your /login email. The project's row shows that email in its
   dropdown, a new agent there runs on /login (its account badge), and checking another account does not offer to

@@ -10,7 +10,6 @@
 
 import { MOTION } from "@/app/element/motiontokens";
 import { SkeletonLine, SkeletonRows } from "@/app/element/skeleton";
-import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { openInCode } from "@/app/view/code/codestore";
 import { toggleWrap, useWrap } from "@/app/view/code/codewrap";
@@ -326,7 +325,6 @@ export function DiffPane({
     path,
     adds,
     dels,
-    editorCwd,
     repoCwd,
     model,
     nothingToCompare = null,
@@ -342,7 +340,6 @@ export function DiffPane({
     dels: number;
     // false while git could not count the shown list's lines: the header then draws no counts rather than +0 −0
     lineCounts?: boolean;
-    editorCwd: string | null;
     repoCwd: string | null;
     model: AgentsViewModel;
     // what the file is measured against, as measuredAgainst words it
@@ -561,11 +558,6 @@ export function DiffPane({
             case "wrap":
                 toggleWrap(wrapPath);
                 return;
-            case "editor":
-                if (editorCwd && path) {
-                    getApi().openExternal(joinRepoPath(editorCwd, path));
-                }
-                return;
             case "code":
                 if (repoCwd && path) {
                     fireAndForget(() =>
@@ -678,7 +670,6 @@ export function DiffPane({
                         ignoreWs,
                         wrap,
                         wrapAllowed: wrapPath !== "" && empty == null,
-                        editorAllowed: !!editorCwd,
                         codeAllowed: !!repoCwd,
                     })}
                     onPick={onPickOption}

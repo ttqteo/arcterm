@@ -101,16 +101,15 @@ describe("the ⋯ menu's items", () => {
         ignoreWs: false,
         wrap: false,
         wrapAllowed: true,
-        editorAllowed: true,
         codeAllowed: true,
     };
     const byId = (s: OptionsState, id: string) => optionItems(s).find((i) => i.id === id)!;
 
-    it("always lists the same five items in the same order", () => {
-        expect(optionItems(base).map((i) => i.id)).toEqual(["split", "whitespace", "wrap", "editor", "code"]);
+    it("always lists the same four items in the same order", () => {
+        expect(optionItems(base).map((i) => i.id)).toEqual(["split", "whitespace", "wrap", "code"]);
         expect(
-            optionItems({ ...base, splitAllowed: false, wrapAllowed: false, editorAllowed: false }).map((i) => i.id)
-        ).toEqual(["split", "whitespace", "wrap", "editor", "code"]);
+            optionItems({ ...base, splitAllowed: false, wrapAllowed: false, codeAllowed: false }).map((i) => i.id)
+        ).toEqual(["split", "whitespace", "wrap", "code"]);
     });
 
     it("reads each switch's state as checked", () => {
@@ -121,7 +120,6 @@ describe("the ⋯ menu's items", () => {
     });
 
     it("keeps the actions free of a checked state", () => {
-        expect(byId(base, "editor").checked).toBeUndefined();
         expect(byId(base, "code").checked).toBeUndefined();
     });
 
@@ -132,12 +130,11 @@ describe("the ⋯ menu's items", () => {
         expect(narrow.reason).toBeTruthy();
     });
 
-    it("disables wrap without a file, Open in editor off the working tree, and Open in Code without a repository", () => {
+    it("disables wrap without a file and Open in Code without a repository", () => {
         expect(byId({ ...base, wrapAllowed: false }, "wrap")).toMatchObject({ disabled: true });
-        expect(byId({ ...base, editorAllowed: false }, "editor")).toMatchObject({ disabled: true });
         expect(byId({ ...base, codeAllowed: false }, "code")).toMatchObject({ disabled: true });
         expect(byId(base, "wrap").disabled).toBeFalsy();
-        expect(byId(base, "editor").disabled).toBeFalsy();
+        expect(byId(base, "code").disabled).toBeFalsy();
     });
 
     it("gives every disabled item a reason", () => {
@@ -145,7 +142,6 @@ describe("the ⋯ menu's items", () => {
             ...base,
             splitAllowed: false,
             wrapAllowed: false,
-            editorAllowed: false,
             codeAllowed: false,
         });
         for (const i of off.filter((x) => x.disabled)) {

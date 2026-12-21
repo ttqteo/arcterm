@@ -7,12 +7,12 @@
 // what the diff pane shows; the panel and the pane are views over the stores it feeds.
 
 import { useSyncMonacoTheme } from "@/app/monaco/monacotheme";
-import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { buildFilesBindings } from "@/app/store/keybindings/bindings";
 import { useSurfaceListNav, type ListNavController } from "@/app/store/keybindings/listnav";
+import { openInCode } from "@/app/view/code/codestore";
 import { useKeybindings } from "@/app/store/keybindings/store";
-import { joinRepoPath, sameRepoPath } from "@/util/paths";
+import { sameRepoPath } from "@/util/paths";
 import { fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { RotateCcw, RotateCw } from "lucide-react";
@@ -450,8 +450,11 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
                           );
                       },
                       activate:
+                          // Enter on a file: the Code surface, where it is edited (the working-tree copy, which Code
+                          // says is gone when the path is)
                           navFile && state.cwd
-                              ? () => getApi().openExternal(joinRepoPath(state.cwd!, navFile))
+                              ? () =>
+                                    fireAndForget(() => openInCode(model, { projectPath: state.cwd!, rel: navFile }))
                               : undefined,
                       // Tab needs to know which side a row belongs to, which an id list cannot say.
                       rows: list === "compare" ? compareRows : undefined,
@@ -671,12 +674,6 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
                             path={shownPath}
                             adds={selectedChange?.adds ?? 0}
                             dels={selectedChange?.dels ?? 0}
-                            // "Open in editor" only makes sense for a path that exists in the working tree
-                            editorCwd={
-                                commitMode || (!compareOn && selectedCommit === WORKING_TREE)
-                                    ? (state?.cwd ?? null)
-                                    : null
-                            }
                             // "Open in Code" wants only the repository: the Code surface always shows the
                             // working-tree file, and says so itself when the path is gone
                             repoCwd={state?.cwd ?? null}

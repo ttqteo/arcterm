@@ -93,7 +93,7 @@ export function paneOptions(
     };
 }
 
-export type OptionId = "split" | "whitespace" | "wrap" | "editor" | "code";
+export type OptionId = "split" | "whitespace" | "wrap" | "code";
 
 export interface OptionItem {
     id: OptionId;
@@ -115,13 +115,11 @@ export interface OptionsState {
     wrap: boolean;
     // a file is open in File mode (Review has no single file to wrap)
     wrapAllowed: boolean;
-    // the file exists in the working tree
-    editorAllowed: boolean;
     // a repository is resolved
     codeAllowed: boolean;
 }
 
-// The header's `⋯` menu: what the old header spread over four labelled buttons. Always the same five items, in the same
+// The header's `⋯` menu: what the old header spread over four labelled buttons. Always the same four items, in the same
 // order, so a disabled one says why instead of vanishing and the menu never changes shape under the pointer.
 export function optionItems(s: OptionsState): OptionItem[] {
     return [
@@ -141,12 +139,6 @@ export function optionItems(s: OptionsState): OptionItem[] {
             disabled: !s.wrapAllowed,
             reason: s.wrapAllowed ? undefined : "Open a file to wrap its lines",
             chord: "Alt:z",
-        },
-        {
-            id: "editor",
-            label: "Open in editor",
-            disabled: !s.editorAllowed,
-            reason: s.editorAllowed ? undefined : "Only a file in the working tree can be opened",
         },
         {
             id: "code",
