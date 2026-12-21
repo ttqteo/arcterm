@@ -5,14 +5,15 @@
 // right column, 226px wide. One project per row, its digit, its name (the path in the tooltip), a green dot and the count of
 // awake agents; the picked row is grey. "N more" is the last of the rows and opens the search, as the magnifier and / do. No
 // folder (0) stands alone at the column's foot under a thin rule. With no project the column says so and offers Register a
-// project. The list scrolls inside the column; the picked row stays in view (the dialog scrolls it).
+// project. The list scrolls inside the column; the picked row stays in view (the dialog scrolls it). While the agent has
+// past sessions in the picked project, its row ends in a › that opens the resume step there, as → does.
 //
 // The column is one radio group with a roving focus (the dialog's zone "project"): its own focus is the keyboard's, and
 // the picked row of a focused list shows it with an inset ring. Which projects show (projectChips), the filter and the
 // digits are the dialog's (launcher.ts); this file draws them.
 
 import { cn } from "@/util/util";
-import { FolderMinus, Search } from "lucide-react";
+import { ChevronRight, FolderMinus, Search } from "lucide-react";
 import type { FocusEvent, RefObject } from "react";
 import { CHIP_PROJECTS, HOME_PICK, NO_FOLDER_LABEL } from "./launcher";
 import { ChipDigit, ColumnLabel, digitOf, FilterLine } from "./launcherrows";
@@ -44,6 +45,9 @@ interface LauncherProjectsProps {
     ownFolderTool: string | null;
     listRef: RefObject<HTMLDivElement>;
     onPick: (key: string) => void;
+    // the agent has past sessions in the picked project: its row offers the resume step (›)
+    resumeOffered: boolean;
+    onResume: () => void;
     onFocus: () => void;
     // focus left the column for good
     onLeave: () => void;
@@ -81,6 +85,8 @@ export function LauncherProjects({
     ownFolderTool,
     listRef,
     onPick,
+    resumeOffered,
+    onResume,
     onFocus,
     onLeave,
     onFilter,
@@ -192,6 +198,23 @@ export function LauncherProjects({
                                         <span className="h-1.5 w-1.5 rounded-full bg-success" />
                                         {count}
                                     </span>
+                                ) : null}
+                                {selected && resumeOffered && !ownFolder ? (
+                                    // no Tab stop: the keyboard has →
+                                    <button
+                                        type="button"
+                                        tabIndex={-1}
+                                        aria-label="Resume a past session here"
+                                        title="Resume a past session here (→)"
+                                        data-launcher-project-resume={p.name}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            onResume();
+                                        }}
+                                        className="-mr-1.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-ink-mid hover:bg-surface-hover hover:text-primary"
+                                    >
+                                        <ChevronRight size={14} strokeWidth={1.9} />
+                                    </button>
                                 ) : null}
                             </div>
                         );

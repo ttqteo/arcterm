@@ -76,7 +76,7 @@ once, When) are rows under the card; Tool puts the tool list in the card, at its
 scrolls inside its column, and the card's button row is never cut off. The keys of the agent chips and the routes are in
 their tooltips.
 
-Resume… (or `Alt`+`R`, or `↑` in the empty text box) turns the dialog into the **resume step**, for an agent that has past sessions in the picked
+Resume… (or `Alt`+`R`, `↑` in the empty text box, `→` in the project list, or the › at the end of the picked project's row) turns the dialog into the **resume step**, for an agent that has past sessions in the picked
 project: the session list takes the project list's place at the right, New session first, and with Claude Code the picked
 session's last 5 messages read above the card, which holds Back and Resume agent; scrolling to the top of them reads 10
 older ones at a time, back to the session's start. The agent and the project sit in the title row; `Alt`+`←` from anywhere
@@ -94,7 +94,7 @@ never closes the menu, runs this launch only, and adds `--model` or `--effort` o
 | `Alt`+`1`…`9` | From the lists and the text or goal box, without leaving it: pick that agent chip, then Quick run, Orchestrate, Tool and Council. Not from a one-line field (the command, the branch, a search box, a plan path), where `Option`+digit types a character on a Mac; `Alt`+`R` and `Alt`+`M` below have the same exception |
 | `0` | In the project list: No folder, pinned at its foot |
 | `↑` / `↓` | Walk the focused list: the projects, the sessions, or the tools |
-| `←` / `→` | With Tool picked, `←` from the project list steps over to the tool list at the card's left, and `→` there comes back. In the session list `←` goes back to the project list; otherwise they do nothing in the projects |
+| `←` / `→` | With Tool picked, `←` from the project list steps over to the tool list at the card's left, and `→` there comes back. With past sessions of this agent in the picked project (its row ends in ›), `→` in the project list opens the resume step there, and `←` in the session list goes back to the project list; otherwise they do nothing in the projects |
 | `Alt`+`←` | In the resume step, from anywhere (the text too): Back to the project list |
 | `Alt`+`R` | With a session of this agent in this project: open the resume step on the latest |
 | `↑` in the empty text box | The same as `Alt`+`R`: the resume step on the latest session. So resuming here is `Mod`+`N`, `↑`, `Enter`. With text in the box, `↑` moves the cursor |
