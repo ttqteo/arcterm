@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.22 — 2026-12-21
+
 ### Added
 
 - The Agent panel's Files tree: a right-click now offers Rename (F2), Delete (the Delete key, after a confirm, on every
