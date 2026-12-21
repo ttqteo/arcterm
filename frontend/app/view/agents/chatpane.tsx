@@ -18,6 +18,7 @@
 // can always rise above the box. Chat's jump-to-latest button (data-chat-jump) rides the dock, centred above the box.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
+import { PanelErrorBoundary } from "@/app/element/errorboundary";
 import { KeyCap } from "@/app/element/keycap";
 import { layerFade, MOTION, sentRise, springPop } from "@/app/element/motiontokens";
 import { PaneReveal } from "@/app/element/panereveal";
@@ -1729,36 +1730,40 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         ) : (
                             <ChatVisualHost agentId={agent.id}>
                                 <AgentPathLinks agent={agent}>
-                                    <ChatConversation
-                                        key={`${view!.path}:${view!.epoch}`}
-                                        entries={entries}
-                                        lostBash={lostBash}
-                                        liveReply={liveStreams && !awaitsOwn ? liveReplyAtom(streamId) : undefined}
-                                        liveNarrates={narrates}
-                                        placeId={placeId}
-                                        keyOffset={view!.keyOffset}
-                                        catchingUp={catchingUp}
-                                        active={lastTurn.active}
-                                        working={lastTurn.working}
-                                        ownArrives={ownArrives}
-                                        onLoadEarlier={hasEarlier ? (turns) => void loadEarlier(turns) : undefined}
-                                        onOpenTerminal={asleep ? undefined : () => setChatMode(agent.id, "terminal")}
-                                        brainstorm={{
-                                            agent,
-                                            topic: pairedTopic,
-                                            answers: sentAnswers,
-                                            card,
-                                            state: brainstormState,
-                                            model,
-                                        }}
-                                        model={model}
-                                        agent={agent}
-                                        ownTranscript={!readsFork}
-                                        cwd={cwd}
-                                        liveJudgeKey={liveJudgeKey}
-                                        unread={unread}
-                                        isStuck={isStuck}
-                                    />
+                                    <PanelErrorBoundary name="Chat" resetKey={`${view!.path}:${view!.epoch}`}>
+                                        <ChatConversation
+                                            key={`${view!.path}:${view!.epoch}`}
+                                            entries={entries}
+                                            lostBash={lostBash}
+                                            liveReply={liveStreams && !awaitsOwn ? liveReplyAtom(streamId) : undefined}
+                                            liveNarrates={narrates}
+                                            placeId={placeId}
+                                            keyOffset={view!.keyOffset}
+                                            catchingUp={catchingUp}
+                                            active={lastTurn.active}
+                                            working={lastTurn.working}
+                                            ownArrives={ownArrives}
+                                            onLoadEarlier={hasEarlier ? (turns) => void loadEarlier(turns) : undefined}
+                                            onOpenTerminal={
+                                                asleep ? undefined : () => setChatMode(agent.id, "terminal")
+                                            }
+                                            brainstorm={{
+                                                agent,
+                                                topic: pairedTopic,
+                                                answers: sentAnswers,
+                                                card,
+                                                state: brainstormState,
+                                                model,
+                                            }}
+                                            model={model}
+                                            agent={agent}
+                                            ownTranscript={!readsFork}
+                                            cwd={cwd}
+                                            liveJudgeKey={liveJudgeKey}
+                                            unread={unread}
+                                            isStuck={isStuck}
+                                        />
+                                    </PanelErrorBoundary>
                                 </AgentPathLinks>
                             </ChatVisualHost>
                         )}
