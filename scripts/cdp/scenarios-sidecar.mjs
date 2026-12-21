@@ -643,7 +643,11 @@ const DASH_READ = `(() => {
                 ping: pinged(a),
                 name: txt(name),
                 nameSize: name == null ? null : parseFloat(getComputedStyle(name).fontSize),
-                state: txt(st),
+                // the selected line's name wraps whole, every other is cut to one line
+                nameWraps: name != null && getComputedStyle(name).whiteSpace !== "nowrap",
+                // the row's whole state; the full form shows only what it adds to its group's heading (shown)
+                state: a.dataset.agentState ?? txt(st),
+                shown: st == null ? null : txt(st),
                 // both forms put the age in a span of its own (data-sidecar-agent-age); null when the line has none (the small
                 // form draws no age span while the age is empty)
                 age: ageEl == null ? null : txt(ageEl),
@@ -667,6 +671,7 @@ const DASH_READ = `(() => {
                 heavyRect: rect(heavy),
             };
         }),
+        groups: all("[data-sidecar-group]").map((g) => ({ group: g.dataset.sidecarGroup, text: txt(g) })),
         left: rect(q("[data-sidecar-left]")),
         list: scrollOf(list),
         scroll: scrollOf(scroll),
@@ -1568,6 +1573,8 @@ async function keysStep(env) {
     await key("ArrowDown");
     const lastCard = await key("ArrowDown");
     const firstAgent = await key("ArrowDown");
+    const onAgent = await readDash(side);
+    const picked = onAgent.agents.filter((a) => a.selected);
     const backToCard = await key("ArrowUp");
     await key("ArrowUp");
     await key("ArrowUp");
@@ -1626,7 +1633,7 @@ async function keysStep(env) {
     await h.goto("cockpit");
 
     rec(
-        `${stepName(env, "keys")}: real key events walk the ${cards.length} cards and then the agents and back, left and right do nothing and send nothing; 1 answers the selected ask (\`{answer, option: 0}\` naming its ask) after which its card says Sent, is quiet (no tint, no ping) and the number is one less (${cards.length - 1}), with its line \`answered\`; Enter on the gate sends \`{need, key}\` and on an agent's line \`{open, id}\``,
+        `${stepName(env, "keys")}: real key events walk the ${cards.length} cards and then the agents and back (the selected line's name wraps whole, the others stay cut to one line), left and right do nothing and send nothing; 1 answers the selected ask (\`{answer, option: 0}\` naming its ask) after which its card says Sent, is quiet (no tint, no ping) and the number is one less (${cards.length - 1}), with its line \`answered\`; Enter on the gate sends \`{need, key}\` and on an agent's line \`{open, id}\``,
         settled &&
             none === null &&
             first === at("needs", cards[0]) &&
@@ -1634,6 +1641,9 @@ async function keysStep(env) {
             onRight === first &&
             lastCard === at("needs", cards.at(-1)) &&
             firstAgent === at("agents", lines[0]) &&
+            picked.length === 1 &&
+            picked[0].nameWraps &&
+            onAgent.agents.every((a) => a.selected || !a.nameWraps) &&
             backToCard === at("needs", cards.at(-1)) &&
             top === at("needs", cards[0]) &&
             walkActs.length === 0 &&
@@ -1690,11 +1700,23 @@ async function runStep(env) {
     await shot(side, shotName(env, "run"));
     const lead = line(got, LEAD_ID);
     const stateOk = lead != null && lead.state === "run · 7 of 9" && /^1h \d+m$/.test(lead.age ?? "");
+    // the full form names each state once, over its group (Working 2: the lead and the working agent), and a line keeps
+    // only what it adds: the lead its `run · 7 of 9`, the working agent nothing
+    const working = got.agents.filter((a) => a.state === "working" || a.state.startsWith("run · ")).length;
+    const groupsOk =
+        env.form !== "full" ||
+        (got.groups.length > 0 &&
+            new Set(got.groups.map((g) => g.group)).size === got.groups.length &&
+            got.groups.some((g) => g.group === "working" && g.text === `Working ${working}`) &&
+            got.groups.reduce((n, g) => n + Number(g.text.match(/\d+$/)?.[0] ?? 0), 0) === got.agents.length &&
+            lead?.shown === "run · 7 of 9" &&
+            line(got, WORK_ID)?.shown == null);
     rec(
-        `${stepName(env, "run")}: a lead idle for 40 minutes stands with the working agents as \`run · 7 of 9\` with the run's age (1h 34m), nine segments (7 done, the 8th on, 1 to do) and the run's title (\`${RUN_TITLE}\`) on hover; its two working workers have no line and still count in \`working\` (3), and the lead is not among them (4 idle)`,
+        `${stepName(env, "run")}: a lead idle for 40 minutes stands with the working agents as \`run · 7 of 9\` with the run's age (1h 34m), nine segments (7 done, the 8th on, 1 to do) and the run's title (\`${RUN_TITLE}\`) on hover; its two working workers have no line and still count in \`working\` (3), and the lead is not among them (4 idle); on the full form each state is a heading over its group (one heading a group, the counts adding up to the lines), the lead and the working agent under \`Working\`, the lead's line keeping \`run · 7 of 9\` and the working one no state word`,
         settled &&
             shapeOk("run", got, env.form) &&
             stateOk &&
+            groupsOk &&
             lead.tone === "success" &&
             lead.ping === false &&
             lead.title === RUN_TITLE &&
@@ -1706,8 +1728,9 @@ async function runStep(env) {
             /^3 working · 1 for review · 4 idle/.test(got.bottom?.counts ?? "") &&
             got.runsElsewhere == null,
         {
-            lead: lead && { state: lead.state, age: lead.age, tone: lead.tone, title: lead.title, run: lead.run },
+            lead: lead && { state: lead.state, shown: lead.shown, age: lead.age, tone: lead.tone, title: lead.title, run: lead.run },
             lines: got.agents.map((a) => `${a.id}:${a.state}`),
+            groups: got.groups,
             counts: got.bottom?.counts,
             runsElsewhere: got.runsElsewhere,
         }

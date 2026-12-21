@@ -19,13 +19,14 @@
 import { springReveal } from "@/app/element/motiontokens";
 import { cn } from "@/util/util";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { SidecarBand } from "./sidecarband";
 import { ageText } from "./sidecarkeys";
 import type { SidecarLayout } from "./sidecarlayout";
 import { NeedButtons, NeedHead } from "./sidecarneedbuttons";
 import {
     agentRow,
+    agentSections,
     coreTone,
     dashKey,
     emptyListText,
@@ -34,6 +35,7 @@ import {
     needPings,
     needsCount,
     needTextSize,
+    rowExtra,
     runsElsewhere,
     screenState,
     selectionAfter,
@@ -534,6 +536,10 @@ function AgentList(props: {
     onOpen: (index: number) => void;
 }) {
     const { tiles, small } = props;
+    const rows = tiles.map((t) => agentRow(t, props.runs, props.waiting, props.snapNow, props.sinceArrived));
+    // the full form names each state once, over its group, so a line's name keeps the room its state word took; the small
+    // form already has the state on a line of its own under the name
+    const sections = small ? [] : agentSections(rows);
     return (
         <section
             role="listbox"
@@ -556,26 +562,41 @@ function AgentList(props: {
             )}
             {tiles.map((t, i) => {
                 const h = props.heavy.get(t.id);
+                const head = small ? undefined : sections.find((s) => s.start === i);
                 return (
-                    <AgentLine
-                        key={t.id}
-                        tile={t}
-                        row={agentRow(t, props.runs, props.waiting, props.snapNow, props.sinceArrived)}
-                        heavy={h != null ? heavyLine(h) : ""}
-                        heavyTone={props.bandTone}
-                        small={small}
-                        selected={props.sel?.area === "agents" && props.sel.index === i}
-                        onSelect={() => props.onSelect(i)}
-                        onOpen={() => props.onOpen(i)}
-                    />
+                    <Fragment key={t.id}>
+                        {head != null && (
+                            <div
+                                data-sidecar-group={head.group}
+                                className={cn(
+                                    "flex shrink-0 items-baseline gap-[0.5em] px-[0.75em] pb-[0.125em] text-[1em] tabular-nums",
+                                    head.start > 0 && "mt-[0.75em]",
+                                    TEXT[head.tone]
+                                )}
+                            >
+                                <span>{head.label}</span> <span className="text-muted">{head.count}</span>
+                            </div>
+                        )}
+                        <AgentLine
+                            tile={t}
+                            row={rows[i]}
+                            heavy={h != null ? heavyLine(h) : ""}
+                            heavyTone={props.bandTone}
+                            small={small}
+                            selected={props.sel?.area === "agents" && props.sel.index === i}
+                            onSelect={() => props.onSelect(i)}
+                            onOpen={() => props.onOpen(i)}
+                        />
+                    </Fragment>
                 );
             })}
         </section>
     );
 }
 
-// One line: dot, name, the run's bar (a lead's), the state and the age; the small form puts the state and the age under the
-// name. Hovering a lead's line shows its run's title. A heavy agent has a line of its own under that while the band shows.
+// One line: dot, name, the run's bar (a lead's), what it adds to its group's state and the age; the small form puts the
+// whole state and the age under the name. The selected line's name wraps whole. Hovering a lead's line shows its run's
+// title. A heavy agent has a line of its own under that while the band shows.
 function AgentLine(props: {
     tile: SidecarTile;
     row: AgentRow;
@@ -587,12 +608,14 @@ function AgentLine(props: {
     onOpen: () => void;
 }) {
     const { tile, row, small, selected } = props;
+    const extra = rowExtra(row);
     return (
         <div
             role="option"
             aria-selected={selected}
             data-sidecar-agent={tile.id}
             data-agent-tone={row.tone}
+            data-agent-state={row.state}
             data-selected={selected ? "true" : undefined}
             onClick={props.onSelect}
             onDoubleClick={props.onOpen}
@@ -610,9 +633,14 @@ function AgentLine(props: {
                 ring={small ? "border-[1.5px]" : "border-2"}
             />
             <div className="flex min-w-0 flex-1 flex-col">
+                {/* the selected line shows its whole name, the others cut it to one line */}
                 <span
                     data-sidecar-agent-name
-                    className={cn("truncate", small ? "text-[14px] leading-[19px]" : "text-[1.4375em] leading-[1.3]")}
+                    className={cn(
+                        selected ? "whitespace-normal break-words" : "truncate",
+                        small ? "text-[14px] leading-[19px]" : "text-[1.4375em] leading-[1.3]",
+                        selected && !small && "py-[0.3em]"
+                    )}
                 >
                     {tile.name}
                 </span>
@@ -643,12 +671,15 @@ function AgentLine(props: {
             {row.run != null && row.run.total > 0 && <RunBar run={row.run} small={small} />}
             {!small && (
                 <>
-                    <span
-                        data-sidecar-agent-state
-                        className={cn("shrink-0 text-[1.125em] tabular-nums", TEXT[row.tone])}
-                    >
-                        {row.state}
-                    </span>
+                    {/* its group's heading says the state; the line keeps what it adds (`+944 −13`, `run · 7 of 9`) */}
+                    {extra !== "" && (
+                        <span
+                            data-sidecar-agent-state
+                            className={cn("shrink-0 text-[1.125em] tabular-nums", TEXT[row.tone])}
+                        >
+                            {extra}
+                        </span>
+                    )}
                     <span
                         data-sidecar-agent-age
                         className="w-[4em] shrink-0 text-right text-[1.125em] tabular-nums text-muted"

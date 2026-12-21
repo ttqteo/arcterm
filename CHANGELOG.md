@@ -48,6 +48,9 @@ and a picture given to a line that is not big.
 - Doc review: the list of sections no longer scrolls away with the top of the page. A thin bar stays at the top with
   the section you are reading; click it for the whole list. The green edge of an added passage sits a little further
   from its text.
+- Sidecar: the agents' list names each state once, as a heading over its group (Needs you, Working, Finished), so a
+  long name keeps the room "working" took on every line; a line keeps only what it adds, like `+944 −13` or
+  `run · 7 of 9`. The selected line shows its whole name.
 
 ## 1.19.20 — 2026-12-21
 
