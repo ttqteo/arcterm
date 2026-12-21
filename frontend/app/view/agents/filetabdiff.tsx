@@ -7,16 +7,18 @@
 // then both sides are that range's, as on the Diff surface, so another writer's later change to the file stays out.
 // A file that matches HEAD (a Chat turn's edit already committed) shows the change of the newest commit that touched
 // it instead, named above the diff, until it is edited again. What is read and what is shown of it is
-// filetabdiffload.ts, which the file window's line diff uses too; this file only draws it in Monaco.
+// filetabdiffload.ts, which the file window's line diff uses too; this file only draws it in Monaco. A markdown file is
+// drawn rendered instead, by filetabmddiff.tsx.
 
-import { languageForPath } from "@/app/view/code/codeclassify";
-import { fireAndForget } from "@/util/util";
+import { isMarkdownPath, languageForPath } from "@/app/view/code/codeclassify";
+import { cn, fireAndForget } from "@/util/util";
 import type * as MonacoTypes from "monaco-editor";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { FileRef } from "./agentrailtabs";
 import { isNewFile, lineNumberChars } from "./diffoptions";
 import { savedScroll, saveScroll } from "./filescroll";
 import { loadDiffBase, shownDiff, type LoadedBase } from "./filetabdiffload";
+import { FileTabMdDiff } from "./filetabmddiff";
 
 const MonacoDiffViewer = lazy(() => import("@/app/monaco/monaco-react").then((m) => ({ default: m.MonacoDiffViewer })));
 
@@ -127,6 +129,7 @@ export function FileTabDiff({
         );
     }
     const { commit } = shown;
+    const markdown = isMarkdownPath(abs);
     return (
         <div
             data-file-diff={abs}
@@ -145,46 +148,51 @@ export function FileTabDiff({
                     <span className="min-w-0 truncate">{commit.subject}</span>
                 </div>
             ) : null}
-            <div className="min-h-0 flex-1">
-                <Suspense fallback={null}>
-                    <MonacoDiffViewer
-                        key={abs}
-                        // "filediff/" keeps these models apart from the Diff surface's and the Code surface's
-                        path={`filediff/${abs}`}
-                        original={shown.before}
-                        modified={shown.after}
-                        language={languageForPath(abs)}
-                        options={options}
-                        onMount={(diff) => {
-                            // back where the reader left it, once the diff is computed too: its folded regions and
-                            // removed lines change the height under the first restore
-                            const ed = diff.getModifiedEditor();
-                            if (editorRef != null) {
-                                editorRef.current = ed;
-                            }
-                            const place = savedScroll(fileRef, "diff");
-                            const restore = () => place != null && ed.setScrollTop(place);
-                            restore();
-                            const computed = diff.onDidUpdateDiff(() => {
-                                computed.dispose();
+            {/* a column only for the rendered diff, whose scroller fills it: Monaco's h-full box keeps its block parent */}
+            <div className={cn("min-h-0 flex-1", markdown && "flex flex-col")}>
+                {markdown ? (
+                    <FileTabMdDiff fileRef={fileRef} abs={abs} before={shown.before} after={shown.after} />
+                ) : (
+                    <Suspense fallback={null}>
+                        <MonacoDiffViewer
+                            key={abs}
+                            // "filediff/" keeps these models apart from the Diff surface's and the Code surface's
+                            path={`filediff/${abs}`}
+                            original={shown.before}
+                            modified={shown.after}
+                            language={languageForPath(abs)}
+                            options={options}
+                            onMount={(diff) => {
+                                // back where the reader left it, once the diff is computed too: its folded regions and
+                                // removed lines change the height under the first restore
+                                const ed = diff.getModifiedEditor();
+                                if (editorRef != null) {
+                                    editorRef.current = ed;
+                                }
+                                const place = savedScroll(fileRef, "diff");
+                                const restore = () => place != null && ed.setScrollTop(place);
                                 restore();
-                            });
-                            const scrolled = ed.onDidScrollChange((e) => {
-                                // a hidden editor lays out at no height and clamps to the top: not the reader's place
-                                if (e.scrollTopChanged && ed.getLayoutInfo().height > 0) {
-                                    saveScroll(refNow.current, "diff", e.scrollTop);
-                                }
-                            });
-                            return () => {
-                                computed.dispose();
-                                scrolled.dispose();
-                                if (editorRef?.current === ed) {
-                                    editorRef.current = null;
-                                }
-                            };
-                        }}
-                    />
-                </Suspense>
+                                const computed = diff.onDidUpdateDiff(() => {
+                                    computed.dispose();
+                                    restore();
+                                });
+                                const scrolled = ed.onDidScrollChange((e) => {
+                                    // a hidden editor lays out at no height and clamps to the top: not the reader's place
+                                    if (e.scrollTopChanged && ed.getLayoutInfo().height > 0) {
+                                        saveScroll(refNow.current, "diff", e.scrollTop);
+                                    }
+                                });
+                                return () => {
+                                    computed.dispose();
+                                    scrolled.dispose();
+                                    if (editorRef?.current === ed) {
+                                        editorRef.current = null;
+                                    }
+                                };
+                            }}
+                        />
+                    </Suspense>
+                )}
             </div>
         </div>
     );
