@@ -694,7 +694,7 @@ export function RailHoldEdge({ onRelease }: { onRelease: () => void }) {
         <div
             onDoubleClick={onRelease}
             title="Double-click for this tab's own width"
-            className="group absolute inset-y-0 left-0 z-10 flex w-2 justify-start"
+            className="group absolute inset-y-0 left-0 z-10 flex w-2 cursor-e-resize justify-start"
         >
             <span className="h-full w-px bg-transparent group-hover:bg-accent" />
         </div>
