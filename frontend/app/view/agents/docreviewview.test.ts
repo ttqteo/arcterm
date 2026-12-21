@@ -103,6 +103,21 @@ describe("reviewRows", () => {
         expect(new Set(keys).size).toBe(keys.length);
     });
 
+    it("marks a wholly added section and paragraph with an edge, an added sentence among kept ones with words", () => {
+        const added = diffMd(
+            "## A\n\nAlpha stays.\n",
+            "## A\n\nAlpha stays. A new sentence joins it.\n\nA whole new paragraph.\n\n## B\n\nBeta is new.\n"
+        );
+        const marks = reviewRows(added, [], true).map((r) => (r.kind === "unchanged" ? "-" : r.added));
+        expect(marks).toEqual(["words", "words", "edge", "edge", "edge"]);
+    });
+
+    it("marks nothing in a new file, where every section is added", () => {
+        const rows = reviewRows(diffMd("", "## A\n\nAlpha.\n\n## B\n\nBeta.\n"), [], true);
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows.every((r) => r.kind === "unchanged" || r.added === "none")).toBe(true);
+    });
+
     it("sums a section's counts into its stats line", () => {
         const section = reviewRows(changes, [], false).find((r) => r.kind === "section");
         expect(section?.kind === "section" && section.stats).toBe("1 edited");

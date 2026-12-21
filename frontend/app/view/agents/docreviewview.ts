@@ -9,7 +9,7 @@ import type { BaselineFrom } from "./docbaseline";
 import { cutLabel } from "./docprose";
 import type { LastSend } from "./docreviewstore";
 import { canRequest, orderComments, type ProseComment } from "./proseanchor";
-import type { ParagraphChange, SectionChange, SentenceChange } from "./prosediff";
+import type { ChangeStatus, ParagraphChange, SectionChange, SentenceChange } from "./prosediff";
 
 // below this pane width the comment column folds under its paragraph
 export const COMMENT_COLUMN_MIN_PANE = 720;
@@ -18,10 +18,34 @@ export function isNarrow(paneWidth: number): boolean {
     return paneWidth < COMMENT_COLUMN_MIN_PANE;
 }
 
+// How a heading or paragraph shows what was added. Word tints find a sentence added among kept ones; a heading or a
+// whole paragraph tinted word by word reads like a page run over with a highlighter (2026-12-21), so it gets one edge
+// beside it instead; and in a new file everything is added, so nothing is marked (the outline's +N already says so).
+export type AddedMark = "words" | "edge" | "none";
+
+export function addedMark(status: ChangeStatus, newDoc: boolean): AddedMark {
+    if (newDoc) {
+        return "none";
+    }
+    return status === "added" ? "edge" : "words";
+}
+
+// a file the baseline did not have: every section of it is added
+export function isNewDoc(changes: SectionChange[]): boolean {
+    return changes.length > 0 && changes.every((s) => s.status === "added");
+}
+
 export type ReviewRow =
-    | { kind: "section"; key: string; section: SectionChange; stats: string }
+    | { kind: "section"; key: string; section: SectionChange; stats: string; added: AddedMark }
     | { kind: "unchanged"; key: string; label: string }
-    | { kind: "paragraph"; key: string; section: SectionChange; paragraph: ParagraphChange; comments: ProseComment[] };
+    | {
+          kind: "paragraph";
+          key: string;
+          section: SectionChange;
+          paragraph: ParagraphChange;
+          comments: ProseComment[];
+          added: AddedMark;
+      };
 
 // A comment anchors to the after-document, so it belongs to a section or paragraph that is still there; a removed
 // one keeps its before-document number, which could collide with an after-document one.
@@ -33,6 +57,7 @@ const holdsParagraph = (c: ProseComment, s: SectionChange, p: ParagraphChange) =
 // wholeFile. A section that holds a comment never folds, so the comment always has its paragraph beside it.
 export function reviewRows(changes: SectionChange[], comments: ProseComment[], wholeFile: boolean): ReviewRow[] {
     const ordered = orderComments(comments);
+    const newDoc = isNewDoc(changes);
     const rows: ReviewRow[] = [];
     let run: SectionChange[] = [];
     const flush = () => {
@@ -48,7 +73,13 @@ export function reviewRows(changes: SectionChange[], comments: ProseComment[], w
         }
         flush();
         // keyed by position: a removed section and the after section at its index share an index
-        rows.push({ kind: "section", key: `s${i}`, section, stats: sectionStats(section.counts) });
+        rows.push({
+            kind: "section",
+            key: `s${i}`,
+            section,
+            stats: sectionStats(section.counts),
+            added: addedMark(section.status, newDoc),
+        });
         section.paragraphs.forEach((paragraph, j) => {
             rows.push({
                 kind: "paragraph",
@@ -56,6 +87,7 @@ export function reviewRows(changes: SectionChange[], comments: ProseComment[], w
                 section,
                 paragraph,
                 comments: ordered.filter((c) => holdsParagraph(c, section, paragraph)),
+                added: addedMark(paragraph.status, newDoc),
             });
         });
     });

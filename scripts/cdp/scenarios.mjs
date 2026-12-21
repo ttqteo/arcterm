@@ -21519,6 +21519,25 @@ const docReviewMode = {
         const nap = (ms) => h.ev(`new Promise((r) => setTimeout(r, ${ms}))`);
         const shot = (n) => h.shot(`cdp-shots/${DRM}-${n}.png`);
 
+        // 0b. A new file (chapter-writer's chapter3.tex, with no baseline) is all added: it reads plain, with no word
+        // tints and no added edges (docreviewview.ts addedMark), which made a new plan a page run over with a highlighter
+        const focused0 = await drmFocus(h, DRM_CHAPTER);
+        const loaded0 = await drmLoaded(h);
+        const fresh0 = await h.ev(`(() => {
+            const p = ${DRM_PANE};
+            if (!p) return null;
+            return {
+                paragraphs: p.querySelectorAll("[data-p]").length,
+                marked: p.querySelectorAll('[class*="bg-diff-added"]').length,
+            };
+        })()`);
+        await shot("00-new-file");
+        rec(
+            "0b. a new file reads plain: its paragraphs carry no added tint or edge",
+            focused0 && loaded0 && fresh0?.paragraphs > 0 && fresh0.marked === 0,
+            JSON.stringify({ focused0, loaded0, fresh0 })
+        );
+
         // 1. Main
         const HOST = `document.querySelector('[data-agent-terminal="${DRM_PAPER.id}"]')`;
         const tagged = await h.ev(`(() => {

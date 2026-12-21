@@ -33,6 +33,14 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Diff: a changed line stands out, with a solid green or red bar at its left edge and a stronger wash, as in the
+  agent panel's Changes tab.
+- Doc review: a new file (a plan, a report) reads as plain text instead of every word highlighted green, and a
+  paragraph or heading added whole gets one green bar beside it. Word highlights stay for what changed inside a
+  paragraph.
+
 ## 1.19.18 — 2026-12-21
 
 ### Added

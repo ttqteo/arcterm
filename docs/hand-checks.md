@@ -490,3 +490,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   its title: the full command slides open under the header, wrapped, and you can select it. Click again: it slides shut.
   Press twice fast: it ends folded, with no box stuck half-way. On a Monitor with a `$ …` line, that line folds away
   as the full one opens.
+- [ ] (arcterm) **Diff's changed lines carry a solid edge, side by side too** (`tailwindsetup.css` diff edges,
+  `monacotheme.ts` washes). The `diff-compare` shot showed unified view only. Open a modified file in Diff, press ⇧D for
+  side by side: each removed line on the left has a red bar at its margin, each added line on the right a green one,
+  and the left side's blank space across from added lines has no bar. A new file shows no bars at all.
+- [ ] (arcterm) **Doc review marks a whole added paragraph with one bar, not a highlighter** (`docreviewview.ts`
+  `addedMark`, `docreviewpane.tsx` `ADDED_EDGE`). `doc-review-mode` step 0b saw a new file read plain; the bar itself
+  is not on any shot. Ask a review of a markdown file the agent extended with a new section: the new heading and each
+  of its paragraphs have a thin green bar at their left, clear of the pencil that shows on hover, with plain text;
+  a sentence added inside a kept paragraph keeps its green word tint.
