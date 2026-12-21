@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **Sidecar's agents' list in groups, the selected name whole** (`agentSections` in
+  `sidecarpagemodel.ts`, `AgentList` in `sidecardashboard.tsx`, bc0c4270c): on the wall with a few real agents whose
+  chat titles are long, the list has a `Working N` / `Finished N` heading over each group and no `working` word on the
+  lines, so a name runs to the age; arrow down onto a long one and its whole name wraps over two or three lines, the
+  others staying cut. The CDP fixtures' names are one short word, so the wrap was checked by its style, never seen.
 - [ ] (arcterm) **A project can be tied to the /login account** (Settings → Agents → Claude account): with an added
   account checked, "+ Project account" → a project → your /login email. The project's row shows that email in its
   dropdown, a new agent there runs on /login (its account badge), and checking another account does not offer to
