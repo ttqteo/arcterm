@@ -129,6 +129,11 @@ export function RailFilesView({
                             owner={owner}
                             cwd={treeCwd}
                             agentState={agentState}
+                            sendTo={
+                                agent?.blockId != null
+                                    ? { blockId: agent.blockId, agent: agent.kind !== "terminal" }
+                                    : null
+                            }
                         />
                     </nav>
                 ) : null}

@@ -30,3 +30,21 @@ export function pathActions(abs: string, rel: string | null, platform: string): 
     actions.push({ kind: "reveal", label: revealLabel(platform), path: abs });
     return actions;
 }
+
+// The same paths as one Copy submenu holds them, the Agent panel's Files tree's (pathmenu.tsx pathMenuItemsGrouped):
+// the relative path, the absolute one, then the bare name. Labels are short, as the submenu's own "Copy" says the verb.
+export function copyActions(abs: string, rel: string | null): { label: string; text: string }[] {
+    const items: { label: string; text: string }[] = [];
+    if (rel != null && rel !== "") {
+        items.push({ label: "Relative Path", text: rel });
+    }
+    items.push({ label: "Absolute Path", text: abs });
+    items.push({ label: "Name", text: baseOf(abs) });
+    return items;
+}
+
+function baseOf(path: string): string {
+    const trimmed = path.replace(/[\\/]+$/, "");
+    const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+    return cut === -1 ? trimmed : trimmed.slice(cut + 1);
+}

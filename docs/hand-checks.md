@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **The Files tree's Open in Code, Open in Default App and Copy submenu** (`rowMenu` in
+  `railtreepane.tsx`, `pathMenuItemsGrouped` in `pathmenu.tsx`): right-click a `.ts` file in an agent's Files tab,
+  Open in Code lands on it in Code; on a `.pdf` or `.png` Open in Default App opens it in its viewer, and a `.ts` has
+  no such row; hover Copy and each of Relative Path, Absolute Path and Name puts that text on the clipboard. The CDP
+  scenario checks Rename, Delete and Send to Agent, not these.
 - [ ] (arcterm) **Sidecar's agents' list in groups, the selected name whole** (`agentSections` in
   `sidecarpagemodel.ts`, `AgentList` in `sidecardashboard.tsx`, bc0c4270c): on the wall with a few real agents whose
   chat titles are long, the list has a `Working N` / `Finished N` heading over each group and no `working` word on the
