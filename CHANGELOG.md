@@ -39,6 +39,9 @@ and a picture given to a line that is not big.
 
 - Settings → Agents: a project can be tied to your /login account too, under "+ Project account", so its agents stay
   on it while another account is checked.
+- The Agent panel's Files tree: a right-click now offers Rename (F2), Delete (the Delete key, after a confirm, on every
+  row selected), Send to Agent (types the paths at the agent's prompt, as a drag does), Open in Code, and Open in
+  Default App for a document or picture; the path copies sit in one Copy submenu, with the name beside them.
 
 ### Fixed
 

@@ -997,6 +997,11 @@ export function renameCodePinsIn(projectPath: string, rel: string, next: string)
     updateCodePins((pins) => renamePins(pins, projectPath, rel, next));
 }
 
+// a delete made outside this tree (the Agent panel's Files tab) drops the pins on what it deleted, a folder's included
+export function unpinCodeUnderIn(projectPath: string, rel: string): void {
+    updateCodePins((pins) => unpinUnder(pins, projectPath, rel));
+}
+
 function carryRename(project: CodeProject, rel: string, next: string): void {
     globalStore.set(codeDraftsAtom, (d) => renameDraftKeys(d, draftKey(project, rel), draftKey(project, next)));
     updateCodePins((pins) => renamePins(pins, project.path, rel, next));
