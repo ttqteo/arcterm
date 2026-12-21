@@ -21960,6 +21960,54 @@ const docReviewMode = {
             JSON.stringify({ code9, surface9, back9, before9, after9, surface9b })
         );
 
+        // 9c. Note, section bar: it stays pinned at the scroller's top edge with the section being read; its list
+        // jumps to a heading, which lands below the bar instead of under it
+        const DRM_BAR = `${DRM_PANE}.querySelector("[data-doc-review-sectionbar]")`;
+        await h.ev(`(() => { const s = ${DRM_SCROLL}; s.scrollTop = s.scrollHeight; })()`);
+        await nap(300);
+        const pinned9c = await h.ev(`(() => {
+            const bar = ${DRM_BAR};
+            const s = ${DRM_SCROLL};
+            if (!bar || !s) return null;
+            return {
+                gap: Math.round(bar.getBoundingClientRect().top - s.getBoundingClientRect().top),
+                scrolled: s.scrollTop > 0,
+                current: bar.querySelector("[data-doc-review-sectionbar-current]")?.innerText ?? null,
+                inHead: !!${DRM_PANE}.querySelector("[data-doc-review-outline]"),
+            };
+        })()`);
+        await h.ev(`${DRM_BAR}?.querySelector("[data-doc-review-sectionbar-toggle]")?.click()`);
+        const listed9c = await docReviewWait(h, `${DRM_PANE}.querySelectorAll("[data-doc-review-outline-entry]").length >= 2`, 3000);
+        await shot("09c-note-section-bar");
+        const first9c = await h.ev(`${DRM_PANE}.querySelector("[data-doc-review-outline-entry]")?.getAttribute("data-doc-review-outline-entry")`);
+        await h.ev(`${DRM_PANE}.querySelector("[data-doc-review-outline-entry]")?.click()`);
+        await nap(400);
+        const jumped9c = await h.ev(`(() => {
+            const bar = ${DRM_BAR};
+            const head = ${DRM_PANE}.querySelector('[data-doc-section="${first9c}"] h2');
+            if (!bar || !head) return null;
+            return {
+                below: Math.round(head.getBoundingClientRect().top - bar.getBoundingClientRect().bottom),
+                closed: !${DRM_PANE}.querySelector("[data-doc-review-outline]"),
+                current: bar.querySelector("[data-doc-review-sectionbar-current]")?.innerText ?? null,
+                title: head.innerText,
+            };
+        })()`);
+        rec(
+            "9c. scrolled to the end, the section bar stays at the scroller's top with the section being read; its list opens, and picking the first heading scrolls it into view below the bar, names it in the bar and closes the list",
+            pinned9c != null &&
+                Math.abs(pinned9c.gap) <= 1 &&
+                pinned9c.scrolled &&
+                (pinned9c.current ?? "") !== "" &&
+                pinned9c.inHead === false &&
+                listed9c &&
+                jumped9c != null &&
+                jumped9c.below >= 0 &&
+                jumped9c.closed &&
+                jumped9c.current === jumped9c.title,
+            JSON.stringify({ pinned9c, listed9c, first9c, jumped9c })
+        );
+
         // 10. Note, Approve
         await h.ev(`${DRM_PANE}.querySelector("[data-doc-review-send]")?.click()`);
         await docReviewWait(h, `${DRM_PANE}?.querySelector("[data-doc-review-sent]")`, 3000);
