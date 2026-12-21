@@ -1527,20 +1527,19 @@ describe("sentences", () => {
             was: "Sidebar của Agent bỏ ba nút ở đầu, chỉ còn cây project.",
             text: "Sidebar của Agent bỏ ba nút ở đầu và bỏ hẳn mục Conversations.",
             words: [
-                { op: "same", text: "Sidebar của Agent bỏ ba nút ở đầu " },
-                { op: "delete", text: "chỉ còn cây project." },
-                { op: "same", text: " " },
-                { op: "insert", text: "và bỏ hẳn mục Conversations." },
+                { op: "same", text: "Sidebar của Agent bỏ ba nút ở đầu" },
+                { op: "delete", text: ", chỉ còn cây project" },
+                { op: "insert", text: " và bỏ hẳn mục Conversations" },
+                { op: "same", text: "." },
             ],
         });
         expect(lines[1].kind === "edited" ? lines[1].words : []).toEqual([
             { op: "delete", text: "Mục Conversations" },
             { op: "same", text: " " },
             { op: "insert", text: "Cây chỉ còn agent, terminal, tool" },
-            { op: "same", text: " và các council mà councilInTree giữ lại; " },
-            { op: "delete", text: "vẫn nằm trong cây và" },
-            { op: "same", text: " " },
-            { op: "insert", text: "những council này" },
+            { op: "same", text: " và các council mà councilInTree giữ lại" },
+            { op: "delete", text: " vẫn nằm trong cây và " },
+            { op: "insert", text: "; những council này" },
             { op: "same", text: " mở ở cột giữa Agent như hiện nay." },
         ]);
     });
@@ -1556,9 +1555,26 @@ describe("sentences", () => {
                     .join("")
                     .replace(/\s+/g, " ");
             expect(read("delete")).toBe("Keep the retry logs for seven days!");
-            // a kept word is drawn from the new sentence, so the old one reads with the new punctuation
-            expect(read("insert")).toBe("Keep retry logs for three days!");
+            // punctuation is a piece of its own, so the old sentence reads with its own "."
+            expect(read("insert")).toBe("Keep retry logs for three days.");
         }
+    });
+
+    it("marks only the punctuation that came or went around an unchanged word", () => {
+        const [comma] = changedSentences("Một ngày, ngày tốt.", "Một ngày ngày tốt.");
+        expect(comma.kind === "edited" ? comma.words : []).toEqual([
+            { op: "same", text: "Một ngày" },
+            { op: "delete", text: "," },
+            { op: "same", text: " ngày tốt." },
+        ]);
+        const [hash] = changedSentences("Ghi commit 70967c11 ở đây.", "Ghi commit (70967c11; ở đây.");
+        expect(hash.kind === "edited" ? hash.words : []).toEqual([
+            { op: "same", text: "Ghi commit " },
+            { op: "insert", text: "(" },
+            { op: "same", text: "70967c11" },
+            { op: "insert", text: ";" },
+            { op: "same", text: " ở đây." },
+        ]);
     });
 
     it("keeps a removed sentence and an unrelated added one apart, with no marks", () => {

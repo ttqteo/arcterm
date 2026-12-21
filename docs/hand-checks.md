@@ -28,6 +28,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **Brainstorm's edited lines show punctuation that changed** (`wordOps` in `brainstormmodel.ts`):
+  rewrite a decision so one sentence only loses a comma or gains a `;`; the Brainstorm tab's review (and Chat's Confirm
+  and check card) draws one edited line with just that mark struck or tinted, and no struck space stands alone.
 - [ ] (arcterm) **Word marks split punctuation off a word** (`WORD`/`PUNCT` in `mdwords.ts`, `wordDiff` in
   `proseanchor.ts`): in a `.md` file's rendered diff on the Diff surface, an edit from `ngày,` to `ngày` strikes only
   the comma and `70967c11` to `(70967c11;` tints only `(` and `;`; a Doc review suggestion card and Doc review's
