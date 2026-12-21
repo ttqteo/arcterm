@@ -28,6 +28,14 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-21
+- [ ] (arcterm) **A view that throws while it draws keeps the window alive** (`PanelErrorBoundary` in
+  `errorboundary.tsx`, `rendererror.ts`; unit tests and the typecheck only, branch `fix/error-boundaries`). In a dev app,
+  make `FileTab` throw (a `throw new Error("test")` at its top), open a file: the File panel shows "File hit an error and
+  stopped drawing" with Try again, Chat and the tree still work, and another file draws once the throw is gone;
+  `waveapp.log` has a `RENDER ERROR (caught, main)` line naming `FileTab` under `components:`. The same with a throw in
+  `CockpitRoot`: the window shows "arcterm's window hit an error" with Reload window, not a blank page. The crash it
+  came from: 2026-12-21 11:28:04, 19× `reading 'startsWith'` when `2026-12-21-md-rendered-diff.md` opened; its view is
+  still unnamed, the next one's log line will name it.
 - [ ] (arcterm) **The agent panel's held-width edge shows a resize cursor** (`RailHoldEdge` `cursor-e-resize`;
   not tried in the app, 62116307d). Open a wide tab on the agent panel (Changes), widen it, then switch to Overview:
   hovering the panel's left edge shows ↔ instead of the arrow, with the tooltip; a double-click shrinks it.

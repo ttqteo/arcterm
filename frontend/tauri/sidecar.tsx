@@ -24,6 +24,8 @@ import {
     type SidecarResources,
     type SidecarSnapshot,
 } from "@/app/cockpit/sidecartypes";
+import { PanelErrorBoundary } from "@/app/element/errorboundary";
+import { renderErrorRootOptions } from "@/app/element/rendererror";
 import { useApplyCockpitTheme } from "@/app/view/agents/themestore";
 import { loadFonts } from "@/util/fontutil";
 import { cn } from "@/util/util";
@@ -31,6 +33,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { hlog } from "./api";
 import "./tailwind.css";
 
 // the main window may start after this page (a reopened Sidecar loads first): until a snapshot arrives the page asks
@@ -372,4 +375,8 @@ if (NATIVE_MAC_FRAME) {
 // the window never scrolls: the dashboard is drawn to fit it, and its left side and its list scroll inside themselves
 document.body.classList.add("overflow-hidden");
 installSidecarCensus();
-createRoot(document.getElementById("sidecar")!).render(<SidecarRoot />);
+createRoot(document.getElementById("sidecar")!, renderErrorRootOptions("sidecar", hlog)).render(
+    <PanelErrorBoundary name="Sidecar" fill="window">
+        <SidecarRoot />
+    </PanelErrorBoundary>
+);
