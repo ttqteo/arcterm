@@ -42727,8 +42727,14 @@ const agentRailTabs = {
         );
 
         // 1b. a changed file opens on the File tab's Diff, beside the terminal, not on the Diff surface
+        // This is the session's first Monaco editor, so its lazy chunk (MonacoDiffViewer) loads here; under memory
+        // pressure that has taken past 10 s (round 1's Final), so the wait is 30 s of wall clock
+        const RAIL_TABS_FIRST_MONACO_MS = 30000;
         await h.ev(`[...(${RAIL_TABS_ASIDE}?.querySelectorAll('[data-rail-section="files"] button') ?? [])].find((b) => b.textContent.includes("a.txt"))?.click()`);
-        const diff1b = await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-file-diff] .monaco-diff-editor .line-insert")`, 10000);
+        const diff1b = await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-file-diff] .monaco-diff-editor .line-insert")`, RAIL_TABS_FIRST_MONACO_MS);
+        // where it stopped, for a next failure: the panel mounted, and Monaco drew its editor (detail only)
+        const panel1b = (await h.ev(`!!${RAIL_TABS_ASIDE}?.querySelector("[data-file-diff]")`)) === true;
+        const monaco1b = (await h.ev(`!!${RAIL_TABS_ASIDE}?.querySelector("[data-file-diff] .monaco-diff-editor")`)) === true;
         const surface1b = await h.activeSurfaceLabel();
         const views1b = await h.ev(`[...(${RAIL_TABS_ASIDE}?.querySelectorAll("[data-file-view]") ?? [])].map((b) => b.dataset.fileView + (b.getAttribute("aria-pressed") === "true" ? "*" : ""))`);
         const openDiff1b = (await h.ev(fileMenuJs(RAIL_TABS_ASIDE, "[data-file-open-diff]", "has"))) === true;
@@ -42744,7 +42750,7 @@ const agentRailTabs = {
         rec(
             "1b. a.txt in Files changed opens the File tab on Diff (Source | Diff, Open in Diff) on the Agent surface, and Source shows the file",
             diff1b && surface1b === "Agent" && JSON.stringify(views1b) === JSON.stringify(["source", "diff*"]) && openDiff1b && source1b,
-            JSON.stringify({ diff1b, surface1b, views1b, openDiff1b, source1b })
+            JSON.stringify({ diff1b, panel1b, monaco1b, surface1b, views1b, openDiff1b, source1b })
         );
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file-close]")?.click()`);
         await railTabsNap(300);
