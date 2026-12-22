@@ -132,6 +132,8 @@ describe("currentModelId", () => {
         expect(currentModelId("opus 5.5")).toBe("claude-opus-5-5");
         expect(currentModelId("Opus 5.5")).toBe("claude-opus-5-5");
         expect(currentModelId("claude-opus-5-5[1m]")).toBe("claude-opus-5-5");
+        expect(currentModelId("Opus 5.6")).toBe("claude-opus-5-6");
+        expect(currentModelId("claude-sonnet-5-6")).toBe("claude-sonnet-5-6");
         expect(currentModelId("opus 4.8")).toBe("claude-opus-4-8");
         expect(currentModelId("claude-haiku-4-5")).toBe("claude-haiku-4-5");
     });
@@ -141,7 +143,8 @@ describe("currentModelId", () => {
         expect(currentModelId("fable 5.2")).toBe("claude-fable-5-2");
     });
     it("reads a bare family as its newest, and is null for anything else", () => {
-        expect(currentModelId("sonnet")).toBe("claude-sonnet-5-5");
+        expect(currentModelId("sonnet")).toBe("claude-sonnet-5-6");
+        expect(currentModelId("opus")).toBe("claude-opus-5-6");
         expect(currentModelId("opus 3")).toBeNull();
         expect(currentModelId("gpt-6")).toBeNull();
         expect(currentModelId(undefined)).toBeNull();

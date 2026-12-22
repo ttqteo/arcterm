@@ -22,21 +22,21 @@ import {
 import type { ClaudeSettings } from "./launcherstore";
 
 const NONE: ClaudeSettings = { model: "", effortLevel: "", modelEfforts: {} };
-// settings like the person's: Opus 5.5 as the model, a top-level xhigh, and a saved level for two models
+// settings like the person's: Opus 5.6 as the model, a top-level xhigh, and a saved level for two models
 const MINE: ClaudeSettings = {
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     effortLevel: "xhigh",
-    modelEfforts: { "claude-opus-5-5": "high", "claude-sonnet-5-5": "xhigh" },
+    modelEfforts: { "claude-opus-5-6": "high", "claude-sonnet-5-6": "xhigh" },
 };
 const NEW: LaunchBasis = { settings: MINE };
 const withSettings = (s: Partial<ClaudeSettings>): LaunchBasis => ({ settings: { ...NONE, ...s } });
 
 describe("launchLabel", () => {
     it("with no pick names the model settings.json gives and the effort saved for it", () => {
-        expect(launchLabel("default", "default", NEW)).toEqual({ model: "Opus 5.5", effort: "High" });
+        expect(launchLabel("default", "default", NEW)).toEqual({ model: "Opus 5.6", effort: "High" });
     });
     it("names a picked model with its own effort", () => {
-        expect(launchLabel("claude-sonnet-5-5", "default", NEW)).toEqual({ model: "Sonnet 5.5", effort: "Extra high" });
+        expect(launchLabel("claude-sonnet-5-6", "default", NEW)).toEqual({ model: "Sonnet 5.6", effort: "Extra high" });
     });
     it("takes a current model's effort from its saved level, else its own default, never the top-level key", () => {
         expect(launchLabel("claude-fable-5-2", "default", NEW).effort).toBe("Medium");
@@ -54,14 +54,14 @@ describe("launchLabel", () => {
         expect(launchLabel("claude-opus-4-7", "default", withSettings({})).effort).toBe("Extra high");
     });
     it("keeps a picked level through a model change", () => {
-        expect(launchLabel("claude-opus-5-5", "high", NEW).effort).toBe("High");
+        expect(launchLabel("claude-opus-5-6", "high", NEW).effort).toBe("High");
         expect(launchLabel("claude-fable-5-2", "high", NEW).effort).toBe("High");
-        expect(launchLabel("claude-sonnet-5-5", "high", NEW).effort).toBe("High");
+        expect(launchLabel("claude-sonnet-5-6", "high", NEW).effort).toBe("High");
     });
     it("shows the highest level below a picked one that the model takes, and the pick again on another model", () => {
         expect(launchLabel("claude-opus-4-6", "xhigh", NEW).effort).toBe("High");
         expect(launchLabel("claude-sonnet-4-6", "xhigh", NEW).effort).toBe("High");
-        expect(launchLabel("claude-opus-5-5", "xhigh", NEW).effort).toBe("Extra high");
+        expect(launchLabel("claude-opus-5-6", "xhigh", NEW).effort).toBe("Extra high");
     });
     it("lowers a saved or top-level Extra high the same way", () => {
         const saved = withSettings({ model: "claude-opus-4-6", modelEfforts: { "claude-opus-4-6": "xhigh" } });
@@ -95,14 +95,14 @@ describe("launchLabel", () => {
         });
     });
     it("on a resume with no pick names the session's model and that model's effort", () => {
-        expect(launchLabel("default", "default", { settings: MINE, session: "claude-sonnet-5-5" })).toEqual({
-            model: "Sonnet 5.5",
+        expect(launchLabel("default", "default", { settings: MINE, session: "claude-sonnet-5-6" })).toEqual({
+            model: "Sonnet 5.6",
             effort: "Extra high",
         });
     });
     it("on a resume whose session names no model shows what a new launch would", () => {
         expect(launchLabel("default", "default", { settings: MINE, session: "" })).toEqual({
-            model: "Opus 5.5",
+            model: "Opus 5.6",
             effort: "High",
         });
     });
@@ -120,34 +120,34 @@ describe("launchLabel", () => {
 
 describe("model ids in settings and sessions", () => {
     it("finds an alias, a [1m] id and a dated id in model, in modelSettings and in session", () => {
-        expect(launchLabel("default", "default", withSettings({ model: "opus" })).model).toBe("Opus 5.5");
-        expect(launchLabel("default", "default", withSettings({ model: "claude-opus-5-5[1m]" })).model).toBe(
-            "Opus 5.5"
+        expect(launchLabel("default", "default", withSettings({ model: "opus" })).model).toBe("Opus 5.6");
+        expect(launchLabel("default", "default", withSettings({ model: "claude-opus-5-6[1m]" })).model).toBe(
+            "Opus 5.6"
         );
         expect(launchLabel("default", "default", { settings: MINE, session: "claude-haiku-4-5-20251001" }).model).toBe(
             "Haiku 4.5"
         );
-        for (const key of ["opus", "claude-opus-5-5[1m]", "Opus 5.5"]) {
-            const b = withSettings({ model: "claude-opus-5-5", modelEfforts: { [key]: "low" } });
+        for (const key of ["opus", "claude-opus-5-6[1m]", "Opus 5.6"]) {
+            const b = withSettings({ model: "claude-opus-5-6", modelEfforts: { [key]: "low" } });
             expect(launchLabel("default", "default", b).effort).toBe("Low");
         }
         const dated = withSettings({ model: "claude-haiku-4-5", modelEfforts: { "claude-haiku-4-5-20251001": "low" } });
         expect(ownEffort("default", dated)).toBeNull();
         const datedOpus = withSettings({
-            model: "claude-opus-5-5-20260301",
-            modelEfforts: { "claude-opus-5-5": "low" },
+            model: "claude-opus-5-6-20260301",
+            modelEfforts: { "claude-opus-5-6": "low" },
         });
-        expect(launchLabel("default", "default", datedOpus)).toEqual({ model: "Opus 5.5", effort: "Low" });
+        expect(launchLabel("default", "default", datedOpus)).toEqual({ model: "Opus 5.6", effort: "Low" });
     });
     it("with two keys for one model in modelSettings, the exact id wins", () => {
         const b = withSettings({
-            model: "claude-opus-5-5",
-            modelEfforts: { opus: "low", "claude-opus-5-5[1m]": "medium", "claude-opus-5-5": "max" },
+            model: "claude-opus-5-6",
+            modelEfforts: { opus: "low", "claude-opus-5-6[1m]": "medium", "claude-opus-5-6": "max" },
         });
         expect(ownEffort("default", b)).toBe("max");
         const reversed = withSettings({
-            model: "claude-opus-5-5",
-            modelEfforts: { "claude-opus-5-5": "max", opus: "low" },
+            model: "claude-opus-5-6",
+            modelEfforts: { "claude-opus-5-6": "max", opus: "low" },
         });
         expect(ownEffort("default", reversed)).toBe("max");
     });
@@ -164,7 +164,7 @@ describe("ownEffort", () => {
     });
     it("is the picked model's level, else the basis model's", () => {
         expect(ownEffort("default", NEW)).toBe("high");
-        expect(ownEffort("claude-sonnet-5-5", NEW)).toBe("xhigh");
+        expect(ownEffort("claude-sonnet-5-6", NEW)).toBe("xhigh");
         expect(ownEffort("claude-fable-5-2", NEW)).toBe("medium");
     });
     it("on a resume is the session model's level", () => {
@@ -194,21 +194,21 @@ describe("modelRows", () => {
         const rows = modelRows("default", NEW);
         expect(rows.map((r) => [r.id, r.label, r.digit, r.note, r.on])).toEqual([
             ["claude-fable-5-2", "Fable 5.2", 1, "", false],
-            ["claude-opus-5-5", "Opus 5.5", 2, "settings.json", true],
-            ["claude-sonnet-5-5", "Sonnet 5.5", 3, "", false],
+            ["claude-opus-5-6", "Opus 5.6", 2, "settings.json", true],
+            ["claude-sonnet-5-6", "Sonnet 5.6", 3, "", false],
             ["claude-haiku-5-5", "Haiku 5.5", 4, "", false],
         ]);
     });
     it("finds the model settings.json names through an alias", () => {
         const rows = modelRows("default", withSettings({ model: "sonnet" }));
-        expect(rows.find((r) => r.on)?.id).toBe("claude-sonnet-5-5");
+        expect(rows.find((r) => r.on)?.id).toBe("claude-sonnet-5-6");
         expect(rows.find((r) => r.on)?.note).toBe("settings.json");
         expect(rows).toHaveLength(4);
     });
     it("checks the pick instead, which keeps the note on settings.json's model", () => {
-        const rows = modelRows("claude-sonnet-5-5", NEW);
-        expect(rows.filter((r) => r.on).map((r) => r.id)).toEqual(["claude-sonnet-5-5"]);
-        expect(rows.find((r) => r.id === "claude-opus-5-5")?.note).toBe("settings.json");
+        const rows = modelRows("claude-sonnet-5-6", NEW);
+        expect(rows.filter((r) => r.on).map((r) => r.id)).toEqual(["claude-sonnet-5-6"]);
+        expect(rows.find((r) => r.id === "claude-opus-5-6")?.note).toBe("settings.json");
     });
     it("gives a model outside the four a first row of its own, with no digit", () => {
         const rows = modelRows("default", withSettings({ model: "claude-opus-4-8" }));
@@ -226,7 +226,7 @@ describe("modelRows", () => {
         expect(rows[0]).toEqual({ id: "default", label: "Claude Code decides", note: "", on: true });
         expect(rows).toHaveLength(5);
         expect(rows[0].digit).toBeUndefined();
-        expect(modelRows("claude-opus-5-5", NONE_BASIS())[0].on).toBe(false);
+        expect(modelRows("claude-opus-5-6", NONE_BASIS())[0].on).toBe(false);
     });
     it("holds no row or note with the word Default", () => {
         for (const b of [NEW, NONE_BASIS(), withSettings({ model: "claude-opus-4-8" })]) {
@@ -236,8 +236,8 @@ describe("modelRows", () => {
         }
     });
     it("on a resume checks the session's model, noted this session, and no row is noted settings.json", () => {
-        const rows = modelRows("default", { settings: MINE, session: "claude-sonnet-5-5" });
-        expect(rows.find((r) => r.on)).toMatchObject({ id: "claude-sonnet-5-5", note: "this session" });
+        const rows = modelRows("default", { settings: MINE, session: "claude-sonnet-5-6" });
+        expect(rows.find((r) => r.on)).toMatchObject({ id: "claude-sonnet-5-6", note: "this session" });
         expect(rows.some((r) => r.note === "settings.json")).toBe(false);
     });
     it("on a resume gives a session model outside the four a row of its own, a dated id found", () => {
@@ -247,7 +247,7 @@ describe("modelRows", () => {
     });
     it("on a resume whose session names no model shows what a new launch would", () => {
         const rows = modelRows("default", { settings: MINE, session: "" });
-        expect(rows.find((r) => r.on)).toMatchObject({ id: "claude-opus-5-5", note: "settings.json" });
+        expect(rows.find((r) => r.on)).toMatchObject({ id: "claude-opus-5-6", note: "settings.json" });
     });
 });
 
@@ -262,10 +262,12 @@ describe("moreModelRows", () => {
         expect(rows.map((r) => r.label)).toEqual([
             "Fable 5.1",
             "Fable 5",
+            "Opus 5.5",
             "Opus 5",
             "Opus 4.8",
             "Opus 4.7",
             "Opus 4.6",
+            "Sonnet 5.5",
             "Sonnet 5",
             "Sonnet 4.6",
             "Haiku 4.5",
@@ -295,21 +297,21 @@ describe("nextLaunchModel", () => {
         return seen;
     };
     it("walks the rows of the menu from the checked one and wraps", () => {
-        // the checked row is Opus 5.5, which settings.json names
+        // the checked row is Opus 5.6, which settings.json names
         expect(walk("default", NEW, 5)).toEqual([
             "default",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "claude-haiku-5-5",
             "claude-fable-5-2",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
         ]);
     });
     it("with no model starts at Claude Code decides, and wraps back to it", () => {
         expect(walk("default", NONE_BASIS(), 6)).toEqual([
             "default",
             "claude-fable-5-2",
-            "claude-opus-5-5",
-            "claude-sonnet-5-5",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
             "claude-haiku-5-5",
             "default",
         ]);
@@ -319,8 +321,8 @@ describe("nextLaunchModel", () => {
         expect(walk("default", b, 6)).toEqual([
             "default",
             "claude-fable-5-2",
-            "claude-opus-5-5",
-            "claude-sonnet-5-5",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
             "claude-haiku-5-5",
             "claude-opus-4-8",
         ]);
@@ -356,7 +358,7 @@ describe("effortChoices", () => {
                 .map((r) => r.level)
         ).toEqual(["low"]);
         expect(
-            effortChoices("claude-sonnet-5-5", "default", NEW)
+            effortChoices("claude-sonnet-5-6", "default", NEW)
                 .filter((r) => r.on)
                 .map((r) => r.level)
         ).toEqual(["xhigh"]);
@@ -386,28 +388,28 @@ describe("launchCommand, a new launch", () => {
         expect(launchCommand("  claude ", "default", "default", NEW)).toBe("claude");
     });
     it("adds no --model for the model settings.json names, an alias there included", () => {
-        expect(launchCommand("claude", "claude-opus-5-5", "default", NEW)).toBe("claude");
-        expect(launchCommand("claude", "claude-opus-5-5", "default", withSettings({ model: "opus" }))).toBe("claude");
+        expect(launchCommand("claude", "claude-opus-5-6", "default", NEW)).toBe("claude");
+        expect(launchCommand("claude", "claude-opus-5-6", "default", withSettings({ model: "opus" }))).toBe("claude");
         expect(
-            launchCommand("claude", "claude-opus-5-5", "default", withSettings({ model: "claude-opus-5-5[1m]" }))
+            launchCommand("claude", "claude-opus-5-6", "default", withSettings({ model: "claude-opus-5-6[1m]" }))
         ).toBe("claude");
     });
     it("adds --model for any other pick, and no --effort for that model's own level", () => {
-        expect(launchCommand("claude", "claude-sonnet-5-5", "default", NEW)).toBe("claude --model claude-sonnet-5-5");
+        expect(launchCommand("claude", "claude-sonnet-5-6", "default", NEW)).toBe("claude --model claude-sonnet-5-6");
         expect(launchCommand("claude", "claude-fable-5-2", "default", NEW)).toBe("claude --model claude-fable-5-2");
         expect(launchCommand("claude", "claude-opus-4-8", "default", NEW)).toBe("claude --model claude-opus-4-8");
     });
     it("adds --model when settings.json names none", () => {
-        expect(launchCommand("claude", "claude-opus-5-5", "default", NONE_BASIS())).toBe(
-            "claude --model claude-opus-5-5"
+        expect(launchCommand("claude", "claude-opus-5-6", "default", NONE_BASIS())).toBe(
+            "claude --model claude-opus-5-6"
         );
     });
     it("adds no --effort for a level equal to the model's own, and --effort for any other", () => {
         expect(launchCommand("claude", "default", "high", NEW)).toBe("claude");
         expect(launchCommand("claude", "default", "low", NEW)).toBe("claude --effort low");
-        expect(launchCommand("claude", "claude-sonnet-5-5", "xhigh", NEW)).toBe("claude --model claude-sonnet-5-5");
-        expect(launchCommand("claude", "claude-sonnet-5-5", "low", NEW)).toBe(
-            "claude --model claude-sonnet-5-5 --effort low"
+        expect(launchCommand("claude", "claude-sonnet-5-6", "xhigh", NEW)).toBe("claude --model claude-sonnet-5-6");
+        expect(launchCommand("claude", "claude-sonnet-5-6", "low", NEW)).toBe(
+            "claude --model claude-sonnet-5-6 --effort low"
         );
     });
     it("keeps a picked level through a model change: it is a flag only when it differs from the new model's own", () => {
@@ -432,14 +434,14 @@ describe("launchCommand, a new launch", () => {
         expect(launchCommand("claude", "default", "high", NONE_BASIS())).toBe("claude --effort high");
     });
     it("lets a flag already in the command win", () => {
-        expect(launchCommand("claude --model haiku", "claude-sonnet-5-5", "default", NEW)).toBe("claude --model haiku");
+        expect(launchCommand("claude --model haiku", "claude-sonnet-5-6", "default", NEW)).toBe("claude --model haiku");
         expect(launchCommand("claude --effort low", "default", "max", NEW)).toBe("claude --effort low");
     });
     it("with a --model of its own in the command always adds a picked level, as picked", () => {
         expect(launchCommand("claude --model haiku", "default", "high", NEW)).toBe(
             "claude --model haiku --effort high"
         );
-        expect(launchCommand("claude --model=haiku", "claude-sonnet-5-5", "xhigh", NEW)).toBe(
+        expect(launchCommand("claude --model=haiku", "claude-sonnet-5-6", "xhigh", NEW)).toBe(
             "claude --model=haiku --effort xhigh"
         );
         expect(launchCommand("claude --model haiku", "default", "default", NEW)).toBe("claude --model haiku");
@@ -447,16 +449,16 @@ describe("launchCommand, a new launch", () => {
 });
 
 describe("launchCommand, a resume", () => {
-    const RESUMED: LaunchBasis = { settings: MINE, session: "claude-sonnet-5-5" };
+    const RESUMED: LaunchBasis = { settings: MINE, session: "claude-sonnet-5-6" };
     it("adds nothing for no pick", () => {
         expect(launchCommand("claude --resume abc", "default", "default", RESUMED)).toBe("claude --resume abc");
     });
     it("sends every model pick, the settings.json model and the session's own included", () => {
-        expect(launchCommand("claude --resume abc", "claude-opus-5-5", "default", RESUMED)).toBe(
-            "claude --resume abc --model claude-opus-5-5"
+        expect(launchCommand("claude --resume abc", "claude-opus-5-6", "default", RESUMED)).toBe(
+            "claude --resume abc --model claude-opus-5-6"
         );
-        expect(launchCommand("claude --resume abc", "claude-sonnet-5-5", "default", RESUMED)).toBe(
-            "claude --resume abc --model claude-sonnet-5-5"
+        expect(launchCommand("claude --resume abc", "claude-sonnet-5-6", "default", RESUMED)).toBe(
+            "claude --resume abc --model claude-sonnet-5-6"
         );
     });
     it("sends every level pick, the model's own included, in place of the command's", () => {
@@ -464,8 +466,8 @@ describe("launchCommand, a resume", () => {
             "claude --resume abc --effort xhigh"
         );
         expect(
-            launchCommand("claude --resume abc --model haiku --effort low", "claude-opus-5-5", "high", RESUMED)
-        ).toBe("claude --resume abc --model claude-opus-5-5 --effort high");
+            launchCommand("claude --resume abc --model haiku --effort low", "claude-opus-5-6", "high", RESUMED)
+        ).toBe("claude --resume abc --model claude-opus-5-6 --effort high");
     });
     it("lowers a level to what the model takes, and sends none to a model that takes none", () => {
         const opus46: LaunchBasis = { settings: MINE, session: "claude-opus-4-6" };
@@ -478,8 +480,8 @@ describe("launchCommand, a resume", () => {
     });
     it("a session that names no model resumes like a new launch for the words, but sends every pick", () => {
         const none: LaunchBasis = { settings: MINE, session: "" };
-        expect(launchCommand("claude --resume abc", "claude-opus-5-5", "high", none)).toBe(
-            "claude --resume abc --model claude-opus-5-5 --effort high"
+        expect(launchCommand("claude --resume abc", "claude-opus-5-6", "high", none)).toBe(
+            "claude --resume abc --model claude-opus-5-6 --effort high"
         );
         expect(launchCommand("claude --resume abc", "default", "default", none)).toBe("claude --resume abc");
     });
@@ -487,12 +489,12 @@ describe("launchCommand, a resume", () => {
 
 describe("launchModelOf", () => {
     it("reads the pick a command's --model names back", () => {
-        expect(launchModelOf("claude --model claude-opus-5-5")).toBe("claude-opus-5-5");
+        expect(launchModelOf("claude --model claude-opus-5-6")).toBe("claude-opus-5-6");
         expect(launchModelOf("claude --resume abc --model=claude-opus-4-8")).toBe("claude-opus-4-8");
         expect(launchModelOf(applyLaunchModel("claude", "claude-fable-5-2", "keep"))).toBe("claude-fable-5-2");
     });
     it("reads a family alias, as an earlier dialog held it, as that family's current model", () => {
-        expect(launchModelOf("claude --model opus")).toBe("claude-opus-5-5");
+        expect(launchModelOf("claude --model opus")).toBe("claude-opus-5-6");
         expect(launchModelOf("claude --model=haiku")).toBe("claude-haiku-5-5");
     });
     it("is Default with no --model, or one the menu does not offer", () => {
@@ -513,8 +515,8 @@ describe("launchEffortOf", () => {
 
 describe("applyLaunchEffort", () => {
     it("adds --effort <level> after the model, and nothing for Default", () => {
-        const withModel = applyLaunchModel("claude", "claude-opus-5-5", "keep");
-        expect(applyLaunchEffort(withModel, "high", "keep")).toBe("claude --model claude-opus-5-5 --effort high");
+        const withModel = applyLaunchModel("claude", "claude-opus-5-6", "keep");
+        expect(applyLaunchEffort(withModel, "high", "keep")).toBe("claude --model claude-opus-5-6 --effort high");
         expect(applyLaunchEffort("claude", "default", "keep")).toBe("claude");
     });
     it("keeps a typed --effort on a new launch and replaces a resumed session's own", () => {

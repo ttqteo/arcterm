@@ -83,8 +83,8 @@ export type ModelFamily = "fable" | "opus" | "sonnet" | "haiku";
 
 export const MODEL_CHOICES: { alias: ModelFamily; id: string; label: string }[] = [
     { alias: "fable", id: "claude-fable-5-2", label: "Fable 5.2" },
-    { alias: "opus", id: "claude-opus-5-5", label: "Opus 5.5" },
-    { alias: "sonnet", id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
+    { alias: "opus", id: "claude-opus-5-6", label: "Opus 5.6" },
+    { alias: "sonnet", id: "claude-sonnet-5-6", label: "Sonnet 5.6" },
     { alias: "haiku", id: "claude-haiku-5-5", label: "Haiku 5.5" },
 ];
 
@@ -92,10 +92,12 @@ export const MODEL_CHOICES: { alias: ModelFamily; id: string; label: string }[] 
 export const MORE_MODEL_CHOICES: { id: string; label: string }[] = [
     { id: "claude-fable-5-1", label: "Fable 5.1" },
     { id: "claude-fable-5", label: "Fable 5" },
+    { id: "claude-opus-5-5", label: "Opus 5.5" },
     { id: "claude-opus-5", label: "Opus 5" },
     { id: "claude-opus-4-8", label: "Opus 4.8" },
     { id: "claude-opus-4-7", label: "Opus 4.7" },
     { id: "claude-opus-4-6", label: "Opus 4.6" },
+    { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
     { id: "claude-sonnet-5", label: "Sonnet 5" },
     { id: "claude-sonnet-4-6", label: "Sonnet 4.6" },
     { id: "claude-haiku-4-5", label: "Haiku 4.5" },
@@ -163,7 +165,7 @@ export function effortChoice(level: EffortLevel) {
     return EFFORT_CHOICES.find((c) => c.level === level)!;
 }
 
-// What each model does with an effort level, from Claude Code's model-config page (read 2026-12-17). A new model needs
+// What each model does with an effort level, from Claude Code's model-config page (read 2026-12-22). A new model needs
 // its line here; a model missing from the table reads as unknown.
 //   levels: the levels it takes ([] takes none)
 //   dflt: the level Claude Code runs it at when none is saved (null: arcterm does not know it)
@@ -184,6 +186,8 @@ const MYTHOS: ModelEffort = { levels: ALL_LEVELS, dflt: null, topLevel: false };
 
 const MODEL_EFFORT: Record<string, ModelEffort> = {
     "claude-fable-5-2": CURRENT,
+    "claude-opus-5-6": CURRENT,
+    "claude-sonnet-5-6": CURRENT,
     "claude-opus-5-5": CURRENT,
     "claude-sonnet-5-5": CURRENT,
     "claude-haiku-5-5": CURRENT,
