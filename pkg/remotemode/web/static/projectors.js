@@ -1095,6 +1095,25 @@ function isHandoffAsk(questions) {
   return questions?.length === 1 && questions[0].header?.trim().toLowerCase() === HANDOFF_HEADER.toLowerCase();
 }
 
+// frontend/app/view/agents/chatpicks.ts
+var MODEL_SET = /^Set model to (?:`([^`]+)`|(.+?))(?: and saved as .*| for this session.*)?$/;
+var EFFORT_SET = /^(?:Set effort level to|Effort (?:level )?set to) ([A-Za-z]+)\b.*$/;
+function pickOf(c) {
+  if (c.shell == null || c.shell.error !== "") {
+    return null;
+  }
+  const line = c.shell.output.trim();
+  if (c.name === "/model") {
+    const m = MODEL_SET.exec(line);
+    return m == null ? null : { kind: "model", value: (m[1] ?? m[2]).trim() };
+  }
+  if (c.name === "/effort") {
+    const m = EFFORT_SET.exec(line);
+    return m == null ? null : { kind: "effort", value: m[1].toLowerCase() };
+  }
+  return null;
+}
+
 // frontend/app/view/agents/runlineage.ts
 var BUILDER_CHECK_ROLE = "builder-check";
 var BRAINSTORM_JUDGE_ROLE = "brainstorm-judge";
@@ -1760,6 +1779,9 @@ function chatItems(entries) {
         break;
       }
       case "command":
+        if (pickOf(item) != null) {
+          break;
+        }
         group = null;
         out.push(commandItem(item));
         break;

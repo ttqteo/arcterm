@@ -40,6 +40,7 @@ import { councilStartAnchor, type CouncilAnchor } from "./chatcouncil";
 import { isDocReviewAsk } from "./chatdocreview";
 import { isHandoffAsk } from "./chathandoff";
 import { sentSleepRuns, sentSwitch, SWITCH_NOTE } from "./chatinitiative";
+import { pickOf } from "./chatpicks";
 import { runStartAnchor, type RunAnchor } from "./chatruncards";
 import { runShell, runStatus } from "./chatsleepbash";
 import {
@@ -490,6 +491,10 @@ export function chatItems(entries: AgentEntry[]): ChatItem[] {
                 break;
             }
             case "command":
+                // a /model or /effort that worked draws nothing: the model chip under the box shows it (chatpicks.ts)
+                if (pickOf(item) != null) {
+                    break;
+                }
                 group = null;
                 out.push(commandItem(item));
                 break;
