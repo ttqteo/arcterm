@@ -28,7 +28,7 @@ func TestShippedLeavesOutTestsAndFixtures(t *testing.T) {
 }
 
 func TestFSHoldsEveryModsManifestAndHooks(t *testing.T) {
-	for _, mod := range []string{"arc-mod", "arc-view-mod", "skim-mod"} {
+	for _, mod := range []string{"arc-mod", "arc-view-mod"} {
 		for _, rel := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.ts"} {
 			if _, err := fs.Stat(FS, mod+"/"+rel); err != nil {
 				t.Errorf("%s/%s is not embedded: %v", mod, rel, err)

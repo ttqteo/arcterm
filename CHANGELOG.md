@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- arcterm no longer installs the skim mod in Claude Code, and removes the copy it installed before. New Claude replies
+  come without highlighted sentences, in the terminal and in Chat; `ttqteo/claude-skim` still has the mod on its own.
+
 ## 1.19.26 — 2026-12-22
 
 ### Added

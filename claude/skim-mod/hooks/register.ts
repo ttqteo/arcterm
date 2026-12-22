@@ -2,7 +2,7 @@
 // marks before the reply is stored and draws them in the terminal alone, dimming the rest of an explanation. a long
 // reply folds to its verdict and top reasons, or to the sentences claude marked, behind a show more button
 // (fold-core.ts).
-// arcterm ships it beside its own mods (`wsh install-agent-hooks`); it is also published on its own as claude-skim.
+// published on its own as claude-skim; arcterm does not install it, but its Chat imports the -core files.
 import { atom, read, update } from "claude-code";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import type { Ask } from "../types";
