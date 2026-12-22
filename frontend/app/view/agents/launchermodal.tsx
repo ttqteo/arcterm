@@ -129,11 +129,13 @@ import {
     beginLauncherLaunch,
     claudeSettingsAtom,
     clearLauncherDraft,
+    closeAddMenu,
     closeLauncher,
     endLauncherDraft,
     endLauncherLaunch,
     LAUNCHER_DRAFT,
     launcherAccountAtom,
+    launcherAddMenuAtom,
     launcherBrainstormAtom,
     launcherBranchAtom,
     launcherBranchListAtom,
@@ -290,6 +292,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const restored = useAtomValue(launcherRestoredAtom);
     const busy = useAtomValue(launcherBusyAtom);
     const prefill = useAtomValue(launcherPrefillAtom);
+    const addMenuOpen = useAtomValue(launcherAddMenuAtom);
     const flagMenuOpen = useAtomValue(launcherFlagMenuAtom);
     const branchListOpen = useAtomValue(launcherBranchListAtom);
     const accountPick = useAtomValue(launcherAccountAtom);
@@ -489,7 +492,8 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const thirdList: "resume" | "tools" | null =
         isAgent && runtime !== "terminal" && choices.length > 0 ? "resume" : isTool ? "tools" : null;
     // what an Escape closes first: a popover only while it is drawn (a branch list with no branches draws nothing)
-    const flagMenuShown = isAgent && flagMenuOpen && RUNTIME_FLAGS[runtime].length > 0;
+    const addMenuShown = isAgent && addMenuOpen && runtimeShowsTask(runtime);
+    const flagMenuShown = addMenuShown && flagMenuOpen && RUNTIME_FLAGS[runtime].length > 0;
     const branchListShown = wantsWorktree && branchListOpen && branches.length > 0;
 
     // The resume step (launcherpeek.ts): the agent's past sessions on the left and, for Claude Code, the picked one's
@@ -1138,6 +1142,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 toolCount: isTool && toolList != null ? toolList.length : 0,
                 filter,
                 flagMenuOpen: flagMenuShown,
+                addMenuOpen: addMenuShown,
                 branchListOpen: branchListShown,
                 modelMenuOpen: modelMenuShown,
                 modelCount: MODEL_CHOICES.length,
@@ -1250,6 +1255,8 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 e.stopPropagation();
                 if (action.what === "flags") {
                     globalStore.set(launcherFlagMenuAtom, false);
+                } else if (action.what === "add") {
+                    closeAddMenu();
                 } else if (action.what === "branches") {
                     globalStore.set(launcherBranchListAtom, false);
                 } else if (action.what === "model") {

@@ -575,3 +575,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   app. Rename an agent row and press Enter: waveapp.log has `[rename] saved tab=… name="…" from="…"` next to wavesrv's
   `SetMetaCommand: tab:… | meta keys=[session:label]`. Escape logs `cancelled`; a box that vanishes while you type logs
   `dropped`. Asked for after a rename made before the 2026-12-21 13:49 restart never reached wavesrv.
+- [ ] (arcterm) **New agent's `+` menu and the room it gives the labels** (`launcheragentfields.tsx`, `launchercard.tsx`
+  `beside`; unit tests and a static page of the row's flex rules only, the updated `launcher`, `launcher-resume` and
+  `launcher-session-peek` scenarios have not run). `task verify:ui -- launcher launcher-resume launcher-session-peek`,
+  then by hand: open `+` and Add a flag, tick two flags, press Escape twice: the list shuts, then the menu, and typing
+  goes on in the Task box. Pick Attach files: the file picker opens and the menu is gone. With two accounts and a full
+  email the model label is whole, also with `CPU busy` on the row.

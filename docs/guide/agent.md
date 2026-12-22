@@ -49,7 +49,7 @@ Nếu bạn đang chọn một project ở app bar mà agent đang xem thuộc p
 
 Cùng một hộp thoại dùng cho agent, terminal, run và tool. Bên phải là danh sách **Project**, mỗi project một hàng (hàng **No folder** nằm riêng ở cuối); bên trái là một **thẻ** chứa ô việc cần làm (**Task**, hay **Goal** của một run), hàng nút của thẻ, và nút **Launch** nằm ngay trong thẻ, như ô chat. Dưới thẻ là các chip **Agent** (các harness, kèm **Terminal**) và, dưới nữa, **Resume…**, một đường kẻ rồi các cách khởi chạy khác: **Quick run**, **Orchestrate**, **Tool** (mở lazygit, yazi, btop… trong một project; xem [Tools](#tools)) và **Council**. Phần Run — mục tiêu, plan file, số worker, model — được mô tả ở [Orchestrator](orchestrator.md).
 
-![Hộp thoại New agent: danh sách Project ở bên phải; bên trái là thẻ Task với hàng nút Attach, Flag, Worktree, Command, nhãn model và effort (ví dụ Opus 5.5 High) và nút Launch agent; dưới thẻ là các chip agent (Claude Code, Codex, … Terminal) và hàng Resume…, Quick run, Orchestrate, Tool, Council](images/agent-launcher.png)
+![Hộp thoại New agent: danh sách Project ở bên phải; bên trái là thẻ Task với hàng nút có nút +, nhãn model và effort (ví dụ Opus 5.5 High) và nút Launch agent; dưới thẻ là các chip agent (Claude Code, Codex, … Terminal) và hàng Resume…, Quick run, Orchestrate, Tool, Council](images/agent-launcher.png)
 
 ### Làm thế nào
 
@@ -69,7 +69,7 @@ Muốn hỏi đáp mà không gắn với project nào? Hàng **No folder** ở 
 
 ### Chọn harness
 
-| Hàng | Lệnh khởi động | Flag có sẵn trong menu **Flag** |
+| Hàng | Lệnh khởi động | Flag có sẵn trong **Add a flag** |
 |---|---|---|
 | **Claude Code** | `claude` | `--dangerously-skip-permissions`, `--verbose`, `--continue`, `--print`, `--ide`, `--debug`, `--no-color` |
 | **Codex** | `codex` | `--full-auto`, `--dangerously-bypass-approvals`, `--quiet`, `--search`, `--json` |
@@ -83,11 +83,12 @@ Hàng nào có CLI chưa cài sẽ bị ẩn, và số phím tắt dồn theo c�
 ### Task, Command, Flag, worktree
 
 - **Task** — ô ở đầu thẻ (*What should the agent do?*): prompt đầu tiên (với Antigravity nó được gửi qua `-i`). Rê chuột vào ô để đọc gợi ý đầy đủ: `Shift+Enter` xuống dòng, dán hoặc thả file vào, `@` nhắc tên file, `/` gọi lệnh (Claude Code). Terminal không có task: thẻ chỉ nói nó mở một shell trơn.
-- **Command** — nút **Command** ở hàng nút của thẻ mở một dải lệnh khởi động ngay dưới ô Task, sửa tay được (Terminal luôn hiện sẵn dải này). Mỗi harness nhớ lệnh bạn đã sửa cho tới khi bạn khởi chạy.
-- **Flag** — nút **Flag** mở một danh sách ngay dưới nút: bấm các cờ ở bảng trên để bật (bấm không đóng danh sách); mỗi cờ đã bật hiện thành một chip có nút `×` trong thẻ. Ô **Remember these flags for the next agent** giữ các cờ cho lần sau.
+- **Nút `+`** — ở đầu hàng nút của thẻ, mở một menu: **Attach files** (`Ctrl+U` không cần mở menu), **Add a flag**, **Worktree** và **Show command**. Chọn **Worktree** hay **Show command** thì menu đóng để bạn thấy hàng vừa mở trong thẻ; cái nào đang bật có dấu ✓. Hàng nào agent không dùng được thì không có trong menu. `Esc` đóng danh sách cờ trước, rồi menu, rồi hộp thoại.
+- **Command** — **Show command** trong menu `+` mở một dải lệnh khởi động ngay dưới ô Task, sửa tay được (Terminal luôn hiện sẵn dải này). Mỗi harness nhớ lệnh bạn đã sửa cho tới khi bạn khởi chạy.
+- **Flag** — **Add a flag** trong menu `+` mở danh sách cờ bên cạnh menu: bấm các cờ ở bảng trên để bật (bấm không đóng danh sách); mỗi cờ đã bật hiện thành một chip có nút `×` trong thẻ. Ô **Remember these flags for the next agent** giữ các cờ cho lần sau.
 - **Model và effort** (Claude Code) — nhãn cạnh nút **Launch agent**, ví dụ `Opus 5.5 High` (model màu đậm, effort màu mờ). Bấm để mở menu: các model (`1`–`4`, rồi **More models**) và effort (Low, Med, High, Extra, Max). Chưa chọn gì thì nhãn ghi đúng điều lần khởi chạy sẽ dùng: model mà `~/.claude/settings.json` ghi, với effort đã lưu cho model đó (khi resume thì là model mà phiên đã chạy); không có model nào trong file thì ghi *Claude Code decides*. Chọn trong menu không đóng menu, chỉ áp dụng cho lần này, và chỉ thêm `--model` / `--effort` khi khác điều trên. `Alt+M` đổi model mà không cần mở menu.
-- **Account** (Claude Code) — khi có nhiều hơn một tài khoản Claude, nhãn tài khoản (ví dụ `👤 work`) đứng ngay trước nhãn model. Bấm để mở danh sách tài khoản; chọn một cái thì danh sách đóng và lần khởi chạy này chạy trên tài khoản đó.
-- **Isolated git worktree** — nút **Worktree** bật thì hàng **Branch** hiện trong thẻ và agent chạy trong một git worktree riêng thay vì thư mục project. Ô nhánh gõ được, mũi tên ở cuối ô mở danh sách nhánh; dòng bên cạnh nói rõ điều sẽ xảy ra: tạo nhánh mới `<nhánh>-agent` từ nhánh hiện tại, hay checkout nhánh có sẵn vào worktree, hay tạo nhánh mới từ HEAD. Có cho mọi harness trừ Terminal, và không có khi resume.
+- **Account** (Claude Code) — khi có nhiều hơn một tài khoản Claude, nhãn tài khoản (ví dụ `👤 work`) đứng ngay trước nhãn model. Nhãn hiện đủ tên khi hàng nút còn chỗ; khi chật thì nó bị cắt trước nhãn model (rê chuột để đọc đủ). Bấm để mở danh sách tài khoản; chọn một cái thì danh sách đóng và lần khởi chạy này chạy trên tài khoản đó.
+- **Isolated git worktree** — bật **Worktree** trong menu `+` thì hàng **Branch** hiện trong thẻ và agent chạy trong một git worktree riêng thay vì thư mục project. Ô nhánh gõ được, mũi tên ở cuối ô mở danh sách nhánh; dòng bên cạnh nói rõ điều sẽ xảy ra: tạo nhánh mới `<nhánh>-agent` từ nhánh hiện tại, hay checkout nhánh có sẵn vào worktree, hay tạo nhánh mới từ HEAD. Có cho mọi harness trừ Terminal, và không có khi resume hay với **No folder**.
 - Nếu RAM trống không đủ chứa thêm một agent, thẻ cảnh báo trên một dòng riêng phía trên hàng nút (`X GB free of Y GB. Another agent (~Z GB) may make the machine lag.`) nhưng vẫn cho khởi chạy. Khi máy đang bận (bộ nhớ căng hoặc CPU cao), hàng nút ghi chữ vàng `CPU busy` (hoặc `RAM high`) cạnh nút, nhưng **Launch agent** vẫn khởi chạy agent ngay; rê chuột lên chữ đó để đọc lý do.
 
 Cạnh nút **Launch** có một dòng mờ nói điều còn thiếu (`Pick a project`; một run thì `Write the goal`). Một lỗi khi khởi chạy hiện ở dòng riêng phía trên hàng nút và giữ nguyên nội dung bạn đã gõ.
