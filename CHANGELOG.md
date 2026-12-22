@@ -51,6 +51,9 @@ and a picture given to a line that is not big.
 
 - Chat: picking a model or an effort no longer adds a card to the conversation. The label under the box shows the new
   model and effort at once, before the next reply. A pick that fails still shows its card.
+- The cache-miss strip in Chat says why the cache missed, about what it cost at API prices and what to do next time, on
+  lines that wrap instead of being cut. Claude's terminal and the notification use the same plain words, without the
+  cost.
 
 ## 1.19.24 — 2026-12-22
 

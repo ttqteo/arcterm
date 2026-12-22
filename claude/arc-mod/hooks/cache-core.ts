@@ -22,7 +22,18 @@ export type TranscriptEntry = {
     };
 };
 
-type Miss = { missedTokens: number; idleMs: number; ttlMs: number; isModelChanged: boolean };
+// "unknown" when neither a model switch nor an expired cache explains the miss
+export type CacheMissCause = "idle" | "model" | "unknown";
+
+export type CacheMiss = {
+    missedTokens: number;
+    cause: CacheMissCause;
+    idleMs: number;
+    // the cache life the session was using
+    cacheLife: "5m" | "1h";
+    // the model of the request that missed
+    model: string;
+};
 
 type Request = { id?: string; model?: string; tokens: number; endMs: number; hasReportedCache: boolean };
 
@@ -61,10 +72,10 @@ function isPrompt(e: TranscriptEntry): boolean {
 
 // misses paid by main-thread requests since the last prompt. requests are compared across turn
 // boundaries so the first request after an idle gap is caught
-function turnMisses(entries: readonly TranscriptEntry[]): Miss[] {
+function turnMisses(entries: readonly TranscriptEntry[]): CacheMiss[] {
     let prev: Request | undefined;
     let ttlMs = TTL_5M_MS;
-    let misses: Miss[] = [];
+    let misses: CacheMiss[] = [];
     for (const e of entries) {
         if (e.type === "system" && e.subtype === "compact_boundary") {
             // the next prompt is new content, not re-billed content
@@ -97,7 +108,14 @@ function turnMisses(entries: readonly TranscriptEntry[]): Miss[] {
         if (prev && (hasReportedCache || prev.hasReportedCache)) {
             const missedTokens = Math.min(prev.tokens, tokens) - read;
             if (missedTokens > NOISE_FLOOR_TOKENS) {
-                misses.push({ missedTokens, idleMs: ts - prev.endMs, ttlMs, isModelChanged: msg.model !== prev.model });
+                const idleMs = ts - prev.endMs;
+                misses.push({
+                    missedTokens,
+                    cause: msg.model !== prev.model ? "model" : idleMs >= ttlMs ? "idle" : "unknown",
+                    idleMs,
+                    cacheLife: ttlMs === TTL_1H_MS ? "1h" : "5m",
+                    model: msg.model ?? "",
+                });
             }
         }
         if ((u.cache_creation?.ephemeral_1h_input_tokens ?? 0) > 0) {
@@ -120,36 +138,58 @@ function formatTokens(n: number): string {
     return n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`;
 }
 
-// empty when neither a model switch nor an expired cache explains the miss
-function cause(miss: Miss): string {
-    if (miss.isModelChanged) {
-        return ", model switch";
+function formatIdle(ms: number): string {
+    const minutes = Math.round(ms / MINUTE_MS);
+    if (minutes < 60) {
+        return `${minutes} min`;
     }
-    return miss.idleMs >= miss.ttlMs ? `, ${Math.round(miss.idleMs / MINUTE_MS)}m idle` : "";
+    const rest = minutes % 60;
+    return `${Math.floor(minutes / 60)} h${rest > 0 ? ` ${rest} min` : ""}`;
 }
 
-// one notice a turn; null when the turn re-billed nothing worth saying
-export function cacheMissNotice(entries: readonly TranscriptEntry[]): string | null {
-    const misses = turnMisses(entries).filter((m) => m.missedTokens >= NOTICE_MIN_TOKENS);
-    const [first] = misses;
-    if (!first) {
-        return null;
+function lead(misses: readonly CacheMiss[]): string {
+    if (misses.length > 1) {
+        return `${misses.length} cache misses this turn.`;
     }
+    const [miss] = misses;
+    switch (miss?.cause) {
+        case "model":
+            return "Cache started over after a model switch.";
+        case "idle":
+            return `Cache expired after ${formatIdle(miss.idleMs)} idle.`;
+        default:
+            return "Cache missed.";
+    }
+}
+
+// a turn's misses in one line, the same words wherever they show. `price` is the cost, for Chat, which has the prices
+export function cacheMissLine(misses: readonly CacheMiss[], price?: string): string {
     const total = formatTokens(misses.reduce((sum, m) => sum + m.missedTokens, 0));
-    return misses.length === 1
-        ? `Cache miss: ${total} re-billed${cause(first)}`
-        : `${misses.length} cache misses: ${total} re-billed`;
+    const cost = price != null ? `, about ${price} at API prices` : "";
+    return `${lead(misses)} ${total} tokens billed again${cost}.`;
 }
 
-// the notice from raw transcript lines, for arcterm's Chat, which draws it under the turn's reply. a tool's result is
-// neither a prompt nor a request and can be large, so its line is not parsed; a prompt that quotes one has its quotes
-// escaped and still is
-export function cacheMissFromLines(lines: readonly string[]): string | null {
+// the last turn's misses worth telling; null when there are none
+function noticeableMisses(entries: readonly TranscriptEntry[]): CacheMiss[] | null {
+    const misses = turnMisses(entries).filter((m) => m.missedTokens >= NOTICE_MIN_TOKENS);
+    return misses.length > 0 ? misses : null;
+}
+
+// one notice a turn; null when the turn was billed again for nothing worth saying
+export function cacheMissNotice(entries: readonly TranscriptEntry[]): string | null {
+    const misses = noticeableMisses(entries);
+    return misses ? cacheMissLine(misses) : null;
+}
+
+// the misses from raw transcript lines, for arcterm's Chat, which prices each one (chatcachemisswords.ts). a tool's
+// result is neither a prompt nor a request and can be large, so its line is not parsed; a prompt that quotes one has its
+// quotes escaped and still is
+export function cacheMissFromLines(lines: readonly string[]): CacheMiss[] | null {
     const read = lines.filter(
         (line) =>
             line.includes('"type":"assistant"') ||
             line.includes('"compact_boundary"') ||
             (line.includes('"type":"user"') && !line.includes('"type":"tool_result"'))
     );
-    return cacheMissNotice(transcriptEntries(read.join("\n")));
+    return noticeableMisses(transcriptEntries(read.join("\n")));
 }
