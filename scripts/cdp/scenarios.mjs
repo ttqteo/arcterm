@@ -28708,6 +28708,11 @@ const newRunWindow = {
 // One step per board of the design canvas (L-main… L-small, ids as the plan names them), plus the keys, the error line, the
 // Prototype chip and the kept draft. The steps with an id are written against the code, as every step here is, and the
 // Final's run is their first.
+// the four models of the model menus by family, read from their list (chatfootermodel.ts MODEL_CHOICES), so a new version
+// leaves no launcher step stale: LM.opus.id, LM.opus.label
+const LM = Object.fromEntries(
+    [...readFileSync(new URL("../../frontend/app/view/agents/chatfootermodel.ts", import.meta.url), "utf8").matchAll(/\{ alias: "(\w+)", id: "([^"]+)", label: "([^"]+)" \}/g)].map((m) => [m[1], { id: m[2], label: m[3] }])
+);
 const LAUNCHER = NEW_RUN;
 const LAUNCHER_PROJECT = "verify-launcher";
 const LAUNCHER_PROJECT_B = "verify-launcher-b";
@@ -29807,9 +29812,9 @@ const launcherScenario = {
             }
         };
         const LSETTINGS = {
-            model: "claude-opus-5-5",
+            model: LM.opus.id,
             effortLevel: "xhigh",
-            modelEfforts: { "claude-opus-5-5": "high", "claude-sonnet-5-5": "xhigh" },
+            modelEfforts: { [LM.opus.id]: "high", [LM.sonnet.id]: "xhigh" },
         };
         const seededForBoards = await launcherSeedClaude(h, ctx);
         await h.ev(`window.__setClaudeSettings?.(${JSON.stringify(LSETTINGS)})`);
@@ -29863,7 +29868,7 @@ const launcherScenario = {
                         listRightOfCard(g) &&
                         boxInside(g.primary, g.card) &&
                         st.focus === "launcher-task" &&
-                        st.modelName === "Opus 5.5" &&
+                        st.modelName === LM.opus.label &&
                         st.effortName === "High" &&
                         !st.restored,
                     detail: { picked, seededForBoards, g, focus: st.focus, model: st.modelName, effort: st.effortName, restored: st.restored },
@@ -29918,7 +29923,7 @@ const launcherScenario = {
         );
 
         await lstep(
-            "L-model. the label's menu keeps its Model, More models and Effort rows open while each is picked: Sonnet 5.5 reads Extra high, Low and High take, High stays through Fable 5.2, Esc shuts the menu and not the dialog, and key 2 picks Opus 5.5 with the menu open; the word Default is nowhere",
+            "L-model. the label's menu keeps its Model, More models and Effort rows open while each is picked: Sonnet reads Extra high, Low and High take, High stays through Fable, Esc shuts the menu and not the dialog, and key 2 picks Opus with the menu open; the word Default is nowhere",
             async () => {
                 await launcherReopen(h, "claude", { clear: true });
                 const start = await labelWords();
@@ -29928,13 +29933,13 @@ const launcherScenario = {
                 const items = await h.ev(
                     `[...document.querySelectorAll('[data-launcher-model-menu] [data-launcher-model-item]')].map((b) => b.getAttribute('data-launcher-model-item'))`
                 );
-                await clickModel("claude-sonnet-5-5");
-                const sonnet = await wordsWhen((w) => w.model === "Sonnet 5.5" && w.effort === "Extra high");
+                await clickModel(LM.sonnet.id);
+                const sonnet = await wordsWhen((w) => w.model === LM.sonnet.label && w.effort === "Extra high");
                 await clickEffort("low");
                 const low = await wordsWhen((w) => w.effort === "Low");
                 await clickEffort("high");
-                await clickModel("claude-fable-5-2");
-                const fable = await wordsWhen((w) => w.model === "Fable 5.2" && w.effort === "High");
+                await clickModel(LM.fable.id);
+                const fable = await wordsWhen((w) => w.model === LM.fable.label && w.effort === "High");
                 const seen = [start, sonnet, low, fable].map((w) => `${w.model ?? ""} ${w.effort ?? ""}`).join(" | ");
                 // Esc with focus in the dialog shuts the menu and leaves the dialog open
                 await h.ev(focusColumn("project"));
@@ -29945,13 +29950,13 @@ const launcherScenario = {
                 await openModelMenu();
                 const projectBefore = (await labelWords()).project;
                 await launcherPress(h, "2");
-                const digit = await wordsWhen((w) => w.model === "Opus 5.5");
+                const digit = await wordsWhen((w) => w.model === LM.opus.label);
                 await h.ev(focusColumn("project"));
                 await launcherPress(h, "Escape");
                 await polishWaitFor(h, `!${MODEL_MENU}`, 3000);
                 return {
                     ok:
-                        start.model === "Opus 5.5" &&
+                        start.model === LM.opus.label &&
                         start.effort === "High" &&
                         up &&
                         !/default/i.test(menuText) &&
@@ -29966,7 +29971,7 @@ const launcherScenario = {
                         shut &&
                         dialogStays &&
                         digit.open &&
-                        digit.model === "Opus 5.5" &&
+                        digit.model === LM.opus.label &&
                         digit.effort === "High" &&
                         digit.project === projectBefore,
                     detail: { start, items, seen, sonnet, low, fable, shut, dialogStays, digit, projectBefore, noDefault: !/default/i.test(menuText) },
@@ -30106,7 +30111,7 @@ const launcherScenario = {
                             menu.beside &&
                             calm.account === EMAIL &&
                             calm.accountCut === false &&
-                            [calm, busy].every((f) => f.model === "Opus 5.5" && f.modelCut === false && f.labelCut === false && f.inOrder) &&
+                            [calm, busy].every((f) => f.model === LM.opus.label && f.modelCut === false && f.labelCut === false && f.inOrder) &&
                             busy.busy === "CPU busy" &&
                             busy.busyCut === false,
                         detail: { menu, calm, busy },
@@ -30290,7 +30295,16 @@ const launcherScenario = {
                         lightFace: (light?.textContent ?? '').replace(/\\s+/g, ' ').trim(),
                     };
                 })()`);
-                const g = await h.ev(launcherBoxExpr);
+                // the dialog's height follows its rows on a spring, and the card gives way while it does: measured once it is
+                // still (a height that stays short still fails)
+                const moving = await h.ev(launcherBoxExpr);
+                let g = moving;
+                for (let i = 0, still = 0; i < 30 && still < 4; i++) {
+                    await polishNap(100);
+                    const now = await h.ev(launcherBoxExpr);
+                    still = JSON.stringify(now) === JSON.stringify(g) ? still + 1 : 0;
+                    g = now;
+                }
                 await h.shot("cdp-shots/launcher-L-orchestrate.png");
                 return {
                     ok:
@@ -30301,7 +30315,7 @@ const launcherScenario = {
                         read.when &&
                         !/\(default\)/.test(read.lightFace) &&
                         rowsUnderCard(g),
-                    detail: read,
+                    detail: { ...read, moving: { dialog: moving?.dialog, card: moving?.card, rows: moving?.rows }, dialog: g?.dialog, card: g?.card, rows: g?.rows },
                 };
             }
         );
@@ -30528,14 +30542,14 @@ const launcherScenario = {
 
         // 29. the model pick (docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md, section 4, which replaced
         // 2026-12-01-launcher-model-pick-design.md): Claude Code's card has the model label beside Launch, Alt+M steps through
-        // the models of its menu and wraps, 2 picks Opus 5.5 while the menu is open (L-model), another agent hides the label and
-        // keeps the picks, and the launched block's agent:baseargs carry --model claude-opus-5-5 --effort high. settings.json
-        // is pinned to name Sonnet 5.5, so the Opus 5.5 pick differs from it and is a flag. The launch runs `claude --version`
+        // the models of its menu and wraps, 2 picks Opus while the menu is open (L-model), another agent hides the label and
+        // keeps the picks, and the launched block's agent:baseargs carry --model Opus's id --effort high. settings.json
+        // is pinned to name Sonnet, so the Opus pick differs from it and is a flag. The launch runs `claude --version`
         // with no task, so no agent works. The menu is portaled out of the dialog, which would clip it, so its parts are found
         // on the document.
         await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
         await polishWaitFor(h, `!${LAUNCHER}`, 3000);
-        await h.ev(`window.__setClaudeSettings?.(${JSON.stringify({ model: "claude-sonnet-5-5", effortLevel: "", modelEfforts: {} })})`);
+        await h.ev(`window.__setClaudeSettings?.(${JSON.stringify({ model: LM.sonnet.id, effortLevel: "", modelEfforts: {} })})`);
         await h.ev(OPEN_NEW_AGENT);
         await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
         await polishNap(400);
@@ -30552,7 +30566,7 @@ const launcherScenario = {
         );
         await h.shot("cdp-shots/launcher-14-model-menu.png");
         // 29a. With no pick the word Default is gone: the label and the menu show what the launch will run on. settings.json is
-        // pinned (window.__setClaudeSettings), so the words do not depend on this machine's file: a pinned Sonnet 5.5 is the
+        // pinned (window.__setClaudeSettings), so the words do not depend on this machine's file: a pinned Sonnet is the
         // label, the checked row and the row noted settings.json; a pinned file with no model reads Claude Code decides, with
         // no effort beside it, on the first row.
         await polishNap(300);
@@ -30575,14 +30589,14 @@ const launcherScenario = {
         await pinned({ model: "", effortLevel: "", modelEfforts: {} });
         await polishNap(400);
         const noModel = await menuWords();
-        await pinned({ model: "claude-sonnet-5-5", effortLevel: "", modelEfforts: {} });
+        await pinned({ model: LM.sonnet.id, effortLevel: "", modelEfforts: {} });
         await polishNap(300);
         await launcherPress(h, "Escape");
         await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
         rec(
-            "29a. With no pick the label and the menu show what settings.json names, and never the word Default: Sonnet 5.5 checked with its note, and Claude Code decides, with no effort, when the file names no model",
-            withSettings.model === "Sonnet 5.5" &&
-                withSettings.checked === "claude-sonnet-5-5" &&
+            "29a. With no pick the label and the menu show what settings.json names, and never the word Default: Sonnet checked with its note, and Claude Code decides, with no effort, when the file names no model",
+            withSettings.model === LM.sonnet.label &&
+                withSettings.checked === LM.sonnet.id &&
                 /settings\.json/.test(withSettings.checkedText) &&
                 withSettings.effort === "Medium" &&
                 !/default/i.test(withSettings.all) &&
@@ -30598,7 +30612,7 @@ const launcherScenario = {
         await launcherPress(h, "Escape");
         const menuShut = await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
         const dialogStays = await h.ev(`!!${LAUNCHER}`);
-        // Alt+M steps through the menu's rows from the checked one (Sonnet 5.5) and wraps
+        // Alt+M steps through the menu's rows from the checked one (Sonnet) and wraps
         const cycled = [];
         const cycledWords = [];
         for (let i = 0; i < 6; i++) {
@@ -30628,21 +30642,21 @@ const launcherScenario = {
         const keptPick = await modelNow();
         const keptEffort = await effortNow();
         rec(
-            "29. Claude Code's card shows the model label with the four current models in its menu and settings.json's Sonnet 5.5 checked; Esc shuts the menu, not the dialog; Alt+M steps through them from the checked one (each named) and wraps; 2 picks Opus 5.5 with the menu open; the effort row picks High; Terminal hides the label and Claude Code brings both picks back",
+            "29. Claude Code's card shows the model label with the four current models in its menu and settings.json's Sonnet checked; Esc shuts the menu, not the dialog; Alt+M steps through them from the checked one (each named) and wraps; 2 picks Opus with the menu open; the effort row picks High; Terminal hides the label and Claude Code brings both picks back",
             modelOpened === "default" &&
                 JSON.stringify(menuItems) ===
-                    JSON.stringify(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) &&
+                    JSON.stringify([LM.fable.id, LM.opus.id, LM.sonnet.id, LM.haiku.id]) &&
                 menuShut &&
                 dialogStays &&
                 JSON.stringify(cycled) ===
-                    JSON.stringify(["claude-haiku-5-5", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]) &&
+                    JSON.stringify([LM.haiku.id, LM.fable.id, LM.opus.id, LM.sonnet.id, LM.haiku.id, LM.fable.id]) &&
                 JSON.stringify(cycledWords) ===
-                    JSON.stringify(["Haiku 5.5", "Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2"]) &&
-                digitPick === "claude-opus-5-5" &&
+                    JSON.stringify([LM.haiku.label, LM.fable.label, LM.opus.label, LM.sonnet.label, LM.haiku.label, LM.fable.label]) &&
+                digitPick === LM.opus.id &&
                 digitOpen &&
                 effortPicked === "high" &&
                 hiddenOnTerminal &&
-                keptPick === "claude-opus-5-5" &&
+                keptPick === LM.opus.id &&
                 keptEffort === "high",
             JSON.stringify({ modelOpened, menuItems, menuShut, dialogStays, cycled, cycledWords, digitPick, digitOpen, effortPicked, hiddenOnTerminal, keptPick, keptEffort })
         );
@@ -30679,11 +30693,11 @@ const launcherScenario = {
         const reopenedModel = await modelNow();
         const reopenedEffort = await effortNow();
         rec(
-            "30. Launch agent on Opus 5.5 at High (settings.json pinned to Sonnet 5.5, so both picks differ from it) starts a block whose agent:baseargs hold --model claude-opus-5-5 --effort high, and the next open starts with no pick",
+            "30. Launch agent on Opus at High (settings.json pinned to Sonnet, so both picks differ from it) starts a block whose agent:baseargs hold --model Opus's id --effort high, and the next open starts with no pick",
             modelLaunchClosed &&
                 launchedMeta?.cmd === "claude" &&
                 at >= 0 &&
-                baseArgs[at + 1] === "claude-opus-5-5" &&
+                baseArgs[at + 1] === LM.opus.id &&
                 effortAt >= 0 &&
                 baseArgs[effortAt + 1] === "high" &&
                 reopenedModel === "default" &&
@@ -31035,7 +31049,7 @@ const launcherResume = {
             ctx.sessionId = randomUUID();
             ctx.transcriptDir = join(claudeDir(), "projects", learnSlug(ctx.dirs[0]));
             mkdirSync(ctx.transcriptDir, { recursive: true });
-            // the prompt, and a reply from Sonnet 5.5: the scan reads the session's model off the last assistant record
+            // the prompt, and a reply from Sonnet: the scan reads the session's model off the last assistant record
             // (SessionInfo.model), which a resume's label names (R-resume)
             writeFileSync(
                 join(ctx.transcriptDir, `${ctx.sessionId}.jsonl`),
@@ -31053,7 +31067,7 @@ const launcherResume = {
                         cwd: ctx.dirs[0],
                         gitBranch: "verify-resume-branch",
                         timestamp: new Date(Date.now() - 1000).toISOString(),
-                        message: { role: "assistant", model: "claude-sonnet-5-5", content: [{ type: "text", text: "verify resume reply" }] },
+                        message: { role: "assistant", model: LM.sonnet.id, content: [{ type: "text", text: "verify resume reply" }] },
                     }) +
                     "\n"
             );
@@ -31292,13 +31306,13 @@ const launcherResume = {
         );
 
         // R-resume (board Resume): the resume step's label names the model the session was saved on, not the one settings.json
-        // names (Opus 5.5, pinned), its row says so, and a pick changes it; the card asks for the next message and has no
+        // names (Opus, pinned), its row says so, and a pick changes it; the card asks for the next message and has no
         // Worktree; the agent and the project in the title row each take the step back to the project list
         const settingsPin = (v) => h.ev(`window.__setClaudeSettings?.(${JSON.stringify(v)})`);
         const menuUp = `!!document.querySelector('[data-launcher-model-menu]')`;
         let rResume;
         try {
-            await settingsPin({ model: "claude-opus-5-5", effortLevel: "", modelEfforts: {} });
+            await settingsPin({ model: LM.opus.id, effortLevel: "", modelEfforts: {} });
             await polishNap(300);
             const first = await state();
             const addRows = await launcherAddRows(h);
@@ -31311,7 +31325,7 @@ const launcherResume = {
                 on: b.getAttribute('aria-checked') === 'true',
                 text: (b.textContent ?? '').replace(/\\s+/g, ' ').trim(),
             }))`);
-            await h.ev(`document.querySelector('[data-launcher-model-item="claude-opus-5-5"]')?.click()`);
+            await h.ev(`document.querySelector('[data-launcher-model-item="${LM.opus.id}"]')?.click()`);
             await polishNap(300);
             const picked = await state();
             await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
@@ -31334,14 +31348,14 @@ const launcherResume = {
         } finally {
             await settingsPin(null);
         }
-        const sessionRow = rResume.rows.find((r) => r.id === "claude-sonnet-5-5");
+        const sessionRow = rResume.rows.find((r) => r.id === LM.sonnet.id);
         rec(
-            "R-resume. in the resume step the label names the session's model (Sonnet 5.5) with its row noted this session and no row noted settings.json, a pick of Opus 5.5 changes it, the card asks for the next message with Resume agent in it and no Worktree in the + menu, and the title row's agent and project each go back to the project list",
-            rResume.first.modelName === "Sonnet 5.5" &&
+            "R-resume. in the resume step the label names the session's model (Sonnet) with its row noted this session and no row noted settings.json, a pick of Opus changes it, the card asks for the next message with Resume agent in it and no Worktree in the + menu, and the title row's agent and project each go back to the project list",
+            rResume.first.modelName === LM.sonnet.label &&
                 sessionRow?.on === true &&
                 /this session/.test(sessionRow.text) &&
                 rResume.rows.every((r) => !/settings\.json/.test(r.text)) &&
-                rResume.picked.modelName === "Opus 5.5" &&
+                rResume.picked.modelName === LM.opus.label &&
                 rResume.first.primary?.text.startsWith("Resume agent") &&
                 /Write the next message, or leave it empty/.test(rResume.first.placeholder) &&
                 "command" in rResume.addRows &&
@@ -31355,7 +31369,7 @@ const launcherResume = {
 
         // R-tight (the narrowest row): with Extra high in the label nothing in the card's button row (Back, the label, Resume
         // agent, the icons and the muted words) overlaps another or leaves the card. The pick is the one R-resume made.
-        await settingsPin({ model: "claude-opus-5-5", effortLevel: "", modelEfforts: { "claude-opus-5-5": "xhigh", "claude-sonnet-5-5": "xhigh" } });
+        await settingsPin({ model: LM.opus.id, effortLevel: "", modelEfforts: { [LM.opus.id]: "xhigh", [LM.sonnet.id]: "xhigh" } });
         await polishNap(400);
         const tight = await h.ev(`(() => {
             const d = ${LAUNCHER};
