@@ -5,11 +5,11 @@
 //   chips (this file's first five): the judge's pick is first in the row with the magnifier and [data-chat-suggest-judged],
 //   Ctrl/Cmd+Enter sends it, Tab to it puts the reason in the empty box's line, the option the deep judge added is a chip
 //   whose click sends its description and facts too, and answering while the deep judge reads stops it. Then the line under
-//   the message (chatjudgeline.tsx, steps 6 to 17): the light line and how it opens, the hover tooltip, the action alone
-//   with no pick, reading with its seconds ticking, Stop and the retry after it, the done line with an option the agent
-//   did not name (and its cross-fade), a failed judge and Retry, Alt+J, the line staying in history, coming back after
-//   an app restart (the records are lost, the pane remounts and reads them again), reduced motion, and the What's new
-//   picture.
+//   the message (chatjudgeline.tsx, steps 6 to 17): the light line and how it opens (it offers no action: the person
+//   never starts the deep judge from it), the hover tooltip, no line with no pick, reading with its seconds ticking, Stop
+//   and a run after it, the done line with an option the agent did not name (and its cross-fade), a failed judge and
+//   Retry, Alt+J retrying, the line staying in history, coming back after an app restart (the records are lost, the pane
+//   remounts and reads them again), reduced motion, and the What's new picture.
 //
 // The model's answer and the judge's three commands come from the DEV-only window.__chatSuggestFake and
 // window.__chatJudgeFake (no haiku or sonnet session runs); the deep judge's run goes through the app's own store
@@ -597,8 +597,7 @@ export default function (kit) {
             const leaveName = () => pointerAside(h);
 
             // 6. under the question message (the last one) the light mark is a card: a small head "Gợi ý · haiku, chỉ đọc
-            // reply" with the magnifier icon, the light pick, the reason written out (no hover hint), Đọc code rồi chọn as its
-            // button, boxed in a one-device-pixel edge on the raised fill, and nothing of it in the composer. Its opening is
+            // reply" with the magnifier icon, the light pick, the reason written out (no hover hint), no button, boxed in a one-device-pixel edge on the raised fill, and nothing of it in the composer. Its opening is
             // sampled frame by frame
             await run("6. light line", async (name) => {
                 await h.ev(SAMPLE);
@@ -610,7 +609,7 @@ export default function (kit) {
                 const frames = (await h.ev(`window.__cjSamples?.frames ?? []`)) ?? [];
                 await shot(h, "6-light-line");
                 rec(
-                    `${name}: the judge is a row of its own right after the question message's item (${UNDER} px under it, never inside it), a card: its head reads "Gợi ý · haiku, chỉ đọc reply", then the name ${PICK} and the reason "${REASON}" written out, no hover hint: state light, boxed (an edge all round, one device pixel, solid, rounded, the raised fill), the magnifier icon, 12.5 px text, Đọc code rồi chọn as its button; every judge line is in the conversation, none in the composer`,
+                    `${name}: the judge is a row of its own right after the question message's item (${UNDER} px under it, never inside it), a card: its head reads "Gợi ý · haiku, chỉ đọc reply", then the name ${PICK} and the reason "${REASON}" written out, no hover hint: state light, boxed (an edge all round, one device pixel, solid, rounded, the raised fill), the magnifier icon, 12.5 px text, and no button; every judge line is in the conversation, none in the composer`,
                     up &&
                         sampled &&
                         l != null &&
@@ -631,8 +630,7 @@ export default function (kit) {
                         l.fontSize === "12.5px" &&
                         l.icon === "search" &&
                         l.search &&
-                        l.action === "judge" &&
-                        l.actionText === "Đọc code rồi chọn" &&
+                        l.action == null &&
                         all.every((x) => x.inChat),
                     { up, sampled, l, lines: all.length, inChat: all.map((x) => x.inChat) }
                 );
@@ -688,8 +686,8 @@ export default function (kit) {
                 );
             });
 
-            // 8. a record with no light pick, on the live turn: the deep judge stays reachable, as the action alone
-            await run("8. no pick still offers Đọc code rồi chọn", async (name) => {
+            // 8. a record with no light pick, on the live turn: nothing to show, so no line
+            await run("8. no pick draws no line", async (name) => {
                 await h.ev(`window.${FAKE_KEY}.bare = true`);
                 const up = await nextTurn("tiếp", false);
                 await polishNap(900);
@@ -699,29 +697,21 @@ export default function (kit) {
                 const chips = await row();
                 await shot(h, "8-no-pick");
                 rec(
-                    `${name}: a record with no light pick on the live turn draws the action alone, as a line even under the last message: its text is exactly "Đọc code rồi chọn", with no name, no icon and no hint, and no chip is marked judged`,
-                    up &&
-                        l != null &&
-                        l.state === "light" &&
-                        l.look === "line" &&
-                        l.text === "Đọc code rồi chọn" &&
-                        l.name == null &&
-                        l.icon == null &&
-                        l.action === "judge" &&
-                        chips.every((c) => !c.judged),
+                    `${name}: a record with no light pick on the live turn draws no judge line under the message, and no chip is marked judged`,
+                    up && l == null && chips.length >= 3 && chips.every((c) => !c.judged),
                     { up, l, chips: chips.map((c) => c.judged) }
                 );
             });
 
-            // 9. Đọc code rồi chọn: the line reads while the deep judge works, the spinner in place of the magnifier, its
-            // seconds ticking, and Dừng
+            // 9. a deep judge started on the live turn (through the store: the line has no button for it): the line reads
+            // while it works, the spinner in place of the magnifier, its seconds ticking, and Dừng
             await run("9. reading ticks", async (name) => {
                 const up = await nextTurn("tiếp");
                 await polishNap(900);
                 const tk = await liveKey();
                 await h.ev(`window.${FAKE_KEY}.hold()`);
                 const before = await judgeCalls();
-                const pressed = await pressAction("judge");
+                const pressed = (await startDeep()) === tk;
                 const reading = await waitState(tk, "reading", SHORT_MS);
                 const first = await lineFor(tk);
                 await polishNap(1300);
@@ -730,7 +720,7 @@ export default function (kit) {
                 const calls = await judgeCalls();
                 const seconds = (l) => Number(/^(\d+) s$/.exec(l?.tails?.[0] ?? "")?.[1] ?? NaN);
                 rec(
-                    `${name}: pressing Đọc code rồi chọn makes the line read "Judge đang đọc code, không thấy agent khuyên gì · N s": the spinner replaces the magnifier, the seconds go up between two reads 1.3 s apart, the action is Dừng, and the judge was asked once`,
+                    `${name}: a deep judge started on the turn makes the line read "Judge đang đọc code, không thấy agent khuyên gì · N s": the spinner replaces the magnifier, the seconds go up between two reads 1.3 s apart, the action is Dừng, and the judge was asked once`,
                     up &&
                         pressed &&
                         reading &&
@@ -748,8 +738,8 @@ export default function (kit) {
                 );
             });
 
-            // 10. Dừng stops the judge and the line goes back to the light mark; Đọc code rồi chọn again runs it again, with
-            // retry
+            // 10. Dừng stops the judge and the line goes back to the light mark, with nothing to press; starting it again
+            // runs it with retry
             await run("10. Stop returns to light", async (name) => {
                 const tk = await liveKey();
                 const stopsBefore = await h.ev(`window.${FAKE_KEY}.stops.length`);
@@ -759,12 +749,12 @@ export default function (kit) {
                 const stops = await h.ev(`window.${FAKE_KEY}.stops`);
                 const state = await deepState(tk);
                 const callsBefore = await judgeCalls();
-                const pressedAgain = await pressAction("judge");
+                const pressedAgain = (await startDeep()) === tk;
                 const again = await waitState(tk, "reading", SHORT_MS);
                 const judges = await h.ev(`window.${FAKE_KEY}.judges`);
                 await shot(h, "10-stop-retry");
                 rec(
-                    `${name}: Dừng calls the judge's stop once with this turn's key and the line is the light mark again (state light, "Gợi ý ${PICK}", Đọc code rồi chọn back); pressing Đọc code rồi chọn again asks the judge once more with retry true`,
+                    `${name}: Dừng calls the judge's stop once with this turn's key and the line is the light mark again (state light, "Gợi ý ${PICK}", no action); starting it again asks the judge once more with retry true`,
                     pressedStop &&
                         light &&
                         stops.length === stopsBefore + 1 &&
@@ -772,8 +762,7 @@ export default function (kit) {
                         state === "stopped" &&
                         l?.state === "light" &&
                         l.name === PICK &&
-                        l.action === "judge" &&
-                        l.actionText === "Đọc code rồi chọn" &&
+                        l.action == null &&
                         pressedAgain &&
                         again &&
                         judges.length === callsBefore + 1 &&
@@ -870,7 +859,7 @@ export default function (kit) {
                 await polishNap(900);
                 const tk = await liveKey();
                 await h.ev(`(() => { window.${FAKE_KEY}.judge = () => Promise.reject(new Error(${JSON.stringify(JUDGE_ERROR)})); return true; })()`);
-                const pressed = await pressAction("judge");
+                const pressed = (await startDeep()) === tk;
                 const failed = await waitState(tk, "failed", SHORT_MS);
                 const l = await lineFor(tk);
                 const chips = await row();
@@ -908,17 +897,25 @@ export default function (kit) {
                 );
             });
 
-            // 13. Alt+J starts the judge on a fresh turn, from the chat box; with the judge reading, the key does nothing (Stop is the
-            // line's own button)
-            await run("13. Alt+J judges", async (name) => {
+            // 13. Alt+J retries a failed judge on a fresh turn, from the chat box; with the judge reading again, the key does
+            // nothing (Stop is the line's own button). On a turn whose line offers nothing the key asks nothing
+            await run("13. Alt+J retries", async (name) => {
                 const up = await nextTurn("tiếp");
                 await polishNap(900);
                 const tk = await liveKey();
+                await h.ev(`(${inputOf(A)})?.focus()`);
+                const idle = await judgeCalls();
+                await key(h, KEYS.j, ALT);
+                await polishNap(300);
+                const idleAfter = await judgeCalls();
+                await h.ev(`(() => { window.${FAKE_KEY}.judge = () => Promise.reject(new Error(${JSON.stringify(JUDGE_ERROR)})); return true; })()`);
+                const started = (await startDeep()) === tk;
+                const failed = await waitState(tk, "failed", SHORT_MS);
                 await h.ev(`window.${FAKE_KEY}.hold()`);
                 const before = await judgeCalls();
                 await h.ev(`(${inputOf(A)})?.focus()`);
                 await key(h, KEYS.j, ALT);
-                const started = await polishWaitFor(h, `window.${FAKE_KEY}.judges.length === ${before + 1}`, SHORT_MS);
+                const retried = await polishWaitFor(h, `window.${FAKE_KEY}.judges.length === ${before + 1}`, SHORT_MS);
                 const reading = await waitState(tk, "reading", SHORT_MS);
                 const call = (await h.ev(`window.${FAKE_KEY}.judges`)).at(-1);
                 await key(h, KEYS.j, ALT);
@@ -928,16 +925,19 @@ export default function (kit) {
                 await h.ev(`window.${FAKE_KEY}.release()`);
                 const back = await waitState(tk, "light", SHORT_MS);
                 rec(
-                    `${name}: with focus in the chat box Alt+J asks the judge once for this turn's key and the project (retry false) and the line reads; Alt+J while it reads asks nothing more`,
+                    `${name}: on a turn whose line offers nothing Alt+J asks the judge nothing; once the judge failed, Alt+J from the chat box asks it again once for this turn's key and the project (retry true) and the line reads; Alt+J while it reads asks nothing more`,
                     up &&
+                        idleAfter === idle &&
                         started &&
+                        failed &&
+                        retried &&
                         reading &&
                         call?.key === tk &&
                         call.cwd === ctx.dir &&
-                        call.retry === false &&
+                        call.retry === true &&
                         after === before + 1 &&
                         back,
-                    { up, started, reading, call, before, after, back }
+                    { up, idle, idleAfter, started, failed, retried, reading, call, before, after, back }
                 );
             });
 
@@ -958,7 +958,7 @@ export default function (kit) {
                 const live = await lineFor(await liveKey());
                 await shot(h, "14-history");
                 rec(
-                    `${name}: once a chip answered, the old message's card is a line again ("Gợi ý ${PICK}", under its own message) with no action, the older deep result still reads "Đã đọc code: chọn ${ADDED.label}", and only the new turn's card offers Đọc code rồi chọn`,
+                    `${name}: once a chip answered, the old message's card is a line again ("Gợi ý ${PICK}", under its own message) with no action, the older deep result still reads "Đã đọc code: chọn ${ADDED.label}", and the new turn's card offers nothing either`,
                     clicked &&
                         sent &&
                         up &&
@@ -972,7 +972,7 @@ export default function (kit) {
                         doneOld.text.startsWith(`Đã đọc code: chọn ${ADDED.label}`) &&
                         doneOld.action == null &&
                         live?.look === "card" &&
-                        live.action === "judge",
+                        live.action == null,
                     { clicked, sent, up, old, doneOld, live }
                 );
             });
@@ -998,7 +998,7 @@ export default function (kit) {
                 const chips = await row();
                 await shot(h, "15-restart");
                 rec(
-                    `${name}: after the records are lost and the pane mounts again (the layer is a new element), the list command is asked once more for this agent and the line under the question message is back ("Gợi ý ${PICK}", Đọc code rồi chọn), so is the older "Đã đọc code: chọn ${ADDED.label}" line, and the judged chip is first`,
+                    `${name}: after the records are lost and the pane mounts again (the layer is a new element), the list command is asked once more for this agent and the line under the question message is back ("Gợi ý ${PICK}"), so is the older "Đã đọc code: chọn ${ADDED.label}" line, and the judged chip is first`,
                     had >= 2 &&
                         emptied &&
                         remounted &&
@@ -1008,7 +1008,7 @@ export default function (kit) {
                         l?.state === "light" &&
                         l.look === "card" &&
                         l.name === PICK &&
-                        l.action === "judge" &&
+                        l.action == null &&
                         doneOld?.state === "done" &&
                         doneOld.text.startsWith(`Đã đọc code: chọn ${ADDED.label}`) &&
                         chips[0]?.judged === true,
@@ -1049,9 +1049,13 @@ export default function (kit) {
                     frames = (await h.ev(`window.__cjSamples?.frames ?? []`)) ?? [];
                     const tk = await liveKey();
                     await h.ev(`window.${FAKE_KEY}.hold()`);
-                    change = await h.ev(`new Promise((resolve) => {
+                    // the deep judge starts through the store (the line has no button for it), and two frames later the line is read
+                    change = await AC.agentPage(
+                        h,
+                        `const S = await mod("app/view/agents/chatsuggeststore.ts");
+                        return await new Promise((resolve) => {
                         const line = [...document.querySelectorAll("[data-chat-judge-line]")].find((e) => e.getAttribute("data-chat-judge-line") === ${JSON.stringify(tk)});
-                        line.querySelector('[data-chat-judge-action="judge"]').click();
+                        S.requestDeepJudge(${JSON.stringify(tk)}, ${JSON.stringify(ctx.dir)});
                         requestAnimationFrame(() => requestAnimationFrame(() => {
                             const body = line.querySelector("[data-chat-judge-body]");
                             resolve({
@@ -1061,7 +1065,8 @@ export default function (kit) {
                                 icon: line.querySelector("[data-chat-judge-icon]")?.getAttribute("data-chat-judge-icon") ?? null,
                             });
                         }));
-                    })`);
+                    });`
+                    );
                     await pressAction("stop");
                     await waitState(tk, "light", SHORT_MS);
                 } finally {
@@ -1069,7 +1074,7 @@ export default function (kit) {
                 }
                 const last = frames.at(-1);
                 rec(
-                    `${name}: with reduced motion emulated the line's first frame is already its end state (opacity 1, ${UNDER} px under the message, its final height, and no frame in between), and Đọc code rồi chọn turns it to reading within two frames with one child in its body at opacity 1`,
+                    `${name}: with reduced motion emulated the line's first frame is already its end state (opacity 1, ${UNDER} px under the message, its final height, and no frame in between), and a deep judge started on it turns it to reading within two frames with one child in its body at opacity 1`,
                     emulated &&
                         up &&
                         sampled &&

@@ -401,16 +401,8 @@ describe("stopDeepJudge", () => {
 });
 
 describe("runLiveJudge", () => {
-    const live = (action: "judge" | "retry" | "stop") =>
+    const live = (action: "retry" | "stop") =>
         globalStore.set(liveJudgeAtom, { ag1: { key: K, cwd: "/proj", action } });
-
-    it("runs the deep judge for the action judge", () => {
-        seed();
-        rpc.ChatJudgeCommand.mockReturnValue(new Promise(() => {}));
-        live("judge");
-        runLiveJudge("ag1");
-        expect(rpc.ChatJudgeCommand.mock.calls[0][1]).toEqual({ key: K, cwd: "/proj", retry: false });
-    });
 
     it("runs it again with retry for the action retry", () => {
         seed({ ...RECORD, deep: { state: "failed", startts: 1, error: "x" } });

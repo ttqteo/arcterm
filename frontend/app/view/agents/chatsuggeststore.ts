@@ -209,8 +209,7 @@ const judging = new Map<string, symbol>();
 /** Starts the deep judge on a turn, or joins one wavesrv already runs for it (a record that arrives `reading`: another
  *  window, a pane remounted after a reload, which keeps the start time it was given). The record goes `reading` at once;
  *  the call blocks until the judge ends (200 s at most) and its record is kept, an error setting `failed` with its
- *  message. A stopped or failed judge is sent with `retry`, so Stop and then Read the code and pick runs again. A second
- *  call for a turn whose call is in flight here does nothing. */
+ *  message. A stopped or failed judge is sent with `retry`, so it runs again. A second call for a turn whose call is in flight here does nothing. */
 export function requestDeepJudge(key: string, cwd: string, retry = false): void {
     const rec = globalStore.get(chatJudgeAtom)[key];
     if (rec == null || judging.has(key)) {
@@ -273,7 +272,7 @@ export function stopDeepJudge(key: string): void {
 export interface LiveJudge {
     key: string;
     cwd: string;
-    action: "judge" | "retry" | "stop";
+    action: "retry" | "stop";
 }
 
 /** Each agent's live turn as its Chat pane's line offers it: the pane writes it (chatpane.tsx), and the Alt+J binding,
@@ -288,7 +287,7 @@ export function setLiveJudge(agentId: string, live: LiveJudge | undefined): void
     globalStore.set(liveJudgeAtom, { ...globalStore.get(liveJudgeAtom), [agentId]: live });
 }
 
-/** Runs the action the agent's pane offers on its live turn: judge or retry starts the deep judge, stop stops it. */
+/** Runs the action the agent's pane offers on its live turn: retry starts the deep judge again, stop stops it. */
 export function runLiveJudge(agentId: string): void {
     const live = globalStore.get(liveJudgeAtom)[agentId];
     if (live == null) {
@@ -297,7 +296,7 @@ export function runLiveJudge(agentId: string): void {
     if (live.action === "stop") {
         stopDeepJudge(live.key);
     } else {
-        requestDeepJudge(live.key, live.cwd, live.action === "retry");
+        requestDeepJudge(live.key, live.cwd, true);
     }
 }
 

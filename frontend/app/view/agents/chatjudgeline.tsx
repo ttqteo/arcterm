@@ -4,10 +4,10 @@
 // The judge's line under the agent's message that ends in a choice question (docs/superpowers/specs/2026-11-25-chat-
 // choice-judge-design.md, board C-under-reply): one muted line under a hairline rule, no box. The magnifier icon (a
 // spinner while the deep judge reads), the head and the pick's name (the hover target: its tooltip says why), the dim
-// hint, and at the line's end the one action the person can take: Đọc code rồi chọn (Read the code and pick), Dừng or
+// hint, and at the line's end the one action the person can take while a deep judge reads or after it failed: Dừng or
 // Thử lại. Under the conversation's last message it is a compact card instead (data-look="card"): a top row with the
 // pick's name, a small head with where the pick comes from and the action as a button at its end, then the reason
-// written out ([data-chat-judge-reason]), with no hover; the action alone (no pick) stays a line there too. What it says is chatjudge.ts's judgeLine; this draws it
+// written out ([data-chat-judge-reason]), with no hover. What it says is chatjudge.ts's judgeLine; this draws it
 // and ticks the reading seconds. The record is chatJudgeAtom's, and every action goes through runLiveJudge, which acts
 // on what the pane offers for its live turn (liveJudgeAtom, written by chatpane.tsx).
 // Motion: the line opens under its message on the spring and fades in (chatconversation.tsx says when it arrives, `arrive`),
@@ -44,15 +44,8 @@ const UNDER_MESSAGE = 14;
 /** the tooltip's chip: the line's own text size, and room for a reason of a sentence or two */
 const TIP_CHIP = "max-w-[420px] px-[10px] py-2 text-[12.5px] leading-[1.5] text-primary";
 
-/** the action's label and, where there is one, its tip: the key is Alt+J while the line offers Read the code and pick
- *  or Retry */
+/** the action's label and, where there is one, its tip: the key is Alt+J while the line offers Retry */
 const ACTION_TEXT = {
-    judge: {
-        vi: "Đọc code rồi chọn",
-        en: "Read the code and pick",
-        tipVi: "Một phiên sonnet mới đọc code, không thấy agent khuyên gì",
-        tipEn: "A fresh sonnet session reads the code and does not see what the agent recommends",
-    },
     stop: { vi: "Dừng", en: "Stop" },
     retry: { vi: "Thử lại", en: "Retry", tipVi: "Chạy Judge lại", tipEn: "Run the judge again" },
 } as const;
@@ -116,8 +109,8 @@ export function ChatJudgeLine({
 
     const line = judgeLine(rec, now, vi, live && cwd != null, inline);
     const shown: ShownLine | null = line.state === "none" ? null : line;
-    // the last message's judge is a card; the action alone (no pick to show) stays a line either way
-    const card = inline && shown != null && !bareLine(shown);
+    // the last message's judge is a card
+    const card = inline && shown != null;
     const look = card ? "card" : "line";
     // a line that was not there (an old turn with nothing to show) and now is opens as an arriving one does
     const wasAbsent = useRef(false);
@@ -295,7 +288,6 @@ function JudgeRow({
     ref?: Ref<HTMLDivElement>;
 }) {
     const present = useIsPresent();
-    const bare = bareLine(line);
     const hasTip = line.reason != null || line.source != null;
     const action = line.action;
     const tail = line.tail != null && line.tail !== "" ? line.tail : null;
@@ -306,7 +298,7 @@ function JudgeRow({
             aria-hidden={present ? undefined : true}
             className={cn("flex items-start gap-2", !present && "pointer-events-none")}
         >
-            {bare ? null : <JudgeIcon reading={reading} className="mt-[3px]" />}
+            <JudgeIcon reading={reading} className="mt-[3px]" />
             <div className="flex min-w-0 flex-col gap-[2px]">
                 {/* a long error stops at three lines; the app's tooltip on the note has all of it */}
                 <span className={cn("min-w-0 [overflow-wrap:anywhere]", line.state === "failed" && "line-clamp-3")}>
@@ -372,9 +364,7 @@ function JudgeRow({
                         "flex-none cursor-pointer rounded-[3px] bg-transparent p-0",
                         FOCUS_RING,
                         "focus-visible:ring-inset",
-                        action === "judge"
-                            ? "text-accent hover:text-accenthover"
-                            : "text-muted underline hover:text-secondary"
+                        "text-muted underline hover:text-secondary"
                     )}
                 >
                     {actionLabel(action, vi)}
@@ -407,7 +397,7 @@ function JudgeCard({
     const present = useIsPresent();
     const action = line.action;
     const tail = line.tail != null && line.tail !== "" ? line.tail : null;
-    const chord = action === "judge" || action === "retry" ? formatChordString("Alt:j") : null;
+    const chord = action === "retry" ? formatChordString("Alt:j") : null;
     return (
         <motion.div
             ref={ref}
@@ -477,11 +467,6 @@ function JudgeCard({
     );
 }
 
-/** a line with no head, name or note: the action alone, which stays a line even under the last message */
-function bareLine(line: ShownLine): boolean {
-    return line.head == null && line.name == null && line.note == null;
-}
-
 /** one state's fade in and out, on the micro ease (at once under reduced motion) */
 function rowFade(reduce: boolean) {
     const fade = reduce ? { duration: 0 } : { duration: MOTION.durMicro, ease: MOTION.easeFluid };
@@ -517,9 +502,9 @@ function actionLabel(action: NonNullable<ShownLine["action"]>, vi: boolean): str
     return vi ? ACTION_TEXT[action].vi : ACTION_TEXT[action].en;
 }
 
-/** the action's tip, with its key: Read the code and pick, and Retry, only */
+/** the action's tip, with its key: Retry only */
 function actionTip(action: NonNullable<ShownLine["action"]>, vi: boolean): string | undefined {
-    if (action !== "judge" && action !== "retry") {
+    if (action !== "retry") {
         return undefined;
     }
     const t = ACTION_TEXT[action];

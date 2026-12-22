@@ -2558,21 +2558,20 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             },
         },
         {
-            // Read the code and pick on the choice question Chat shows under the focused agent's message
-            // (chatjudgeline.tsx), or Retry after a failed judge, from the box or anywhere else on the surface. The
-            // agent's Chat pane writes what its live line offers into liveJudgeAtom (the key cannot see the pane's
-            // state), so the key is live only while the line offers Read the code and pick or Retry (not Stop: the
-            // line's own button stops) and passes on otherwise
+            // Retry after a failed deep judge on the choice question Chat shows under the focused agent's message
+            // (chatjudgeline.tsx), from the box or anywhere else on the surface. The agent's Chat pane writes what its
+            // live line offers into liveJudgeAtom (the key cannot see the pane's state), so the key is live only while
+            // the line offers Retry (not Stop: the line's own button stops) and passes on otherwise
             id: "agent:chat-judge",
             keys: "Alt:j",
             group: "Agent",
-            label: "Read the code and pick for the choice question in Chat: a fresh sonnet (Retry after a failure)",
+            label: "Retry the judge on the choice question in Chat after it failed",
             when: (ctx) => {
                 if (ctx.surface !== "agent" || ctx.modalOpen || !centerAtRest()) {
                     return false;
                 }
                 const action = globalStore.get(liveJudgeAtom)[focusId() ?? ""]?.action;
-                return action === "judge" || action === "retry";
+                return action === "retry";
             },
             run: () => {
                 const id = focusId();

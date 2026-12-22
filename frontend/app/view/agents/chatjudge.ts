@@ -3,8 +3,8 @@
 //
 // The judge for a choice question in Chat: when an agent's reply ends in "A hay B?" written as prose, the chips (the
 // model's answers, chatsuggest.ts) get one picked as reasonable, with a reason. The light mark comes with the chips
-// (the same haiku call); the deep judge is a fresh session the person starts, which reads the code blind to the agent's
-// lean. wavesrv keeps one record per such turn (pkg/chatjudge, ChatJudgeRecord); chatsuggeststore.ts holds it and makes
+// (the same haiku call); the deep judge is a fresh session that reads the code blind to the agent's lean (the line no
+// longer offers to start it). wavesrv keeps one record per such turn (pkg/chatjudge, ChatJudgeRecord); chatsuggeststore.ts holds it and makes
 // the calls. Pure: what the record does to the chips' row, and the line under the agent's message (chatjudgeline.tsx).
 // Times in a record (ts, startts, endts) are Unix ms.
 
@@ -123,7 +123,7 @@ export type JudgeLine =
           note?: string;
           reason?: string;
           source?: string;
-          action?: "judge" | "stop" | "retry";
+          action?: "stop" | "retry";
       };
 
 /** whole seconds in `ms`, never below 0 */
@@ -145,11 +145,11 @@ function lightMark(rec: ChatJudgeRecord, vi: boolean) {
 }
 
 /** Pure: the line under the message holding the question, from its record. `now` (ms) ticks the reading time, `vi` is
- *  the person's language, and `live` says it is the pane's current turn, the only one whose action (judge, stop, retry)
- *  still helps: an old turn's line shows what was judged and nothing to press. `card` (the conversation's last
- *  message) writes the reason out instead of leaving it to the hover, so it gives no hint, and a done card no source
- *  (its tail says it). A record with no pick of haiku's and no deep result is the action alone on the live turn (the
- *  deep judge stays reachable), and no line on an old one. A stopped judge reads as the light mark. */
+ *  the person's language, and `live` says it is the pane's current turn, the only one whose action (stop, retry) still
+ *  helps: an old turn's line shows what was judged and nothing to press. `card` (the conversation's last message) writes
+ *  the reason out instead of leaving it to the hover, so it gives no hint, and a done card no source (its tail says it).
+ *  A record with no pick of haiku's and no deep result has no line. A stopped judge reads as the light mark. The light
+ *  mark offers no action: the person never starts the deep judge from the line. */
 export function judgeLine(
     rec: ChatJudgeRecord | undefined,
     now: number,
@@ -202,13 +202,12 @@ export function judgeLine(
         default: {
             const mark = lightMark(rec, vi);
             if (mark == null) {
-                return live ? { state: "light", action: "judge" } : { state: "none" };
+                return { state: "none" };
             }
             return {
                 state: "light",
                 ...mark,
                 ...(card ? {} : { hint: vi ? "rê vào để xem lý do" : "hover for why" }),
-                ...(live ? { action: "judge" as const } : {}),
             };
         }
     }
