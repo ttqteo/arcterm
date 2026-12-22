@@ -817,9 +817,9 @@ export default function (kit) {
                     { sel, barUp, bar, gaps }
                 );
                 rec(
-                    `${name} (the menu): right-clicking the selection lists Reply, Copy, Ask privately, Add to words, Save as idea, Save for later, Add note in that order, Ask privately wearing the a accel`,
+                    `${name} (the menu): right-clicking the selection lists Reply, Copy, Copy as markdown, Ask privately, Add to words, Save as idea, Save for later, Add note in that order, Ask privately wearing the a accel`,
                     menuUp &&
-                        JSON.stringify(menu.items) === JSON.stringify(["Reply", "Copy", "Ask privately", "Add to words", "Save as idea", "Save for later", "Add note"]) &&
+                        JSON.stringify(menu.items) === JSON.stringify(["Reply", "Copy", "Copy as markdown", "Ask privately", "Add to words", "Save as idea", "Save for later", "Add note"]) &&
                         menu.askAccel === true &&
                         menuGone,
                     { menuUp, menu, menuGone }
