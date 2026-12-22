@@ -851,6 +851,11 @@ export default function (kit) {
                 await clearBox(h, A);
                 await typeIn(h, A, "/theme");
                 await polishWaitFor(h, `!!document.querySelector('[data-chat-slash-live="true"]')`, SHORT_MS);
+                // Enter on a command typed in full fills it in as Tab does and closes the list (3ac669888); the next one sends it
+                await key(h, KEYS.enter);
+                const filled = await polishWaitFor(h, `document.querySelector("[data-chat-slash]") == null`, SHORT_MS);
+                await polishNap(150);
+                const early = (await typedInto(h)).slice(mark);
                 await key(h, KEYS.enter);
                 // a panel shows on Claude Code's own screen, so the send flips the cell to Terminal; back to Chat the pending copy is there
                 const flipped = await polishWaitFor(h, `window.__arcChatMode?.get(${JSON.stringify(A)}) === "terminal"`, SHORT_MS);
@@ -877,8 +882,10 @@ export default function (kit) {
                 await shot(h, "chat-command-pill-5-pending-panel");
                 const typed = (await typedInto(h)).slice(mark);
                 rec(
-                    `${name}: sending a bare /theme types it into the block and flips the cell to Terminal; back in Chat [data-chat-pending][data-chat-pending-kind="panel"] holds a [data-chat-slash-line] with a [data-command-badge] named theme (built-in) and no args, and with that card up and the box empty document.querySelector("[data-chat-slash]") (the \`/\` menu's list) is null`,
-                    flipped &&
+                    `${name}: sending a bare /theme (Enter fills it in and types nothing, a second Enter sends it) types it into the block and flips the cell to Terminal; back in Chat [data-chat-pending][data-chat-pending-kind="panel"] holds a [data-chat-slash-line] with a [data-command-badge] named theme (built-in) and no args, and with that card up and the box empty document.querySelector("[data-chat-slash]") (the \`/\` menu's list) is null`,
+                    filled &&
+                        early.length === 0 &&
+                        flipped &&
                         pending &&
                         got.name === "theme" &&
                         got.skill === "false" &&
@@ -887,7 +894,7 @@ export default function (kit) {
                         boxLeft === "" &&
                         got.menuOpen === false &&
                         typed[0] === "/theme",
-                    { flipped, pending, typed, boxLeft, ...got }
+                    { filled, early, flipped, pending, typed, boxLeft, ...got }
                 );
             });
 
