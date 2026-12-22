@@ -40,7 +40,7 @@ import { useAccountBadge } from "./agentaccountstore";
 import { contextLevel, contextNote, contextTokens } from "./agentrailmodel";
 import { liveBranches } from "./agentsidebarmodel";
 import { submitToAgent } from "./agentsubmit";
-import type { AgentVM } from "./agentsviewmodel";
+import type { AgentEntry, AgentVM } from "./agentsviewmodel";
 import { ChatContextPopover } from "./chatcontextpopover";
 import {
     chipEffort,
@@ -56,6 +56,7 @@ import {
     reportedEffort,
     ringDash,
 } from "./chatfootermodel";
+import { standingPicks } from "./chatpicks";
 import { useFallingAsleep } from "./fallasleepstore";
 import { liveTokensAtom } from "./livetokensstore";
 import { safeguardNote } from "./safeguardmark";
@@ -530,6 +531,7 @@ function ModelChip({
                         m={m}
                     />
                     <SubmenuRow name="more" label="More models" value={olderLabel} m={m} />
+                    <div className={MENU_FOOT}>A pick is also the default for new sessions</div>
                 </>
             )}
             submenus={(m) => (
@@ -589,7 +591,7 @@ export function EffortRows({
     effort,
     onPick,
     autoOn = false,
-    foot = "Sends /effort to Claude Code",
+    foot = "Also the default for new sessions, except Max",
 }: {
     effort: EffortLevel | null;
     onPick: (level: EffortLevel | "auto") => void;
@@ -760,13 +762,30 @@ function ContextRing({ pct, max, dim, m }: { pct: number; max?: number; dim: boo
 }
 
 export function ChatFooter({
-    agent,
+    agent: reportedAgent,
+    entries,
     compact,
 }: {
     agent: AgentVM;
+    /** the conversation, for a model or effort picked since the last reply */
+    entries?: AgentEntry[];
     /** leave out the account and the branch and total at the left (a bubble's narrow window) */
     compact?: boolean;
 }) {
+    // a pick shows at once: the hooks name the model and effort only once a reply ran on them, and the safeguards' shield
+    // goes with the model it was about
+    const picks = useMemo(
+        () => standingPicks(entries, reportedAgent.state === "working"),
+        [entries, reportedAgent.state]
+    );
+    const pickedModel = currentModelId(picks.model) != null ? picks.model : undefined;
+    const agent = useMemo(
+        () =>
+            pickedModel == null || currentModelId(pickedModel) === currentModelId(reportedAgent.model)
+                ? reportedAgent
+                : { ...reportedAgent, model: pickedModel, safeguard: undefined },
+        [reportedAgent, pickedModel]
+    );
     const asleep = agent.sleeping != null;
     const { effort: seenEffort, setEffort } = useTuiEffort(asleep ? undefined : agent.blockId);
     // the effort the hooks report inside each turn: a new report replaces what the screen showed or a pick set
@@ -776,7 +795,7 @@ export function ChatFooter({
             setEffort(null);
         }
     }, [reported, setEffort]);
-    const effort = chipEffort(seenEffort, reported);
+    const effort = chipEffort(seenEffort, reportedEffort(picks.effort) ?? reported);
     const pickEffort = (level: EffortLevel | "auto", m: ChipMenuState) => {
         m.close(true);
         const blockid = agent.blockId;

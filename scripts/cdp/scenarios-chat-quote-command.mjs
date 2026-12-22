@@ -954,6 +954,37 @@ export default function (kit) {
                 );
             });
 
+            // 7. a /model and an /effort that worked draw no card: the model chip names both before any reply runs on them; a
+            // /model that failed keeps its card and leaves the chip alone
+            await run("7. a model and effort pick shows on the chip, not as a card", async (name) => {
+                const chip = `${layerOf(A)}?.querySelector("[data-chat-model]")`;
+                const chipText = () => h.ev(`${chip}?.textContent.trim() ?? null`);
+                const before = await chipText();
+                const stamp = { cwd: ctx.dir, ts: new Date().toISOString() };
+                const land = (...lines) => appendFileSync(ctx.transcript, lines.join("\n") + "\n");
+                land(
+                    commandRecord("model", "claude-sonnet-5-6", stamp),
+                    stdoutRecord("Set model to `Sonnet 5.6` and saved as your default for new sessions", stamp),
+                    commandRecord("effort", "high", stamp),
+                    stdoutRecord("Set effort level to high (saved as your default for new sessions): Comprehensive", stamp)
+                );
+                const named = await polishWaitFor(h, `/^Sonnet 5\\.6\\s*High$/.test(${chip}?.textContent.trim() ?? "")`, WAIT_MS);
+                const after = await chipText();
+                const cards = await h.ev(`[!!${sentOf(A, "model", true)}, !!${sentOf(A, "effort", true)}, !!${sentOf(A, "model", false)}, !!${sentOf(A, "effort", false)}]`);
+                await h.ev(`${chip}?.click()`);
+                await polishNap(400);
+                await shot(h, "chat-command-pill-7-model-pick");
+                await h.ev(`${chip}?.click()`);
+                land(commandRecord("model", "opsu", stamp), stdoutRecord("Model 'opsu' not found", stamp));
+                const failedCard = await polishWaitFor(h, `!!${sentOf(A, "model", true)}`, WAIT_MS);
+                const afterFail = await chipText();
+                rec(
+                    `${name}: once /model and /effort print that they worked the chip reads Sonnet 5.6 High and neither has a card; "Model 'opsu' not found" keeps its card and the chip stays`,
+                    before !== after && named && cards.every((c) => c === false) && failedCard && afterFail === after,
+                    { before, after, cards, failedCard, afterFail }
+                );
+            });
+
             return steps;
         },
 

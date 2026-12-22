@@ -1741,7 +1741,7 @@ function ComposerBox({
                         {/* in a bubble's window the account and the branch and total at the left are left out: the
                             narrow line keeps to the model, the mode and the context. A bubble's Chat at full width (its
                             board open, the window not) keeps them */}
-                        <ChatFooter agent={agent} compact={inBubble} />
+                        <ChatFooter agent={agent} entries={entries} compact={inBubble} />
                     </div>
                 </motion.div>
             </MotionConfig>

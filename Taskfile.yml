@@ -378,6 +378,7 @@ tasks:
             - frontend/app/view/agents/chatmarks.ts
             - frontend/app/view/agents/chatmodel.ts
             - frontend/app/view/agents/chatpastes.ts
+            - frontend/app/view/agents/chatpicks.ts
             - frontend/app/view/agents/chatruncards.ts
             - frontend/app/view/agents/chatsleepbash.ts
             - frontend/app/view/agents/chatsteplist.ts

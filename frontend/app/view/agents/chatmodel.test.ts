@@ -266,7 +266,7 @@ describe("chatItems", () => {
             },
             { kind: "command", name: "/config", shell: { output: "Config dialog dismissed", error: "" } },
             { kind: "command", name: "/usage" },
-            { kind: "command", name: "/model", shell: { output: "Set model to Opus", error: "" } },
+            { kind: "command", name: "/model", shell: { output: "Kept model as Opus", error: "" } },
             { kind: "command", name: "/clear" },
         ]);
         expect(items).toEqual([
@@ -296,7 +296,7 @@ describe("chatItems", () => {
                 key: expect.any(String),
                 command: "/model",
                 slash: { name: "model", args: "", isSkill: false },
-                shell: { output: "Set model to Opus", error: "" },
+                shell: { output: "Kept model as Opus", error: "" },
             },
             {
                 kind: "you",
@@ -305,6 +305,19 @@ describe("chatItems", () => {
                 slash: { name: "clear", args: "", isSkill: false },
             },
         ]);
+    });
+
+    it("draws nothing for a /model or /effort that worked", () => {
+        const items = chatItems([
+            { kind: "command", name: "/model", args: "opus", shell: { output: "Set model to `Opus 5.6`", error: "" } },
+            {
+                kind: "command",
+                name: "/effort",
+                args: "high",
+                shell: { output: "Set effort level to high", error: "" },
+            },
+        ]);
+        expect(items).toEqual([]);
     });
 
     it("reads the pill's parts of a pending bare panel command the way a sent item's are", () => {

@@ -45,6 +45,10 @@ and a picture given to a line that is not big.
 - A step an agent was on when it stopped shows as not finished in Chat's step list, instead of looking like a step it
   never started.
 - A step written with a marker Chat does not know stays in the list as not started, instead of disappearing.
+### Changed
+
+- Chat: picking a model or an effort no longer adds a card to the conversation. The label under the box shows the new
+  model and effort at once, before the next reply. A pick that fails still shows its card.
 
 ## 1.19.24 — 2026-12-22
 
