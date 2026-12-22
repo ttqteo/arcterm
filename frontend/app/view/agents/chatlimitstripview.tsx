@@ -315,7 +315,7 @@ function ClaudeLimitStrip({ model, agent }: { model: AgentsViewModel; agent: Age
     const choices = launchAccountChoices(identity);
     const multi = choices.length > 0;
     const ownLabel = multi
-        ? (choices.find((c) => c.id === accountId)?.label ?? defaultAccountName(identity.loginEmail))
+        ? (choices.find((c) => c.id === accountId)?.label ?? defaultAccountName(identity))
         : undefined;
     // an agent in a project tied to its own account stays there: no switch
     const pinned = fake?.pinned ?? projectsWithOwnAccount(projects, identity.accounts).has(project);

@@ -43,9 +43,7 @@ export function switchPlan(id: string, input: SwitchInput): SwitchPlan {
         (c) => (c.project == null || !pinned.has(c.project)) && c.tabId !== input.exclude
     );
     const accountName =
-        id === ""
-            ? defaultAccountName(input.identity.loginEmail)
-            : (input.accounts.find((a) => a.id === id)?.label ?? id);
+        id === "" ? defaultAccountName(input.identity) : (input.accounts.find((a) => a.id === id)?.label ?? id);
     return { writeActive: id !== input.active, candidates, accountName };
 }
 

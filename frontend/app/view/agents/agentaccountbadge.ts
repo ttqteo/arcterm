@@ -10,7 +10,7 @@ import { CLAUDE_ACCOUNT_META, defaultAccountName } from "./claudeaccount";
 import type { ClaudeIdentity } from "./ratelimitstore";
 
 export interface AccountBadge {
-    text: string; // the account as named: its label, or the /login email in full; a long one truncates where drawn
+    text: string; // the account as named: its label, or the /login account's name or full email; a long one truncates where drawn
     title: string; // the tooltip: the account in full
 }
 
@@ -38,9 +38,11 @@ export function agentAccountBadges(
         const accountId = agentAccountId(a.usage, meta, activeId);
         const label =
             accountId === ""
-                ? defaultAccountName(a.loginEmail || identity.loginEmail)
+                ? defaultAccountName(identity, a.loginEmail)
                 : (identity.accounts.find((x) => x.id === accountId)?.label ?? accountId);
-        out[a.id] = { text: label, title: `Claude account: ${label}` };
+        const email = accountId === "" ? a.loginEmail || identity.loginEmail : "";
+        const named = email !== "" && email !== label;
+        out[a.id] = { text: label, title: `Claude account: ${label}${named ? ` (${email})` : ""}` };
     }
     return out;
 }

@@ -30,10 +30,15 @@ func (ws *WshServer) ClaudeAccountListCommand(ctx context.Context) (*wshrpc.Comm
 		d.NoToken = !claudeaccount.HasToken(a.Id)
 		accounts = append(accounts, d)
 	}
+	names, err := claudeaccount.LoginNames()
+	if err != nil {
+		return nil, fmt.Errorf("reading the /login account names: %w", err)
+	}
 	return &wshrpc.CommandClaudeAccountListRtnData{
 		Accounts:   accounts,
 		Active:     claudeaccount.Active(),
 		LoginEmail: claudequota.LoginEmail(),
+		LoginNames: names,
 	}, nil
 }
 
@@ -54,6 +59,9 @@ func (ws *WshServer) ClaudeAccountAddCommand(ctx context.Context, data wshrpc.Co
 }
 
 func (ws *WshServer) ClaudeAccountRenameCommand(ctx context.Context, data wshrpc.CommandClaudeAccountRenameData) error {
+	if data.Id == "" {
+		return claudeaccount.SetLoginName(loginEmail(), data.Label)
+	}
 	return claudeaccount.Rename(data.Id, data.Label)
 }
 

@@ -39,6 +39,8 @@ and a picture given to a line that is not big.
   left out of the card's done/total count.
 - An agent with a blocked step is told to finish the steps that do not need it before it stops, so you do not have to
   type "continue" for them.
+- Settings → Agents: the `/login` Claude account can have a name of its own. Its `⋯` menu has Rename, and Use the email
+  as name to go back; the name shows wherever the account does, with the email beside it in Settings.
 
 ### Fixed
 

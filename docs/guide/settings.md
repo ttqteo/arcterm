@@ -25,6 +25,7 @@ Trang **Agents**, thẻ **Claude account**. Mỗi tài khoản là một dòng: 
 3. **Thêm tài khoản**: bấm **+ Add account**. Hộp thoại mở một terminal nhỏ chạy `claude setup-token`; đăng nhập trên trình duyệt bằng tài khoản cần thêm, arcterm tự nhận token từ terminal. Đã có token sẵn thì bấm **Have a token already? Paste it**, dán token (bắt đầu bằng `sk-ant-oat`) rồi **Save**. arcterm hỏi Claude xem token có được chấp nhận không và từ chối token bị từ chối.
 4. Bước cuối đặt **Name** và, nếu arcterm đã biết các email, **Same account as** (xem dưới). Bấm **Done**. Token mới chưa được chọn: bạn bấm vào dòng của nó khi muốn dùng.
 5. Menu **⋯** của một tài khoản token: **Rename**; **Same account as…** (chọn một email arcterm đã thấy, **Other email…**, hoặc **None**: nối tài khoản token với tài khoản `/login` cùng email để chúng dùng chung số quota và không bị đếm là hai); **Remove** (xóa token khỏi máy sau khi hỏi; nếu đang chọn thì agent mới quay về tài khoản `/login`).
+6. Menu **⋯** của tài khoản `/login`: **Rename** đặt tên riêng, email vẫn hiện bên cạnh; **Use the email as name** bỏ tên đó. Tên đi theo email, nên khi `/login` sang tài khoản khác thì tài khoản mới hiện email của nó.
 
 **Tài khoản riêng cho một project**: **+ Project account** gắn một tài khoản cho một project. Agent và terminal mở trong project đó dùng tài khoản này, council và lệnh AI nền chạy trong thư mục đó cũng vậy; các project khác vẫn dùng tài khoản đang được chọn. Footer của hộp New ghi tên tài khoản mà lần khởi chạy sẽ dùng.
 
