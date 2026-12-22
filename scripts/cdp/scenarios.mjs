@@ -63620,7 +63620,7 @@ const settingsClaudeAccount = {
         };
         const list = async () => {
             const l = await h.rpc("claudeaccountlist", null);
-            return { accounts: l?.accounts ?? [], active: l?.active ?? "" };
+            return { ...l, accounts: l?.accounts ?? [], active: l?.active ?? "" };
         };
         const setting = async () => (await h.rpc("getfullconfig", null))?.settings?.[CA_SETTING] ?? "";
         const rows = () => h.ev(CA_ROWS);
@@ -63739,7 +63739,9 @@ const settingsClaudeAccount = {
 
         // --- list: quiet rows ---
         const noInputs = await noRowInputs();
-        const loginEmail = ((await h.rpc("claudeaccountlist", null))?.loginemail ?? "").trim().toLowerCase();
+        const listed = await h.rpc("claudeaccountlist", null);
+        const loginEmail = (listed?.loginemail ?? "").trim().toLowerCase();
+        const loginNames = listed?.loginnames ?? {};
         // the /login tag is the name's sibling inside the row, not a child of the name
         const defName = await h.ev(`(() => {
             const n = document.querySelector('[data-claude-account-name="default"]');
@@ -63753,7 +63755,7 @@ const settingsClaudeAccount = {
         // name is as good as "Claude login"
         const nameOk =
             loginEmail !== ""
-                ? defName.name === loginEmail
+                ? defName.name === (loginNames[loginEmail] ?? loginEmail)
                 : defName.name === "Claude login" || /^\S+@\S+$/.test(defName.name ?? "");
         rec(
             "15. rows hold no inputs: every name is text, and Default is named by its /login email or Claude login with a /login tag",
@@ -64243,6 +64245,59 @@ const settingsClaudeAccount = {
                 tabsAfterToken === true,
             JSON.stringify({ labelField, rows: rowS, modalOpen: signinGone, tabsAfterToken })
         );
+
+        // --- name the /login account ---
+        // A name is stored under the account's email. An app of its own has never logged in, so its own config dir
+        // gets a fixture email; with --live the account the person is on is used, and its name is put back.
+        const configFile = join(claudeDir(), ".claude.json");
+        const seedLogin = !!process.env.ARC_VERIFY_RUNID && !!process.env.CLAUDE_CONFIG_DIR && !(await list()).loginemail;
+        const prevConfig = seedLogin && existsSync(configFile) ? readFileSync(configFile, "utf8") : null;
+        try {
+            if (seedLogin) {
+                const cfg = prevConfig != null ? JSON.parse(prevConfig) : {};
+                mkdirSync(claudeDir(), { recursive: true });
+                writeFileSync(
+                    configFile,
+                    JSON.stringify({ ...cfg, oauthAccount: { ...cfg.oauthAccount, emailAddress: "login@example.com" } })
+                );
+            }
+            const listed = await poll(list, (l) => !!l.loginemail);
+            const loginEmail = listed.loginemail ?? "";
+            const nameOf = (l) => l.loginnames?.[loginEmail] ?? "";
+            const hadName = nameOf(listed);
+            // the section reads the account list as it mounts
+            await h.goto("usage");
+            await openSection();
+            const textOf = (attr) => h.ev(`document.querySelector('[${attr}="default"]')?.textContent.trim() ?? null`);
+            const nameSel = '[data-claude-account-rename-input="default"]';
+            await poll(() => h.ev(`!!document.querySelector('[data-claude-account-menu="default"]')`), Boolean);
+            await menuPick("default", "Rename");
+            const inputOpen = await poll(() => h.ev(`!!document.querySelector(${JSON.stringify(nameSel)})`), Boolean);
+            await h.ev(caSetInput(nameSel, "Fixture login"));
+            await h.ev(caEnter(nameSel));
+            const shown = await poll(() => textOf("data-claude-account-name"), (t) => t === "Fixture login");
+            const storedName = nameOf(await list());
+            const emailBeside = await textOf("data-claude-account-email");
+            await h.shot(`cdp-shots/${CA}-login-name.png`);
+            await menuPick("default", "Use the email as name");
+            const back = await poll(() => textOf("data-claude-account-name"), (t) => t === loginEmail);
+            const cleared = nameOf(await list());
+            if (hadName !== "") await h.rpc("claudeaccountrename", { id: "", label: hadName });
+            rec(
+                "24. the /login row renames from its ⋯ menu, with its email beside the name, and goes back to the email",
+                loginEmail !== "" &&
+                    inputOpen === true &&
+                    shown === "Fixture login" &&
+                    storedName === "Fixture login" &&
+                    emailBeside === loginEmail &&
+                    back === loginEmail &&
+                    cleared === "",
+                JSON.stringify({ seedLogin, inputOpen, shown, storedName, emailBeside, back, cleared })
+            );
+        } finally {
+            if (seedLogin && prevConfig != null) writeFileSync(configFile, prevConfig);
+            else if (seedLogin) rmSync(configFile, { force: true });
+        }
     },
     async teardown(h, ctx) {
         const step = async (what, fn) => {

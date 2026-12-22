@@ -176,6 +176,7 @@ export function planWindows(d: ProviderDonuts): PlanWindow[] {
 // with the email it was tied to (if any).
 export interface ClaudeIdentity {
     loginEmail: string;
+    loginNames?: Record<string, string>; // the names given to /login accounts, by lowercased email
     // notoken: the account's token is gone from wavesrv's store, so it runs as Default
     accounts: { id: string; label: string; email?: string; notoken?: boolean }[];
 }
@@ -190,6 +191,7 @@ export function normalizeEmail(email: string | undefined | null): string {
 export function identityFromList(list: CommandClaudeAccountListRtnData | null | undefined): ClaudeIdentity {
     return {
         loginEmail: normalizeEmail(list?.loginemail),
+        loginNames: list?.loginnames ?? undefined,
         accounts: (list?.accounts ?? []).map((a) => ({
             id: a.id,
             label: a.label,

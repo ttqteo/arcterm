@@ -306,9 +306,16 @@ describe("knownClaudeEmails", () => {
 
 describe("defaultAccountName", () => {
     it("names Default by its /login email, else Claude login", () => {
-        expect(defaultAccountName("user@example.com")).toBe("user@example.com");
-        expect(defaultAccountName(undefined)).toBe("Claude login");
-        expect(defaultAccountName("  ")).toBe("Claude login");
+        expect(defaultAccountName({ loginEmail: "user@example.com", accounts: [] })).toBe("user@example.com");
+        expect(defaultAccountName({ loginEmail: "", accounts: [] })).toBe("Claude login");
+        expect(defaultAccountName({ loginEmail: "  ", accounts: [] })).toBe("Claude login");
+    });
+    it("uses the name given to that email, and never lends it to another /login account", () => {
+        const named = { loginEmail: "user@example.com", loginNames: { "user@example.com": "Work" }, accounts: [] };
+        expect(defaultAccountName(named)).toBe("Work");
+        expect(defaultAccountName(named, "User@Example.com")).toBe("Work");
+        expect(defaultAccountName(named, "old@example.com")).toBe("old@example.com");
+        expect(defaultAccountName({ ...named, loginEmail: "new@example.com" })).toBe("new@example.com");
     });
 });
 

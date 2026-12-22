@@ -164,10 +164,16 @@ export function rowQuota(saved: Record<string, SavedSnapshot>, key: string, now:
     return { fivehourpct: fivehour.pct, weekpct: week.pct, capturedAt: s.capturedAt };
 }
 
-// The Default row's name: the /login account's email, else "Claude login".
-export function defaultAccountName(loginEmail: string | undefined): string {
-    const email = loginEmail?.trim();
-    return email ? email : "Claude login";
+// The name the person gave the /login account with this email, "" when it has none.
+export function loginAccountAlias(identity: ClaudeIdentity, email: string = identity.loginEmail): string {
+    return identity.loginNames?.[normalizeEmail(email)] ?? "";
+}
+
+// The Default account's name: the one the person gave it, else its /login email, else "Claude login". `sessionEmail`
+// is the /login account a session started on, when that may differ from the current one.
+export function defaultAccountName(identity: ClaudeIdentity, sessionEmail?: string): string {
+    const email = sessionEmail?.trim() || identity.loginEmail.trim();
+    return loginAccountAlias(identity, email) || email || "Claude login";
 }
 
 // The account a new claude launch runs on, for the New dialog's footer: the active token account's label, else
@@ -178,7 +184,7 @@ export function launchAccountName(activeId: string, identity: ClaudeIdentity): s
         return "";
     }
     const account = identity.accounts.find((a) => a.id === activeId);
-    return account != null ? account.label : defaultAccountName(identity.loginEmail);
+    return account != null ? account.label : defaultAccountName(identity);
 }
 
 // The New dialog's pick of Default for one launch (claudeaccount.DefaultPick in Go); account ids start with "a".
@@ -201,7 +207,7 @@ export function launchAccountChoices(identity: ClaudeIdentity): AccountChoice[] 
         return [];
     }
     return [
-        { pick: DEFAULT_ACCOUNT_PICK, id: "", label: defaultAccountName(identity.loginEmail) },
+        { pick: DEFAULT_ACCOUNT_PICK, id: "", label: defaultAccountName(identity) },
         ...own.map((a) => ({ pick: a.id, id: a.id, label: a.label })),
     ];
 }

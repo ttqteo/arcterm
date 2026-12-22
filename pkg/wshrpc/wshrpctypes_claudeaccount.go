@@ -25,6 +25,7 @@ type CommandClaudeAccountListRtnData struct {
 	Accounts   []ClaudeAccountData `json:"accounts"`
 	Active     string              `json:"active"`               // the account wavesrv applied; "" = Default
 	LoginEmail string              `json:"loginemail,omitempty"` // the account /login stored, lowercased; "" when unknown
+	LoginNames map[string]string   `json:"loginnames,omitempty"` // the names given to /login accounts, by lowercased email
 }
 
 type CommandClaudeAccountAddData struct {
@@ -34,8 +35,8 @@ type CommandClaudeAccountAddData struct {
 }
 
 type CommandClaudeAccountRenameData struct {
-	Id    string `json:"id"`
-	Label string `json:"label"`
+	Id    string `json:"id"`    // "" names the current /login account
+	Label string `json:"label"` // "" clears a /login account's name
 }
 
 type CommandClaudeAccountSetEmailData struct {

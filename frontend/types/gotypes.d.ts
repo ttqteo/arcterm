@@ -1423,6 +1423,7 @@ declare global {
         accounts: ClaudeAccountData[];
         active: string;
         loginemail?: string;
+        loginnames?: {[key: string]: string};
     };
 
     // wshrpc.CommandClaudeAccountRemoveData
