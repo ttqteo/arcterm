@@ -28,9 +28,10 @@ export function looksLikeKeys(s: string): boolean {
     return keys.length > 0 && keys.length <= 4 && keys.every(isKeyToken);
 }
 
+// the space before the parenthesis is required: a url that ends in one (`…/wiki/House_(TV)`) stays whole
 export function splitTitle(title: string): TipText {
     const text = title.trim();
-    const m = /^([\s\S]*\S)\s*\(([^()]+)\)$/.exec(text);
+    const m = /^([\s\S]*\S)\s+\(([^()]+)\)$/.exec(text);
     if (m && looksLikeKeys(m[2])) {
         return { label: m[1], keys: m[2].trim() };
     }

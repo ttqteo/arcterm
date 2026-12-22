@@ -12,6 +12,7 @@ const INLINE_COMPONENTS: Components = {
     a: ({ href, children }) => (
         <a
             href={href}
+            title={href}
             onClick={(e) => {
                 e.preventDefault();
                 openLink(href);

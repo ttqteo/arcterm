@@ -85,7 +85,7 @@ function DisplayMath({ tex }: { tex: string }) {
     );
 }
 
-// A link, with a copy button that shows on hover so its url can be taken without selecting it. The button sits on the
+// A link, its url in the hover tip (titletiphost.tsx), with a copy button that shows on hover so its url can be taken without selecting it. The button sits on the
 // link's top-right corner, like a footnote mark, from a zero-width anchor at the link's end: it covers no word on the
 // line, only the gap over it, and showing it moves no word. It is drawn as a reply's Copy is (small, muted, on the
 // surface). The anchor sits in the link's hover group and the button's foot overlaps the link's top, so moving onto it
@@ -99,6 +99,7 @@ function MdLink({ href, children }: { href?: string; children?: ReactNode }) {
     const link = (
         <a
             href={href}
+            title={href}
             onClick={(e) => {
                 e.preventDefault();
                 openLink(href);

@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- Hover a link in Chat or in a Markdown preview to see the address it opens.
+
 ## 1.19.27 — 2026-12-22
 
 ### Changed
