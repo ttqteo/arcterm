@@ -10,15 +10,19 @@ import { useLocalImage } from "@/app/view/jarvis/localimage";
 import { cn } from "@/util/util";
 import { ImageOff } from "lucide-react";
 import { useState } from "react";
+import { PICTURE_NAME_ATTR, PICTURE_PATH_ATTR } from "./chatpicture";
 
+// `path` is the file the picture was read from; a pasted one (a data: URL) has none
 export function PromptThumb({
     src,
     alt,
+    path,
     open,
     onToggle,
 }: {
     src: string;
     alt: string;
+    path?: string;
     open: boolean;
     onToggle: () => void;
 }) {
@@ -26,6 +30,7 @@ export function PromptThumb({
         <img
             src={src}
             alt={alt}
+            {...{ [PICTURE_NAME_ATTR]: path?.split(/[\\/]/).pop() || alt, [PICTURE_PATH_ATTR]: path }}
             onClick={(e) => {
                 e.stopPropagation();
                 onToggle();
@@ -52,7 +57,7 @@ export function AttachedImage({
     const img = useLocalImage(path);
     const name = path.split(/[\\/]/).pop() ?? path;
     if (img.url != null) {
-        return <PromptThumb src={img.url} alt={alt || name} open={open} onToggle={onToggle} />;
+        return <PromptThumb src={img.url} alt={alt || name} path={path} open={open} onToggle={onToggle} />;
     }
     if (img.status === "loading") {
         return (
@@ -105,7 +110,7 @@ export function CodePicture({ path }: { path: string }) {
     const name = path.split(/[\\/]/).pop() ?? path;
     return (
         <span data-code-picture={path} className="my-1 block">
-            <PromptThumb src={img.url} alt={name} open={open} onToggle={() => setOpen((o) => !o)} />
+            <PromptThumb src={img.url} alt={name} path={path} open={open} onToggle={() => setOpen((o) => !o)} />
         </span>
     );
 }

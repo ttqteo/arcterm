@@ -290,6 +290,44 @@ export default function (kit) {
                 );
             });
 
+            // the clipboard write is caught, not made: the clipboard is the person's
+            await run("1c2. a right-click on the image offers Copy image and Save image…", async (name) => {
+                const img = `${layerOf(A)}?.querySelector("[data-reply-image] img")`;
+                const items = `[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((e) => e.getAttribute("data-menu-item"))`;
+                const menuOn = async (el) => {
+                    await h.ev(`(() => {
+                        const el = ${el};
+                        const r = el.getBoundingClientRect();
+                        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 5, button: 2 }));
+                    })()`);
+                    await polishWaitFor(h, `(${items}).includes("Copy text")`, SHORT_MS);
+                    return h.ev(items);
+                };
+                const onImage = await menuOn(img);
+                await shot(h, "1c2-image-menu");
+                await h.ev(`(() => {
+                    window.__picWrite = null;
+                    navigator.clipboard.write = async (list) => {
+                        const b = await createImageBitmap(await list[0].getType("image/png"));
+                        window.__picWrite = { w: b.width, h: b.height };
+                    };
+                    document.querySelector('[data-context-menu] [data-menu-item="Copy image"]')?.click();
+                })()`);
+                await polishWaitFor(h, `window.__picWrite != null`, SHORT_MS);
+                const copied = await h.ev(`(() => { const w = window.__picWrite; delete window.__picWrite; delete navigator.clipboard.write; return w; })()`);
+                const size = await h.ev(`({ w: ${img}.naturalWidth, h: ${img}.naturalHeight })`);
+                await polishWaitFor(h, `!document.querySelector("[data-context-menu]")`, SHORT_MS);
+                const onText = await menuOn(`${img}.closest("[data-reply-image]").parentElement`);
+                await key(h, { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+                await polishWaitFor(h, `!document.querySelector("[data-context-menu]")`, SHORT_MS);
+                rec(
+                    `${name}: both lead the menu, Copy image writes a PNG of the picture's own size, and a right-click beside it has neither`,
+                    onImage[0] === "Copy image" && onImage[1] === "Save image…" && onImage.includes("Copy text") &&
+                        copied?.w === size.w && copied?.h === size.h && onText.includes("Copy text") && !onText.includes("Copy image") && !onText.includes("Save image…"),
+                    { onImage, copied, size, onText }
+                );
+            });
+
             // 1d. code in a reply is coloured by its fence's language: Python's `def`, a docstring across lines and a `#`
             // comment, Go's types, JSON's keys; Dockerfile, which highlight.js does not know, keeps every character
             await run("1d. code coloured by its language", async (name) => {

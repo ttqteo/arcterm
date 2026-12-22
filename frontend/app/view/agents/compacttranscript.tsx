@@ -30,6 +30,7 @@ import {
     trimmedAnchor,
     windowStart,
 } from "./compactwindow";
+import { pictureMenuItems } from "./chatpictureaction";
 import { splitAttachedImages } from "./launcherimages";
 import { MarkdownMessage } from "./markdownmessage";
 import {
@@ -527,6 +528,7 @@ export function CompactTranscript({
         const link = linkAt(e.target);
         ContextMenuModel.getInstance().showContextMenu(
             [
+                ...pictureMenuItems(e.target),
                 ...(link != null
                     ? [{ label: "Copy link", click: () => void navigator.clipboard.writeText(link) }]
                     : []),
