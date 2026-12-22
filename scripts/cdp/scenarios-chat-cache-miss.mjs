@@ -1,5 +1,5 @@
-// chat-cache-miss: the strip over Chat's message box that says what a Claude turn re-billed for a missed prompt cache
-// ("Cache miss: 51k re-billed, 133m idle"), the line arc's mod draws above the prompt in the terminal (cache-core.ts).
+// chat-cache-miss: the strip over Chat's message box that says why a Claude turn missed the prompt cache and what
+// that cost, with a tip under it (the words are cache-core.ts's and chatcachemisswords.ts's).
 // One idle fixture agent over a temp transcript of two turns, the second 133 minutes after the first with nothing read
 // from cache. The strip shows while the agent is idle, folds away while the next turn works and opens again on the
 // spring, and goes once a turn that missed nothing ends. Nothing runs.
@@ -13,7 +13,10 @@ import * as AC from "./agent-page-fixtures.mjs";
 const NAME = "chat-cache-miss";
 const AGENT_NAME = "cache miss";
 const WAIT_MS = 15_000;
-const NOTICE = "Cache miss: 51k re-billed, 133m idle";
+// 51k x ($8 1-hour write - $0.20 read) / 1M
+const NOTICE = "Cache expired after 2 h 13 min idle. 51k tokens billed again, about $0.40 at API prices.";
+const TIP = "Tip: after a long break, start a new session for new work.";
+const TITLE_PARTS = ["prompt cache for 1 hour", "At API prices this cost about $0.40.", "On a subscription it costs no money"];
 const REPLY = "I stopped the dev server and nothing is listening on port 3000 now.";
 const BASE = Date.now() - 150 * 60_000;
 
@@ -97,7 +100,11 @@ export default function (kit) {
                         const input = dock?.querySelector("[data-chat-input]");
                         const r = el?.getBoundingClientRect();
                         return {
-                            text: el?.textContent ?? null,
+                            text: el?.querySelector("[data-chat-cache-miss-line]")?.textContent ?? null,
+                            tip: el?.querySelector("[data-chat-cache-miss-tip]")?.textContent ?? null,
+                            title: el?.title ?? null,
+                            // wraps, never cut
+                            cut: el != null && [el, ...el.children].some((n) => n.scrollWidth > n.clientWidth + 1),
                             lines: ${layer}?.querySelectorAll("[data-chat-cache-miss]").length ?? null,
                             // at rest the reveal holds no clip, a full opacity and an auto height
                             rested: wrap != null && wrap.style.overflow !== "hidden" && (wrap.style.opacity === "" || wrap.style.opacity === "1") && (wrap.style.height === "" || wrap.style.height === "auto"),
@@ -128,8 +135,17 @@ export default function (kit) {
                 const first = await read();
                 await h.shot("cdp-shots/chat-cache-miss-1-idle.png");
                 rec(
-                    "1. the idle agent's miss is one strip in the dock, over the message box",
-                    first.text === NOTICE && first.lines === 1 && first.rested && first.inDock && first.overInput >= 0 && first.height >= 24 && !first.working,
+                    "1. the idle agent's miss is one strip in the dock, over the message box: the cause and cost, the tip, the hover text",
+                    first.text === NOTICE &&
+                        first.tip === TIP &&
+                        TITLE_PARTS.every((part) => first.title.includes(part)) &&
+                        !first.cut &&
+                        first.lines === 1 &&
+                        first.rested &&
+                        first.inDock &&
+                        first.overInput >= 0 &&
+                        first.height >= 42 &&
+                        !first.working,
                     first
                 );
 

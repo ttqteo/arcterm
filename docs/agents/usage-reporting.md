@@ -178,16 +178,22 @@ idle); mainly keeps the account-global plan gauges current from other activity.
 The mod also reports a missed prompt cache. When a main-thread turn ends, `claude/arc-mod`
 (`cache-core.ts`) reads the session transcript and, for the turn's requests, counts as missed the
 part of a request's prompt that overlaps the previous request's but was not read from cache. A turn
-that re-billed **20,000 tokens or more** in one miss gets one notice, e.g.
-`Cache miss: 85k re-billed, 12m idle`; several misses in one turn are one notice of their count and
-total (`2 cache misses: 140k re-billed`).
+that was billed again for **20,000 tokens or more** in one miss gets one notice, worded by its cause:
+
+- Idle past the cache life: `Cache expired after 1 h 51 min idle. 751k tokens billed again.`
+- Model switch: `Cache started over after a model switch. 212k tokens billed again.`
+- No known cause: `Cache missed. 31k tokens billed again.`
+- Several misses in one turn: `2 cache misses this turn. 140k tokens billed again.`
 
 The notice shows in three places:
 
 - **In the terminal, in every claude session** (Arc's or not): one line in the band above the prompt
   (`cache-band.tsx`), until the next turn starts.
 - **In Arc's Chat**: a strip over the message box, under the usage-limit strip (`chatcachemiss.tsx`), read
-  from the transcript with the same `cache-core.ts`, until the next turn starts.
+  from the transcript with the same `cache-core.ts`, until the next turn starts. Only Chat adds the extra
+  cost over a cache hit (`751k tokens billed again, about $5.86 at API prices.`), a second line with a tip
+  for an idle or model-switch miss, and a hover text that explains both (`chatcachemisswords.ts`). The cost
+  is left out when any miss's model has no price in `usagepricing.ts`.
 - **In Arc**, through `wsh notify <notice> --level warn --transient`: Jarvis's avatar says it in a
   bubble that names the agent. It is **said once**: not kept in the avatar's read-back list, and it
   leaves no unread marker.
