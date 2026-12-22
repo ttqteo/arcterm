@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The pure model of Chat's step checklist: a ```arc-steps block in a Claude agent's reply, one step per line
-// (`[x]` done, `[>]` being worked on, `[ ]` not started), drawn as one list per turn
+// (`[x]` done, `[>]` being worked on, `[ ]` not started, `[!]` blocked, `[-]` skipped), drawn as one list per turn
 // (docs/superpowers/specs/2026-11-13-chat-task-checklist-design.md). This module parses a block, finds the blocks in a
 // reply, and decides, for a whole conversation, where each turn's list is drawn and what it shows. No React: the view is
 // chatsteplistview.tsx, and transcriptprojection.ts reads the latest block for the card's done/total chip.
@@ -11,20 +11,49 @@ import type { ChatItem } from "./chatmodel";
 
 export const STEPS_LANG = "arc-steps";
 
-export type StepState = "done" | "working" | "pending";
+export type StepState = "done" | "working" | "pending" | "blocked" | "skipped";
 
 export interface Step {
     text: string;
     state: StepState;
+    // why a blocked or skipped step is one, when the agent said: what follows the line's last ` | `
+    note?: string;
 }
 
-const MARKER_STATE: Record<string, StepState> = { x: "done", X: "done", ">": "working", " ": "pending" };
-const STATE_MARKER: Record<StepState, string> = { done: "x", working: ">", pending: " " };
+// `[/]` and `[~]` are how some task lists write "in progress". Any other marker reads as not started (parseSteps): a
+// marker we do not know must not drop its step from the list
+const MARKER_STATE: Record<string, StepState> = {
+    x: "done",
+    X: "done",
+    ">": "working",
+    "/": "working",
+    "~": "working",
+    " ": "pending",
+    "!": "blocked",
+    "-": "skipped",
+};
+const STATE_MARKER: Record<StepState, string> = { done: "x", working: ">", pending: " ", blocked: "!", skipped: "-" };
 
-// `[x] text`, `[>] text`, `[ ] text`; leading and trailing blanks are not part of the step. A list bullet before the
+const NOTE_SEP = " | ";
+
+// `[x] text`, `[>] text`, `[ ] text`, any one character or none between the brackets; leading and trailing blanks are not part of the step. A list bullet before the
 // marker (`- [ ]`, `* [x]`, `1. [>]`), as a Markdown task list writes it, is read past: an agent writing that form got
 // a code block where its checklist should have been
-const STEP_LINE = /^\s*(?:[-*+]\s+|\d+[.)]\s+)?\[([xX> ])\]\s+(\S.*?)\s*$/;
+const STEP_LINE = /^\s*(?:[-*+]\s+|\d+[.)]\s+)?\[([^\]]?)\]\s+(\S.*?)\s*$/;
+
+function stepOf(marker: string, line: string): Step {
+    const state = MARKER_STATE[marker] ?? "pending";
+    // only these two carry a reason: a ` | ` in any other step is part of its text
+    if (state === "blocked" || state === "skipped") {
+        const at = line.lastIndexOf(NOTE_SEP);
+        const text = at < 0 ? "" : line.slice(0, at).trim();
+        const note = at < 0 ? "" : line.slice(at + NOTE_SEP.length).trim();
+        if (text !== "" && note !== "") {
+            return { text, state, note };
+        }
+    }
+    return { text: line, state };
+}
 
 /** Pure: a block's steps, in order. A line that does not parse is skipped; [] when none does. */
 export function parseSteps(raw: string): Step[] {
@@ -32,7 +61,7 @@ export function parseSteps(raw: string): Step[] {
     for (const line of raw.split(/\r?\n/)) {
         const m = STEP_LINE.exec(line);
         if (m != null) {
-            steps.push({ text: m[2], state: MARKER_STATE[m[1]] });
+            steps.push(stepOf(m[1], m[2]));
         }
     }
     return steps;
@@ -40,7 +69,9 @@ export function parseSteps(raw: string): Step[] {
 
 /** Pure: a list as one string, the same for two blocks that list the same steps in the same states. */
 export function stepsKey(steps: readonly Step[]): string {
-    return steps.map((s) => `[${STATE_MARKER[s.state]}] ${s.text}`).join("\n");
+    return steps
+        .map((s) => `[${STATE_MARKER[s.state]}] ${s.text}${s.note != null ? NOTE_SEP + s.note : ""}`)
+        .join("\n");
 }
 
 // a fence opening (``` or ~~~, three or more, at most three spaces in) and its info string's first word
@@ -148,7 +179,7 @@ export function lastStepsOf(text: string): Step[] | null {
 /**
  * How a list's `[>]` step draws. `live`: the agent works on the turn, so the step pulses. `waiting`: the agent waits on
  * you (a permission prompt, a question) in that turn, so the step keeps its green ring, still. `over`: the agent is idle
- * or ended, or a later turn began, so the step draws as not started.
+ * or ended, or a later turn began, so the step draws as not finished.
  */
 export type StepsPhase = "live" | "waiting" | "over";
 
@@ -225,9 +256,26 @@ export function placeStepLists(items: readonly ChatItem[], now: AgentNow): Map<s
     return out;
 }
 
-/** How a step draws, once the list's phase is applied: a `[>]` step of a turn that is over draws as not started. */
-export function shownState(state: StepState, phase: StepsPhase): StepState {
-    return state === "working" && phase === "over" ? "pending" : state;
+/** A step's state as drawn: `unfinished` is a `[>]` step whose turn is over. */
+export type ShownStepState = StepState | "unfinished";
+
+/**
+ * How a step draws, once the list's phase is applied. A `[>]` step of a turn that is over draws as not finished, apart
+ * from the steps nobody began: an agent that stopped on a step often leaves it `[>]` without saying why.
+ */
+export function shownState(state: StepState, phase: StepsPhase): ShownStepState {
+    return state === "working" && phase === "over" ? "unfinished" : state;
+}
+
+/** Pure: the line under a step: why it is blocked or skipped. A blocked step with no reason still says it is blocked. */
+export function stepNote(step: Step): string | null {
+    if (step.state === "blocked") {
+        return step.note != null ? `Blocked: ${step.note}` : "Blocked";
+    }
+    if (step.state === "skipped") {
+        return step.note != null ? `Skipped: ${step.note}` : null;
+    }
+    return null;
 }
 
 /** Pure: a key for each step of a list, stable while the step stays in it: its text, with a count for a repeat. */

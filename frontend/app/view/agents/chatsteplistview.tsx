@@ -17,10 +17,11 @@ import {
     parseSteps,
     shownState,
     stepKeys,
+    stepNote,
     stepsKey,
     type PlacedSteps,
+    type ShownStepState,
     type Step,
-    type StepState,
     type StepsPhase,
 } from "./chatsteplist";
 import { CodeBlock } from "./codeblock";
@@ -70,9 +71,26 @@ export function StepsBlock({ raw }: { raw: string }) {
     return <StepList steps={list.steps} phase={list.phase} />;
 }
 
-const STATE_LABEL: Record<StepState, string> = { done: "Done", working: "In progress", pending: "Not started" };
+const STATE_LABEL: Record<ShownStepState, string> = {
+    done: "Done",
+    working: "In progress",
+    pending: "Not started",
+    blocked: "Blocked",
+    skipped: "Skipped",
+    unfinished: "Not finished",
+};
 
-function StepIcon({ state, pulse }: { state: StepState; pulse: boolean }) {
+// the marks inside the ring of the states that are a plain ring with one: a "!", a "–", a still dot
+const RING_MARK: Partial<Record<ShownStepState, { className: string; mark: ReactNode }>> = {
+    blocked: { className: "text-warning", mark: <path d="M8 4.8v3.8M8 11v.2" strokeLinecap="round" /> },
+    skipped: { className: "text-ink-faint", mark: <path d="M5.4 8h5.2" strokeLinecap="round" /> },
+    unfinished: {
+        className: "text-secondary",
+        mark: <circle cx="8" cy="8" r="2.5" fill="currentColor" stroke="none" />,
+    },
+};
+
+function StepIcon({ state, pulse }: { state: ShownStepState; pulse: boolean }) {
     if (state === "done") {
         return (
             <svg viewBox="0 0 16 16" className="h-4 w-4 text-muted" fill="none" stroke="currentColor" strokeWidth={1.8}>
@@ -96,6 +114,21 @@ function StepIcon({ state, pulse }: { state: StepState; pulse: boolean }) {
             </svg>
         );
     }
+    const ring = RING_MARK[state];
+    if (ring != null) {
+        return (
+            <svg
+                viewBox="0 0 16 16"
+                className={cn("h-4 w-4", ring.className)}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.8}
+            >
+                <circle cx="8" cy="8" r="6.5" />
+                {ring.mark}
+            </svg>
+        );
+    }
     return (
         <svg
             viewBox="0 0 16 16"
@@ -110,16 +143,20 @@ function StepIcon({ state, pulse }: { state: StepState; pulse: boolean }) {
     );
 }
 
-const TEXT_CLASS: Record<StepState, string> = {
+const TEXT_CLASS: Record<ShownStepState, string> = {
     done: "text-muted",
     working: "text-foreground",
     pending: "text-secondary",
+    blocked: "text-foreground",
+    skipped: "text-muted line-through",
+    unfinished: "text-secondary",
 };
 
 const ICON_FADE = { duration: MOTION.durMicro, ease: MOTION.easeFluid };
 
 function StepRow({ step, phase }: { step: Step; phase: StepsPhase }) {
     const state = shownState(step.state, phase);
+    const note = stepNote(step);
     return (
         <div data-chat-step={state} className="flex items-start gap-2.5 py-1 text-[14px] leading-[1.45]">
             {/* the icons of two states crossfade, one over the other, in a fixed 16px cell */}
@@ -136,7 +173,19 @@ function StepRow({ step, phase }: { step: Step; phase: StepsPhase }) {
                     </motion.span>
                 </AnimatePresence>
             </span>
-            <span className={cn("min-w-0 [overflow-wrap:anywhere]", TEXT_CLASS[state])}>{step.text}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span data-chat-step-text className={TEXT_CLASS[state]}>
+                    {step.text}
+                </span>
+                {note != null && (
+                    <span
+                        data-chat-step-note
+                        className={cn("block text-[12px]", state === "blocked" ? "text-warning" : "text-muted")}
+                    >
+                        {note}
+                    </span>
+                )}
+            </span>
         </div>
     );
 }

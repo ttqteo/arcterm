@@ -878,7 +878,7 @@ function todoTasks(todos: unknown[]): CardTask[] {
 /** Pure: the card's task list from whichever of three lists the agent wrote last, or undefined if it wrote none: the
  *  LATEST TodoWrite tool_use (`completed` -> done, every other status not-done; malformed todos skipped, an empty list
  *  []); the TaskCreate / TaskUpdate tools, matched by task id (a TaskUpdate to `deleted` drops the task); or the latest
- *  ```arc-steps block in a reply (chatsteplist.ts: `[x]` done, `[>]` and `[ ]` not). */
+ *  ```arc-steps block in a reply (chatsteplist.ts: `[x]` done, a skipped `[-]` left out, every other not). */
 export function extractTasks(lines: string[]): CardTask[] | undefined {
     let latest: CardTask[] | undefined;
     // the TaskCreate / TaskUpdate list, by task id in creation order; the subject each pending TaskCreate call asked for
@@ -919,7 +919,10 @@ export function extractTasks(lines: string[]): CardTask[] | undefined {
             if (block?.type === "text" && typeof block.text === "string") {
                 const steps = lastStepsOf(block.text);
                 if (steps != null) {
-                    latest = steps.map((s) => ({ text: s.text, done: s.state === "done" }));
+                    // a skipped step will never be done: counted, it would hold a finished list below its total
+                    latest = steps
+                        .filter((s) => s.state !== "skipped")
+                        .map((s) => ({ text: s.text, done: s.state === "done" }));
                 }
                 continue;
             }
