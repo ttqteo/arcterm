@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.25 — 2026-12-22
+
 ### Added
 
 - An agent's step list in Chat can mark a step blocked, with the reason under it in yellow, or skipped. Skipped steps are
