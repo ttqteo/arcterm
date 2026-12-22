@@ -132,7 +132,8 @@ describe("buildLevers bigread and bigbash", () => {
 
     it("prices at the session's main model, and not at all without a price", () => {
         const sonnet = lever([row("a", { mainModel: "claude-sonnet-5-5", bigResults: [group("Read")] })], "bigread")!;
-        expect(sonnet.sessions[0].saveusd).toBeCloseTo((20_000 * 4 + 100_000 * 0.2) / 1e6, 10);
+        // sonnet 5.5: 1h cache write $4, cache read $0.10 per million
+        expect(sonnet.sessions[0].saveusd).toBeCloseTo((20_000 * 4 + 100_000 * 0.1) / 1e6, 10);
         expect(lever([row("a", { mainModel: "mystery-1", bigResults: [group("Read")] })], "bigread")).toBeUndefined();
         expect(lever([row("a", { mainModel: undefined, bigResults: [group("Read")] })], "bigread")).toBeUndefined();
     });

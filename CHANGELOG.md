@@ -33,6 +33,15 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The model menus in Chat and on the New agent card offer Opus 5.6 and Sonnet 5.6; Opus 5.5 and Sonnet 5.5 move to
+  More models. Usage prices them at their own rates.
+
+### Fixed
+
+- Usage priced Sonnet 5.5 cache reads at twice their real rate ($0.20 per million tokens, not $0.10).
+
 ## 1.19.22 — 2026-12-21
 
 ### Added
