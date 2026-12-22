@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-22
+- [ ] (arcterm) **Cache-miss words in the terminal and the notification** (`cache-core.ts`; unit tests only): in a Claude
+  agent with over 20k tokens of context, switch the model and send a message. When the turn ends, the band above the
+  prompt and Jarvis's bubble both read "Cache started over after a model switch. Nk tokens billed again.", with no cost
+  and no tip; Chat's strip has both.
 - [ ] (arcterm) **Opus 5.6 and Sonnet 5.6 in the model menus** (`MODEL_CHOICES` in `chatfootermodel.ts`; unit tests
   and typecheck only): open the model chip in a Chat's footer, then the New agent card's model menu. Both list Fable 5.2,
   Opus 5.6, Sonnet 5.6 and Haiku 5.5 on keys 1–4, with Opus 5.5 and Sonnet 5.5 under More models. Pick Opus 5.6: the
