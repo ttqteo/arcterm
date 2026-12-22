@@ -17,8 +17,9 @@
 //           `auto` picks it from the built commit's CHANGELOG.md (release-bump.mjs): MIN_RELEASE_LINES lines, or
 //           MIN_RELEASE_BIG big ones, since the last minor release -> minor; fewer -> patch; nothing Unreleased ->
 //           none. A bump passed by hand that is smaller than those lines call for
-//           stops the build before anything is written, unless --force. A bumped build of a commit is tagged
-//           v<version> on that commit (local, never pushed), so `git log v1.1.3..v1.1.4` is what 1.1.4 holds.
+//           stops the build before anything is written, unless --force. A minor or major build of a commit is
+//           tagged v<version> on that commit (local, never pushed), so `git log v1.18.0..v1.19.0` is what 1.19 holds.
+//           A patch build is not tagged: its "release: <version>" commit names it, and nearly every build is one.
 // --from    the commit to build (default HEAD); `tree` builds the main checkout as it stands, uncommitted edits
 //           included, and names the installer <commit>-dirty when the tree has any.
 // --fast    builds the Rust shell with the release-fast profile (src-tauri/Cargo.toml: thin LTO, 16 codegen units),
@@ -308,7 +309,7 @@ if (!dryRun) {
     if (bump !== "none") {
         if (fromTree) {
             console.log(`\nnot tagged: --from tree builds uncommitted edits no commit holds`);
-        } else {
+        } else if (version.endsWith(".0")) {
             tagRelease(version, commit, stamp);
         }
     }

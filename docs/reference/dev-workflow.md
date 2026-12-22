@@ -63,7 +63,8 @@ commit the bump. An agent that builds for the person to install passes `BUMP=aut
   and a new, empty `## Unreleased` above, in the build and in the checkout. Left open, the same lines made every later
   build a release (1.14.0 to 1.22.0 on 2026-12-01, one per build).
 - After a bump, commit it (`package.json`, `package-lock.json`, the synced version sites, `CHANGELOG.md`) before the
-  install line. A bumped build tags its commit `v<version>` (local, never pushed).
+  install line. A minor or major build tags its commit `v<version>` (local, never
+  pushed); a patch build is not tagged, its `release: <version>` commit names it.
 
 Task resolves the global `VERSION` var once per `task` process: bumping and building in the same invocation would stamp
 the Go binaries (and the `wsh-<version>-*` filenames) with the pre-bump version. That is why `tauri:build` shells out to

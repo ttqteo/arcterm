@@ -12,7 +12,7 @@ The lines decide the version: `task tauri:build BUMP=auto` makes a minor release
 `<!-- big -->` lines landed since the last minor release, the patch releases since then included; with fewer it makes a
 patch release, so each build has its own number, and with nothing Unreleased it builds without a bump. A major bump is
 for a release that breaks something for the person (a feature removed, a config, `wsh` or hook contract changed without
-migrating it) and is passed by hand. Each bumped build tags its commit `v<version>`.
+migrating it) and is passed by hand. Each minor or major build tags its commit `v<version>`.
 
 The app reads this file for What's new (the palette's About arcterm row). A line about something you can open may end
 with `<!-- try: <id> -->`, the id of a global keybinding (`buildGlobalBindings` in
