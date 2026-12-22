@@ -43214,6 +43214,12 @@ const agentRailTabs = {
         const toOverview7b = await widthPath7b(tab7b("Overview"));
         const released7b = await widthPath7b(release7b);
         const toFile7b = await widthPath7b(tab7b("Files"));
+        // a double-click on the tab's icon does the same as one on the edge; from there Files is opened again
+        await widthPath7b(tab7b("Overview"));
+        const iconReleased7b = await widthPath7b(
+            `${RAIL_TABS_ASIDE}?.querySelector('[role="tab"][aria-label="Overview"]')?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`
+        );
+        await widthPath7b(tab7b("Files"));
         const collapsed7b = await widthPath7b(collapse7b);
         const opened7b = await widthPath7b(openFile7b);
         let reducedCollapsed7b = null;
@@ -43232,15 +43238,16 @@ const agentRailTabs = {
         const held7b = (path, to) => Array.isArray(path) && path.length === 1 && near7b(path[0], to);
         const slide7b = (path, to) => Array.isArray(path) && path.length > 2 && near7b(path.at(-1), to);
         rec(
-            "7b. Files to Overview keeps the panel's width, a double-click on Overview's edge gives it its 300px back in one frame and Files widens it again in one frame; collapsing and opening slide; under reduced motion collapsing and opening change it in one frame too",
+            "7b. Files to Overview keeps the panel's width, a double-click on Overview's edge or on its tab icon gives it its 300px back in one frame and Files widens it again in one frame; collapsing and opening slide; under reduced motion collapsing and opening change it in one frame too",
             held7b(toOverview7b, w7f) &&
                 snap7b(released7b, 300) &&
+                snap7b(iconReleased7b, 300) &&
                 snap7b(toFile7b, w7f) &&
                 slide7b(collapsed7b, 44) &&
                 slide7b(opened7b, w7f) &&
                 snap7b(reducedCollapsed7b, 44) &&
                 snap7b(reducedOpened7b, w7f),
-            JSON.stringify({ toOverview7b, released7b, toFile7b, collapsed7b, opened7b, reducedCollapsed7b, reducedOpened7b, w7f })
+            JSON.stringify({ toOverview7b, released7b, iconReleased7b, toFile7b, collapsed7b, opened7b, reducedCollapsed7b, reducedOpened7b, w7f })
         );
 
         // 8. the palette: a file of the focused agent's repo opens in its panel. On the Agent surface the palette

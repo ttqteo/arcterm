@@ -42,18 +42,23 @@ and a picture given to a line that is not big.
 - Settings → Agents: the `/login` Claude account can have a name of its own. Its `⋯` menu has Rename, and Use the email
   as name to go back; the name shows wherever the account does, with the email beside it in Settings.
 
-### Fixed
-
-- A step an agent was on when it stopped shows as not finished in Chat's step list, instead of looking like a step it
-  never started.
-- A step written with a marker Chat does not know stays in the list as not started, instead of disappearing.
 ### Changed
 
+- Agent panel: double-click a tab's icon to give a panel that got too wide the tab's own width back, as a double-click on
+  the panel's edge does.
+- Chat's suggested answer under a choice question no longer has the Read the code and pick (Đọc code rồi chọn) button,
+  and `Alt`+`J` only retries a judge that failed. A question with no suggested pick shows no line.
 - Chat: picking a model or an effort no longer adds a card to the conversation. The label under the box shows the new
   model and effort at once, before the next reply. A pick that fails still shows its card.
 - The cache-miss strip in Chat says why the cache missed, about what it cost at API prices and what to do next time, on
   lines that wrap instead of being cut. Claude's terminal and the notification use the same plain words, without the
   cost.
+
+### Fixed
+
+- A step an agent was on when it stopped shows as not finished in Chat's step list, instead of looking like a step it
+  never started.
+- A step written with a marker Chat does not know stays in the list as not started, instead of disappearing.
 
 ## 1.19.24 — 2026-12-22
 
@@ -183,10 +188,6 @@ and a picture given to a line that is not big.
   before, it kept replying in English.
 - A message with a paste copied from a web page no longer shows twice in Chat. Claude Code drops the page's hidden
   characters, so the copy Chat drew while sending never cleared.
-### Changed
-
-- Chat's suggested answer under a choice question no longer has the Read the code and pick (Đọc code rồi chọn) button,
-  and `Alt`+`J` only retries a judge that failed. A question with no suggested pick shows no line.
 
 ## 1.19.16 — 2026-12-20
 

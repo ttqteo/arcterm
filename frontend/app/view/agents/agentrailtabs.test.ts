@@ -26,6 +26,7 @@ import {
     hasStudyTab,
     holdRailWidth,
     keepFile,
+    narrowedWidth,
     nextTab,
     openFile,
     openSummary,
@@ -526,6 +527,12 @@ describe("widths", () => {
         expect(clampWideWidth(200, 900)).toBe(RAIL_WIDE_MIN_PX);
         expect(clampWideWidth(2000, 900)).toBe(900);
         expect(clampWideWidth(Number.NaN, 900)).toBe(RAIL_WIDE_DEFAULT_PX);
+    });
+
+    it("narrows a tab dragged past its default to it, and leaves a narrower one", () => {
+        expect(narrowedWidth(900, "wide")).toBe(RAIL_WIDE_DEFAULT_PX);
+        expect(narrowedWidth(900, "files")).toBe(RAIL_FILES_DEFAULT_PX);
+        expect(narrowedWidth(400, "wide")).toBe(400);
     });
 
     it("gives Transcript the shared wide minimum and default", () => {

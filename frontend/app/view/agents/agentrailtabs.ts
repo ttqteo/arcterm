@@ -555,6 +555,12 @@ export function clampWideWidth(value: number, max: number, tab: ResizableTab = "
     return Math.min(hi, Math.max(min, value));
 }
 
+/** The stored width a double-click on a tab's icon leaves: the tab's default when it was dragged wider, else as it is (the
+ *  double-click only narrows). */
+export function narrowedWidth(stored: number, tab: ResizableTab): number {
+    return Math.min(stored, RAIL_WIDTHS[tab].def);
+}
+
 // The width the open panel shows, held across tab switches so a switch never makes it narrower: a fixed tab (Overview,
 // Decided, Initiative, Study) opened from a wider tab keeps the wider width, and so does a resizable tab whose own width
 // is smaller; a tab whose own width is larger still widens it. `own` is the shown tab's own width (RAIL_OVERVIEW_PX for a
