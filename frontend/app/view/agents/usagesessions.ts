@@ -67,9 +67,11 @@ function modelSpend(m: UsageSessionModel): number {
     });
 }
 
-// the Sonnet an Opus tab would have run on: the same generation's (priceFor's "sonnet-5" row covers 5 and 5.5)
+// the Sonnet an Opus tab would have run on: the same generation's (Sonnet 5 reads the cache at a higher rate than 5.5/5.6)
 function sonnetFor(model: string): string {
-    return model.includes("opus-5") ? "claude-sonnet-5-5" : "claude-sonnet-4-5";
+    if (model.includes("opus-5-6")) return "claude-sonnet-5-6";
+    if (model.includes("opus-5-5")) return "claude-sonnet-5-5";
+    return model.includes("opus-5") ? "claude-sonnet-5" : "claude-sonnet-4-5";
 }
 
 // Distinct model ids ordered main first (by main tokens), then subagent-only models by their tokens.

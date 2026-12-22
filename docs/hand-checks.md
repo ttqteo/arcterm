@@ -27,6 +27,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-22
+- [ ] (arcterm) **Opus 5.6 and Sonnet 5.6 in the model menus** (`MODEL_CHOICES` in `chatfootermodel.ts`; unit tests
+  and typecheck only): open the model chip in a Chat's footer, then the New agent card's model menu. Both list Fable 5.2,
+  Opus 5.6, Sonnet 5.6 and Haiku 5.5 on keys 1–4, with Opus 5.5 and Sonnet 5.5 under More models. Pick Opus 5.6: the
+  agent switches with no Claude Code menu, and the chip reads "Opus 5.6" with its effort. `0d0ef911c`
+
 ## 2026-12-21
 - [ ] (arcterm) **Brainstorm's edited lines show punctuation that changed** (`wordOps` in `brainstormmodel.ts`):
   rewrite a decision so one sentence only loses a comma or gains a `;`; the Brainstorm tab's review (and Chat's Confirm
