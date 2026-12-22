@@ -50,6 +50,35 @@ func TestAddListRenameRemove(t *testing.T) {
 	}
 }
 
+func TestLoginNamesAreKeptPerEmail(t *testing.T) {
+	useTemp(t)
+	if names, err := LoginNames(); err != nil || len(names) != 0 {
+		t.Fatalf("before any name: %v %v", names, err)
+	}
+	if err := SetLoginName(" Me@Example.com ", "  Work "); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetLoginName("other@example.com", "Home"); err != nil {
+		t.Fatal(err)
+	}
+	names, err := LoginNames()
+	if err != nil || len(names) != 2 || names["me@example.com"] != "Work" || names["other@example.com"] != "Home" {
+		t.Fatalf("names = %v, %v", names, err)
+	}
+	if err := SetLoginName("me@example.com", " "); err != nil {
+		t.Fatal(err)
+	}
+	if names, _ := LoginNames(); len(names) != 1 || names["other@example.com"] != "Home" {
+		t.Fatalf("after clearing: %v", names)
+	}
+	if err := SetLoginName("", "Work"); err == nil {
+		t.Fatal("want an error with no /login email")
+	}
+	if list, err := List(); err != nil || len(list) != 0 {
+		t.Fatalf("the token accounts changed: %v %v", list, err)
+	}
+}
+
 func TestAddRejectsNonOAuthToken(t *testing.T) {
 	useTemp(t)
 	if _, err := Add("x", "sk-ant-api03-nope", ""); err == nil {
