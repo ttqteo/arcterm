@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.26 — 2026-12-22
+
 ### Added
 
 - Right-click a picture in Chat for Copy image and Save image….
