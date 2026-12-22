@@ -33,6 +33,19 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- An agent's step list in Chat can mark a step blocked, with the reason under it in yellow, or skipped. Skipped steps are
+  left out of the card's done/total count.
+- An agent with a blocked step is told to finish the steps that do not need it before it stops, so you do not have to
+  type "continue" for them.
+
+### Fixed
+
+- A step an agent was on when it stopped shows as not finished in Chat's step list, instead of looking like a step it
+  never started.
+- A step written with a marker Chat does not know stays in the list as not started, instead of disappearing.
+
 ## 1.19.24 — 2026-12-22
 
 ### Changed

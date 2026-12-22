@@ -5,9 +5,10 @@
 // into one "Worked for" line (docs/superpowers/specs/2026-12-16-chat-calm-work-design.md decision 7), so the list is lifted
 // out of the reply it was cut from and drawn once above that line, in [data-chat-fold-steps]. The second turn, under way,
 // wrote one block with a step in progress: its list pulses that step while the agent works (in its reply, the turn being
-// live and unfolded), keeps the green ring still while it asks, and draws it as not started once the agent is idle, when the
+// live and unfolded), keeps the green ring still while it asks, and draws it as not finished once the agent is idle, when the
 // turn is over and its list is lifted above its line too. The agent card's done/total list (tasksByIdAtom) reads the latest
-// block. Nothing runs and nothing is written into ~/.claude/projects.
+// block. The second list also holds a blocked step with its reason, a skipped one and one with a marker Chat does not
+// know, which draws as not started. Nothing runs and nothing is written into ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -21,7 +22,8 @@ const SESSION = "chat-steps";
 const WAIT_MS = 15_000;
 
 const FIRST = ["Look at the disk use and the sessions", "Find the orphan sessions", "Propose a cleanup"];
-const SECOND = ["Back up the sessions", "Delete the orphans", "Import the rest again"];
+const SECOND = ["Back up the sessions", "Delete the orphans", "Import the rest again", "Copy to the remote", "Pack the backups", "Report the size"];
+const BLOCKED_NOTE = "the remote is offline";
 
 const block = (...lines) => ["```arc-steps", ...lines, "```"].join("\n");
 
@@ -46,7 +48,8 @@ const seen = (id) => `(() => {
                 prose: proses.findIndex((p) => p.contains(l)),
                 rows: [...l.querySelectorAll("[data-chat-step]")].map((r) => ({
                     state: r.getAttribute("data-chat-step"),
-                    text: r.textContent.trim(),
+                    text: r.querySelector("[data-chat-step-text]")?.textContent.trim() ?? null,
+                    note: r.querySelector("[data-chat-step-note]")?.textContent.trim() ?? null,
                     label: r.querySelector('[role="img"]')?.getAttribute("aria-label") ?? null,
                     pulse: r.querySelector(".pulse-soft") != null,
                 })),
@@ -70,7 +73,7 @@ function writeFixture(dir) {
             at(16 * 60_000)
         ),
         AC.userText("Yes, go ahead.", at(10 * 60_000)),
-        AC.assistantText(`On it.\n\n${block(`[x] ${SECOND[0]}`, `[>] ${SECOND[1]}`, `[ ] ${SECOND[2]}`)}`, at(9 * 60_000)),
+        AC.assistantText(`On it.\n\n${block(`[x] ${SECOND[0]}`, `[>] ${SECOND[1]}`, `[ ] ${SECOND[2]}`, `[!] ${SECOND[3]} | ${BLOCKED_NOTE}`, `[-] ${SECOND[4]}`, `[?] ${SECOND[5]}`)}`, at(9 * 60_000)),
         AC.toolUse("toolu_steps_rm", "Bash", { command: "node clean-orphans.mjs" }, at(8 * 60_000)),
     ]);
 }
@@ -161,11 +164,12 @@ export default function (kit) {
                     await h.shot("cdp-shots/chat-steps-2-in-progress.png");
                     const second = s.lists[1];
                     rec(
-                        `${name}: the turn under way (live, so unfolded) draws its own list in its reply: a ticked step, the step in progress with the pulsing green ring (In progress), and one not started in a dashed ring (Not started)`,
-                        second != null && second.phase === "live" && !second.lifted && states(second) === "done,working,pending" &&
+                        `${name}: the turn under way (live, so unfolded) draws its own list in its reply: a ticked step, the step in progress with the pulsing green ring (In progress), one not started in a dashed ring (Not started), a blocked one with "Blocked: <reason>" under it, a skipped one, and one with an unknown marker as not started`,
+                        second != null && second.phase === "live" && !second.lifted && states(second) === "done,working,pending,blocked,skipped,pending" &&
                             JSON.stringify(texts(second)) === JSON.stringify(SECOND) &&
                             second.rows[1].pulse && !second.rows[0].pulse && !second.rows[2].pulse &&
-                            JSON.stringify(second.rows.map((r) => r.label)) === JSON.stringify(["Done", "In progress", "Not started"]),
+                            JSON.stringify(second.rows.map((r) => r.label)) === JSON.stringify(["Done", "In progress", "Not started", "Blocked", "Skipped", "Not started"]) &&
+                            JSON.stringify(second.rows.map((r) => r.note)) === JSON.stringify([null, null, null, `Blocked: ${BLOCKED_NOTE}`, null, null]),
                         s
                     );
                 });
@@ -177,8 +181,8 @@ export default function (kit) {
                         if (tasks == null) await polishNap(500);
                     }
                     rec(
-                        `${name}: the agent card's task list (its done/total chip) reads the latest block: 1 of 3 done`,
-                        Array.isArray(tasks) && tasks.length === 3 && tasks.filter((t) => t.done).length === 1 && tasks[0].text === SECOND[0],
+                        `${name}: the agent card's task list (its done/total chip) reads the latest block: 1 of 5 done, the skipped step left out`,
+                        Array.isArray(tasks) && tasks.length === 5 && tasks.filter((t) => t.done).length === 1 && tasks[0].text === SECOND[0],
                         { tasks }
                     );
                 });
@@ -193,7 +197,7 @@ export default function (kit) {
                     const second = s.lists[1];
                     rec(
                         `${name}: while the agent waits on you, the step in progress keeps its green ring but stops pulsing`,
-                        ok && states(second) === "done,working,pending" && !second.rows[1].pulse,
+                        ok && states(second) === "done,working,pending,blocked,skipped,pending" && !second.rows[1].pulse,
                         s
                     );
                 });
@@ -207,8 +211,8 @@ export default function (kit) {
                     await h.shot("cdp-shots/chat-steps-5-idle.png");
                     const second = s.lists[1];
                     rec(
-                        `${name}: once the agent is idle the turn is over: the step it left in progress draws as not started (dashed ring, Not started), and the list is lifted above the turn's folded line like the first turn's`,
-                        ok && second.lifted && second.aboveLine && states(second) === "done,pending,pending" && second.rows[1].label === "Not started" && !second.rows[1].pulse,
+                        `${name}: once the agent is idle the turn is over: the step it left in progress draws as not finished (a still grey ring, Not finished), apart from the ones not started, the blocked step keeps its reason, and the list is lifted above the turn's folded line like the first turn's`,
+                        ok && second.lifted && second.aboveLine && states(second) === "done,unfinished,pending,blocked,skipped,pending" && second.rows[1].label === "Not finished" && second.rows[3].note === `Blocked: ${BLOCKED_NOTE}` && !second.rows[1].pulse,
                         s
                     );
                 });

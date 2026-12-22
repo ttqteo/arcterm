@@ -10,6 +10,7 @@ import {
     shownState,
     stepBlocksOf,
     stepKeys,
+    stepNote,
     stepsKey,
     stepsPartKey,
     withoutFences,
@@ -39,7 +40,7 @@ describe("parseSteps", () => {
     });
 
     it("skips a line that does not parse and trims the text", () => {
-        expect(parseSteps("Steps:\n[x]   Look  \n[?] odd\n- bullet\n[ ]\n\n[>] Find\r\n")).toEqual([
+        expect(parseSteps("Steps:\n[x]   Look  \n[link](url)\n- bullet\n[ ]\n\n[>] Find\r\n")).toEqual([
             { text: "Look", state: "done" },
             { text: "Find", state: "working" },
         ]);
@@ -57,6 +58,32 @@ describe("parseSteps", () => {
         expect(parseSteps("-[ ] tight")).toEqual([]);
     });
 
+    it("reads a blocked and a skipped step, with the reason after the last ` | ` when there is one", () => {
+        expect(parseSteps("[!] Send | the session is closed\n[!] Ask\n[-] Pack | not needed\n[-] Zip")).toEqual([
+            { text: "Send", state: "blocked", note: "the session is closed" },
+            { text: "Ask", state: "blocked" },
+            { text: "Pack", state: "skipped", note: "not needed" },
+            { text: "Zip", state: "skipped" },
+        ]);
+        expect(parseSteps("[!] Run a | b | no shell")[0]).toEqual({
+            text: "Run a | b",
+            state: "blocked",
+            note: "no shell",
+        });
+        // an empty reason is none, and a ` | ` in a step of another state is its own text
+        expect(parseSteps("[!] Send |")).toEqual([{ text: "Send |", state: "blocked" }]);
+        expect(parseSteps("[ ] Run a | b")).toEqual([{ text: "Run a | b", state: "pending" }]);
+    });
+
+    it("keeps a step whose marker it does not know, as not started, and reads [/] and [~] as in progress", () => {
+        expect(parseSteps("[?] A\n[] B\n[/] C\n[~] D")).toEqual([
+            { text: "A", state: "pending" },
+            { text: "B", state: "pending" },
+            { text: "C", state: "working" },
+            { text: "D", state: "working" },
+        ]);
+    });
+
     it("is empty when no line parses", () => {
         expect(parseSteps("just text\n")).toEqual([]);
         expect(parseSteps("")).toEqual([]);
@@ -68,6 +95,7 @@ describe("stepsKey", () => {
         const a = parseSteps("[x] A\n[>] B");
         expect(stepsKey(a)).toBe(stepsKey(parseSteps("  [X] A\n[>] B  \nnoise")));
         expect(stepsKey(a)).not.toBe(stepsKey(parseSteps("[x] A\n[x] B")));
+        expect(stepsKey(parseSteps("[!] A | x"))).not.toBe(stepsKey(parseSteps("[!] A | y")));
     });
 });
 
@@ -190,11 +218,26 @@ describe("placeStepLists", () => {
 });
 
 describe("shownState", () => {
-    it("draws a [>] step of a turn that is over as not started, and leaves the rest", () => {
-        expect(shownState("working", "over")).toBe("pending");
+    it("draws a [>] step of a turn that is over as not finished, and leaves the rest", () => {
+        expect(shownState("working", "over")).toBe("unfinished");
+        expect(shownState("pending", "over")).toBe("pending");
+        expect(shownState("blocked", "over")).toBe("blocked");
+        expect(shownState("skipped", "over")).toBe("skipped");
         expect(shownState("working", "waiting")).toBe("working");
         expect(shownState("working", "live")).toBe("working");
         expect(shownState("done", "over")).toBe("done");
+    });
+});
+
+describe("stepNote", () => {
+    it("says why a step is blocked or skipped; a blocked step with no reason still says so", () => {
+        expect(parseSteps("[!] A | offline\n[!] B\n[-] C | not needed\n[-] D\n[x] E").map(stepNote)).toEqual([
+            "Blocked: offline",
+            "Blocked",
+            "Skipped: not needed",
+            null,
+            null,
+        ]);
     });
 });
 

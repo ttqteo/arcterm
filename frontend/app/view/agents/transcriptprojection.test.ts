@@ -932,6 +932,14 @@ describe("extractTasks", () => {
         ]);
     });
 
+    it("counts a blocked step as not done and leaves a skipped one out of the total", () => {
+        expect(extractTasks([stepsText("[x] A", "[!] B | offline", "[-] C | not needed", "[?] D")])).toEqual([
+            { text: "A", done: true },
+            { text: "B", done: false },
+            { text: "D", done: false },
+        ]);
+    });
+
     it("ignores an arc-steps block that lists no step, and one in your message", () => {
         const yours = JSON.stringify({
             type: "user",

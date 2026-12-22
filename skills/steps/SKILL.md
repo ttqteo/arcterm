@@ -7,7 +7,7 @@ description: Use in a Claude Code agent inside arcterm when you start work that 
 
 When you start work that takes **three or more steps**, list them in your reply as a ```` ```arc-steps ```` block.
 arcterm's Chat draws it as a checklist inside the turn: a tick for a done step, a pulsing green ring for the one you
-are on, a dashed ring for the rest. The agent card's done/total chip counts the same list.
+are on, a yellow "!" for a blocked one, a dashed ring for the rest. The agent card's done/total chip counts the same list.
 
 Skip it for a question, a one-line answer or a small fix.
 
@@ -24,8 +24,11 @@ One step per line, a marker then the step's text:
 ````
 
 - `[x]` done, `[>]` being worked on, `[ ]` not started.
+- `[!]` blocked: you cannot go on until something outside changes or the person acts. Give the reason after ` | `, and
+  say what the person can do: `[!] Send to the review session | it is closed, paste the prompt there`.
+- `[-]` skipped: you will not do it. A reason after ` | ` is optional. The card's count leaves it out.
 - Keep each step to a short line, in the order you will do them.
-- A line without one of the three markers is ignored, so write nothing else inside the block. A list bullet before the
+- A line without a marker is ignored, so write nothing else inside the block. A list bullet before the
   marker (`- [ ]`) is read past, but write the marker first.
 
 ## Keep it current
@@ -35,8 +38,13 @@ draws one list per turn, where you first wrote it, and each later block in the s
 the later blocks show nothing where they stand. So never write only the step that changed.
 
 - Mark a step `[>]` when you start it and `[x]` when it is done; one step is `[>]` at a time.
+- A blocked step does not end your turn. Mark it `[!]` and go on with every step that does not need it, checking your own
+  work included; put a question for the person to them now, not after the blocked step. Stop only when nothing is left
+  that you can do, so the person never has to type "continue" to get work you could have done.
 - Add or drop a step by rewriting the block with it in or out.
-- Before you end the turn, write the block once more with the finished steps ticked.
+- Before you end the turn, write the block once more with the finished steps ticked. Leave no step `[>]`: a step
+  you could not finish because something stops you is `[!]` with its reason, one you dropped is `[-]`, and one you will
+  begin later is `[ ]`. A step left `[>]` shows as "Not finished", which does not tell the person why.
 
 ## Where it shows
 
