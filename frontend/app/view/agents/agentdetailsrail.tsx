@@ -88,12 +88,14 @@ import {
     railPanelsAtom,
     railShownAtom,
     railTabDefaultAtom,
+    railWidthAtoms,
     selectRailTab,
 } from "./agentrailstore";
 import {
     activeFile,
     contextPanel,
     hasStudyTab,
+    narrowedWidth,
     panelFor,
     RAIL_OVERVIEW_PX,
     shownTab,
@@ -1091,6 +1093,14 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         wide.max,
         railVisible
     );
+    // a double-click on a tab's icon: a width dragged past the tab's default goes back to it, and a held one is let go
+    const narrowRail = () => {
+        if (!fixedWidth) {
+            const width = railWidthAtoms[wideTab];
+            globalStore.set(width, narrowedWidth(globalStore.get(width), wideTab));
+        }
+        releaseRailWidth();
+    };
     const showRail = () => globalStore.set(railVisibleAtom, true);
     // a subagent's interior and an ended session have no project of their own to read: nothing polls for them
     const polls = sub == null && ended == null;
@@ -2097,6 +2107,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         decidedDot={decidedDotClass}
                         studyDot={studyDotClass}
                         app={appService}
+                        onNarrow={narrowRail}
                     />
                     <RailStats
                         stats={planRailStats(railInput)}

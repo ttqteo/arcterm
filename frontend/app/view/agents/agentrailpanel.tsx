@@ -118,6 +118,7 @@ interface TabProps {
     "data-rail-tab": RailTab;
     "data-rail-key": string;
     onClick: () => void;
+    onDoubleClick?: () => void;
 }
 
 export function RailTabStrip({
@@ -132,6 +133,7 @@ export function RailTabStrip({
     decidedDot,
     studyDot,
     app = null,
+    onNarrow,
 }: {
     owner: string;
     panel: PanelState;
@@ -151,6 +153,9 @@ export function RailTabStrip({
     decidedDot: string | null;
     // the Study tab's dot: today's practice is not done, or the nudge asks for English only back (accent, a reminder)
     studyDot: string | null;
+    // a double-click on a tab's icon: the panel, when too wide, takes the shown tab's own width (its first click has
+    // picked the tab)
+    onNarrow?: () => void;
 }) {
     // the tabs in order, for the arrow keys and for which icons draw: Files is one of them while the owner has a worktree or
     // a file open
@@ -196,6 +201,7 @@ export function RailTabStrip({
         "data-rail-tab": tab,
         "data-rail-key": tab,
         onClick: () => selectRailTab(owner, tab, has),
+        onDoubleClick: onNarrow,
     });
     const filesOpen = panel.files.length;
     return (
