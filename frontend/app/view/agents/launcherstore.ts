@@ -64,10 +64,17 @@ export const launcherCommandAtom = atom<Partial<Record<Runtime, string>>>({}) as
 export const launcherWorktreeAtom = atom(false) as PrimitiveAtom<boolean>;
 // null follows the project's checked-out branch
 export const launcherBranchAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
-// The agent row's two popovers. They live here, not in the fields' state, so the dialog's one key handler can close
-// the open one on Escape wherever focus is (the flag menu opens while focus sits in the Task box).
+// The agent card's popovers: the `+` menu, the flag list beside it (drawn only while the menu is open) and the branch list.
+// They live here, not in the fields' state, so the dialog's one key handler can close the open one on Escape wherever focus
+// is.
+export const launcherAddMenuAtom = atom(false) as PrimitiveAtom<boolean>;
 export const launcherFlagMenuAtom = atom(false) as PrimitiveAtom<boolean>;
 export const launcherBranchListAtom = atom(false) as PrimitiveAtom<boolean>;
+// the `+` menu shut, and the flag list beside it: the next opening starts with the list shut
+export function closeAddMenu(): void {
+    globalStore.set(launcherAddMenuAtom, false);
+    globalStore.set(launcherFlagMenuAtom, false);
+}
 // The Claude account picked for this launch, in the model menu's Account submenu (DEFAULT_ACCOUNT_PICK or an account id);
 // null follows the project's account, else the active one (claudeaccount.ts pickedLaunchAccount).
 export const launcherAccountAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
@@ -251,7 +258,7 @@ export function reopenLauncher(model: LauncherModel): void {
 export function closeLauncher(model: LauncherModel): void {
     closedAt = Date.now();
     closeSessionSearch();
-    globalStore.set(launcherFlagMenuAtom, false);
+    closeAddMenu();
     globalStore.set(launcherBranchListAtom, false);
     globalStore.set(launcherModelMenuAtom, false);
     globalStore.set(launcherHandbackAtom, null);
