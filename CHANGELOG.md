@@ -183,6 +183,10 @@ and a picture given to a line that is not big.
   before, it kept replying in English.
 - A message with a paste copied from a web page no longer shows twice in Chat. Claude Code drops the page's hidden
   characters, so the copy Chat drew while sending never cleared.
+### Changed
+
+- Chat's suggested answer under a choice question no longer has the Read the code and pick (Đọc code rồi chọn) button,
+  and `Alt`+`J` only retries a judge that failed. A question with no suggested pick shows no line.
 
 ## 1.19.16 — 2026-12-20
 

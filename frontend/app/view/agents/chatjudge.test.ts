@@ -195,7 +195,7 @@ describe("judgeLine", () => {
     });
 
     describe("the light mark", () => {
-        it("names the pick, hints at the hover and offers the deep judge on the live turn", () => {
+        it("names the pick and hints at the hover, with no action even on the live turn", () => {
             expect(judgeLine(light(), 0, true, true)).toEqual({
                 state: "light",
                 head: "Gợi ý",
@@ -203,7 +203,6 @@ describe("judgeLine", () => {
                 hint: "rê vào để xem lý do",
                 reason: "A sửa đúng gốc",
                 source: "haiku, chỉ đọc reply",
-                action: "judge",
             });
         });
 
@@ -215,7 +214,6 @@ describe("judgeLine", () => {
                 hint: "hover for why",
                 reason: "A sửa đúng gốc",
                 source: "haiku, read the reply only",
-                action: "judge",
             });
         });
 
@@ -226,7 +224,6 @@ describe("judgeLine", () => {
                 name: A.text,
                 reason: "A sửa đúng gốc",
                 source: "haiku, chỉ đọc reply",
-                action: "judge",
             });
             expect(lineOf(rec({ pick: A.text }), 0, true, true, true)).not.toHaveProperty("hint");
         });
@@ -244,21 +241,12 @@ describe("judgeLine", () => {
     });
 
     describe("with no light pick", () => {
-        it("is the action alone on the live turn, so the deep judge is reachable", () => {
-            expect(judgeLine(rec(), 0, true, true)).toEqual({ state: "light", action: "judge" });
-            expect(judgeLine(rec(), 0, false, true)).toEqual({ state: "light", action: "judge" });
-        });
-
-        it("is the action alone after a stopped judge too", () => {
-            expect(judgeLine(rec({ deep: done({ state: "stopped", pick: undefined }) }), 0, true, true)).toEqual({
-                state: "light",
-                action: "judge",
-            });
-        });
-
-        it("draws nothing on an old turn", () => {
+        it("draws nothing, on the live turn or an old one", () => {
+            expect(judgeLine(rec(), 0, true, true)).toEqual({ state: "none" });
             expect(judgeLine(rec(), 0, true, false)).toEqual({ state: "none" });
-            expect(judgeLine(rec({ deep: done({ state: "stopped" }) }), 0, true, false)).toEqual({ state: "none" });
+            expect(judgeLine(rec({ deep: done({ state: "stopped", pick: undefined }) }), 0, true, true)).toEqual({
+                state: "none",
+            });
         });
     });
 

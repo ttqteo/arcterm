@@ -257,7 +257,7 @@ vi.mock("@/app/view/term/termwrap", async (orig) => ({
     focusedTerminalBlockId: vi.fn(() => undefined),
 }));
 
-// Read the code and pick starts a sonnet session over the wire; the key is only asked which agent's live line it runs
+// Retry starts a sonnet session over the wire; the key is only asked which agent's live line it runs
 vi.mock("@/app/view/agents/chatsuggeststore", async (orig) => ({
     ...(await orig<typeof import("@/app/view/agents/chatsuggeststore")>()),
     runLiveJudge: vi.fn(),
@@ -3988,7 +3988,7 @@ describe("agent:chat-judge", () => {
     });
     const binding = (model: any = judgeModel()) => buildAgentBindings(model).find((b) => b.id === "agent:chat-judge")!;
     // what the focused agent's pane offers on its live turn (chatpane.tsx writes it)
-    const offers = (action: "judge" | "retry" | "stop" | undefined, agent = "a1") =>
+    const offers = (action: "retry" | "stop" | undefined, agent = "a1") =>
         globalStore.set(
             liveJudgeAtom,
             action == null ? {} : { [agent]: { key: `${agent}:10:abc`, cwd: "/work/proj", action } }
@@ -4001,7 +4001,7 @@ describe("agent:chat-judge", () => {
     afterEach(() => globalStore.set(liveJudgeAtom, {}));
 
     it("is Alt+J on the Agent surface, live from the chat box too", () => {
-        offers("judge");
+        offers("retry");
         const b = binding();
         expect(b.keys).toBe("Alt:j");
         expect(b.group).toBe("Agent");
@@ -4011,10 +4011,8 @@ describe("agent:chat-judge", () => {
         expect(b.when!({ ...ctx("agent"), modalOpen: true })).toBe(false);
     });
 
-    it("is live only while the focused agent's live line offers Read the code and pick or Retry", () => {
+    it("is live only while the focused agent's live line offers Retry", () => {
         const b = binding();
-        offers("judge");
-        expect(b.when!(ctx("agent"))).toBe(true);
         offers("retry");
         expect(b.when!(ctx("agent"))).toBe(true);
         // the line's own Stop button stops; the key does not
@@ -4023,18 +4021,18 @@ describe("agent:chat-judge", () => {
         offers(undefined);
         expect(b.when!(ctx("agent"))).toBe(false);
         // another agent's offer is not this one's
-        offers("judge", "a2");
+        offers("retry", "a2");
         expect(b.when!(ctx("agent"))).toBe(false);
     });
 
     it("runs the judge for the agent in focus", () => {
-        offers("judge");
+        offers("retry");
         expect(binding().run(ctx("agent"))).not.toBe(false);
         expect(runLiveJudge).toHaveBeenCalledWith("a1");
     });
 
     it("passes the key on with no agent in focus", () => {
-        offers("judge");
+        offers("retry");
         const b = binding(judgeModel(null));
         expect(b.when!(ctx("agent"))).toBe(false);
         expect(b.run(ctx("agent"))).toBe(false);
