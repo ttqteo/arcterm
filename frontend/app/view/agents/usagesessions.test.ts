@@ -131,13 +131,28 @@ describe("buildSessionRows opus pricing", () => {
             none
         )[0];
         expect(cacheRead.opusSpendUsd).toBeCloseTo(0.2, 10);
-        expect(cacheRead.opusAsSonnetUsd).toBeCloseTo(0.2, 10); // the cache-read rates are equal
+        expect(cacheRead.opusAsSonnetUsd).toBeCloseTo(0.1, 10); // Sonnet 5.5 reads the cache at half Opus 5.5's rate
         const output = buildSessionRows(
             [sess("a", { models: [mdl("claude-opus-5-5", { output: 1_000_000 })] })],
             none
         )[0];
         expect(output.opusSpendUsd).toBeCloseTo(20, 10);
         expect(output.opusAsSonnetUsd).toBeCloseTo(10, 10);
+    });
+
+    it("prices Opus 5.6 against Sonnet 5.6, and Opus 5 against Sonnet 5", () => {
+        const opus56 = buildSessionRows(
+            [sess("a", { models: [mdl("claude-opus-5-6", { cacheread: 1_000_000, output: 1_000_000 })] })],
+            none
+        )[0];
+        expect(opus56.opusSpendUsd).toBeCloseTo(20.2, 10);
+        expect(opus56.opusAsSonnetUsd).toBeCloseTo(10.1, 10);
+        const opus5 = buildSessionRows(
+            [sess("a", { models: [mdl("claude-opus-5", { cacheread: 1_000_000 })] })],
+            none
+        )[0];
+        expect(opus5.opusSpendUsd).toBeCloseTo(0.5, 10);
+        expect(opus5.opusAsSonnetUsd).toBeCloseTo(0.2, 10); // Sonnet 5 reads the cache at the standard 0.1x of $2
     });
 
     it("prices an older Opus against Sonnet 4.5", () => {
