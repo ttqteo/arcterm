@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.27 — 2026-12-22
+
 ### Changed
 
 - arcterm no longer installs the skim mod in Claude Code, and removes the copy it installed before. New Claude replies
