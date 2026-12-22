@@ -20,6 +20,7 @@ import {
     DEFAULT_ACCOUNT_PICK,
     defaultAccountName,
     knownClaudeEmails,
+    loginAccountAlias,
     quotaLine,
     rowQuota,
     type RowQuota,
@@ -333,6 +334,17 @@ function ClaudeAccountCard({ model }: { model: AgentsViewModel }) {
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
 
+    // the /login account's name is stored under its email, so with no email there is nothing to name
+    const loginAlias = loginAccountAlias(identity);
+    const showLoginMenu = (e: React.MouseEvent) =>
+        ContextMenuModel.getInstance().showContextMenu(
+            [
+                { label: "Rename", click: () => setRenaming("") },
+                ...(loginAlias !== "" ? [{ label: "Use the email as name", click: () => rename("", "") }] : []),
+            ],
+            e
+        );
+
     // "" unties the project: it follows the active account again. Running agents keep the account they started on.
     const setProjectAccount = (name: string, account: string) =>
         fireAndForget(async () => {
@@ -344,7 +356,7 @@ function ClaudeAccountCard({ model }: { model: AgentsViewModel }) {
             }
         });
     const usable = (list?.accounts ?? []).filter((a) => !a.notoken);
-    const loginName = defaultAccountName(identity.loginEmail);
+    const loginName = defaultAccountName(identity);
     // a project can be tied to the /login account too (DEFAULT_ACCOUNT_PICK): it then stays on it while another
     // account is checked
     const accountItems = (name: string, current: string): ContextMenuItem[] => [
@@ -410,6 +422,8 @@ function ClaudeAccountCard({ model }: { model: AgentsViewModel }) {
             <div role="radiogroup" aria-label="claude account">
                 {rows.map(({ id, account }) => {
                     const on = id === active;
+                    const name = account == null ? loginName : account.label;
+                    const email = account == null ? (loginAlias !== "" ? identity.loginEmail : "") : account.email;
                     const quota = rowQuota(saved, claudeQuotaKey(id, identity), now);
                     return (
                         <div
@@ -436,12 +450,12 @@ function ClaudeAccountCard({ model }: { model: AgentsViewModel }) {
                             </span>
                             <div className="min-w-0 flex-1">
                                 <div className="flex min-h-[20px] flex-wrap items-center gap-x-2 gap-y-1">
-                                    {account != null && renaming === id ? (
+                                    {renaming === id ? (
                                         <RowInlineInput
-                                            initial={account.label}
+                                            initial={name}
                                             placeholder="Account name"
                                             label="Account name"
-                                            attrs={{ "data-claude-account-rename-input": id }}
+                                            attrs={{ "data-claude-account-rename-input": id || "default" }}
                                             onCommit={(v) => {
                                                 setRenaming(null);
                                                 rename(id, v);
@@ -456,7 +470,7 @@ function ClaudeAccountCard({ model }: { model: AgentsViewModel }) {
                                                 on ? "text-primary" : "text-secondary"
                                             )}
                                         >
-                                            {account == null ? defaultAccountName(identity.loginEmail) : account.label}
+                                            {name}
                                         </span>
                                     )}
                                     <span
@@ -478,12 +492,12 @@ function ClaudeAccountCard({ model }: { model: AgentsViewModel }) {
                                             }}
                                             onCancel={() => setEmailing(null)}
                                         />
-                                    ) : account?.email ? (
+                                    ) : email ? (
                                         <span
-                                            data-claude-account-email={id}
+                                            data-claude-account-email={id || "default"}
                                             className="truncate text-[11.5px] text-muted"
                                         >
-                                            {account.email}
+                                            {email}
                                         </span>
                                     ) : null}
                                     {on ? <span className="text-[11.5px] text-muted">new agents use this</span> : null}
@@ -510,14 +524,18 @@ function ClaudeAccountCard({ model }: { model: AgentsViewModel }) {
                                     )}
                                 </div>
                             </div>
-                            {account != null ? (
+                            {account != null || identity.loginEmail !== "" ? (
                                 <button
                                     type="button"
-                                    data-claude-account-menu={id}
+                                    data-claude-account-menu={id || "default"}
                                     aria-label="Account actions"
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        showAccountMenu(account, e);
+                                        if (account == null) {
+                                            showLoginMenu(e);
+                                        } else {
+                                            showAccountMenu(account, e);
+                                        }
                                     }}
                                     className="-my-0.5 flex h-7 w-7 flex-none cursor-pointer items-center justify-center rounded text-muted transition-colors hover:bg-edge-mid hover:text-primary"
                                 >
