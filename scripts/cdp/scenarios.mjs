@@ -52616,6 +52616,11 @@ const agentChat = {
 
             // 28. the model chip opens a plain menu of the four families (names only) with the current one checked; Escape closes
             // it; picking Sonnet types its full model id into the block and closes the menu
+            // the menu's names and ids come from the module that draws them (chatfootermodel.ts MODEL_CHOICES), so a new model
+            // version leaves no step stale; the families and their order are written here
+            const choices28 = await AC.agentPage(h, `const K = await mod("app/view/agents/chatfootermodel.ts"); return K.MODEL_CHOICES.map((c) => ({ alias: c.alias, id: c.id, label: c.label }));`);
+            const sonnetId28 = choices28?.find((c) => c.alias === "sonnet")?.id ?? "no sonnet in MODEL_CHOICES";
+            const sonnetCmd28 = JSON.stringify(`/model ${sonnetId28}`);
             await showAgent(A);
             await polishWaitFor(h, `!!${acLayer(A)}?.querySelector("[data-chat-model]")`, AC_WAIT_MS);
             await h.ev(`${acLayer(A)}?.querySelector("[data-chat-model]")?.click()`);
@@ -52633,16 +52638,16 @@ const agentChat = {
             await h.ev(`${acLayer(A)}?.querySelector("[data-chat-model]")?.click()`);
             await polishWaitFor(h, `${acMenuRows("Model")}.length === 4`, 3000);
             await h.ev(`${acMenu("Model")}?.querySelector('[data-chat-model-choice="sonnet"]')?.click()`);
-            const picked28 = await polishWaitFor(h, `window.${AC_MOCK_KEY}.calls.some((c) => c.command === "controllerinput" && c.data.blockid === ${JSON.stringify(blockA)} && c.data.input === "/model claude-sonnet-5-5")`, 3000);
+            const picked28 = await polishWaitFor(h, `window.${AC_MOCK_KEY}.calls.some((c) => c.command === "controllerinput" && c.data.blockid === ${JSON.stringify(blockA)} && c.data.input === ${sonnetCmd28})`, 3000);
             const closedAfter28 = await polishWaitFor(h, `!${acMenu("Model")}`, 3000);
             const typed28 = (await acSettled(h, blockA)).slice(before28);
             rec(
-                "28. the model chip opens a menu of Fable, Opus, Sonnet and Haiku, each row only its name, with the agent's model checked (aria-checked on one row), Escape closes it and the chat stays on screen, and picking Sonnet types /model claude-sonnet-5-5 into A's block and closes the menu",
+                "28. the model chip opens a menu of Fable, Opus, Sonnet and Haiku, each row only its name, with the agent's model checked (aria-checked on one row), Escape closes it and the chat stays on screen, and picking Sonnet types /model and its id in the model list into A's block and closes the menu",
                 up28 && JSON.stringify(menu28.rows.map((r) => r[0])) === JSON.stringify(["fable", "opus", "sonnet", "haiku"]) &&
-                    JSON.stringify(menu28.rows.map((r) => r[2])) === JSON.stringify(["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]) &&
+                    JSON.stringify(menu28.rows.map((r) => r[2])) === JSON.stringify(choices28.map((c) => c.label)) &&
                     menu28.rows.filter((r) => r[1] === "true").map((r) => r[0]).join() === "opus" && menu28.expanded === "true" &&
-                    closed28 && stayed28 && picked28 && JSON.stringify(typed28) === JSON.stringify(["/model claude-sonnet-5-5", "\r"]) && closedAfter28,
-                { menu28, closed28, stayed28, picked28, typed28, closedAfter28 }
+                    closed28 && stayed28 && picked28 && JSON.stringify(typed28) === JSON.stringify([`/model ${sonnetId28}`, "\r"]) && closedAfter28,
+                { choices28, menu28, closed28, stayed28, picked28, typed28, closedAfter28 }
             );
 
             // 28b. effort lives in the model chip, as Claude Desktop has it: the menu ends with Effort and More models, each
@@ -52678,9 +52683,9 @@ const agentChat = {
             await polishWaitFor(h, `!${acMenu("Model")}`, 3000);
             await h.ev(`${chipQ28b}?.click()`);
             await polishWaitFor(h, `${acMenuRows("Model")}.length === 4`, 3000);
-            const sonnetCalls28b = await h.ev(`window.${AC_MOCK_KEY}.calls.filter((c) => c.command === "controllerinput" && c.data.input === "/model claude-sonnet-5-5").length`);
+            const sonnetCalls28b = await h.ev(`window.${AC_MOCK_KEY}.calls.filter((c) => c.command === "controllerinput" && c.data.input === ${sonnetCmd28}).length`);
             await acKey(h, { key: "3", code: "Digit3", windowsVirtualKeyCode: 51, text: "3" });
-            const digit28b = await polishWaitFor(h, `window.${AC_MOCK_KEY}.calls.filter((c) => c.command === "controllerinput" && c.data.input === "/model claude-sonnet-5-5").length > ${sonnetCalls28b}`, 3000);
+            const digit28b = await polishWaitFor(h, `window.${AC_MOCK_KEY}.calls.filter((c) => c.command === "controllerinput" && c.data.input === ${sonnetCmd28}).length > ${sonnetCalls28b}`, 3000);
             const digitClosed28b = await polishWaitFor(h, `!${acMenu("Model")}`, 3000);
             const noEffortChip28b = await h.ev(`${acLayer(A)}?.querySelectorAll("[data-chat-effort]").length ?? -1`);
             rec(
