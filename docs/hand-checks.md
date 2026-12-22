@@ -28,6 +28,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-22
+- [ ] (arcterm) **Copy image and Save image… on a picture in Chat** (`chatpictureaction.ts`; `chat-code-box` step 1c2
+  saw the menu and the copied PNG, not the save dialog or a real paste): right-click a picture in a reply. Copy image
+  pastes into another app at the picture's full size; Save image… opens the save dialog with the file's own name, and
+  the saved file opens. Do the same on an image pasted into your own message. A right-click on text beside it shows
+  neither item.
 - [ ] (arcterm) **Cache-miss words in the terminal and the notification** (`cache-core.ts`; unit tests only): in a Claude
   agent with over 20k tokens of context, switch the model and send a message. When the turn ends, the band above the
   prompt and Jarvis's bubble both read "Cache started over after a model switch. Nk tokens billed again.", with no cost

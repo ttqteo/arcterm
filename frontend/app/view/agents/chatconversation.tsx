@@ -162,6 +162,7 @@ import { ChatPairHost } from "./chatpairblock";
 import { ChatPairMarkLine, pairBarAttrs, pairBarClass, pairTintClass, useAgentPairViews } from "./chatpairmark";
 import { PairRelayView, WithheldReplyCard } from "./chatpairrelay";
 import { btwQuestion } from "./chatpending";
+import { pictureMenuItems } from "./chatpictureaction";
 import { ChatPlanReview } from "./chatplanreview";
 import {
     centreRange,
@@ -2683,6 +2684,7 @@ export function ChatConversation({
             const link = linkAt(e.target);
             ContextMenuModel.getInstance().showContextMenu(
                 [
+                    ...pictureMenuItems(e.target),
                     ...(link != null
                         ? [{ label: "Copy link", click: () => void navigator.clipboard.writeText(link) }]
                         : []),
