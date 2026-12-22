@@ -8,7 +8,8 @@
 // and draft survive a change of kind.
 //
 // The body scrolls on its own; the button row never leaves the card. When the row is short of room the muted words beside
-// the button (`blocker`) shrink first, then the model label (`picker`): the buttons, Back and Launch keep their size.
+// the button (`blocker`) shrink first, then the account in `picker`: the busy words, the model label and the buttons keep
+// their size.
 
 import { MOTION, springReveal } from "@/app/element/motiontokens";
 import { pageHidden, trackRun } from "@/app/element/pagehidden";
@@ -30,6 +31,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { StatusLine } from "./launcher";
+import { besidePlace } from "./launcheraddmenu";
 import type { PromptBox } from "./promptbox";
 
 interface LauncherCardProps {
@@ -39,13 +41,13 @@ interface LauncherCardProps {
     children: ReactNode;
     // the one thing the launch has to say (statusLine); null draws no line
     status: StatusLine | null;
-    // left of the button row: the agent's icons (attach, flags, worktree, command), Orchestrate's goal/plan switch
+    // left of the button row: the agent's `+`, Orchestrate's goal/plan switch
     tools?: ReactNode;
     // the muted words beside the button: what blocks the start, or what the launch will do
     blocker?: string;
     // a busy machine's amber words beside the button ("CPU busy"), the reason and that Launch still starts in `full`
     busy?: { short: string; full: string } | null;
-    // the model label, agents only
+    // the account and model labels, agents only
     picker?: ReactNode;
     primary: ReactNode;
     // a drag of files over the card makes it the drop zone: the box's own props, and whether a drag is over it
@@ -122,19 +124,8 @@ export function LauncherCard({
             <div data-launcher-card-actions className="flex min-w-0 shrink-0 items-center gap-0.5 px-2 pb-2">
                 {tools != null ? <div className="flex shrink-0 items-center gap-0.5">{tools}</div> : null}
                 {/* the room between the tools and the buttons: the muted words sit at its right and are the first to
-                    shrink, since this part's basis is nothing and the label and buttons keep theirs */}
+                    shrink, since this part's basis is nothing and the labels and buttons keep theirs */}
                 <div className="flex min-w-0 flex-1 items-center justify-end">
-                    {busy != null ? (
-                        <span
-                            role="status"
-                            data-launcher-busy
-                            title={busy.full}
-                            className="flex min-w-0 items-center gap-1 px-2 text-[12px] text-warning"
-                        >
-                            <TriangleAlert size={12} strokeWidth={1.9} aria-hidden className="shrink-0" />
-                            <span className="truncate">{busy.short}</span>
-                        </span>
-                    ) : null}
                     {blocker ? (
                         <span
                             data-launcher-footer="line"
@@ -145,10 +136,21 @@ export function LauncherCard({
                         </span>
                     ) : null}
                 </div>
-                {/* the label gives way after the muted words: it shrinks, and clips what it cannot fit, so it never
-                    reaches the button */}
+                {busy != null ? (
+                    <span
+                        role="status"
+                        data-launcher-busy
+                        title={busy.full}
+                        className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2 text-[12px] text-warning"
+                    >
+                        <TriangleAlert size={12} strokeWidth={1.9} aria-hidden className="shrink-0" />
+                        {busy.short}
+                    </span>
+                ) : null}
+                {/* the labels give way after the muted words: the account shrinks (launchermodelpicker.tsx), and what still
+                    does not fit is clipped, so they never reach the button */}
                 {picker != null ? (
-                    <div className="flex min-w-0 shrink items-center overflow-hidden [&>*]:min-w-0">{picker}</div>
+                    <div className="flex min-w-0 shrink items-center overflow-hidden">{picker}</div>
                 ) : null}
                 <div className={cn("flex shrink-0 items-center", picker != null && "pl-1.5")}>{primary}</div>
             </div>
@@ -162,6 +164,16 @@ const POP_GAP = 4;
 const POP_PAD = 8;
 const POP_ROOM = 220;
 
+// a second panel beside a popover's own, one at a time (the `+` menu's flag list)
+interface BesidePanel {
+    open: boolean;
+    width: number;
+    onClose: () => void;
+    label: string;
+    name: string;
+    children: ReactNode;
+}
+
 interface CardPopoverProps {
     open: boolean;
     // what the popover hangs from: under it, or over it when the room below is short
@@ -174,15 +186,19 @@ interface CardPopoverProps {
     label: string;
     // the scenarios' name for it: data-launcher-popover
     name: string;
-    role?: "group" | "listbox";
+    role?: "group" | "listbox" | "menu";
+    beside?: BesidePanel;
     children: ReactNode;
 }
 
-// A list that hangs from one of the card's buttons or fields (the flags, the branches). The dialog clips what overflows it
-// (ModalShell's overflow-hidden) and the card sits at its foot, so the list is portaled to the body, fixed under its anchor
+const POP_PANEL = "overflow-y-auto rounded-[10px] border border-edge-mid frost p-1 shadow-popover";
+
+// A list that hangs from one of the card's buttons or fields (the `+` menu, the accounts, the branches). The dialog clips
+// what overflows it (ModalShell's overflow-hidden) and the card sits at its foot, so the list is portaled to the body, fixed under its anchor
 // or over it when the room below is short, scrolling when the room is short on both sides (the model menu does the same,
 // launchermodelpicker.tsx). It reveals from its anchor's corner (PopoverReveal). A press outside shuts it; ModalShell lets a
-// popover portaled out of its panel take its own Escape.
+// popover portaled out of its panel take its own Escape. `beside` stands next to the panel, on the side with room and level
+// with the edge that touches the anchor; the two share one box, so a press in either is inside, and Escape shuts it first.
 export function CardPopover({
     open,
     anchorRef,
@@ -192,6 +208,7 @@ export function CardPopover({
     label,
     name,
     role = "group",
+    beside,
     children,
 }: CardPopoverProps) {
     const [at, setAt] = useState<{
@@ -246,11 +263,20 @@ export function CardPopover({
         if (e.key === "Escape" || e.key === "Tab") {
             e.preventDefault();
             e.stopPropagation();
-            onClose();
+            if (e.key === "Escape" && beside?.open) {
+                beside.onClose();
+            } else {
+                onClose();
+            }
             restoreFocus?.();
         }
     };
     const fit: CSSProperties | undefined = at == null ? undefined : { maxHeight: at.room };
+    const besideAt =
+        at == null || beside == null
+            ? null
+            : besidePlace({ left: at.left, width: at.w }, beside.width, window.innerWidth);
+    const up = at?.bottom != null;
     return createPortal(
         <div
             ref={box}
@@ -260,16 +286,23 @@ export function CardPopover({
                 at == null ? { visibility: "hidden" } : { left: at.left, top: at.top, bottom: at.bottom, width: at.w }
             }
         >
-            <PopoverReveal
-                open={open}
-                origin={at?.origin ?? "top left"}
-                className="overflow-y-auto rounded-[10px] border border-edge-mid frost p-1 shadow-popover"
-                style={fit}
-            >
+            <PopoverReveal open={open} origin={at?.origin ?? "top left"} className={POP_PANEL} style={fit}>
                 <div role={role} aria-label={label} data-launcher-popover={name}>
                     {children}
                 </div>
             </PopoverReveal>
+            {beside != null && at != null && besideAt != null ? (
+                <PopoverReveal
+                    open={open && beside.open}
+                    origin={`${up ? "bottom" : "top"} ${besideAt.side === "right" ? "left" : "right"}`}
+                    className={cn("absolute", up ? "bottom-0" : "top-0", POP_PANEL)}
+                    style={{ ...fit, left: besideAt.left - at.left, width: besideAt.width }}
+                >
+                    <div role="group" aria-label={beside.label} data-launcher-popover={beside.name}>
+                        {beside.children}
+                    </div>
+                </PopoverReveal>
+            ) : null}
         </div>,
         document.body
     );

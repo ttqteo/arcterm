@@ -28874,6 +28874,53 @@ async function launcherPickStart(h, id) {
 
 // Opens the dialog afresh: shut first when it is open, its kept draft dropped when asked, then Mod+N, and `start` (a Start row
 // id) picked; null leaves the pick as the dialog opened. Resolves to whether the pick took.
+// The card's `+` menu (CardPopover, portaled to the body, so outside [data-launcher]): its button, the menu and a row of it.
+const LAUNCHER_ADD = `${LAUNCHER}?.querySelector('[data-launcher-add]')`;
+const LAUNCHER_ADD_MENU = `document.querySelector('[data-launcher-popover="add"]')`;
+const launcherAddRow = (row) => `${LAUNCHER_ADD_MENU}?.querySelector('[data-launcher-add-row="${row}"]')`;
+const LAUNCHER_BRANCH_ROW = `!!${LAUNCHER}?.querySelector('[data-launcher-branch-row]')`;
+
+// opens the `+` menu; an open one stays open
+async function launcherOpenAdd(h) {
+    await h.ev(`(() => {
+        const b = ${LAUNCHER_ADD};
+        if (b && b.getAttribute('aria-expanded') !== 'true') b.click();
+        return true;
+    })()`);
+    return polishWaitFor(h, `!!${LAUNCHER_ADD_MENU}`, 3000);
+}
+
+// shuts the `+` menu with its button, and the flag list with it
+async function launcherShutAdd(h) {
+    await h.ev(`(() => {
+        const b = ${LAUNCHER_ADD};
+        if (b?.getAttribute('aria-expanded') === 'true') b.click();
+        return true;
+    })()`);
+    return polishWaitFor(h, `!${LAUNCHER_ADD_MENU} && !document.querySelector('[data-launcher-popover="flags"]')`, 3000);
+}
+
+// presses a row of the `+` menu, opening the menu first; false when the menu has no such row. Worktree and Show command
+// shut the menu, and it is waited out so the next read sees none.
+async function launcherAddPick(h, row) {
+    await launcherOpenAdd(h);
+    const pressed = await h.ev(`(() => { const b = ${launcherAddRow(row)}; b?.click(); return !!b; })()`);
+    if (!pressed) {
+        await launcherShutAdd(h);
+        return false;
+    }
+    if (row !== "flags") await polishWaitFor(h, `!${LAUNCHER_ADD_MENU}`, 3000);
+    return true;
+}
+
+// the `+` menu's rows as drawn, with each switch's state (null for a row that is none); the menu is shut again
+async function launcherAddRows(h) {
+    await launcherOpenAdd(h);
+    const rows = await h.ev(`Object.fromEntries([...(${LAUNCHER_ADD_MENU}?.querySelectorAll('[data-launcher-add-row]') ?? [])].map((b) => [b.getAttribute('data-launcher-add-row'), b.getAttribute('aria-checked')]))`);
+    await launcherShutAdd(h);
+    return rows;
+}
+
 async function launcherReopen(h, start = "claude", { clear = false } = {}) {
     if (await h.ev(`!!${LAUNCHER}`)) {
         await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
@@ -29160,18 +29207,18 @@ const launcherScenario = {
         s = await state();
         const terminalCmd = await h.ev(`({
             strip: !!${LAUNCHER}?.querySelector('[data-launcher-command] #launcher-cmd'),
-            toggle: !!${LAUNCHER}?.querySelector('[data-launcher-command-toggle]'),
+            add: !!${LAUNCHER_ADD},
         })`);
         await h.shot("cdp-shots/launcher-2-terminal.png");
         rec(
-            "6. a click on the Terminal chip picks it, focus on the project list: Open terminal, no task field, and the command shows open with no Command button",
+            "6. a click on the Terminal chip picks it, focus on the project list: Open terminal, no task field, and the command shows open with no + button",
             terminalPicked &&
                 s.start === "terminal" &&
                 s.focus === "project" &&
                 s.primary?.text.startsWith("Open terminal") &&
                 s.task === null &&
                 terminalCmd.strip &&
-                !terminalCmd.toggle,
+                !terminalCmd.add,
             JSON.stringify({ ...s, ...terminalCmd })
         );
 
@@ -29324,44 +29371,47 @@ const launcherScenario = {
         await h.ev(focusColumn("project"));
         await launcherPress(h, "Tab");
         const tabbedTo = (await state()).focus;
-        const FLAG_BUTTON = `${LAUNCHER}?.querySelector('[data-launcher-task-row] button[title="Add a flag"]')`;
-        // the flag list is a popover portaled to the body (CardPopover), outside [data-launcher]
+        // the flag list stands beside the `+` menu, portaled to the body with it, outside [data-launcher]
         const FLAG_POPOVER = `document.querySelector('[data-launcher-popover="flags"]')`;
         await h.ev(setTaskExpr("verify launcher: kept draft"));
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
-        const hasFlags = await h.ev(`!!${FLAG_BUTTON}`);
-        await h.ev(`${FLAG_BUTTON}?.click()`);
+        await launcherAddPick(h, "worktree");
+        const addRows = await launcherAddRows(h);
+        const hasFlags = "flags" in addRows;
+        const worktree = addRows.worktree ?? null;
+        await launcherAddPick(h, "flags");
         await polishWaitFor(h, `!!${FLAG_POPOVER}`, 3000);
         s = await state();
-        // 18 and 18c record a failure naming the agent when its card has no Add a flag button, never nothing
-        const noFlags = `${s?.start ?? agentRow} offers no flags: the card has no "Add a flag" button (catalog loaded: ${catalogLoaded}, claude seeded: ${seededClaude})`;
-        const worktree = await h.ev(`${LAUNCHER}?.querySelector('button[role="switch"]')?.getAttribute('aria-checked')`);
+        // 18 and 18c record a failure naming the agent when its menu has no Add a flag row, never nothing
+        const noFlags = `${s?.start ?? agentRow} offers no flags: the + menu has no "Add a flag" row (catalog loaded: ${catalogLoaded}, claude seeded: ${seededClaude})`;
         await h.shot("cdp-shots/launcher-8-agent-options.png");
         rec(
-            "17. on an agent, Tab from the project list lands in the Task box at the top; a task, the worktree switch and the flag menu all take",
+            "17. on an agent, Tab from the project list lands in the Task box at the top; a task, the + menu's Worktree and its flag list all take",
             tabbedTo === "launcher-task" && s.task === "verify launcher: kept draft" && worktree === "true",
-            JSON.stringify({ tabbedTo, worktree, hasFlags, agentRow, ...s })
+            JSON.stringify({ tabbedTo, addRows, agentRow, ...s })
         );
 
-        // focus is still in the Task box: a click opened the menu, and a scripted click moves no focus. With no menu to
-        // close, Escape would close the dialog, so that case records its failure without pressing it.
+        // one Escape shuts the flag list, the next the menu, and the dialog stays. With no list to close, the second Escape
+        // would close the dialog, so that case records its failure without pressing it.
+        const ESC_STEP = "18. with the flag list open beside the + menu, Escape closes the list, the next one the menu, and the dialog stays with focus in it";
         if (hasFlags) {
+            const open = () =>
+                h.ev(`({ dialog: !!${LAUNCHER}, menu: !!${LAUNCHER_ADD_MENU}, flags: !!${FLAG_POPOVER}, inDialog: !!${LAUNCHER}?.contains(document.activeElement) })`);
             await launcherPress(h, "Escape");
             await polishWaitFor(h, `!${FLAG_POPOVER}`, 3000);
-            const menu = await h.ev(
-                `({ open: !!${LAUNCHER}, expanded: ${FLAG_BUTTON}?.getAttribute('aria-expanded'), popover: !!${FLAG_POPOVER}, focus: document.activeElement?.id || null })`
-            );
+            const first = await open();
+            await launcherPress(h, "Escape");
+            await polishWaitFor(h, `!${LAUNCHER_ADD_MENU}`, 3000);
+            const second = await open();
             rec(
-                "18. Escape in the Task box with the flag menu open closes the menu, not the dialog",
-                menu.open && menu.expanded === "false" && !menu.popover,
-                JSON.stringify(menu)
+                ESC_STEP,
+                first.dialog && first.menu && !first.flags && second.dialog && !second.menu && !second.flags && second.inDialog,
+                JSON.stringify({ first, second })
             );
         } else {
-            rec("18. Escape in the Task box with the flag menu open closes the menu, not the dialog", false, noFlags);
+            rec(ESC_STEP, false, noFlags);
         }
 
-        // the card: the Task field above, and under it the button row (Attach, Flag, Worktree, Command, then the model label and
-        // Launch) on one line
+        // the card: the Task field above, and under it the button row (`+`, then the model label and Launch) on one line
         const taskRow = `(() => {
             const d = ${LAUNCHER};
             const row = d?.querySelector('[data-launcher-task-row]');
@@ -29375,16 +29425,12 @@ const launcherScenario = {
             // each part's centre against Launch's: one line is within a few pixels
             const base = mid(row.querySelector('[data-launcher-primary]'));
             const offset = (el) => (el && base != null ? mid(el) - base : null);
-            const toggle = row.querySelector('[data-launcher-command-toggle]');
             return {
                 above: field && actions ? Math.round(actions.getBoundingClientRect().top - field.getBoundingClientRect().bottom) : null,
-                attach: offset(row.querySelector('[data-launcher-attach]')),
-                flag: offset(row.querySelector('button[title="Add a flag"]')),
-                worktree: offset(row.querySelector('button[role="switch"]')),
-                command: offset(toggle),
+                add: offset(row.querySelector('[data-launcher-add]')),
+                // the row's buttons before the account and model labels: the + alone
+                icons: [...(actions?.querySelectorAll('button') ?? [])].filter((b) => !b.matches('[data-launcher-account], [data-launcher-model], [data-launcher-primary]')).length,
                 label: offset(row.querySelector('[data-launcher-model]')),
-                commandText: toggle?.getAttribute('aria-label') ?? '',
-                expanded: toggle?.getAttribute('aria-expanded') ?? null,
                 chips: [...row.querySelectorAll('[data-launcher-flag-chip]')].map((c) => c.getAttribute('data-launcher-flag-chip')),
                 strip: !!d.querySelector('[data-launcher-command]'),
                 cmd: d.querySelector('#launcher-cmd')?.value ?? null,
@@ -29394,44 +29440,43 @@ const launcherScenario = {
         const row = await h.ev(taskRow);
         await h.shot("cdp-shots/launcher-8b-task-row.png");
         rec(
-            "18b. the card holds the Task field above one button row: Attach, Flag, Worktree and Command, the model label and Launch on one line, the command folded",
+            "18b. the card holds the Task field above one button row: the + alone, the model label and Launch on one line, the command folded",
             row != null &&
                 row.above != null &&
                 row.above >= -1 &&
-                onLine(row.attach) &&
-                onLine(row.flag) &&
-                onLine(row.worktree) &&
-                onLine(row.command) &&
+                onLine(row.add) &&
+                row.icons === 1 &&
                 (row.label == null || onLine(row.label)) &&
-                row.commandText === "Command" &&
-                row.expanded === "false" &&
                 !row.strip &&
                 row.cmd === null,
-            // like 18 and 18c, a card with no Add a flag button fails here and says so
-            hasFlags ? JSON.stringify({ hasFlags, ...row }) : `${noFlags} ${JSON.stringify(row)}`
+            JSON.stringify({ addRows, ...row })
         );
 
-        // L-flags (boards FlagMenu): the flag list is a popover under its button, inside the window, and a tick keeps it open;
+        // L-flags (boards FlagMenu): the flag list stands beside the + menu, inside the window, and a tick keeps both open;
         // the flag then shows as a chip under the field with Command folded (18c), and its ✕ there turns it off
         const CHIP_STEP = "18c. an enabled flag shows as a chip under the Task field with Command folded, and its ✕ takes it off";
-        const FLAGS_STEP = "L-flags. the flag list is a popover inside the window with Remember these flags in it, and ticking a flag keeps it open";
+        const FLAGS_STEP = "L-flags. the + menu is open with the flag list beside it, both inside the window, Remember these flags in the list, and ticking a flag keeps both open";
         if (!hasFlags) {
             rec(FLAGS_STEP, false, noFlags);
             rec(CHIP_STEP, false, noFlags);
         } else {
-            await h.ev(`${FLAG_BUTTON}?.click()`);
+            await launcherAddPick(h, "flags");
             await polishWaitFor(h, `!!${FLAG_POPOVER}?.querySelector('input[type="checkbox"]')`, 3000);
             // the reveal grows the popover from its corner: its box is read once it has settled
             await polishNap(400);
             const popover = await h.ev(`(() => {
                 const p = ${FLAG_POPOVER};
                 const r = p?.getBoundingClientRect();
-                const b = ${FLAG_BUTTON}?.getBoundingClientRect();
+                const m = ${LAUNCHER_ADD_MENU}?.getBoundingClientRect();
+                const b = ${LAUNCHER_ADD}?.getBoundingClientRect();
+                const inside = (x) => !!x && x.left >= 0 && x.top >= 0 && x.right <= window.innerWidth && x.bottom <= window.innerHeight;
                 return {
                     box: r ? { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), w: Math.round(r.width) } : null,
-                    inWindow: !!r && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
-                    // it hangs from its button: under it, or over it when the room below is short
-                    byButton: !!r && !!b && (Math.abs(r.top - b.bottom) <= 12 || Math.abs(r.bottom - b.top) <= 12),
+                    inWindow: inside(r) && inside(m),
+                    // the menu hangs from its button: under it, or over it when the room below is short
+                    byButton: !!m && !!b && (Math.abs(m.top - b.bottom) <= 12 || Math.abs(m.bottom - b.top) <= 12),
+                    // the list stands next to the menu, not over it (each is its panel's content, 5px of padding and border in)
+                    beside: !!r && !!m && ((r.left >= m.right && r.left - m.right <= 24) || (r.right <= m.left && m.left - r.right <= 24)),
                     boxes: p?.querySelectorAll('input[type="checkbox"]').length ?? 0,
                     remember: /Remember these flags/.test(p?.textContent ?? ''),
                     // the dialog does not clip it: it is no descendant of [data-launcher]
@@ -29448,12 +29493,13 @@ const launcherScenario = {
             })()`);
             await polishNap(300);
             const kept = await h.ev(
-                `({ open: !!${FLAG_POPOVER}, expanded: ${FLAG_BUTTON}?.getAttribute('aria-expanded'), checked: ${FLAG_POPOVER}?.querySelector('input[type="checkbox"]')?.checked ?? null })`
+                `({ open: !!${FLAG_POPOVER} && !!${LAUNCHER_ADD_MENU}, expanded: ${launcherAddRow("flags")}?.getAttribute('aria-expanded'), checked: ${FLAG_POPOVER}?.querySelector('input[type="checkbox"]')?.checked ?? null })`
             );
             rec(
                 FLAGS_STEP,
                 popover.inWindow &&
                     popover.byButton &&
+                    popover.beside &&
                     popover.outside &&
                     popover.boxes >= 2 &&
                     popover.remember &&
@@ -29464,9 +29510,8 @@ const launcherScenario = {
                 JSON.stringify({ popover, ticked, kept })
             );
             const flagName = ticked?.name ?? "";
-            // shut the list with its button, then read the card
-            await h.ev(`${FLAG_BUTTON}?.click()`);
-            await polishWaitFor(h, `!${FLAG_POPOVER}`, 3000);
+            // shut both with the +, then read the card
+            await launcherShutAdd(h);
             await polishNap(300);
             const withFlag = await h.ev(taskRow);
             await h.shot("cdp-shots/launcher-8c-flag-chip.png");
@@ -29486,31 +29531,34 @@ const launcherScenario = {
             );
         }
 
-        // 18d and L-command (board CommandOpen): the Command button opens the strip under the text with the agent's command
+        // 18d and L-command (board CommandOpen): Show command in the + menu opens the strip under the text with the agent's command
         // (editable here), and folds it again
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-command-toggle]')?.click()`);
+        await launcherAddPick(h, "command");
         await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('#launcher-cmd')`, 3000);
         await polishNap(300);
         const opened = await h.ev(taskRow);
         await h.shot("cdp-shots/launcher-8d-command.png");
+        const commandOn = (await launcherAddRows(h)).command;
         // typed in: the strip is a field of the card, and its words are the command the agent starts with
         const typedCmd = `${opened?.cmd ?? ""} --verify-launcher`;
         await h.ev(setFieldExpr(`${LAUNCHER}?.querySelector('#launcher-cmd')`, typedCmd));
         await polishNap(200);
         const typed = await h.ev(taskRow);
         await h.ev(setFieldExpr(`${LAUNCHER}?.querySelector('#launcher-cmd')`, opened?.cmd ?? ""));
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-command-toggle]')?.click()`);
+        await launcherAddPick(h, "command");
         await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-command]')`, 3000);
         const refolded = await h.ev(taskRow);
+        const commandOff = (await launcherAddRows(h)).command;
         rec(
-            "18d. the Command button opens the command strip under the text with the agent's command, and folds it again",
-            opened?.expanded === "true" &&
-                opened.strip &&
+            "18d. Show command in the + menu shuts the menu and opens the command strip under the text with the agent's command, is checked while it shows, and folds it again",
+            commandOn === "true" &&
+                opened?.strip &&
                 typeof opened.cmd === "string" &&
                 opened.cmd.trim() !== "" &&
-                refolded?.expanded === "false" &&
+                commandOff === "false" &&
+                refolded != null &&
                 !refolded.strip,
-            JSON.stringify({ agentRow, opened, refolded })
+            JSON.stringify({ agentRow, commandOn, commandOff, opened, refolded })
         );
         rec(
             "L-command. the command strip in the card can be typed in",
@@ -29673,13 +29721,8 @@ const launcherScenario = {
         const agentPick = launchRows.includes("claude") ? "claude" : launchRows[0];
         await launcherPickStart(h, agentPick);
         await h.ev(setTaskExpr("verify launcher: launched task"));
-        // React commits the click's update after the evaluated script returns, so the read is a second evaluate
-        await h.ev(`(() => {
-            const sw = ${LAUNCHER}?.querySelector('button[role="switch"]');
-            if (sw && sw.getAttribute('aria-checked') !== 'true') sw.click();
-        })()`);
-        await polishNap(250);
-        const switchOn = await h.ev(`${LAUNCHER}?.querySelector('button[role="switch"]')?.getAttribute('aria-checked') ?? null`);
+        if ((await launcherAddRows(h)).worktree !== "true") await launcherAddPick(h, "worktree");
+        const switchOn = (await launcherAddRows(h)).worktree ?? null;
         const blocksBefore = await launcherBlockIds(h);
         const tabsBefore = (await caTabIds(h)).tabIds;
         await launcherPickStart(h, "terminal");
@@ -29719,7 +29762,7 @@ const launcherScenario = {
             await launcherPickStart(h, reopenedRows.includes(agentPick) ? agentPick : reopenedRows[0]);
         }
         s = await state();
-        const worktreeAfter = await h.ev(`${LAUNCHER}?.querySelector('button[role="switch"]')?.getAttribute('aria-checked') ?? null`);
+        const worktreeAfter = (await h.ev(`!!${LAUNCHER}`)) ? ((await launcherAddRows(h)).worktree ?? null) : null;
         await h.shot("cdp-shots/launcher-12-after-launch.png");
         rec(
             "27. after the launch, New agent opens with no draft restored, an empty task and the worktree switch off",
@@ -29833,15 +29876,13 @@ const launcherScenario = {
             async () => {
                 await launcherReopen(h, "claude", { clear: true });
                 await h.ev(setTaskExpr("verify launcher: a filled card"));
-                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
-                await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-branch-row]')`, 3000);
+                await launcherAddPick(h, "worktree");
+                await polishWaitFor(h, LAUNCHER_BRANCH_ROW, 3000);
                 let ticked = null;
-                if (await h.ev(`!!${FLAG_BUTTON}`)) {
-                    await h.ev(`${FLAG_BUTTON}?.click()`);
+                if (await launcherAddPick(h, "flags")) {
                     await polishWaitFor(h, `!!${FLAG_POPOVER}?.querySelector('input[type="checkbox"]')`, 3000);
                     ticked = await h.ev(tickFirstFlag);
-                    await h.ev(`${FLAG_BUTTON}?.click()`);
-                    await polishWaitFor(h, `!${FLAG_POPOVER}`, 3000);
+                    await launcherShutAdd(h);
                 }
                 await polishNap(400);
                 const filled = await h.ev(taskRow);
@@ -29860,7 +29901,7 @@ const launcherScenario = {
                 if (ticked != null && !ticked.was && ticked.name) {
                     await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[aria-label=${JSON.stringify(`Remove ${ticked.name}`)}]')?.click()`);
                 }
-                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
+                await launcherAddPick(h, "worktree");
                 await h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-launcher-restored] button') ?? [])].find((b) => b.textContent.trim() === 'Clear')?.click()`);
                 await polishNap(300);
                 return {
@@ -29999,6 +30040,84 @@ const launcherScenario = {
                         `const R = await mod("app/view/agents/ratelimitstore.ts");
                         if (window.__launcherAccountPrev) globalStore.set(R.claudeIdentityAtom, window.__launcherAccountPrev);
                         delete window.__launcherAccountPrev;
+                        return true;`
+                    );
+                }
+            }
+        );
+
+        // the button row (2026-12-22-launcher-button-row-design.md): the + menu with its flag list beside it, and the labels'
+        // room. The email is a usual length, so without busy words it is whole; with CPU busy it may be cut, the model never.
+        await lstep(
+            "L-add. the + menu shows Attach files, Add a flag, Worktree and Show command with the flag list beside it; with two accounts the model label is whole beside a full email, and still is with CPU busy on the row, whose words are whole too",
+            async () => {
+                const EMAIL = "quang.verify@example.com";
+                const fit = () =>
+                    h.ev(`(() => {
+                        const d = ${LAUNCHER};
+                        const cut = (sel) => { const el = d?.querySelector(sel); return el ? el.scrollWidth > el.clientWidth : null; };
+                        const box = (sel) => { const r = d?.querySelector(sel)?.getBoundingClientRect(); return r ? { l: r.left, r: r.right } : null; };
+                        const order = ['[data-launcher-add]', '[data-launcher-busy]', '[data-launcher-account]', '[data-launcher-model]', '[data-launcher-primary]'].map(box).filter(Boolean);
+                        return {
+                            account: d?.querySelector('[data-launcher-account-name]')?.textContent ?? null,
+                            accountCut: cut('[data-launcher-account-name]'),
+                            model: d?.querySelector('[data-launcher-model-name]')?.textContent ?? null,
+                            modelCut: cut('[data-launcher-model-name]'),
+                            // the label's own box is not clipped by the row's
+                            labelCut: cut('[data-launcher-model]'),
+                            busy: d?.querySelector('[data-launcher-busy]')?.textContent ?? null,
+                            busyCut: cut('[data-launcher-busy]'),
+                            inOrder: order.every((p, i) => i === 0 || p.l >= order[i - 1].r - 0.5),
+                        };
+                    })()`);
+                await agentPageFixtures.agentPage(
+                    h,
+                    `const R = await mod("app/view/agents/ratelimitstore.ts");
+                    window.__launcherAddPrev = globalStore.get(R.claudeIdentityAtom);
+                    R.setClaudeIdentity({ loginEmail: ${JSON.stringify(EMAIL)}, accounts: [{ id: "a-frost", label: "Frost work", email: "work@example.com" }] });
+                    return true;`
+                );
+                try {
+                    await h.ev(`window.__arcMachineBusy?.set(null)`);
+                    await launcherReopen(h, "claude", { clear: true });
+                    await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-account]')`, 3000);
+                    const calm = await fit();
+                    await launcherAddPick(h, "flags");
+                    await polishWaitFor(h, `!!${FLAG_POPOVER}`, 3000);
+                    await polishNap(400);
+                    const menu = await h.ev(`(() => {
+                        const m = ${LAUNCHER_ADD_MENU}?.getBoundingClientRect();
+                        const f = ${FLAG_POPOVER}?.getBoundingClientRect();
+                        return {
+                            rows: [...(${LAUNCHER_ADD_MENU}?.querySelectorAll('[data-launcher-add-row]') ?? [])].map((b) => b.querySelector('span')?.textContent ?? ''),
+                            beside: !!m && !!f && (f.left >= m.right || f.right <= m.left),
+                        };
+                    })()`);
+                    await h.shot("cdp-shots/launcher-L-add.png");
+                    await launcherShutAdd(h);
+                    await h.ev(`window.__arcMachineBusy?.set("CPU 97%")`);
+                    await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-busy]')`, 3000);
+                    await polishNap(300);
+                    const busy = await fit();
+                    await h.shot("cdp-shots/launcher-L-add-busy.png");
+                    return {
+                        ok:
+                            menu.rows.join("|") === "Attach files|Add a flag|Worktree|Show command" &&
+                            menu.beside &&
+                            calm.account === EMAIL &&
+                            calm.accountCut === false &&
+                            [calm, busy].every((f) => f.model === "Opus 5.5" && f.modelCut === false && f.labelCut === false && f.inOrder) &&
+                            busy.busy === "CPU busy" &&
+                            busy.busyCut === false,
+                        detail: { menu, calm, busy },
+                    };
+                } finally {
+                    await h.ev(`window.__arcMachineBusy?.set(undefined)`);
+                    await agentPageFixtures.agentPage(
+                        h,
+                        `const R = await mod("app/view/agents/ratelimitstore.ts");
+                        if (window.__launcherAddPrev) globalStore.set(R.claudeIdentityAtom, window.__launcherAddPrev);
+                        delete window.__launcherAddPrev;
                         return true;`
                     );
                 }
@@ -30208,10 +30327,11 @@ const launcherScenario = {
         // between where it started and where it ends, and the Task editor is the same node before and after
         await lstep("L-motion. the dialog's height rides a spring when the branch row opens, and the Task editor stays the same element", async () => {
             await launcherReopen(h, "claude", { clear: true });
+            await launcherOpenAdd(h);
             const run = await h.ev(`(async () => {
                 const d = document.querySelector('[data-launcher]');
                 const task = document.getElementById('launcher-task');
-                const sw = d?.querySelector('[data-launcher-task-row] button[role="switch"]');
+                const sw = ${launcherAddRow("worktree")};
                 if (!d || !task || !sw) return null;
                 const seen = [d.getBoundingClientRect().height];
                 sw.click();
@@ -30238,7 +30358,7 @@ const launcherScenario = {
                 };
             })()`);
             // put the worktree back off
-            await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
+            await launcherAddPick(h, "worktree");
             await polishNap(400);
             return {
                 ok: run != null && run.last > run.first && run.between && run.same,
@@ -30803,7 +30923,6 @@ const launcherResumeState = `(() => {
         placeholder: flat(d.querySelector('[data-launcher-task-hint]')),
         modelName: d.querySelector('[data-launcher-model-name]') ? flat(d.querySelector('[data-launcher-model-name]')) : null,
         effortName: d.querySelector('[data-launcher-effort-name]') ? flat(d.querySelector('[data-launcher-effort-name]')) : null,
-        worktreeSwitch: !!d.querySelector('[data-launcher-task-row] button[role="switch"]'),
         // a picked Claude session is the resume step: the sessions take the project list's place at the right (226px),
         // the session's messages read above the card at the right, and Alt+← is the way back
         step: !!d.querySelector('[data-launcher-step="resume"]'),
@@ -30814,13 +30933,9 @@ const launcherResumeState = `(() => {
     };
 })()`;
 
-// opens the Task row's Command › strip, where the command input is drawn; an open one stays open
+// opens the card's command strip (Show command in the + menu), where the command input is drawn; an open one stays open
 async function launcherOpenCommand(h) {
-    await h.ev(`(() => {
-        const t = ${LAUNCHER}?.querySelector('[data-launcher-command-toggle]');
-        if (t && t.getAttribute('aria-expanded') !== 'true') t.click();
-        return true;
-    })()`);
+    if (!(await h.ev(`!!${LAUNCHER}?.querySelector('#launcher-cmd')`))) await launcherAddPick(h, "command");
     return polishWaitFor(h, `!!${LAUNCHER}?.querySelector('#launcher-cmd')`, 3000);
 }
 
@@ -31186,6 +31301,7 @@ const launcherResume = {
             await settingsPin({ model: "claude-opus-5-5", effortLevel: "", modelEfforts: {} });
             await polishNap(300);
             const first = await state();
+            const addRows = await launcherAddRows(h);
             await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
             await polishWaitFor(h, menuUp, 3000);
             await polishNap(300);
@@ -31214,13 +31330,13 @@ const launcherResume = {
             };
             const viaAgent = await backTo("start");
             const viaProject = await backTo("project");
-            rResume = { first, rows, picked, crumbTitles, viaAgent, viaProject };
+            rResume = { first, addRows, rows, picked, crumbTitles, viaAgent, viaProject };
         } finally {
             await settingsPin(null);
         }
         const sessionRow = rResume.rows.find((r) => r.id === "claude-sonnet-5-5");
         rec(
-            "R-resume. in the resume step the label names the session's model (Sonnet 5.5) with its row noted this session and no row noted settings.json, a pick of Opus 5.5 changes it, the card asks for the next message with Resume agent in it and no Worktree, and the title row's agent and project each go back to the project list",
+            "R-resume. in the resume step the label names the session's model (Sonnet 5.5) with its row noted this session and no row noted settings.json, a pick of Opus 5.5 changes it, the card asks for the next message with Resume agent in it and no Worktree in the + menu, and the title row's agent and project each go back to the project list",
             rResume.first.modelName === "Sonnet 5.5" &&
                 sessionRow?.on === true &&
                 /this session/.test(sessionRow.text) &&
@@ -31228,7 +31344,8 @@ const launcherResume = {
                 rResume.picked.modelName === "Opus 5.5" &&
                 rResume.first.primary?.text.startsWith("Resume agent") &&
                 /Write the next message, or leave it empty/.test(rResume.first.placeholder) &&
-                !rResume.first.worktreeSwitch &&
+                "command" in rResume.addRows &&
+                !("worktree" in rResume.addRows) &&
                 rResume.crumbTitles.start !== "" &&
                 rResume.crumbTitles.project === LAUNCHER_RESUME_PROJECT &&
                 rResume.viaAgent &&
@@ -31272,17 +31389,19 @@ const launcherResume = {
         );
 
         const cmdShown = await launcherOpenCommand(h);
+        const resumeAddRows = await launcherAddRows(h);
         s = await state();
         rec(
-            "2. the picked session: Resume agent, Command › shows claude --resume <id>, read-only, the Task hint (the field's placeholder) says next message, and there is no worktree switch",
+            "2. the picked session: Resume agent, Command › shows claude --resume <id>, read-only, the Task hint (the field's placeholder) says next message, and the + menu has no Worktree",
             s.picked === ctx.sessionId &&
                 s.primary?.text.startsWith("Resume agent") &&
                 cmdShown &&
                 s.cmd === `claude --resume ${ctx.sessionId}` &&
                 s.cmdReadOnly === true &&
                 (s.taskHint ?? "").includes("optional · sent as the next message") &&
-                !s.worktreeSwitch,
-            JSON.stringify(s)
+                "command" in resumeAddRows &&
+                !("worktree" in resumeAddRows),
+            JSON.stringify({ resumeAddRows, ...s })
         );
 
         // Alt+← drops the pick with the step: a launch from the chips never resumes a session out of sight
@@ -31349,8 +31468,9 @@ const launcherResume = {
         );
 
         // New session with the worktree on: the branch row opens in the card under the text (board NewSession)
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
-        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-branch-row]')`, 3000);
+        await launcherAddPick(h, "worktree");
+        await polishWaitFor(h, LAUNCHER_BRANCH_ROW, 3000);
+        const worktreeOn = (await launcherAddRows(h)).worktree ?? null;
         await polishNap(400);
         const branchRow = await h.ev(`(() => {
             const d = ${LAUNCHER};
@@ -31359,7 +31479,6 @@ const launcherResume = {
             const row = d?.querySelector('[data-launcher-branch-row]');
             const r = row?.getBoundingClientRect();
             return {
-                on: d?.querySelector('[data-launcher-task-row] button[role="switch"]')?.getAttribute('aria-checked') ?? null,
                 row: !!row,
                 inCard: !!row?.closest('[data-launcher-task-row]'),
                 below: !!text && !!actions && !!r && r.top >= text.bottom - 0.5 && r.bottom <= actions.top + 1,
@@ -31370,10 +31489,10 @@ const launcherResume = {
         await h.shot("cdp-shots/launcher-resume-4c-worktree.png");
         rec(
             "4c. New session with Worktree on shows the branch row, with its field and hint, in the card between the text and the button row",
-            branchRow.on === "true" && branchRow.row && branchRow.inCard && branchRow.below && branchRow.branch && branchRow.hint !== "",
-            JSON.stringify(branchRow)
+            worktreeOn === "true" && branchRow.row && branchRow.inCard && branchRow.below && branchRow.branch && branchRow.hint !== "",
+            JSON.stringify({ worktreeOn, ...branchRow })
         );
-        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-task-row] button[role="switch"]')?.click()`);
+        await launcherAddPick(h, "worktree");
         await polishNap(200);
 
         await launcherPickStart(h, "terminal");
@@ -32021,16 +32140,15 @@ const launcherSessionPeek = {
         // the room is read again once it stands still, right before the click: an older page landing after step 2's read would
         // otherwise hide the shrink (step 2's value stays in the detail)
         const clientStep2 = s?.scroll?.client ?? null;
-        const stripToggle = `${LAUNCHER}?.querySelector('[data-launcher-command-toggle]')`;
         const restSettled = await peekSettled(h);
         const beforeStrip = await state();
         const clientA = beforeStrip?.scroll?.client ?? null;
-        await h.ev(`${stripToggle}?.click()`);
+        await launcherAddPick(h, "command");
         const stripOpen = await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-command] #launcher-cmd')`, 3000);
         const openSettled = await peekSettled(h);
         const withStrip = await state();
         await h.shot("cdp-shots/launcher-session-peek-2b-command-strip.png");
-        await h.ev(`${stripToggle}?.click()`);
+        await launcherAddPick(h, "command");
         const stripFolded = await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-command]')`, 3000);
         const foldSettled = await peekSettled(h);
         const refolded = await state();

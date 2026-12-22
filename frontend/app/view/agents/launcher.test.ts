@@ -383,7 +383,13 @@ describe("launcherKey", () => {
     const at = (
         zone: LauncherKeyCtx["zone"],
         filter = "",
-        open: { flagMenuOpen?: boolean; branchListOpen?: boolean; resumePicked?: boolean; stepShown?: boolean } = {}
+        open: {
+            flagMenuOpen?: boolean;
+            addMenuOpen?: boolean;
+            branchListOpen?: boolean;
+            resumePicked?: boolean;
+            stepShown?: boolean;
+        } = {}
     ): LauncherKeyCtx => ({
         zone,
         startCount: 4,
@@ -391,6 +397,7 @@ describe("launcherKey", () => {
         toolCount: 3,
         filter,
         flagMenuOpen: !!open.flagMenuOpen,
+        addMenuOpen: !!open.addMenuOpen,
         branchListOpen: !!open.branchListOpen,
         resumePicked: !!open.resumePicked,
         stepShown: !!open.stepShown,
@@ -652,7 +659,7 @@ describe("launcherKey", () => {
         expect(launcherKey(at("project", "ok"), key("Tab", { shift: true }))).toEqual({ kind: "none" });
     });
     it("Escape with the flag menu open closes the menu wherever focus is", () => {
-        // the menu opens from the Command row while focus stays in the Task box
+        // the menu can be open while focus is in the Task box
         expect(launcherKey(at("textarea", "", { flagMenuOpen: true }), key("Escape"))).toEqual({
             kind: "dismiss-inner",
             what: "flags",
@@ -661,6 +668,15 @@ describe("launcherKey", () => {
             kind: "dismiss-inner",
             what: "flags",
         });
+    });
+    it("Escape closes the flag list, then the + menu it stands beside, then the dialog, wherever focus is", () => {
+        for (const zone of ["task", "project", "other"] as const) {
+            const esc = (open: { flagMenuOpen?: boolean; addMenuOpen?: boolean }) =>
+                launcherKey(at(zone, "", open), key("Escape"));
+            expect(esc({ flagMenuOpen: true, addMenuOpen: true })).toEqual({ kind: "dismiss-inner", what: "flags" });
+            expect(esc({ addMenuOpen: true })).toEqual({ kind: "dismiss-inner", what: "add" });
+            expect(esc({})).toEqual({ kind: "close" });
+        }
     });
     it("Escape closes the innermost open thing: flag menu, branch list, model menu, filter, then the dialog", () => {
         const both = { flagMenuOpen: true, branchListOpen: true };

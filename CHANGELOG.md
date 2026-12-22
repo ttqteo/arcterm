@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- New agent's four icons (attach, flag, worktree, command) are now one `+` menu, so the account and model labels beside
+  Launch agent have room to be read.
+
 ## 1.19.23 — 2026-12-22
 
 ### Changed

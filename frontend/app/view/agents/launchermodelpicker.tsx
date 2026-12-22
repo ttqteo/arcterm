@@ -246,7 +246,8 @@ export function LaunchModelPicker({
     const title = sourceWords(current, rows.find((r) => r.on)?.note);
     return (
         <div
-            className="relative min-w-0 shrink"
+            // the name and the effort keep their width; an account label before it gives way first, down to its icons (44px)
+            className="relative min-w-0 max-w-full shrink-0 not-first:max-w-[calc(100%-44px)]"
             onBlur={(e) => {
                 // the portaled panels are outside this box in the DOM, though their blur bubbles here
                 const to = e.relatedTarget as Node | null;
@@ -373,7 +374,8 @@ export function LaunchAccountPicker({ accounts }: { accounts: LaunchAccounts }) 
     const close = () => setOpen(false);
     return (
         <div
-            className="relative min-w-0 shrink"
+            // whole while the row has room; short of it, it shrinks before the model label does, to its icons (44px)
+            className="relative min-w-[44px] shrink"
             onKeyDown={(e) => {
                 // an Escape on the label shuts the list and leaves the dialog under it open
                 if (e.key === "Escape" && open) {
@@ -397,7 +399,7 @@ export function LaunchAccountPicker({ accounts }: { accounts: LaunchAccounts }) 
                 )}
             >
                 <UserRound size={12} strokeWidth={2} aria-hidden className="shrink-0" />
-                <span data-launcher-account-name className="min-w-0 max-w-[140px] truncate text-primary">
+                <span data-launcher-account-name className="min-w-0 truncate text-primary">
                     {accounts.label}
                 </span>
                 <ChevronDown size={12} strokeWidth={2} className="shrink-0" />

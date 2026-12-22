@@ -3,16 +3,18 @@
 //
 // The New launcher's card for an agent (docs/superpowers/specs/2026-12-17-new-agent-task-card-design.md, section 3). From
 // top to bottom, inside LauncherCard (launchercard.tsx): the task's text, the chips (attachments, long pastes, flags), the
-// branch row with Worktree on, the command strip with Command on, the status line, and the button row (Attach, Flags,
-// Worktree, Command; then a busy machine's words, the account and the model label; then Launch). A terminal has no task: the card says what it opens and holds the
-// command strip, shown at once. The flag list and the branch list are popovers (CardPopover); whether either is open lives
-// in launcherstore, so the dialog's one key handler closes the open one on Escape wherever focus is, and the dialog stays.
+// branch row with Worktree on, the command strip with Command on, the status line, and the button row (`+`; then a
+// busy machine's words, the account and the model label; then Launch). `+` opens a menu (2026-12-22-launcher-button-row-
+// design.md; its rows in launcheraddmenu.ts): attach, the flag list beside it, Worktree and Command. A terminal has no task:
+// the card says what it opens and holds the command strip, shown at once. The menu and the branch list are popovers
+// (CardPopover); whether either is open lives in launcherstore, so the dialog's one key handler closes the open one on
+// Escape wherever focus is, and the dialog stays.
 // The command shows only while Command is open, which is this component's state, so every opening of the dialog starts
 // folded.
 //
 // The task field is the editor Chat's box draws its text in (chateditor.tsx), with the core they share (promptbox.ts): an
 // `@` lists the project's files and the agents, runs, councils, conversations and initiatives it can name, a `/` (for
-// claude) Claude Code's commands, and a file pasted, dropped or picked (the paperclip, or Ctrl+U / Cmd+U) is a chip under
+// claude) Claude Code's commands, and a file pasted, dropped or picked (Attach files in the `+` menu, or Ctrl+U / Cmd+U) is a chip under
 // the text, the same chips Chat's box shows (composerattachments.ts, kept under LAUNCHER_DRAFT). A long paste folds into a
 // "Pasted text" chip under it, as in Chat's box (chatpastes.ts, chatpastechips.tsx). The editor stays mounted while the
 // resume step opens and closes, so its caret and draft survive.
@@ -25,27 +27,24 @@ import { formatChordString } from "@/util/keysym";
 import { isMacOS } from "@/util/platformutil";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { Check, ChevronDown, Flag, GitBranch, Paperclip, SquareTerminal, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AttachmentTray } from "./attachmenttray";
 import { ChatEditor, type EditorLike } from "./chateditor";
+import { menuRow } from "./chatfooter";
 import { PasteChips } from "./chatpastechips";
 import { joinPastes, splitPastes, unfoldPaste, withoutPaste, withPaste } from "./chatpastes";
 import { useComposerAttachments } from "./composerattachments";
-import {
-    RUNTIME_FLAGS,
-    runtimeShowsTask,
-    runtimeStartupCommand,
-    runtimeSupportsWorktree,
-    worktreeOutcome,
-    type Runtime,
-} from "./launch";
+import { RUNTIME_FLAGS, runtimeShowsTask, runtimeStartupCommand, worktreeOutcome, type Runtime } from "./launch";
 import type { StatusLine } from "./launcher";
+import { addMenuRows, addMenuTitle, type AddMenuRow } from "./launcheraddmenu";
 import { CardPopover, LauncherCard } from "./launchercard";
 import { resumeLaunchSpec } from "./launcherresume";
 import {
+    closeAddMenu,
     LAUNCHER_DRAFT,
+    launcherAddMenuAtom,
     launcherBranchAtom,
     launcherBranchListAtom,
     launcherCommandAtom,
@@ -119,12 +118,45 @@ export function useProjectBranches(
     return { currentBranch, branches };
 }
 
-// an icon of the button row: a square, grey until it is on or open (the boards' `.ib.lit`)
-const iconButton = (lit: boolean) =>
-    cn(
-        "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px]",
-        lit ? "bg-accentbg text-accent-soft" : "text-ink-mid hover:bg-surface-hover hover:text-primary"
+// one row of the `+` menu: `checked` makes it a switch with a check while on, `expanded` one that opens the list beside it;
+// `end` is what its right end holds otherwise (a key, a chevron)
+function AddRow({
+    row,
+    label,
+    title,
+    end,
+    checked,
+    expanded,
+    onClick,
+}: {
+    row: AddMenuRow;
+    label: string;
+    title?: string;
+    end?: ReactNode;
+    checked?: boolean;
+    expanded?: boolean;
+    onClick: () => void;
+}) {
+    return (
+        <button
+            type="button"
+            role={checked != null ? "menuitemcheckbox" : "menuitem"}
+            aria-checked={checked}
+            aria-haspopup={expanded != null ? true : undefined}
+            aria-expanded={expanded}
+            tabIndex={-1}
+            data-launcher-add-row={row}
+            title={title}
+            onClick={onClick}
+            className={menuRow(!!expanded)}
+        >
+            <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+            <span className="flex shrink-0 items-center text-[11.5px] text-muted">
+                {checked ? <Check size={13} aria-hidden className="text-primary" /> : end}
+            </span>
+        </button>
     );
+}
 
 interface AgentFieldsProps {
     runtime: Runtime;
@@ -174,7 +206,7 @@ export function AgentFields({
     const { body: task, pastes } = splitPastes(fullTask);
     const setTask = (t: string) => globalStore.set(launcherTaskAtom, (cur) => joinPastes(t, splitPastes(cur).pastes));
     const frameRef = useRef<HTMLDivElement>(null);
-    const flagButtonRef = useRef<HTMLButtonElement>(null);
+    const addButtonRef = useRef<HTMLButtonElement>(null);
     const branchFieldRef = useRef<HTMLDivElement>(null);
     // the chips are a draft under LAUNCHER_DRAFT: a close keeps them, and the launch reads them (launchermodal.tsx)
     const att = useComposerAttachments({ keep: true, draftKey: LAUNCHER_DRAFT });
@@ -200,15 +232,16 @@ export function AgentFields({
     const remember = useAtomValue(naRememberFlagsAtom);
     const worktreeOn = useAtomValue(launcherWorktreeAtom);
     const branchPick = useAtomValue(launcherBranchAtom);
+    const addMenuOpen = useAtomValue(launcherAddMenuAtom);
     const flagMenuOpen = useAtomValue(launcherFlagMenuAtom);
     const branchListOpen = useAtomValue(launcherBranchListAtom);
     const setFlagMenuOpen = (open: boolean) => globalStore.set(launcherFlagMenuAtom, open);
     const setBranchListOpen = (open: boolean) => globalStore.set(launcherBranchListAtom, open);
     // Command is folded on every opening: the dialog unmounts this component when it closes
     const [commandOpen, setCommandOpen] = useState(false);
-    // another runtime has other flags and maybe no worktree: start it with both popovers shut
+    // another runtime has other flags and maybe no worktree: start it with its popovers shut
     useEffect(() => {
-        globalStore.set(launcherFlagMenuAtom, false);
+        closeAddMenu();
         globalStore.set(launcherBranchListAtom, false);
     }, [runtime]);
     const setStartup = (value: string) =>
@@ -233,13 +266,12 @@ export function AgentFields({
         (runtime === "claude" ? " · / for commands" : "");
     const placeholder = resume ? "Write the next message, or leave it empty" : "What should the agent do?";
     const showTask = runtimeShowsTask(runtime);
-    const showWorktree = runtimeSupportsWorktree(runtime) && resume == null && !home;
+    const addRows = addMenuRows({ runtime, resume: resume != null, home });
     const outcome = worktreeOutcome({ branch: effectiveBranch, currentBranch, branchNames });
     // a terminal has no text to hold the toggle, so its command is always shown
     const showCommand = !showTask || commandOpen;
-    const branchRowShown = showWorktree && worktreeOn;
+    const branchRowShown = addRows.includes("worktree") && worktreeOn;
     const branchPopover = branchRowShown && branchListOpen && branches.length > 0;
-    const flagPopover = flagMenuOpen && flagCatalog.length > 0;
     const hasChips = showTask && (enabledFlags.length > 0 || att.attachments.length > 0 || pastes.length > 0);
     // the card's own reveals: a row opens on the spring, and is there at once under reduced motion
     const reveal = {
@@ -250,67 +282,109 @@ export function AgentFields({
         className: "shrink-0 overflow-hidden",
     };
 
+    // a pick whose row opens in the card shuts the menu, so that row is in view, and hands focus back to the dialog
+    const pickAdd = (run: () => void) => {
+        closeAddMenu();
+        taskRef.current?.focus();
+        run();
+    };
+    const addTitle = addMenuTitle(addRows);
     const tools = showTask ? (
-        // the buttons are tabIndex -1, for the pointer: Tab goes from the text to the projects
-        <>
-            <button
-                type="button"
-                tabIndex={-1}
-                data-launcher-attach
-                aria-label="Attach files"
-                title={`Attach files (${formatChordString("Mod:u")})`}
-                onClick={box.attach}
-                className={iconButton(false)}
-            >
-                <Paperclip size={14} strokeWidth={1.9} />
-            </button>
-            {flagCatalog.length > 0 ? (
-                <button
-                    ref={flagButtonRef}
-                    type="button"
-                    tabIndex={-1}
-                    aria-expanded={flagMenuOpen}
-                    aria-label={enabledFlags.length > 0 ? `Add a flag (${enabledFlags.length} on)` : "Add a flag"}
-                    title="Add a flag"
-                    onClick={() => setFlagMenuOpen(!flagMenuOpen)}
-                    className={iconButton(flagMenuOpen || enabledFlags.length > 0)}
-                >
-                    <Flag size={14} strokeWidth={1.9} />
-                    {enabledFlags.length > 0 ? (
-                        <span className="absolute right-0 top-px flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-accent-700 px-[3px] text-[9px] font-semibold tabular-nums text-primary">
-                            {enabledFlags.length}
-                        </span>
-                    ) : null}
-                </button>
-            ) : null}
-            {showWorktree ? (
-                <button
-                    type="button"
-                    tabIndex={-1}
-                    role="switch"
-                    aria-checked={worktreeOn}
-                    aria-label="Worktree"
-                    title="Run in an isolated git worktree"
-                    onClick={() => globalStore.set(launcherWorktreeAtom, (v) => !v)}
-                    className={iconButton(worktreeOn)}
-                >
-                    <GitBranch size={14} strokeWidth={1.9} />
-                </button>
-            ) : null}
-            <button
-                type="button"
-                tabIndex={-1}
-                data-launcher-command-toggle
-                aria-expanded={commandOpen}
-                aria-label="Command"
-                title="Show the command it runs"
-                onClick={() => setCommandOpen((v) => !v)}
-                className={iconButton(commandOpen)}
-            >
-                <SquareTerminal size={14} strokeWidth={1.9} />
-            </button>
-        </>
+        // tabIndex -1, for the pointer: Tab goes from the text to the projects
+        <button
+            ref={addButtonRef}
+            type="button"
+            tabIndex={-1}
+            data-launcher-add
+            aria-haspopup="menu"
+            aria-expanded={addMenuOpen}
+            aria-label={addTitle}
+            title={addTitle}
+            onClick={() => (addMenuOpen ? closeAddMenu() : globalStore.set(launcherAddMenuAtom, true))}
+            className={cn(
+                "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px]",
+                addMenuOpen ? "bg-accentbg text-accent-soft" : "text-ink-mid hover:bg-surface-hover hover:text-primary"
+            )}
+        >
+            <Plus size={14} strokeWidth={1.9} />
+        </button>
     ) : undefined;
+    const addMenuItem: Record<AddMenuRow, ReactNode> = {
+        attach: (
+            <AddRow
+                key="attach"
+                row="attach"
+                label="Attach files"
+                end={formatChordString("Mod:u")}
+                onClick={() => pickAdd(box.attach)}
+            />
+        ),
+        flags: (
+            <AddRow
+                key="flags"
+                row="flags"
+                label="Add a flag"
+                expanded={flagMenuOpen}
+                end={<ChevronRight size={13} aria-hidden />}
+                onClick={() => setFlagMenuOpen(!flagMenuOpen)}
+            />
+        ),
+        worktree: (
+            <AddRow
+                key="worktree"
+                row="worktree"
+                label="Worktree"
+                title="Run in an isolated git worktree"
+                checked={worktreeOn}
+                onClick={() => pickAdd(() => globalStore.set(launcherWorktreeAtom, (v) => !v))}
+            />
+        ),
+        command: (
+            <AddRow
+                key="command"
+                row="command"
+                label="Show command"
+                title="Show the command it runs"
+                checked={commandOpen}
+                onClick={() => pickAdd(() => setCommandOpen((v) => !v))}
+            />
+        ),
+    };
+    const flagList = (
+        <>
+            {flagCatalog.map((f) => {
+                const on = !!runtimeFlags[f.id];
+                return (
+                    <label
+                        key={f.id}
+                        className={cn(
+                            "flex w-full cursor-pointer items-center gap-2.5 rounded-[6px] px-2 py-1.5 text-[13px] text-primary hover:bg-surface-hover",
+                            on && "bg-surface-selected"
+                        )}
+                    >
+                        <input
+                            type="checkbox"
+                            checked={on}
+                            onChange={() => setFlag(f.id, !on)}
+                            className="m-0 h-[13px] w-[13px] shrink-0 cursor-pointer accent-accent"
+                        />
+                        <span className="shrink-0 font-mono text-[11.5px]">{f.flag}</span>
+                        <span className="min-w-0 flex-1 truncate text-right text-[11.5px] text-muted">{f.desc}</span>
+                    </label>
+                );
+            })}
+            <div className="mx-2 my-[5px] h-px bg-edge-mid" />
+            <label className="flex w-full cursor-pointer items-center gap-2 rounded-[6px] px-2 py-1.5 text-[12px] text-muted hover:bg-surface-hover">
+                <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={() => globalStore.set(naRememberFlagsAtom, (v) => !v)}
+                    className="m-0 h-[13px] w-[13px] shrink-0 cursor-pointer accent-accent"
+                />
+                <span>Remember these flags for the next agent</span>
+            </label>
+        </>
+    );
 
     return (
         <>
@@ -530,47 +604,24 @@ export function AgentFields({
                 </AnimatePresence>
             </LauncherCard>
             <CardPopover
-                open={flagPopover}
-                anchorRef={flagButtonRef}
-                width={452}
-                label="Flags"
-                name="flags"
-                onClose={() => setFlagMenuOpen(false)}
+                open={showTask && addMenuOpen}
+                anchorRef={addButtonRef}
+                width={200}
+                role="menu"
+                label="Add to this launch"
+                name="add"
+                onClose={closeAddMenu}
                 restoreFocus={() => taskRef.current?.focus()}
+                beside={{
+                    open: flagMenuOpen && addRows.includes("flags"),
+                    width: 452,
+                    onClose: () => setFlagMenuOpen(false),
+                    label: "Flags",
+                    name: "flags",
+                    children: flagList,
+                }}
             >
-                {flagCatalog.map((f) => {
-                    const on = !!runtimeFlags[f.id];
-                    return (
-                        <label
-                            key={f.id}
-                            className={cn(
-                                "flex w-full cursor-pointer items-center gap-2.5 rounded-[6px] px-2 py-1.5 text-[13px] text-primary hover:bg-surface-hover",
-                                on && "bg-surface-selected"
-                            )}
-                        >
-                            <input
-                                type="checkbox"
-                                checked={on}
-                                onChange={() => setFlag(f.id, !on)}
-                                className="m-0 h-[13px] w-[13px] shrink-0 cursor-pointer accent-accent"
-                            />
-                            <span className="shrink-0 font-mono text-[11.5px]">{f.flag}</span>
-                            <span className="min-w-0 flex-1 truncate text-right text-[11.5px] text-muted">
-                                {f.desc}
-                            </span>
-                        </label>
-                    );
-                })}
-                <div className="mx-2 my-[5px] h-px bg-edge-mid" />
-                <label className="flex w-full cursor-pointer items-center gap-2 rounded-[6px] px-2 py-1.5 text-[12px] text-muted hover:bg-surface-hover">
-                    <input
-                        type="checkbox"
-                        checked={remember}
-                        onChange={() => globalStore.set(naRememberFlagsAtom, (v) => !v)}
-                        className="m-0 h-[13px] w-[13px] shrink-0 cursor-pointer accent-accent"
-                    />
-                    <span>Remember these flags for the next agent</span>
-                </label>
+                {addRows.map((r) => addMenuItem[r])}
             </CardPopover>
             <CardPopover
                 open={branchPopover}
