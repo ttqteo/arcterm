@@ -56437,6 +56437,8 @@ const chatQuote = {
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/chat-quote-7-copy-button.png");
+            const tip7 = await h.ev(`document.querySelector("[data-title-tip]")?.textContent ?? null`);
+            rec("7. hovering the link names its url in the tip", tip7 === CQ_LINK, { tip7 });
             // move onto the button (it must stay shown) and press it
             const btnAt = await h.ev(caCenter(`${copyBox}?.querySelector("button")`));
             const copied7 = await h.ev(`(() => {

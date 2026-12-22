@@ -113,6 +113,11 @@ describe("splitTitle", () => {
         });
     });
 
+    it("keeps a url that ends in a parenthesis whole", () => {
+        const url = "https://en.wikipedia.org/wiki/House_(TV)";
+        expect(splitTitle(url)).toEqual({ label: url });
+    });
+
     it("keeps a multi-line title whole, splitting only a shortcut at its very end", () => {
         expect(splitTitle("5h 27%\nwk 4%\nOpen Usage")).toEqual({ label: "5h 27%\nwk 4%\nOpen Usage" });
     });

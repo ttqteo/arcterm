@@ -65,7 +65,12 @@ const Link = ({
         }
     };
     return (
-        <a href={props.href} onClick={onClick} className="text-accent hover:underline">
+        <a
+            href={props.href}
+            title={props.href?.startsWith("#") ? undefined : props.href}
+            onClick={onClick}
+            className="text-accent hover:underline"
+        >
             {props.children}
         </a>
     );
