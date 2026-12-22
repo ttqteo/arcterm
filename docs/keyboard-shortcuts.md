@@ -68,7 +68,7 @@ Setup and Settings have no `Mod`+number slot — the positions are bound to `SUR
 One dialog starts an agent, a terminal, a run or a tool. At its right is the **project list**, 226px wide, one project per
 row; at its left the task sits in a **card** with Launch inside it, like a chat box. The card's text (a run's Goal) is
 where the dialog opens, with focus in it; a terminal, a tool or a council has no text and opens with focus on the project
-list. The card's button row holds Attach, Flag, Worktree and Command at its left, then (for Claude Code) the model label
+list. The card's button row holds a `+` at its left (a menu: Attach files, Add a flag, Worktree, Show command), then (for Claude Code) the model label
 with its effort, such as `Opus 5.5 High`, and Launch. Under the card are the agent chips and, under them, Resume…, a rule
 and the other ways to start: Quick run, Orchestrate, Tool and Council. With a run, a tool or a council picked, the agent
 chips go and the route row starts with ‹ Agent. A Quick run's or an Orchestrate's own choices (models, Approvals, Workers at

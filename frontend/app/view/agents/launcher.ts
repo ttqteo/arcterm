@@ -431,7 +431,7 @@ export function draftShown(draft: LauncherDraft): boolean {
 export type FocusZone = "project" | "tools" | "resume" | "task" | "textarea" | "input" | "other";
 
 // What an Escape can close before the dialog, innermost first.
-export type LauncherInner = "flags" | "branches" | "model" | "filter";
+export type LauncherInner = "flags" | "add" | "branches" | "model" | "filter";
 
 export interface LauncherKeyCtx {
     zone: FocusZone;
@@ -448,6 +448,8 @@ export interface LauncherKeyCtx {
     filter: string;
     // shown on screen, not just set: a branch list with no branches draws nothing
     flagMenuOpen: boolean;
+    // the card's `+` menu; the flag list stands beside it, so it closes after that
+    addMenuOpen?: boolean;
     branchListOpen: boolean;
     // the card's Claude model menu, open (its digits 1 to `modelCount` pick a model, and it stays open); and whether there
     // is one (a claude launch): Alt+M steps its pick
@@ -518,11 +520,14 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
     if (k.composing) {
         return NONE;
     }
-    // Escape closes the innermost open thing, wherever focus is: the flag menu opens from the Command row while
-    // focus can sit in the Task box
+    // Escape closes the innermost open thing, wherever focus is: the flag list and the `+` menu can be open
+    // while focus sits in the Task box
     if (k.key === "Escape") {
         if (ctx.flagMenuOpen) {
             return { kind: "dismiss-inner", what: "flags" };
+        }
+        if (ctx.addMenuOpen) {
+            return { kind: "dismiss-inner", what: "add" };
         }
         if (ctx.branchListOpen) {
             return { kind: "dismiss-inner", what: "branches" };

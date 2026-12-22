@@ -491,8 +491,10 @@ export default (kit) => {
                 async open(h) {
                     const up = await gitCtl.openLauncher(h);
                     if (up !== true) return up;
-                    await click(h, q('[data-launcher-task-row] button[role="switch"]'));
-                    if (!(await waitFor(h, q("[data-launcher-branch-row]"), 5000))) return "the Worktree switch did not open the branch row";
+                    await click(h, q("[data-launcher-add]"));
+                    if (!(await waitFor(h, q('[data-launcher-add-row="worktree"]'), 5000))) return "the + menu has no Worktree row";
+                    await click(h, q('[data-launcher-add-row="worktree"]'));
+                    if (!(await waitFor(h, q("[data-launcher-branch-row]"), 5000))) return "Worktree did not open the branch row";
                     await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
                     await h.ev(`document.activeElement?.blur?.(); ${q("#launcher-branch")}?.focus()`);
                     return true;

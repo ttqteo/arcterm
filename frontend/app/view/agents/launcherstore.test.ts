@@ -17,17 +17,18 @@ import {
     endLauncherDraft,
     endLauncherLaunch,
     LAUNCHER_DRAFT,
+    launcherAddMenuAtom,
     launcherBrainstormAtom,
     launcherBranchAtom,
     launcherBranchListAtom,
     launcherBusyAtom,
     launcherChunksAtom,
     launcherCommandAtom,
+    launcherEffortAtom,
     launcherFlagMenuAtom,
     launcherGoalAtom,
-    launcherKindAtom,
     launcherHandbackAtom,
-    launcherEffortAtom,
+    launcherKindAtom,
     launcherModelAtom,
     launcherModelMenuAtom,
     launcherOwnProjectAtom,
@@ -243,12 +244,14 @@ describe("closing, clearing and launching", () => {
         expect(globalStore.get(launcherTaskAtom)).toBe("fix it");
         expect(globalStore.get(launcherWorktreeAtom)).toBe(true);
     });
-    it("a close shuts the flag menu and the branch list, so the next open shows neither", () => {
+    it("a close shuts the + menu, the flag list and the branch list, so the next open shows none", () => {
         const m = model();
         openLauncher(m, "agent");
+        globalStore.set(launcherAddMenuAtom, true);
         globalStore.set(launcherFlagMenuAtom, true);
         globalStore.set(launcherBranchListAtom, true);
         closeLauncher(m);
+        expect(globalStore.get(launcherAddMenuAtom)).toBe(false);
         expect(globalStore.get(launcherFlagMenuAtom)).toBe(false);
         expect(globalStore.get(launcherBranchListAtom)).toBe(false);
     });
