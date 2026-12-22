@@ -477,12 +477,12 @@ export default function (kit) {
                 const menuGone = await until(`document.querySelector("[data-context-menu]") == null`);
                 const selected = await h.ev(SELECTED_TEXT);
                 rec(
-                    `${name}: right-clicking "${PHRASE}" lists Reply, Copy, Ask privately, Add to words (wearing w), Save as idea, Save for later, Add note in that order; choosing Add to words sends one StudyWordAdd{word "${PHRASE}", sentence "${S3}", source chat}, shows its added toast and takes the selection away`,
+                    `${name}: right-clicking "${PHRASE}" lists Reply, Copy, Copy as markdown, Ask privately, Add to words (wearing w), Save as idea, Save for later, Add note in that order; choosing Add to words sends one StudyWordAdd{word "${PHRASE}", sentence "${S3}", source chat}, shows its added toast and takes the selection away`,
                     sel &&
                         barUp &&
                         menuUp &&
                         JSON.stringify(menu.items) ===
-                            JSON.stringify(["Reply", "Copy", "Ask privately", "Add to words", "Save as idea", "Save for later", "Add note"]) &&
+                            JSON.stringify(["Reply", "Copy", "Copy as markdown", "Ask privately", "Add to words", "Save as idea", "Save for later", "Add note"]) &&
                         menu.addAccel === true &&
                         chose &&
                         sent.length === 1 &&
