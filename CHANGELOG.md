@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.23 — 2026-12-22
+
 ### Changed
 
 - The model menus in Chat and on the New agent card offer Opus 5.6 and Sonnet 5.6; Opus 5.5 and Sonnet 5.5 move to
