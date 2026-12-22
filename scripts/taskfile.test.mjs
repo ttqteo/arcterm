@@ -24,7 +24,7 @@ describe("the Claude mods wsh embeds", () => {
     for (const task of ["build:wsh", "build:wsh:devhost"]) {
         it(`rebuild wsh when they change (${task})`, () => {
             expect(taskfile.tasks[task].sources).toEqual(
-                expect.arrayContaining(["claude/*.go", "claude/arc-mod/**/*", "claude/arc-view-mod/**/*", "claude/skim-mod/**/*"])
+                expect.arrayContaining(["claude/*.go", "claude/arc-mod/**/*", "claude/arc-view-mod/**/*"])
             );
         });
     }

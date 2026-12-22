@@ -297,7 +297,6 @@ tasks:
             - "claude/*.go"
             - "claude/arc-mod/**/*"
             - "claude/arc-view-mod/**/*"
-            - "claude/skim-mod/**/*"
             - package.json
         generates:
             - "dist/bin/wsh*"
@@ -504,7 +503,6 @@ tasks:
             - "claude/*.go"
             - "claude/arc-mod/**/*"
             - "claude/arc-view-mod/**/*"
-            - "claude/skim-mod/**/*"
             - package.json
         generates:
             - "dist/bin/wsh*"

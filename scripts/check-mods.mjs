@@ -22,11 +22,12 @@ import { fileURLToPath } from "node:url";
 const repo = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const tsc = join(repo, "node_modules", "typescript", "lib", "tsc.js");
 
-// [folder under claude/, folder under ~/.arc]
+// [folder under claude/, folder under ~/.arc whose types it is checked against]. arcterm does not install skim-mod, so it
+// borrows the arc mod's
 const MODS = [
     ["arc-mod", "claude-mod"],
     ["arc-view-mod", "claude-view-mod"],
-    ["skim-mod", "claude-skim-mod"],
+    ["skim-mod", "claude-mod"],
 ];
 
 function typesDir(mod, installed) {

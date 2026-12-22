@@ -167,12 +167,15 @@ func quotePath(p string) string {
 
 // claudeMods are the mods wsh installs: each one's folder in claude/ (embedded by package claude) and the folder
 // under ~/.arc it goes to. The view mod is its own plugin because claude never runs a plugin's render hook on a
-// transcript row that plugin raised; skim is its own because it is also published alone.
+// transcript row that plugin raised.
 var claudeMods = []struct{ src, dir string }{
 	{"arc-mod", "claude-mod"},
 	{"arc-view-mod", "claude-view-mod"},
-	{"skim-mod", "claude-skim-mod"},
 }
+
+// retiredClaudeMods are the folders under ~/.arc of mods an earlier build installed and this one does not: skim, which
+// is now only published on its own.
+var retiredClaudeMods = []string{"claude-skim-mod"}
 
 const claudePluginDirsVar = "CLAUDE_CODE_PLUGIN_DIRS"
 
@@ -184,6 +187,27 @@ func claudeModDirs(home string) []string {
 		dirs[i] = filepath.Join(home, ".arc", mod.dir)
 	}
 	return dirs
+}
+
+func retiredClaudeModDirs(home string) []string {
+	dirs := make([]string, len(retiredClaudeMods))
+	for i, dir := range retiredClaudeMods {
+		dirs[i] = filepath.Join(home, ".arc", dir)
+	}
+	return dirs
+}
+
+// removeRetiredClaudeMods deletes the retired mods' folders, only those holding the manifest an arcterm install wrote.
+func removeRetiredClaudeMods(home string) error {
+	for _, dir := range retiredClaudeModDirs(home) {
+		if _, err := os.Stat(filepath.Join(dir, claudeModManifest)); err != nil {
+			continue
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return fmt.Errorf("removing the retired mod %s: %w", dir, err)
+		}
+	}
+	return nil
 }
 
 // installClaudeMod writes the embedded mods into claudeModDirs with the wsh path substituted, and removes
@@ -363,6 +387,37 @@ func mergeClaudeCleanupPeriod(existing map[string]any) map[string]any {
 		out["cleanupPeriodDays"] = claudeCleanupPeriodDays
 	}
 	return out
+}
+
+// dropClaudePluginDirs returns a copy of existing whose env.CLAUDE_CODE_PLUGIN_DIRS lists none of dirs.
+func dropClaudePluginDirs(existing map[string]any, dirs []string) map[string]any {
+	out := map[string]any{}
+	if b, err := json.Marshal(existing); err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	env, _ := out["env"].(map[string]any)
+	cur, _ := env[claudePluginDirsVar].(string)
+	if cur == "" {
+		return out
+	}
+	var kept []string
+	for _, e := range filepath.SplitList(cur) {
+		if !listsPath(dirs, e) {
+			kept = append(kept, e)
+		}
+	}
+	env[claudePluginDirsVar] = strings.Join(kept, string(os.PathListSeparator))
+	return out
+}
+
+// pluginDirsIncludeAny reports whether env.CLAUDE_CODE_PLUGIN_DIRS lists at least one of dirs.
+func pluginDirsIncludeAny(existing map[string]any, dirs []string) bool {
+	for _, dir := range dirs {
+		if pluginDirsInclude(existing, []string{dir}) {
+			return true
+		}
+	}
+	return false
 }
 
 func listsPath(paths []string, want string) bool {
@@ -1306,8 +1361,12 @@ func installAgentHooksRun(cmd *cobra.Command, args []string) error {
 	}
 	if modErr == nil {
 		// a settings.json that cannot be read or parsed is left as it is
-		if err := installClaudeSettings(path, wsh, modDirs); err != nil {
+		if err := installClaudeSettings(path, wsh, modDirs, retiredClaudeModDirs(home)); err != nil {
 			fmt.Fprintf(os.Stderr, "skipping Claude settings: %v\n", err)
+			claudeErrs = append(claudeErrs, err)
+		} else if err := removeRetiredClaudeMods(home); err != nil {
+			// only once settings no longer name the folders
+			fmt.Fprintf(os.Stderr, "%v\n", err)
 			claudeErrs = append(claudeErrs, err)
 		}
 	}
@@ -1360,8 +1419,8 @@ func installAgentHooksRun(cmd *cobra.Command, args []string) error {
 }
 
 // installClaudeSettings merges arcterm's hooks, status line, mod folders and cleanup period into Claude's
-// settings.json at path, leaving a healthy one alone.
-func installClaudeSettings(path, wsh string, modDirs []string) error {
+// settings.json at path and unlists the retired mod folders, leaving a healthy one alone.
+func installClaudeSettings(path, wsh string, modDirs, retiredDirs []string) error {
 	// probe first: claude --version can take seconds, and settings read before it would be written back
 	// over anything saved meanwhile (a running claude, Settings > Skim)
 	modsSupported := claudeSupportsMods()
@@ -1375,7 +1434,7 @@ func installClaudeSettings(path, wsh string, modDirs []string) error {
 			return fmt.Errorf("parsing %s: %w", path, err)
 		}
 	}
-	if configIsHealthy(existing, wsh, modDirs, modsSupported) {
+	if configIsHealthy(existing, wsh, modDirs, modsSupported) && !pluginDirsIncludeAny(existing, retiredDirs) {
 		fmt.Printf("arcterm agent hooks already installed in %s (skipping)\n", path)
 		return nil
 	}
@@ -1385,7 +1444,7 @@ func installClaudeSettings(path, wsh string, modDirs []string) error {
 	} else {
 		merged = mergeStatusLine(merged, wsh)
 	}
-	merged = mergeClaudePluginDirs(merged, modDirs...)
+	merged = mergeClaudePluginDirs(dropClaudePluginDirs(merged, retiredDirs), modDirs...)
 	merged = mergeClaudeCleanupPeriod(merged)
 	out, err := json.MarshalIndent(merged, "", "  ")
 	if err != nil {

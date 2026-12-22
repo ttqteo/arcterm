@@ -151,9 +151,10 @@ there is no copy to keep in step). `wsh install-agent-hooks` writes it, minus te
 - `claude/arc-view-mod/` (installed to `~/.arc/claude-view-mod`) draws the transcript rows of prompts the arc mod
   submits, and must stay its own plugin because Claude Code never runs a plugin's `ui.render` hook on a row that plugin
   raised. `claude plugin test` does not apply that rule, so judge a drawn row in a live session.
-- `claude/skim-mod/` (installed to `~/.arc/claude-skim-mod`) holds the highlighted must-read sentences and `/skim`. It
-  is also published on its own as `ttqteo/claude-skim`; `node scripts/publish-skim.mjs` copies it there, so edit
-  `claude/skim-mod/`, never that repo.
+- `claude/skim-mod/` holds the highlighted must-read sentences and `/skim`. arcterm does not install it (an install
+  removes the `~/.arc/claude-skim-mod` an earlier build wrote), but Chat imports its `fold-core.ts` and
+  `highlight-core.ts`. It is published on its own as `ttqteo/claude-skim`; `node scripts/publish-skim.mjs` copies it
+  there, so edit `claude/skim-mod/`, never that repo.
 
 ## Skills
 

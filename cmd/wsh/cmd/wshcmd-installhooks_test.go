@@ -999,13 +999,7 @@ func TestInstallClaudeMod_writesTheModWithTheWshPath(t *testing.T) {
 			t.Fatalf("view mod's %s not installed: %v", rel, err)
 		}
 	}
-	skimDir := claudeModDirs(home)[2]
-	for _, rel := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.ts", "hooks/highlight-core.ts", "hooks/highlight-row.tsx"} {
-		if _, err := os.Stat(filepath.Join(skimDir, filepath.FromSlash(rel))); err != nil {
-			t.Fatalf("skim mod's %s not installed: %v", rel, err)
-		}
-	}
-	for _, d := range []string{dir, viewDir, skimDir} {
+	for _, d := range []string{dir, viewDir} {
 		_ = filepath.WalkDir(d, func(p string, e os.DirEntry, err error) error {
 			if err != nil {
 				return nil
@@ -1016,6 +1010,65 @@ func TestInstallClaudeMod_writesTheModWithTheWshPath(t *testing.T) {
 			}
 			return nil
 		})
+	}
+}
+
+// skim was shipped until 1.19.26: an upgrade must unlist its folder, or every claude launch keeps loading it
+func TestInstallClaudeSettings_unlistsARetiredMod(t *testing.T) {
+	home := t.TempDir()
+	settings := filepath.Join(home, "settings.json")
+	wsh := filepath.Join(home, ".arc", "bin", "wsh")
+	modDirs, retired := claudeModDirs(home), retiredClaudeModDirs(home)
+	own := filepath.Join(home, "mods", "own")
+	listed := append(append([]string{own}, modDirs...), retired...)
+	old := mergeClaudeCleanupPeriod(mergeClaudePluginDirs(mergeAgentHooks(map[string]any{}, wsh), listed...))
+	body, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := installClaudeSettings(settings, wsh, modDirs, retired); err != nil {
+		t.Fatal(err)
+	}
+	body, err = os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]any{}
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := append([]string{own}, modDirs...)
+	if dirs := pluginDirsOf(t, got); strings.Join(dirs, "|") != strings.Join(want, "|") {
+		t.Fatalf("plugin dirs = %v, want %v", dirs, want)
+	}
+}
+
+func TestRemoveRetiredClaudeMods_onlyWhatArctermInstalled(t *testing.T) {
+	home := t.TempDir()
+	dir := retiredClaudeModDirs(home)[0]
+	if err := removeRetiredClaudeMods(home); err != nil {
+		t.Fatalf("no folder to remove: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "hooks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeRetiredClaudeMods(home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("a folder without arcterm's manifest was removed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, claudeModManifest), []byte("hooks/register.ts\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeRetiredClaudeMods(home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the retired mod's folder is still there: %v", err)
 	}
 }
 
