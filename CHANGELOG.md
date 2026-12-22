@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.24 — 2026-12-22
+
 ### Changed
 
 - New agent's four icons (attach, flag, worktree, command) are now one `+` menu, so the account and model labels beside
