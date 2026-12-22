@@ -25,17 +25,26 @@ function request(id: string, minute: number, read: number, written: number, mode
 describe("cacheMissNotice", () => {
     it("names the idle time when the cache window had passed", () => {
         const entries = [prompt(), request("a", 0, 0, 100_000), prompt(), request("b", 12, 15_000, 85_000)];
-        expect(cacheMissNotice(entries)).toEqual("Cache miss: 85k re-billed, 12m idle");
+        expect(cacheMissNotice(entries)).toEqual("Cache expired after 12 min idle. 85k tokens billed again.");
+    });
+
+    it("gives the idle time in hours and minutes from an hour on", () => {
+        const idle = (minute: number) =>
+            cacheMissNotice([prompt(), request("a", 0, 0, 100_000), prompt(), request("b", minute, 0, 100_000)]);
+        expect(idle(59)).toEqual("Cache expired after 59 min idle. 100k tokens billed again.");
+        expect(idle(60)).toEqual("Cache expired after 1 h idle. 100k tokens billed again.");
+        expect(idle(111)).toEqual("Cache expired after 1 h 51 min idle. 100k tokens billed again.");
+        expect(idle(120)).toEqual("Cache expired after 2 h idle. 100k tokens billed again.");
     });
 
     it("names a model switch, even past the cache window", () => {
         const entries = [prompt(), request("a", 0, 0, 212_000), prompt(), request("b", 12, 0, 212_000, SONNET)];
-        expect(cacheMissNotice(entries)).toEqual("Cache miss: 212k re-billed, model switch");
+        expect(cacheMissNotice(entries)).toEqual("Cache started over after a model switch. 212k tokens billed again.");
     });
 
     it("names no cause when there is neither", () => {
         const entries = [prompt(), request("a", 0, 0, 100_000), request("b", 1, 69_000, 31_000)];
-        expect(cacheMissNotice(entries)).toEqual("Cache miss: 31k re-billed");
+        expect(cacheMissNotice(entries)).toEqual("Cache missed. 31k tokens billed again.");
     });
 
     it("gives several misses in a turn as one notice of their count and total", () => {
@@ -46,15 +55,15 @@ describe("cacheMissNotice", () => {
             request("b", 12, 15_000, 85_000),
             request("c", 13, 45_000, 55_000, SONNET),
         ];
-        expect(cacheMissNotice(entries)).toEqual("2 cache misses: 140k re-billed");
+        expect(cacheMissNotice(entries)).toEqual("2 cache misses this turn. 140k tokens billed again.");
         expect(cacheMissNotice([...entries, request("d", 14, 70_000, 30_000, SONNET)])).toEqual(
-            "3 cache misses: 170k re-billed"
+            "3 cache misses this turn. 170k tokens billed again."
         );
     });
 
     it("formats a million tokens and over as the script does", () => {
         const entries = [prompt(), request("a", 0, 0, 1_240_000), request("b", 1, 0, 1_240_000)];
-        expect(cacheMissNotice(entries)).toEqual("Cache miss: 1.2M re-billed");
+        expect(cacheMissNotice(entries)).toEqual("Cache missed. 1.2M tokens billed again.");
     });
 
     it("sends nothing for a miss under 20,000 tokens", () => {
@@ -80,7 +89,7 @@ describe("cacheMissNotice", () => {
             { type: "user", isMeta: true, message: { content: "a skill's text" } },
             request("c", 2, 100_000, 500),
         ];
-        expect(cacheMissNotice(entries)).toEqual("Cache miss: 100k re-billed");
+        expect(cacheMissNotice(entries)).toEqual("Cache missed. 100k tokens billed again.");
     });
 
     it("starts the comparison over at a compaction boundary", () => {
@@ -94,10 +103,10 @@ describe("cacheMissNotice", () => {
         const first = [prompt(), request("a", 0, 0, 100_000)];
         const second = request("b", 1, 0, 100_000);
         expect(cacheMissNotice([...first, { type: "system", subtype: "turn_duration" }, second])).toEqual(
-            "Cache miss: 100k re-billed"
+            "Cache missed. 100k tokens billed again."
         );
         expect(cacheMissNotice([...first, { type: "attachment", subtype: "compact_boundary" }, second])).toEqual(
-            "Cache miss: 100k re-billed"
+            "Cache missed. 100k tokens billed again."
         );
     });
 
@@ -114,7 +123,7 @@ describe("cacheMissNotice", () => {
             message: { id: "z", model: OPUS, usage: { input_tokens: 0 } },
         };
         const entries = [prompt(), request("a", 0, 0, 100_000), empty, request("b", 2, 0, 100_000)];
-        expect(cacheMissNotice(entries)).toEqual("Cache miss: 100k re-billed");
+        expect(cacheMissNotice(entries)).toEqual("Cache missed. 100k tokens billed again.");
     });
 
     it("measures the miss against the smaller of the two prompts", () => {
@@ -122,14 +131,14 @@ describe("cacheMissNotice", () => {
         const grown = [prompt(), request("a", 0, 0, 100_000), request("b", 1, 100_000, 50_000)];
         expect(cacheMissNotice(grown)).toBeNull();
         const shrunk = [prompt(), request("a", 0, 0, 100_000), request("b", 1, 30_000, 20_000)];
-        expect(cacheMissNotice(shrunk)).toEqual("Cache miss: 20k re-billed");
+        expect(cacheMissNotice(shrunk)).toEqual("Cache missed. 20k tokens billed again.");
     });
 
     it("keeps the hour window across a request that reports no cache write breakdown", () => {
         const hourWrite = request("a", 0, 0, 100_000);
         hourWrite.message.usage.cache_creation = { ephemeral_1h_input_tokens: 100_000 };
         const entries = [hourWrite, request("b", 1, 100_000, 500), request("c", 13, 15_500, 85_000)];
-        expect(cacheMissNotice(entries)).toEqual("Cache miss: 85k re-billed");
+        expect(cacheMissNotice(entries)).toEqual("Cache missed. 85k tokens billed again.");
     });
 
     it("returns the window to five minutes when a 5-minute cache write follows an hour one", () => {
@@ -138,7 +147,7 @@ describe("cacheMissNotice", () => {
         const fiveMinuteWrite = request("b", 1, 100_000, 500);
         fiveMinuteWrite.message.usage.cache_creation = { ephemeral_5m_input_tokens: 500 };
         const entries = [hourWrite, fiveMinuteWrite, request("c", 13, 15_500, 85_000)];
-        expect(cacheMissNotice(entries)).toEqual("Cache miss: 85k re-billed, 12m idle");
+        expect(cacheMissNotice(entries)).toEqual("Cache expired after 12 min idle. 85k tokens billed again.");
     });
 
     it("counts a response written as several lines once", () => {
@@ -148,7 +157,7 @@ describe("cacheMissNotice", () => {
             request("b", 1, 0, 100_000),
             request("b", 1, 0, 100_000),
         ];
-        expect(cacheMissNotice(entries)).toEqual("Cache miss: 100k re-billed");
+        expect(cacheMissNotice(entries)).toEqual("Cache missed. 100k tokens billed again.");
     });
 
     it("ignores sidechain and synthetic-model entries", () => {
@@ -170,7 +179,7 @@ describe("cacheMissNotice", () => {
         });
         expect(cacheMissNotice([prompt(), uncached("a", 0), uncached("b", 1)])).toBeNull();
         expect(cacheMissNotice([prompt(), request("a", 0, 0, 100_000), uncached("b", 1)])).toEqual(
-            "Cache miss: 100k re-billed"
+            "Cache missed. 100k tokens billed again."
         );
     });
 
@@ -178,7 +187,7 @@ describe("cacheMissNotice", () => {
         const hourWrite = request("a", 0, 0, 100_000);
         hourWrite.message.usage.cache_creation = { ephemeral_1h_input_tokens: 100_000 };
         const entries = [prompt(), hourWrite, prompt(), request("b", 12, 15_000, 85_000)];
-        expect(cacheMissNotice(entries)).toEqual("Cache miss: 85k re-billed");
+        expect(cacheMissNotice(entries)).toEqual("Cache missed. 85k tokens billed again.");
     });
 });
 
@@ -195,9 +204,19 @@ describe("cacheMissFromLines", () => {
 
     it("names the last turn's miss, a tool's result in the turn or not", () => {
         const entries = [prompt(), request("a", 0, 0, 51_000), prompt("stop dev"), request("b", 133, 0, 52_000)];
-        expect(cacheMissFromLines(lines([...entries, toolResult, request("c", 133, 52_000, 300)]))).toEqual(
-            "Cache miss: 51k re-billed, 133m idle"
-        );
+        expect(cacheMissFromLines(lines([...entries, toolResult, request("c", 133, 52_000, 300)]))).toEqual([
+            { missedTokens: 51_000, cause: "idle", idleMs: 133 * 60_000, cacheLife: "5m", model: OPUS },
+        ]);
+    });
+
+    it("gives each miss of the turn with its own model and cache life", () => {
+        const hourWrite = request("a", 0, 0, 100_000);
+        hourWrite.message.usage.cache_creation = { ephemeral_1h_input_tokens: 100_000 };
+        const entries = [prompt(), hourWrite, request("b", 1, 15_000, 85_000), request("c", 2, 45_000, 55_000, SONNET)];
+        expect(cacheMissFromLines(lines(entries))).toEqual([
+            { missedTokens: 85_000, cause: "unknown", idleMs: 60_000, cacheLife: "1h", model: OPUS },
+            { missedTokens: 55_000, cause: "model", idleMs: 60_000, cacheLife: "1h", model: SONNET },
+        ]);
     });
 
     it("is null once a new prompt lands, after a compaction, and for lines with no Claude usage", () => {

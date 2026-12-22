@@ -1469,7 +1469,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     // a conversation with no message yet but one on its way (the task a session was launched on, most often): that
     // message is what the pane shows, under it what the harness is doing
     const opening = (loading || empty) && showsPending;
-    // what the turn that just ended re-billed for a missed prompt cache (cache-core.ts, shared with the arc mod's band in
+    // the prompt-cache misses of the turn that just ended (cache-core.ts, shared with the arc mod's band in
     // the TUI), a strip over the box until the next turn starts; not on a fork that still shows its source's turns
     const showsMiss = agent.state === "idle" && !showsPending && !readsFork;
     const cacheMiss = useMemo(
@@ -1976,7 +1976,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         <ChatLimitStrip key={`limit:${agent.id}`} model={model} agent={agent} />
                         {/* the last turn's cache miss, under the account's warning and over the box (the held working
                             line still stands for the turn that comes next) */}
-                        <ChatCacheMissStrip key={`miss:${agent.id}`} notice={shownWorking == null ? cacheMiss : null} />
+                        <ChatCacheMissStrip key={`miss:${agent.id}`} misses={shownWorking == null ? cacheMiss : null} />
                         <ChatComposer
                             key={agent.id}
                             model={model}
