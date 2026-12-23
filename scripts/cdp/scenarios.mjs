@@ -43101,6 +43101,7 @@ const agentRailTabs = {
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-rail-tab="tree"]')?.click()`);
         await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] [data-file-open-code]")`, 8000);
         // the header's copy button writes the file's text; the clipboard is stubbed, so the person's own is left alone
+        await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] [data-file-copy]")`, 5000);
         const copy5 = await h.ev(`(async () => {
             const btn = ${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] [data-file-copy]");
             if (!btn) return null;
