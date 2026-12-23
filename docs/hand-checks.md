@@ -28,6 +28,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-23
+- [ ] (arcterm) **Many server ports fold into `+N`** (`ServerMark` in `statusdot.tsx`; a static page of the same flex box
+  only): in the agent list, an agent with 6 or more server ports in a narrow sidebar shows whole ports and then `+N`,
+  none cut at the edge; widen the sidebar and more ports show (`f52387d73`).
 - [ ] (arcterm) **A message with a tab in it shows once in Chat** (`submitSteps`, `idledOutIds` in `chatpending.ts`; unit
   tests and typecheck only): copy two cells of a sheet, paste them into a Claude agent's Chat box on one line and send.
   The agent's terminal shows the gap as spaces, and the bubble goes as the message lands. Send another message: the
