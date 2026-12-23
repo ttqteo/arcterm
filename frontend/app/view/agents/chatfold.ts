@@ -13,13 +13,14 @@
 // that ended before it. The turn under way (the last one, while Chat is `active`) folds nothing.
 //
 // Inside a finished turn, everything up to its last `work` part folds, and everything after it is the answer, which stays.
+// A long reply that opens a turn of yours, before any tool, stays too (LONG_REPLY_CHARS), and the line draws under it.
 // A card that waits on or reports to the person (`ask`, `handoff`, `docreview`, `verdict`, a run's card) stays where it is
 // and splits the turn: each side of it folds only if it holds a `work` part, and reads its own time and counts. A part the
 // agent only sent to another agent (`agentsend`, `agentanswer`) folds with the rest, and so do the two parts that draw
 // nothing where they sit (`councilstart`, `boarddraw`), which neither split nor show.
 
 import { wakesAgent, type AgentPart, type ChatItem } from "./chatmodel";
-import { startsTurn, stepsKey, stepsPartKey, type PlacedSteps } from "./chatsteplist";
+import { startsTurn, STEPS_LANG, stepsKey, stepsPartKey, withoutFences, type PlacedSteps } from "./chatsteplist";
 import { editCounts, succeeded } from "./chatsteps";
 import { workedFor, type WorkItem } from "./compacttimeline";
 
@@ -57,6 +58,29 @@ const OUTSIDE = new Set<AgentPart["kind"]>(["verdict", "handoff", "docreview", "
 
 // the parts that draw nothing where they sit (chatmodel.ts: their cards are elsewhere), which a line is never drawn at
 const NO_DRAW = new Set<AgentPart["kind"]>(["boarddraw", "councilstart"]);
+
+// How long the reply that opens a turn is, in characters, to count as an answer to your message rather than a "let me look
+// at the file first". A message you queue while the agent works ends the turn before it, often on a tool: with its opening
+// reply folded, the answer you were reading went away and the turn showed nothing but its line.
+export const LONG_REPLY_CHARS = 400;
+
+// how many of a turn's first parts are the long reply that opens it: the prose before anything else, when a message of
+// yours opened the turn and the text (step lists aside, which are not something said) is long enough; else 0
+function openingReply(opener: ChatItem | null, flat: readonly Placed[]): number {
+    if (opener?.kind !== "you") {
+        return 0;
+    }
+    let count = 0;
+    let chars = 0;
+    for (const { part } of flat) {
+        if (part.kind !== "prose") {
+            break;
+        }
+        count++;
+        chars += withoutFences(part.text, [STEPS_LANG]).trim().length;
+    }
+    return chars >= LONG_REPLY_CHARS ? count : 0;
+}
 
 function defaultStaysOut(part: AgentPart): boolean {
     return OUTSIDE.has(part.kind);
@@ -212,7 +236,7 @@ function foldsOfTurn(
     const sides: { side: number; members: Placed[] }[] = [];
     let side = 0;
     let members: Placed[] = [];
-    for (let i = 0; i <= end; i++) {
+    for (let i = openingReply(opener, flat); i <= end; i++) {
         if (outside(flat[i])) {
             sides.push({ side, members });
             members = [];

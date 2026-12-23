@@ -62,7 +62,8 @@ folded line before it and one after it (each holding only the parts on its side)
   drawn below the turn's parts today, stay there (builder question 2): below the final answer, above the light file line
   (section 6), in that order. The newest board card keeps the board's Undo.
 - Fold with the rest: inline pictures, visuals, `agentsend` / `agentanswer`, and long mid-turn prose. The person chose
-  not to keep pictures or long text outside.
+  not to keep pictures or long text outside. *Changed 2026-12-23, the person's call:* a long reply that opens a turn of
+  yours stays (decision 3); long text after the first tool still folds.
 
 ### 4. The folded line
 
@@ -126,7 +127,9 @@ The run that builds this spec had nobody at the cockpit, so the calls below were
 3. **The final answer is every prose part after the turn's last `work` part**, cards between them included as they
    are. A side (the parts between two outside cards) folds only when it holds a `work` part; a prose-only side stays
    in view. Why: a turn's closing words may be split over several replies; folding a side with no work would hide
-   talk and save nothing.
+   talk and save nothing. *Added 2026-12-23:* the prose that opens a turn of yours, before anything else, stays in view
+   too when it is 400 characters or more (`LONG_REPLY_CHARS`, step lists not counted), and the line draws under it. Why:
+   it answers your message, and a message queued mid-work ends its turn on a tool, which left that turn with no text.
 4. **What splits a fold:** `verdict`, `handoff`, `docreview`, `ask`, and `runstart` when it draws a card. `councilstart`
    and `boarddraw` draw nothing where they sit (their cards are elsewhere), so they neither split nor show. Why: a
    split around a part that draws nothing would show two folded lines back to back.

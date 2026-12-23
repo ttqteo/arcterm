@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { AgentActionEntry } from "./agentsviewmodel";
-import { foldsDrawn, foldStateOf, foldStoreKey, foldTurns, withoutLifted } from "./chatfold";
+import { foldsDrawn, foldStateOf, foldStoreKey, foldTurns, LONG_REPLY_CHARS, withoutLifted } from "./chatfold";
 import type { AgentPart, ChatItem } from "./chatmodel";
 import type { PlacedSteps } from "./chatsteplist";
 
@@ -183,6 +183,66 @@ describe("foldTurns: what folds", () => {
         const t = foldTurns([you(1), agent(2, card("boarddraw", 3), work(), prose("answer"))], { live: false });
         expect(t.folds[0].parts).toEqual(["agent:2#0", "agent:2#1"]);
         expect(t.folds[0].line).toBe("agent:2#1");
+    });
+});
+
+describe("foldTurns: a long reply that opens the turn", () => {
+    const long = "x".repeat(LONG_REPLY_CHARS);
+    const short = "x".repeat(LONG_REPLY_CHARS - 1);
+
+    it("stays in view above the line, the turn ending on a tool or on an answer", () => {
+        const ends = foldTurns([you(1), agent(2, prose(long), work(), prose("b"), work())], { live: false });
+        expect(ends.folds).toHaveLength(1);
+        expect(ends.folds[0].key).toBe("you:1");
+        expect(ends.folds[0].line).toBe("agent:2#1");
+        expect(ends.folds[0].parts).toEqual(["agent:2#1", "agent:2#2", "agent:2#3"]);
+
+        const answered = foldTurns([you(1), agent(2, prose(long), work(), prose("answer"))], { live: false });
+        expect(answered.folds[0].parts).toEqual(["agent:2#1"]);
+    });
+
+    it("folds when it is short, and when it comes after a tool", () => {
+        const opening = foldTurns([you(1), agent(2, prose(short), work())], { live: false });
+        expect(opening.folds[0].parts).toEqual(["agent:2#0", "agent:2#1"]);
+        const middle = foldTurns([you(1), agent(2, work(), prose(long), work())], { live: false });
+        expect(middle.folds[0].parts).toEqual(["agent:2#0", "agent:2#1", "agent:2#2"]);
+    });
+
+    it("reads replies in a row as one, and does not count a step list", () => {
+        const half = "x".repeat(LONG_REPLY_CHARS / 2);
+        const two = foldTurns([you(1), agent(2, prose(half), prose(half), work())], { live: false });
+        expect(two.folds[0].parts).toEqual(["agent:2#2"]);
+        const steps = `Starting.\n\n\`\`\`arc-steps\n[>] ${long}\n\`\`\``;
+        const listed = foldTurns([you(1), agent(2, prose(steps), work())], { live: false });
+        expect(listed.folds[0].parts).toEqual(["agent:2#0", "agent:2#1"]);
+    });
+
+    it("stays only as a reply to a message of yours", () => {
+        for (const opener of [sent(1), notification(1)]) {
+            const t = foldTurns([opener, agent(2, prose(long), work())], { live: false });
+            expect(t.folds[0].parts).toEqual(["agent:2#0", "agent:2#1"]);
+        }
+    });
+
+    it("still counts the time from your message", () => {
+        const items = [
+            you(1, T0),
+            agent(2, prose(long, T0 + 5_000), work([call("read", { startedAt: T0 + 9_000, durationMs: 1_000 })])),
+        ];
+        expect(foldTurns(items, { live: false }).folds[0].time).toBe("Worked for 10s");
+    });
+
+    it("keeps its row in view when the work is in a later row", () => {
+        const items = [you(1), agent(2, prose(long)), compaction(3), agent(4, work(), prose("answer"))];
+        const f = foldTurns(items, { live: false }).folds[0];
+        expect(f.line).toBe("agent:4#0");
+        expect(f.items).toEqual([]);
+    });
+
+    it("leaves its step list where it is", () => {
+        const placed = new Map<string, PlacedSteps | null>([["agent:2#0", { anchor: "a", steps: [], phase: "over" }]]);
+        const t = foldTurns([you(1), agent(2, prose(long), work())], { live: false, placed });
+        expect(t.folds[0].steps).toBeNull();
     });
 });
 
