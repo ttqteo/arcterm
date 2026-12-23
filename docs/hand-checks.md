@@ -28,6 +28,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-23
+- [ ] (arcterm) **A reply that points at a section of a file** (`MATH_SECTION` in `claude/arc-mod/hooks/chatmath-core.ts`;
+  only unit tested): in a new Claude agent, ask which section of a long markdown file covers something. Its reply names
+  the file as `path:line`, and clicking it opens the Preview scrolled to that section.
 - [ ] (arcterm) **A message queued while an agent wakes** (`afterWake` in `chatcomposer.tsx`; `agent-sleep` 4b2 saw the
   queue and a failed wake, not a real agent waking): message a sleeping Claude agent, and before it is back type a
   second message and press Enter. The box says "Queued · sends once … is awake", and about a second after the agent is
