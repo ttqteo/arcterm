@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A long reply an agent gives to your message before it goes on working stays in view in Chat when the turn ends; it used
+  to fold away into the "Worked for …" line under your message.
+
 ## 1.19.28 — 2026-12-22
 
 ### Added
@@ -45,10 +50,6 @@ and a picture given to a line that is not big.
 
 - arcterm no longer installs the skim mod in Claude Code, and removes the copy it installed before. New Claude replies
   come without highlighted sentences, in the terminal and in Chat; `ttqteo/claude-skim` still has the mod on its own.
-### Fixed
-
-- A long reply an agent gives to your message before it goes on working stays in view in Chat when the turn ends; it used
-  to fold away into the "Worked for …" line under your message.
 
 ## 1.19.26 — 2026-12-22
 
