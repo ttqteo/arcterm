@@ -33,14 +33,15 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A text file open in the agent panel or in its own window has a copy button in its header, which copies the whole file.
+
 ### Changed
 
 - Chat's box stays open while an agent wakes: keep typing, paste or drop files, and a message you send then is queued and
   goes once the agent is awake.
 - Chat's `+` shows for an agent asleep or waking too, and adds files.
-### Added
-
-- A text file open in the agent panel or in its own window has a copy button in its header, which copies the whole file.
 
 ### Fixed
 
