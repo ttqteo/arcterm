@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.31 — 2026-12-23
+
 ### Added
 
 - A text file open in the agent panel or in its own window has a copy button in its header, which copies the whole file.
