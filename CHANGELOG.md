@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.29 — 2026-12-23
+
 ### Fixed
 
 - A long reply an agent gives to your message before it goes on working stays in view in Chat when the turn ends; it used
