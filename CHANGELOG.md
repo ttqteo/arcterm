@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.30 — 2026-12-23
+
 ### Fixed
 
 - A message you sent in Chat no longer shows a second time under newer ones when it held a tab or a wide gap, such as
