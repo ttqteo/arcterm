@@ -49838,6 +49838,39 @@ const agentSleep = {
             cellComposer && cellWaking && cellSend?.data?.tab === AS_SLEEPING_ID && cellSend.data.message === "look again",
             JSON.stringify({ cellComposer, cellWaking, cellSend })
         );
+
+        // 4b2. the box stays open while the wake is held: text goes in, Enter queues it and starts no second wake, and a
+        // wake that fails lets go of the queue, with the first message back ahead of what was typed since
+        const typeEnter = async (text) => {
+            await h.ev(`${CELL_COMPOSER}.focus()`);
+            await h.cdp("Input.insertText", { text });
+            for (const type of ["keyDown", "keyUp"]) {
+                await h.cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+            }
+        };
+        const CELL_BOX = `document.querySelector('[data-sleeping-composer="${AS_SLEEPING_ID}"]')`;
+        if (cellComposer) await typeEnter("and then this");
+        const queued = await polishWaitFor(h, `!!${CELL_BOX}?.querySelector('[data-chat-hold="queued"]')`, 3000);
+        const whileWaking = await h.ev(`(() => ({
+            line: ${CELL_BOX}?.querySelector("[data-chat-hold]")?.textContent ?? null,
+            text: ${CELL_COMPOSER}?.textContent ?? null,
+            plus: ${CELL_BOX}?.querySelector("[data-chat-plus]")?.disabled === false,
+        }))()`);
+        await h.shot("cdp-shots/agent-sleep-queued-while-waking.png");
+        await h.ev(`(() => { for (const p of window.${AS_MOCK_KEY}.held.splice(0)) p.reject(new Error(${JSON.stringify(AS_WAKE_FAIL)})); })()`);
+        const unqueued = await polishWaitFor(h, `!${CELL_BOX}?.querySelector("[data-chat-hold]") && (${CELL_COMPOSER}?.textContent ?? "").includes("look again")`, 3000);
+        const backText = await h.ev(`${CELL_COMPOSER}?.textContent ?? null`);
+        await new Promise((r) => setTimeout(r, 1500)); // past WAKE_SETTLE_MS: nothing goes by itself after a failed wake
+        const wakesWhileQueued = (await asCalls(h, "agentswake")).length - cellWakesBefore;
+        rec(
+            "4b2. while the agent wakes the box takes text and Enter queues it with no second wake; a failed wake puts the first message back ahead of it and sends nothing by itself",
+            queued && (whileWaking.line ?? "").includes(`sends once ${AS_SLEEPING_NAME} is awake`) && whileWaking.text === "and then this" && whileWaking.plus &&
+                unqueued && backText.indexOf("look again") < backText.indexOf("and then this") && wakesWhileQueued === 1,
+            JSON.stringify({ queued, whileWaking, unqueued, backText, wakesWhileQueued })
+        );
+        await h.ev(`${CELL_COMPOSER}?.focus()`);
+        await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: process.platform === "darwin" ? 4 : 2, commands: ["selectAll"] });
+        await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
         await asRelease(h);
         await asMode(h, "wake", "ok");
 
@@ -51901,10 +51934,10 @@ const agentChat = {
                 !sleep14.view[0].disabled && !sleep14.view[0].asleepMark && sleep14.view[0].opacity > 0.9 &&
                 sleep14.view[1].disabled && sleep14.view[1].asleepMark && sleep14.view[1].opacity > 0.35 && sleep14.view[1].opacity < 0.45;
             rec(
-                "14. an asleep Claude agent is the one chat pane (the root is both the chat layer and the sleeping cover) with your bubble, the agent's prose and the wake box: the model as a label and Asleep, no model chip, no attach, no mode chip; the header's Chat | Terminal control shows Chat selected and usable, Terminal disabled and dimmed",
+                "14. an asleep Claude agent is the one chat pane (the root is both the chat layer and the sleeping cover) with your bubble, the agent's prose and the wake box: the model as a label and Asleep, no model chip, no mode chip, + for files; the header's Chat | Terminal control shows Chat selected and usable, Terminal disabled and dimmed",
                 asleep && sleep14.you === "an earlier question" && sleep14.agent && sleep14.onePane &&
                     (sleep14.placeholder ?? "").includes("to wake it") && sleep14.send === "Wake" &&
-                    sleep14.label === "opus" && !sleep14.modelChip && (sleep14.asleepNote ?? "").includes("Asleep") && !sleep14.modeChip && !sleep14.attach &&
+                    sleep14.label === "opus" && !sleep14.modelChip && (sleep14.asleepNote ?? "").includes("Asleep") && !sleep14.modeChip && sleep14.attach &&
                     sleep14.view?.map((b) => b.view).join("|") === "chat|terminal" && sleep14.view[0].pressed && !sleep14.view[1].pressed && viewDim,
                 sleep14
             );

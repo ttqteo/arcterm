@@ -63,7 +63,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { canStop, useAgentSend } from "./agentcomposer";
+import { canSendComposer, canStop, useAgentSend } from "./agentcomposer";
 import type { AgentsViewModel } from "./agents";
 import { sleepingLine, wakeAgent, wakeErrorToast } from "./agentsleep";
 import { submitToAgent } from "./agentsubmit";
@@ -110,6 +110,8 @@ import {
     recall,
     releasesHeld,
     sendHold,
+    WAKE_SETTLE_MS,
+    wakeHoldLine,
     type SendFailure,
 } from "./chatpending";
 import {
@@ -165,6 +167,7 @@ import { useScreenDialogUp } from "./screendialogstore";
 import { showSideChat } from "./sidechatstore";
 import { liveSkillVerdict, opensTui } from "./slashcommands";
 import { bumpAgentInTree } from "./treeviewstore";
+import { failureOfSleep, useWakeFailure } from "./wakingstore";
 
 // one line of the editor (14px at line-height 1.9): the one-row box's text; grows as the text wraps, then scrolls
 const ChatMinH = 27;
@@ -334,6 +337,8 @@ function ComposerBox({
         onWakeFailed: () => {
             const w = wake.current;
             wake.current = null;
+            // its text comes back ahead of what was typed since: the person looks before it all goes
+            setHeldSend(agent.id, false);
             if (w == null) {
                 return;
             }
@@ -472,7 +477,7 @@ function ComposerBox({
     // Tab completes the word under the caret in bash mode: one answer is put in the text, several open a list over the box
     const bashList = useBashComplete({ text, setText: setTextAt, cwd, inputRef: editorRef, boxRef, on: bash });
     // the ghost text steps aside while the Tab list is open, so → and Tab do not offer two things at once
-    const ghost = bash && !waking && !bashList.shown ? bashGhost(bashHistory, text, caretNow) : "";
+    const ghost = bash && !bashList.shown ? bashGhost(bashHistory, text, caretNow) : "";
     // An Alt-drop's @mention lands here (chatinsert.ts): at the caret, through the text state, which the editor draws
     // from; the caret is put after it once the new text is drawn.
     const latest = useRef({ text, setText: setTextAt, full: fullText, setFull: setFullText });
@@ -581,17 +586,24 @@ function ComposerBox({
         (!asleep || agent.sleeping?.asking === true) && boxAnswersAsk(agent.ask) && att.attachments.length === 0;
     // a dialog no hook reports on Claude Code's screen (the "Held peer message" select): the text would go into it
     const dialogUp = useScreenDialogUp(agent.blockId);
-    const hold = asleep
-        ? null
-        : sendHold(
-              permissionHolds(permission, agent.ask != null),
-              agent.ask != null && !agent.ask.hold && !answersAsk,
-              dialogUp
-          );
+    // While the agent wakes the box is written in as ever, and Send queues the message the same way until the agent is
+    // back. `afterWake` outlasts the wake: until the roster reads the agent awake, then WAKE_SETTLE_MS more.
+    const [afterWake, setAfterWake] = useState(false);
+    const wakeFailed = failureOfSleep(useWakeFailure(agent.id), agent.sleeping?.since ?? 0) != null;
+    const wakeHold = waking || (afterWake && !asleep);
+    const hold = wakeHold
+        ? `${agent.name} is waking up`
+        : asleep
+          ? null
+          : sendHold(
+                permissionHolds(permission, agent.ask != null),
+                agent.ask != null && !agent.ask.hold && !answersAsk,
+                dialogUp
+            );
     const held = useHeldSend(agent.id);
-    const ready = canSend && blocker == null;
+    const ready = (canSend || (wakeHold && !dozing && canSendComposer(message, agent.blockId))) && blocker == null;
     const sendable = ready && hold == null;
-    const holdText = holdLine(hold, held);
+    const holdText = wakeHold ? wakeHoldLine(agent.name, held) : holdLine(hold, held);
     // a bare /model, /config… draws a menu on Claude Code's own screen: show that screen to answer it
     const flipIfTui = (sent: string) => {
         if (opensTui(sent, slash.commands)) {
@@ -766,15 +778,38 @@ function ComposerBox({
             holdSwitchLine(agent.id, false);
         }
     }, [fullText]);
+    useEffect(() => {
+        if (waking) {
+            setAfterWake(true);
+            return;
+        }
+        if (!afterWake) {
+            return;
+        }
+        if (asleep) {
+            // a wake that failed, wherever it was started: a queued message must not start another by itself
+            if (wakeFailed) {
+                setAfterWake(false);
+                setHeldSend(agent.id, false);
+            }
+            return;
+        }
+        const t = setTimeout(() => setAfterWake(false), WAKE_SETTLE_MS);
+        return () => clearTimeout(t);
+    }, [waking, asleep, afterWake, wakeFailed, agent.id]);
     // the queued message goes as soon as its prompt is answered; a box emptied meanwhile has nothing left to queue
     useEffect(() => {
+        if (afterWake && asleep && !waking) {
+            // the wake is over and the roster has not said how: the effect above decides
+            return;
+        }
         if (releasesHeld(held, hold, sendable)) {
             setHeldSend(agent.id, false);
             submit();
-        } else if (held && !waking && fullText.trim() === "" && att.attachments.length === 0) {
+        } else if (held && fullText.trim() === "" && att.attachments.length === 0) {
             setHeldSend(agent.id, false);
         }
-    }, [held, hold, sendable, fullText, att.attachments.length]);
+    }, [held, hold, sendable, fullText, att.attachments.length, afterWake, asleep, waking]);
     // The + menu's MCP servers and Plugins rows: a one-line command typed into the terminal, as the send path types it
     // (useAgentSend), without touching the box's own text or its attachments. It waits behind a permission prompt or a
     // question as Send does.
@@ -1015,13 +1050,10 @@ function ComposerBox({
     // picked chip owns Enter, so it shows none.
     const walkChips = tabWalk(tabChips, text);
     const chipGhostNow =
-        !bash && !waking && picked == null && caretNow === text.length
-            ? chipGhost(tabChips, text, onGoOn != null)
-            : null;
+        !bash && picked == null && caretNow === text.length ? chipGhost(tabChips, text, onGoOn != null) : null;
     // an open `/` menu or `@` list ghosts the rest of its highlighted row (menughost.ts) ahead of a chip's; → or Tab
     // takes it as a pick of that row
-    const menuGhostNow =
-        bash || waking ? null : ([promptBox.slash, promptBox.mention].find((m) => m.ghost !== "") ?? null);
+    const menuGhostNow = bash ? null : ([promptBox.slash, promptBox.mention].find((m) => m.ghost !== "") ?? null);
     const shownGhost = ghost !== "" ? ghost : (menuGhostNow?.ghost ?? chipGhostNow?.rest ?? "");
     // the chip that asks before its text replaces the typed one (sendSuggested): it is always the picked chip, so
     // whatever lets go of the pick (typing, Esc, Tab, a send) lets go of it too
@@ -1079,7 +1111,7 @@ function ComposerBox({
     const showWord = asleep || waking;
     const sendWord = useRef("Send");
     if (showWord) {
-        sendWord.current = waking ? "Waking…" : wakeOnly ? "Wake" : "Send";
+        sendWord.current = waking ? (ready && !held ? "Queue" : "Waking…") : wakeOnly ? "Wake" : "Send";
     }
     // One button: Stop takes Send's place while the agent works and there is nothing to send; a message ready to go brings
     // Send back in its place (a running agent queues what is sent), so a box with text never loses its way to send, and
@@ -1285,17 +1317,16 @@ function ComposerBox({
                             className={cn("flex flex-wrap items-center", grown ? "gap-y-2" : "gap-x-2.5")}
                         >
                             <AnimatePresence initial={false}>
-                                {asleep ? null : (
-                                    <Fold key="attach">
-                                        <ChatPlusMenu
-                                            onAttach={attach}
-                                            onText={putText}
-                                            onSend={sendCommand}
-                                            onFocusBox={() => editorRef.current?.focus()}
-                                            disabled={waking || dozing}
-                                        />
-                                    </Fold>
-                                )}
+                                <Fold key="attach">
+                                    <ChatPlusMenu
+                                        onAttach={attach}
+                                        onText={putText}
+                                        onSend={sendCommand}
+                                        onFocusBox={() => editorRef.current?.focus()}
+                                        disabled={dozing}
+                                        filesOnly={asleep || waking}
+                                    />
+                                </Fold>
                             </AnimatePresence>
                             {/* always this wrapper, so the editor is not remounted when the well comes and goes */}
                             <div
@@ -1309,7 +1340,7 @@ function ComposerBox({
                                             ref={editorRef}
                                             value={text}
                                             outsideCaret={outsideCaret.current}
-                                            readOnly={waking || dozing}
+                                            readOnly={dozing}
                                             minHeight={ChatMinH}
                                             maxHeight={ChatMaxH}
                                             placeholder={typeof hint === "string" ? hint : <HintLine parts={hint} />}
@@ -1447,14 +1478,14 @@ function ComposerBox({
                                                     }
                                                 }
                                                 // Ctrl+U (Cmd+U on a Mac, where Ctrl+U is the text field's own delete-to-line-start) is Add files; an
-                                                // open `/` or `@` list leaves it alone. Asleep it attaches too, though the + menu is not drawn.
+                                                // open `/` or `@` list leaves it alone. Asleep it attaches too, as + does.
                                                 const addFilesKey =
                                                     e.key.toLowerCase() === "u" &&
                                                     !e.altKey &&
                                                     !e.shiftKey &&
                                                     (isMacOS() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
                                                 if (addFilesKey) {
-                                                    if (!waking && !promptBox.menuShown) {
+                                                    if (!promptBox.menuShown) {
                                                         e.preventDefault();
                                                         attach();
                                                     }
@@ -1605,7 +1636,9 @@ function ComposerBox({
                                                     blocker ??
                                                     (hold != null
                                                         ? held
-                                                            ? "Queued: sends once you answer"
+                                                            ? wakeHold
+                                                                ? `Queued: sends once ${agent.name} is awake`
+                                                                : "Queued: sends once you answer"
                                                             : `${hold}: Send queues your message until then`
                                                         : bash
                                                           ? "Run in the agent's shell"

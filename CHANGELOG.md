@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Chat's box stays open while an agent wakes: keep typing, paste or drop files, and a message you send then is queued and
+  goes once the agent is awake.
+- Chat's `+` shows for an agent asleep or waking too, and adds files.
+
 ### Fixed
 
 - Agent list: an agent with many server ports shows the ones that fit and `+N` for the rest, instead of a port cut off at
