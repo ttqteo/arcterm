@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.32 — 2026-12-23
+
 ### Changed
 
 - Claude is told to link a section of a file by its line, so clicking the link in Chat opens the file at that section instead of its top. New sessions only.
