@@ -100,7 +100,9 @@ function MarkPorts({ ports }: { ports: number[] }) {
 // The dev servers an agent's background tasks left listening (bgactivity.ts launchedServers). They do not make it
 // working, so its dot stays idle; this green server glyph says one still runs, and `ports` adds their ports beside it.
 // `ports` writes every port that fits beside the glyph and `+N` for the rest (MarkPorts); `count` writes only how many
-// (a narrow header); the title lists every port with the command that holds it
+// (a narrow header); the title lists every port with the command that holds it.
+// max-w-full is for a line the mark has to itself: flex factors that sum below 1 take up only that share of the
+// overflow, so shrink-[0.05] alone left it past the edge
 export function ServerMark({ servers, ports, count }: { servers: DevServerRow[]; ports?: boolean; count?: boolean }) {
     if (servers.length === 0) {
         return null;
@@ -121,7 +123,7 @@ export function ServerMark({ servers, ports, count }: { servers: DevServerRow[];
             data-tip={tip}
             className={cn(
                 "flex items-center gap-[3px] whitespace-nowrap text-[10.5px] tabular-nums text-success",
-                ports && all.length > 0 ? "min-w-0 shrink-[0.05]" : "flex-none"
+                ports && all.length > 0 ? "min-w-0 max-w-full shrink-[0.05]" : "flex-none"
             )}
         >
             <Server size={11} strokeWidth={2.2} aria-hidden className="flex-none" />
