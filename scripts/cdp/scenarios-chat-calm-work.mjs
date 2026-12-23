@@ -52,6 +52,7 @@ const EARLIER = 6; // turns before turn 1, to scroll over
 const COMPACTED = 3; // the earlier turn with a compaction in the middle of it
 const LONG = 4; // the earlier turn that is long (step 10)
 const ENDS_ON_TOOL = 5; // the earlier turn that ends on a tool after a compaction, with no answer (step 9)
+const OPENS_LONG = 2; // the earlier turn whose first reply is a long answer, before any tool (step 12)
 const ROUNDS = 24; // rounds in a long turn: a reply and a Read each, so its fold has two members a round
 const LONG_LINES = 2 + 3 * ROUNDS; // a long turn's records: your message, a reply and a Read pair a round, the answer
 const LONG_S = 10 + ROUNDS * 20; // a long turn's answer, in seconds after its start: inside its TURN_S slot
@@ -70,6 +71,7 @@ const PROMPTS = [...Array.from({ length: EARLIER }, (_, i) => P.earlier(i + 1)),
 
 // the words the page looks for in a reply (no apostrophes or typography: the page matches them as written)
 const TEXT = {
+    openingLong: "The short answer first: a failed upload is never lost",
     intro1: "Starting with the upload client and its retry timer.",
     update1: "Update: the retry test fails because the timer is never cleared.",
     answer1: "A failed upload now retries after a delay that doubles each time",
@@ -157,7 +159,8 @@ function writeFixture(dir) {
             continue;
         }
         lines.push(AC.userText(P.earlier(n), o(0)));
-        lines.push(AC.assistantText(`Reading part ${n} first.`, o(3)));
+        const opening = `${TEXT.openingLong}. ${"It goes back on the queue and is tried again after a delay. ".repeat(8)}`;
+        lines.push(AC.assistantText(n === OPENS_LONG ? opening : `Reading part ${n} first.`, o(3)));
         pair(`toolu_e${n}a`, "Read", { file_path: file(`part${n}.ts`) }, `contents of part ${n}`, o, 5, 6);
         pair(`toolu_e${n}b`, "Grep", { pattern: `part${n}`, path: dir }, `src/sync/part${n}.ts:3:export const part${n} = 1;`, o, 8, 9);
         if (n === ENDS_ON_TOOL) {
@@ -879,6 +882,34 @@ export default function (kit) {
                         gone && back && before?.key != null && before.scrollTop > 0 && before.foldedShown === 0 && before.lines === 1 && before.hiddenRows >= 1 &&
                             after.key === before.key && same != null && Math.abs(same - before.offset) <= 2 && after.foldedShown === 0 && after.hiddenRows === before.hiddenRows,
                         { gone, back, before, after, sameOffset: same }
+                    );
+                });
+
+                // step 12: the second earlier turn opens with a long reply (LONG_REPLY_CHARS, chatfold.ts) and then works: the reply
+                // stays in view with the line under it, and only the work folds
+                await run("12. long opening reply stays", async (name) => {
+                    const prompt = P.earlier(OPENS_LONG);
+                    await closeFolds();
+                    await scrollTo(prompt);
+                    await polishNap(700);
+                    const seen = await ev(`
+                        const t = turnOf(${JSON.stringify(prompt)});
+                        const reply = proseOf(t, TEXT.openingLong);
+                        const lines = within(t, "[data-chat-turn-fold]");
+                        const work = within(t, "[data-chat-work]");
+                        return {
+                            reply: shown(reply),
+                            folded: reply?.closest("[data-chat-folded]") != null,
+                            lines: lines.length,
+                            under: follows(reply, lines[0]),
+                            work: work.length,
+                            workShown: work.filter(shown).length,
+                        };`);
+                    await h.shot("cdp-shots/chat-calm-work-12-long-opening-reply.png");
+                    rec(
+                        `${name}: the second earlier turn shows its long first reply, which belongs to no fold, with its one line under it and its tools hidden`,
+                        seen.reply && !seen.folded && seen.lines === 1 && seen.under && seen.work > 0 && seen.workShown === 0,
+                        seen
                     );
                 });
 
