@@ -27,6 +27,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-23
+- [ ] (arcterm) **A message with a tab in it shows once in Chat** (`submitSteps`, `idledOutIds` in `chatpending.ts`; unit
+  tests and typecheck only): copy two cells of a sheet, paste them into a Claude agent's Chat box on one line and send.
+  The agent's terminal shows the gap as spaces, and the bubble goes as the message lands. Send another message: the
+  first does not come back under it.
+
 ## 2026-12-22
 - [ ] (arcterm) **Copy image and Save image… on a picture in Chat** (`chatpictureaction.ts`; `chat-code-box` step 1c2
   saw the menu and the copied PNG, not the save dialog or a real paste): right-click a picture in a reply. Copy image

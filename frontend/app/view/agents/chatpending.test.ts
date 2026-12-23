@@ -18,6 +18,7 @@ import {
     echoStep,
     exitedFailure,
     holdLine,
+    idledOutIds,
     isSendNowKey,
     landedIds,
     pastesBody,
@@ -141,6 +142,17 @@ describe("userTextCount", () => {
         const entries = [user("bài Y Khoa IT2039    Xử lý tín hiệu    3    —    9")];
         expect(userTextCount(entries, sent)).toBe(1);
         expect(userTextCount(entries, "bài Y Khoa IT2039")).toBe(0);
+    });
+
+    // the gap between two words was gone from the record, so the bubble stood under newer messages (2026-12-23)
+    it("counts a message whose record lost the whitespace between two words", () => {
+        const recorded = "COREA* của AAMAS là đã từng thôi mà";
+        for (const gap of ["\t", "  ", "\u00a0"]) {
+            const sent = `CORE${gap}A* của AAMAS là đã từng thôi mà`;
+            expect(userTextCount([user(recorded)], sent)).toBe(1);
+            expect(landedIds([pendingMessage("p", sent, [], 0, true)], [user(recorded)])).toEqual(["p"]);
+        }
+        expect(userTextCount([user(recorded)], "CORE B* của AAMAS là đã từng thôi mà")).toBe(0);
     });
 
     it("counts a command entry as the text it was typed as, whitespace runs aside", () => {
@@ -292,6 +304,17 @@ describe("pendingStill", () => {
             expect(pendingStill([q], [], 3000 + PENDING_IDLE_MS + 1, 3000)).toHaveLength(1);
             expect(pendingStill([q], [], 1000 + PENDING_MAX_MS, 3000)).toEqual([]);
         }
+    });
+
+    // hidden by the idle rule but kept, a bubble came back at the agent's next turn (2026-12-23)
+    it("names the messages the idle rule ends, which the store forgets", () => {
+        const at = 3000 + PENDING_IDLE_MS;
+        expect(idledOutIds([p()], at - 1, 3000)).toEqual([]);
+        expect(idledOutIds([p()], at, 3000)).toEqual(["a"]);
+        // while it works nothing is idled out, however old; nor is one still on its way, a panel or a running command
+        expect(idledOutIds([p()], at + 60_000, null)).toEqual([]);
+        const waits = [p({ waking: true }), p({ sending: true }), p({ kind: "panel" }), p({ kind: "bash" })];
+        expect(idledOutIds(waits, at, 3000)).toEqual([]);
     });
 
     it("matches each pending against its own text", () => {
@@ -654,6 +677,19 @@ describe("submitSteps", () => {
         ]);
         expect(submitSteps("a\nb\\")[0]).toEqual({ kind: "paste", text: "a\nb\\ " });
         expect(submitSteps("C:\\tmp\\x")[0]).toEqual({ kind: "type", text: "C:\\tmp\\x" });
+    });
+
+    // typed, a tab is the Tab key to a TUI, not a character of the message
+    it("types a tab as four spaces, and leaves the tabs of a paste alone", () => {
+        expect(submitSteps("CORE\tA* của AAMAS")).toEqual([
+            { kind: "type", text: "CORE    A* của AAMAS" },
+            { kind: "wait", ms: 80, echo: "CORE    A* của AAMAS" },
+            { kind: "enter" },
+        ]);
+        expect(submitSteps("a\tb\nc")[0]).toEqual({ kind: "paste", text: "a\tb\nc" });
+        // never past PASTE_OVER as a typed line: the spaces can take it there
+        const wide = "x\t".repeat(PASTE_OVER / 2);
+        expect(submitSteps(wide)[0].kind).toBe("paste");
     });
 
     it("adds nothing when the @ mention is not the last word", () => {
