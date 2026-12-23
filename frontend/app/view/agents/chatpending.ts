@@ -411,6 +411,16 @@ export function holdLine(hold: string | null, held: boolean): string | null {
     return held ? "Queued · sends once you answer" : `${hold} · Send queues your message`;
 }
 
+/** How long after a wake a queued message still waits. wavesrv answers the wake before it has typed the message that
+ *  woke the agent (orchestrate typeWake: a paste, a pause, then Enter), so a second one typed at once could join it. */
+export const WAKE_SETTLE_MS = 1_000;
+
+/** The line over the box while an agent wakes: only once Send was pressed, that the message goes when it is back. Before
+ *  that the box needs no line, since typing is all it takes. */
+export function wakeHoldLine(agentName: string, held: boolean): string | null {
+    return held ? `Queued · sends once ${agentName} is awake` : null;
+}
+
 /** Whether a message queued behind a prompt goes now: the prompt is answered and the box can send. */
 export function releasesHeld(held: boolean, hold: string | null, sendable: boolean): boolean {
     return held && hold == null && sendable;
