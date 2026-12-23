@@ -12,6 +12,10 @@ describe("mathContext", () => {
         expect(mathContext({ ...base, hasTold: true })).toBeNull();
     });
 
+    it("asks for path:line when a reply points at a section of a file", () => {
+        expect(MATH_SECTION).toContain("write `path:line` in one code span");
+    });
+
     it("stays quiet outside arcterm, headless, on a command, or when the system prompt holds it", () => {
         expect(mathContext({ ...base, isActive: false })).toBeNull();
         expect(mathContext({ ...base, isInteractive: false })).toBeNull();
