@@ -23,7 +23,14 @@ import { MdDocCore } from "@/app/view/agents/mddoccore";
 import { PdfFrame } from "@/app/view/agents/pdfframe";
 import { useApplyCockpitTheme } from "@/app/view/agents/themestore";
 import { isHtmlPath, isMarkdownPath } from "@/app/view/code/codeclassify";
-import { FileCrumbs, FileMenuButton, HEAD_ICON_BTN, HEAD_ROW, ViewSwitch } from "@/app/view/code/fileheader";
+import {
+    FileCopyButton,
+    FileCrumbs,
+    FileMenuButton,
+    HEAD_ICON_BTN,
+    HEAD_ROW,
+    ViewSwitch,
+} from "@/app/view/code/fileheader";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { cn, fireAndForget } from "@/util/util";
 import { emitTo } from "@tauri-apps/api/event";
@@ -407,6 +414,7 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
                         onPick={(m) => setHistory((h) => setView(h, m as FileWindowView))}
                     />
                 ) : null}
+                {state.kind === "text" ? <FileCopyButton key={abs} text={state.text} /> : null}
                 <button
                     type="button"
                     data-file-open-code
