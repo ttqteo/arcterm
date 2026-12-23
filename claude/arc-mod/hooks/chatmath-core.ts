@@ -6,7 +6,9 @@
 // prompt section where the prompt can be composed, else with the first prompt it submits. The same section says Chat
 // draws a ```mermaid block (zoomable, copyable as a picture): unasked, Claude drew a pipeline as ASCII arrows in a
 // code block, which wrapped into a tangle at chat width. And it says to write a picture as `![](path)`: unasked, Claude
-// named an annotated screenshot it made as a code-span path, a link to open, where the picture was the point.
+// named an annotated screenshot it made as a code-span path, a link to open, where the picture was the point. And it says
+// to write a section of a file as `path:line`: unasked, Claude wrote a bare path and "section 12.39" beside it, and the
+// link opened a 2,400-line file at its top.
 
 export const MATH_SECTION_ID = "arc:chat-math";
 
@@ -18,7 +20,9 @@ export const MATH_SECTION =
     "zoomed and copied as a picture), so a flow, pipeline, sequence, state or architecture diagram is a mermaid " +
     "block, never ASCII arrows or box art in a code block. A chart or widget mermaid cannot draw is the arc:visual " +
     "skill. Pictures in replies: to show the person an image file you made or annotated, write it as " +
-    "`![what it shows](/full/path.png)` with its full path; Chat draws it in the reply.";
+    "`![what it shows](/full/path.png)` with its full path; Chat draws it in the reply. Files in replies: " +
+    "when you point the person at a section or a passage of a file, write `path:line` in one code span, with the line of " +
+    "its heading; Chat opens the file there. A bare path opens the file without going to the section.";
 
 export interface MathState {
     isActive: boolean;
