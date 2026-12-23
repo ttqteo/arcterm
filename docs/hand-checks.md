@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-23
+- [ ] (arcterm) **A message queued while an agent wakes** (`afterWake` in `chatcomposer.tsx`; `agent-sleep` 4b2 saw the
+  queue and a failed wake, not a real agent waking): message a sleeping Claude agent, and before it is back type a
+  second message and press Enter. The box says "Queued · sends once … is awake", and about a second after the agent is
+  back the second message goes by itself, as a message of its own after the first.
 - [ ] (arcterm) **Many server ports fold into `+N`** (`ServerMark` in `statusdot.tsx`; a static page of the same flex box
   only): in the agent list, an agent with 6 or more server ports in a narrow sidebar shows whole ports and then `+N`,
   none cut at the edge; widen the sidebar and more ports show (`f52387d73`).
