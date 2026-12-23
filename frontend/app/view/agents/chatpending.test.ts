@@ -41,6 +41,7 @@ import {
     submitSteps,
     userTextCount,
     wakeFailure,
+    wakeHoldLine,
     wakingBubbleUp,
     type PendingMessage,
 } from "./chatpending";
@@ -544,6 +545,13 @@ describe("holdLine", () => {
     it("draws nothing when no prompt holds the send", () => {
         expect(holdLine(null, false)).toBeNull();
         expect(holdLine(null, true)).toBeNull();
+    });
+});
+
+describe("wakeHoldLine", () => {
+    it("says a queued message goes once the agent is awake, and nothing before Send is pressed", () => {
+        expect(wakeHoldLine("Atlas", true)).toBe("Queued · sends once Atlas is awake");
+        expect(wakeHoldLine("Atlas", false)).toBeNull();
     });
 });
 

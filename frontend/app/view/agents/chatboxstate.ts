@@ -45,7 +45,7 @@ export function boxState(i: BoxStateInput): BoxState {
 /** What the empty box says. Bash mode says it takes a shell command and how to leave it: its `!` is drawn beside the
  *  editor, so the editor is empty after a bare `!`. `override` (a null or empty one is not given) wins in every other
  *  state: a waiting brainstorm question asks for its answer here. Asleep with a wake under way (`waking`), it says the
- *  agent is coming back: the box takes nothing until then. The states that put a list or a drop zone over the box fall
+ *  agent is coming back: what is sent meanwhile waits until then. The states that put a list or a drop zone over the box fall
  *  back to the idle line, which is never seen under them. With English only on (`englishOnly`, from studytoggle.ts
  *  englishOnlyFor) the idle line and the running line ask for English; the lines about waking, bash and an override are
  *  about something else and keep their words. */

@@ -33,6 +33,7 @@ export function ChatPlusMenu({
     onSend,
     onFocusBox,
     disabled = false,
+    filesOnly = false,
 }: {
     /** Add files or photos */
     onAttach: () => void;
@@ -43,8 +44,11 @@ export function ChatPlusMenu({
     /** gives the focus back to the box, once the menu closes without a pick */
     onFocusBox: () => void;
     disabled?: boolean;
+    /** no menu, the button adds files at once: an agent asleep or waking takes no command, only what its message carries */
+    filesOnly?: boolean;
 }) {
-    const [open, setOpen] = useState(false);
+    const [menuOpen, setOpen] = useState(false);
+    const open = menuOpen && !filesOnly;
     const [at, setAt] = useState(0);
     const root = useRef<HTMLDivElement>(null);
     const rows = () => Array.from(root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
@@ -75,7 +79,10 @@ export function ChatPlusMenu({
         return () => document.removeEventListener("pointerdown", onDown, true);
     }, [open, onFocusBox]);
     const toggle = () => {
-        if (open) {
+        if (filesOnly) {
+            setOpen(false);
+            onAttach();
+        } else if (open) {
             setOpen(false);
             onFocusBox();
         } else {
@@ -138,10 +145,10 @@ export function ChatPlusMenu({
                 type="button"
                 data-chat-plus
                 data-chat-attach
-                aria-label="Add files, a folder or a command"
-                aria-haspopup="menu"
-                aria-expanded={open}
-                title="Add files, a folder or a command"
+                aria-label={filesOnly ? "Add files or photos" : "Add files, a folder or a command"}
+                aria-haspopup={filesOnly ? undefined : "menu"}
+                aria-expanded={filesOnly ? undefined : open}
+                title={filesOnly ? "Add files or photos" : "Add files, a folder or a command"}
                 disabled={disabled}
                 onClick={toggle}
                 className={cn(
