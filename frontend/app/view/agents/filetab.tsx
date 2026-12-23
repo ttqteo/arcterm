@@ -16,7 +16,14 @@ import { isPinned } from "@/app/view/code/codepins";
 import { codePinsAtom } from "@/app/view/code/codepinsstore";
 import { toggleCodePinIn } from "@/app/view/code/codestore";
 import { toggleWrap, useWrap } from "@/app/view/code/codewrap";
-import { FileCrumbs, FileMenuButton, HEAD_ICON_BTN, HEAD_ROW, ViewSwitch } from "@/app/view/code/fileheader";
+import {
+    FileCopyButton,
+    FileCrumbs,
+    FileMenuButton,
+    HEAD_ICON_BTN,
+    HEAD_ROW,
+    ViewSwitch,
+} from "@/app/view/code/fileheader";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { fileWindowMenuItems, fileWindowTargetOfRef } from "@/app/view/filewindow/openfilewindow";
 import { cn, fireAndForget } from "@/util/util";
@@ -630,6 +637,7 @@ export function FileTab({
                         }}
                     />
                 ) : null}
+                {state.kind === "text" ? <FileCopyButton key={ref.abs} text={state.text} /> : null}
                 {ref.live ? null : (
                     <button
                         type="button"
