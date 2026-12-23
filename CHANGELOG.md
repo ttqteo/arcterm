@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Agent list: an agent with many server ports shows the ones that fit and `+N` for the rest, instead of a port cut off at
+  the row's edge.
+
 ## 1.19.30 — 2026-12-23
 
 ### Fixed
