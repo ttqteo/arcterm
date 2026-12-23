@@ -37,6 +37,7 @@ and a picture given to a line that is not big.
 
 - Agent list: an agent with many server ports shows the ones that fit and `+N` for the rest, instead of a port cut off at
   the row's edge.
+- Agent panel: the edge you drag to resize it is wider, and so is the line it shows on hover.
 
 ## 1.19.30 — 2026-12-23
 
