@@ -113,6 +113,7 @@ import { canSendNow, compactingNow, SEND_NOW_KEYS, slashParts, turnStatsLabel, w
 import { setChatMode, useChatShown } from "./chatmodestore";
 import {
     droppedIds,
+    idledOutIds,
     landedIds,
     pendingLine,
     pendingStill,
@@ -1413,6 +1414,14 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     }, [sent, entries, agent.id, agent.blockId]);
     const [now, setNow] = useState(() => Date.now());
     const idleSince = useIdleSince(agent.state === "idle");
+    // a message the idle rule ended is forgotten, so its bubble does not come back at the agent's next turn. Only while the
+    // agent is idle: idleSince lags the state by a commit, and a message sent as a turn starts is not to be lost to it
+    const idle = agent.state === "idle";
+    useEffect(() => {
+        if (idle) {
+            dropPendingIds(agent.id, idledOutIds(sent, now, idleSince));
+        }
+    }, [sent, now, idle, idleSince, agent.id]);
     const pending = pendingStill(sent, entries, now, idleSince, sentHistory(agent.id));
     const showsPending = pending.length > 0;
     // the live reply, which ChatConversation reads itself so its ticks redraw only the conversation: held back while the

@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A message you sent in Chat no longer shows a second time under newer ones when it held a tab or a wide gap, such as
+  text copied from a table, and an agent gets such a gap as spaces.
+
 ## 1.19.29 — 2026-12-23
 
 ### Fixed

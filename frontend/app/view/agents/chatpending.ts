@@ -153,6 +153,10 @@ const HIDDEN = /\p{Cf}|\p{Variation_Selector}|\u034f|\u17b4|\u17b5|[\u115f\u1160
 // what a message of yours is compared by: a sent text and a transcript record (its result lines dropped) alike
 const ownFlat = (s: string): string => flat(unwrapped(s).replace(HIDDEN, ""));
 
+// a message with no whitespace at all: a gap can be missing from the record altogether ("CORE  A*" recorded as "COREA*",
+// 2026-12-23), so one space for a run is not enough to match it
+const ownSquash = (s: string): string => ownFlat(s).replace(/ /g, "");
+
 // the command of a bash-mode `! cmd`, every run of whitespace one space, or null for anything else (a bare ! included)
 function bashCommand(text: string): string | null {
     const t = text.trimStart();
@@ -163,19 +167,21 @@ function bashCommand(text: string): string | null {
     return cmd !== "" ? cmd : null;
 }
 
-/** How many of the entries are your messages with this text (every run of whitespace one space), or commands typed as
- *  it. Whitespace is not compared: Claude Code writes a typed tab as four spaces (a row pasted from a sheet, 2026-11-15),
- *  so an exact match never found the message and its bubble stood under the transcript's copy as a second one. A
+/** How many of the entries are your messages with this text (whitespace left out), or commands typed as it (every run of
+ *  whitespace one space). Whitespace is not compared: Claude Code writes a tab as four spaces (a row pasted from a sheet,
+ *  2026-11-15) or records no gap at all (ownSquash), so an exact match never found the message and its bubble stood under
+ *  the transcript's copy as a second one. A
  *  message Claude Code wrapped whole as a paste (a send with a picture or a line break goes in as one) counts as its
  *  body, or its Queued bubble never goes. A `! cmd` counts as its bash row (name `!`, the command as args). */
 export function userTextCount(entries: AgentEntry[], text: string): number {
     const wantFlat = ownFlat(text);
+    const want = ownSquash(text);
     const bash = bashCommand(text);
     let n = 0;
     for (const e of entries) {
         // the result lines Arc put in front of the message are no part of what the person wrote (stripResultLines also
         // unwraps a whole paste, so a message that carried them is compared by its own text)
-        if (e.kind === "user" && ownFlat(stripResultLines(e.text)) === wantFlat) {
+        if (e.kind === "user" && ownSquash(stripResultLines(e.text)) === want) {
             n++;
         } else if (e.kind === "command" && e.name === "!") {
             if (bash != null && flat(e.args ?? "") === bash) {
@@ -255,6 +261,24 @@ export function pendingKind(text: string): PendingKind | undefined {
  *  that never went in (Esc in the terminal put it back in Claude Code's own box, or it was never submitted). */
 export const PENDING_IDLE_MS = 5_000;
 
+// whether the agent has sat idle on the message for PENDING_IDLE_MS (a panel, a running command and one still on its way
+// wait through an idle)
+function idledOut(p: PendingMessage, now: number, idleSince: number | null): boolean {
+    return (
+        p.kind == null &&
+        p.waking !== true &&
+        p.sending !== true &&
+        idleSince != null &&
+        now - Math.max(idleSince, p.sentAt) >= PENDING_IDLE_MS
+    );
+}
+
+/** Pure: the pending messages the idle rule ended, which the store forgets (chatpane.tsx): only hidden, their bubbles came
+ *  back at the agent's next turn, until PENDING_QUEUED_MAX_MS (2026-12-23). */
+export function idledOutIds(pending: PendingMessage[], now: number, idleSince: number | null): string[] {
+    return pending.filter((p) => idledOut(p, now, idleSince)).map((p) => p.id);
+}
+
 /** The pending messages still to draw: the transcript holds the text no more often than when it was sent, it is not
  *  older than PENDING_QUEUED_MAX_MS (a panel or a running command: PENDING_MAX_MS), and the agent has not sat idle on it
  *  for PENDING_IDLE_MS, counted once it is delivered (a waking or sending one waits on its way). `idleSince` is when the
@@ -271,11 +295,7 @@ export function pendingStill(
     return pending.filter(
         (p) =>
             now - p.sentAt < (p.kind != null ? PENDING_MAX_MS : PENDING_QUEUED_MAX_MS) &&
-            (p.kind != null ||
-                p.waking === true ||
-                p.sending === true ||
-                idleSince == null ||
-                now - Math.max(idleSince, p.sentAt) < PENDING_IDLE_MS) &&
+            !idledOut(p, now, idleSince) &&
             !landed(p, entries, sent)
     );
 }
@@ -603,12 +623,14 @@ export function sendFailLogLine(blockId: string, text: string, f: SendFailure): 
  *  took the suggestion (writing `@path ` back) instead of submitting, so the message sat in its box until the next send
  *  joined it (2026-11-16). A line that ends on `\` gets one too: Claude Code reads `\` then Enter as a line break (its
  *  multiline key), so the message sat in its box as `text` and a new line (2026-12-09; `\` sits just above Enter, and a
- *  slip types it). The echo check and the pending bubble's match both ignore edge whitespace. */
+ *  slip types it). A tab in a typed line goes as four spaces, as Claude Code itself writes one: typed, it is the Tab key
+ *  to a TUI. The echo check and the pending bubble's match both ignore whitespace. */
 export function submitSteps(line: string): SubmitStep[] {
     if (line === "") {
         return [{ kind: "enter" }];
     }
-    const text = /(^|\s)@\S*$/.test(line) || line.endsWith("\\") ? `${line} ` : line;
+    const body = pastesBody(line) ? line : line.replace(/\t/g, "    ");
+    const text = /(^|\s)@\S*$/.test(body) || body.endsWith("\\") ? `${body} ` : body;
     return [
         pastesBody(text) ? { kind: "paste", text } : { kind: "type", text },
         { kind: "wait", ms: submitDelayMs(text.length), echo: text },
