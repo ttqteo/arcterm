@@ -6,10 +6,12 @@
 // icon switch, and a ⋯ menu for the copy items and the toggles. Only state (unsaved, Live, the line) and the next step
 // (Open in Code) stay out on the row; the ⋯ rows show each toggle's state and its key.
 
+import { useCopyFeedback } from "@/app/element/copyfeedback";
+import { CrossFade } from "@/app/element/crossfade";
 import { useMenuButton } from "@/app/element/usemenubutton";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { cn } from "@/util/util";
-import { Check, Code, Ellipsis, Eye, FileDiff, FileText, type LucideIcon } from "lucide-react";
+import { Check, Code, Copy, Ellipsis, Eye, FileDiff, FileText, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { fileCrumbs } from "./filecrumbs";
 import { pathMenuItems } from "./pathmenu";
@@ -151,6 +153,31 @@ export function ViewSwitch({
                 );
             })}
         </div>
+    );
+}
+
+// Copies the file's whole text (a Markdown file's source, whichever view shows), with a ✓ once it is copied
+export function FileCopyButton({ text }: { text: string }) {
+    const { state, copy } = useCopyFeedback();
+    const Glyph = state === "copied" ? Check : state === "failed" ? X : Copy;
+    const label = state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy the file's content";
+    return (
+        <button
+            type="button"
+            data-file-copy={state}
+            aria-label={label}
+            title={label}
+            onClick={() => copy(text)}
+            className={HEAD_ICON_BTN}
+        >
+            <CrossFade swapKey={state}>
+                <Glyph
+                    size={14}
+                    aria-hidden
+                    className={cn(state === "copied" && "text-success", state === "failed" && "text-error")}
+                />
+            </CrossFade>
+        </button>
     );
 }
 

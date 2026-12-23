@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A text file open in the agent panel or in its own window has a copy button in its header, which copies the whole file.
+
 ### Fixed
 
 - Agent list: an agent with many server ports shows the ones that fit and `+N` for the rest, instead of a port cut off at

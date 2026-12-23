@@ -43100,6 +43100,23 @@ const agentRailTabs = {
         // Esc in the open file closes it and stays on Files (closing never changes the tab), now the empty state beside the tree
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector('[data-rail-tab="tree"]')?.click()`);
         await polishWaitFor(h, `!!${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] [data-file-open-code]")`, 8000);
+        // the header's copy button writes the file's text; the clipboard is stubbed, so the person's own is left alone
+        const copy5 = await h.ev(`(async () => {
+            const btn = ${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] [data-file-copy]");
+            if (!btn) return null;
+            let wrote = null;
+            navigator.clipboard.writeText = async (t) => { wrote = t; };
+            btn.click();
+            await new Promise((r) => setTimeout(r, 400));
+            delete navigator.clipboard.writeText;
+            return { wrote, state: btn.getAttribute("data-file-copy"), label: btn.getAttribute("aria-label") };
+        })()`);
+        await h.shot("cdp-shots/agent-rail-tabs-copied.png");
+        rec(
+            "5a. the open file's copy button writes the file's text to the clipboard and says Copied",
+            copy5 != null && typeof copy5.wrote === "string" && copy5.wrote.length > 0 && copy5.state === "copied" && copy5.label === "Copied",
+            JSON.stringify(copy5)
+        );
         await h.ev(`${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file] [data-file-open-code]")?.focus()`);
         await railTabsKey(h, "Escape", "Escape", 27);
         const tabs5b = await h.ev(railTabLabels);
