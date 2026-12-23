@@ -785,9 +785,9 @@ export function RailResizeGrip({
                 onReset?.();
             }}
             title="Drag to resize · double-click for the default width"
-            className="group absolute inset-y-0 left-0 z-10 flex w-2 cursor-col-resize justify-start outline-none"
+            className="group absolute inset-y-0 left-0 z-10 flex w-3 cursor-col-resize justify-start outline-none"
         >
-            <span className="h-full w-px bg-transparent group-hover:bg-accent group-focus-visible:bg-accent" />
+            <span className="h-full w-[3px] bg-transparent group-hover:bg-accent group-focus-visible:bg-accent" />
         </div>
     );
 }

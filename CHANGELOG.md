@@ -38,11 +38,15 @@ and a picture given to a line that is not big.
 - Chat's box stays open while an agent wakes: keep typing, paste or drop files, and a message you send then is queued and
   goes once the agent is awake.
 - Chat's `+` shows for an agent asleep or waking too, and adds files.
+### Added
+
+- A text file open in the agent panel or in its own window has a copy button in its header, which copies the whole file.
 
 ### Fixed
 
 - Agent list: an agent with many server ports shows the ones that fit and `+N` for the rest, instead of a port cut off at
   the row's edge.
+- Agent panel: the edge you drag to resize it is wider, and so is the line it shows on hover.
 
 ## 1.19.30 — 2026-12-23
 
