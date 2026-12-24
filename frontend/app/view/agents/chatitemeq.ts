@@ -100,6 +100,7 @@ export function samePart(a: AgentPart, b: AgentPart): boolean {
             return (
                 b.kind === "verdict" &&
                 a.key === b.key &&
+                a.live === b.live &&
                 JSON.stringify(a.verdict) === JSON.stringify(b.verdict) &&
                 JSON.stringify(a.reviewer) === JSON.stringify(b.reviewer)
             );
