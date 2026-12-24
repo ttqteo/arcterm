@@ -5,6 +5,7 @@ import type { EngineInterface, Register, Timer } from "claude-code";
 import { atom, read, update } from "claude-code";
 import type { AskQuestion } from "./ask-core";
 import { askPayload, cardAnswer, cardCanAsk, parseAskReply, settleAsk } from "./ask-core";
+import { boardViewArgs, BoardViewNotes, wantsBoardView } from "./boardview-core";
 import { forkFailure, forkTokens, sideEndArgs, type SideOutcome } from "./btw-core";
 import { drawCacheMiss } from "./cache-band";
 import { cacheMissNotice, transcriptEntries } from "./cache-core";
@@ -80,6 +81,8 @@ let active = false;
 let isInteractive = true;
 let isMathComposed = false;
 let hasToldMath = false;
+// the drawings whose text this conversation already has (boardview-core.ts)
+const boardViewNotes = new BoardViewNotes();
 
 // the session's transcript, worked out at its latest prompt; a status report carries it so a cockpit that
 // replays the report still follows the file. null after a reload until the next prompt
@@ -1004,6 +1007,22 @@ async function boardShapes($: EngineInterface, ids: string[]): Promise<string[]>
     return out;
 }
 
+// the board on screen beside this chat and the drawing in view, as a context line (boardview-core.ts); null with none, or
+// when wsh or the cockpit does not answer in time, so the prompt goes on without it
+async function boardViewNote($: EngineInterface): Promise<string | null> {
+    try {
+        const ran = await $.process.run([WSH, ...boardViewArgs()], { timeoutMs: 3_000 });
+        if (ran.exitCode !== 0) {
+            $.ui.log(`arc: wsh board view exited ${ran.exitCode}: ${ran.stderr.trim()}`, { to: "debug" });
+            return null;
+        }
+        return boardViewNotes.note(ran.stdout);
+    } catch (err) {
+        $.ui.log(`arc: wsh board view failed: ${String(err)}`, { to: "debug" });
+        return null;
+    }
+}
+
 // the session's live reply file (live-core.ts), null when there is no home to put it under
 async function liveFileOf($: EngineInterface): Promise<string | null> {
     try {
@@ -1176,7 +1195,15 @@ export const register: Register = (on) => {
             const refs = active && !e.command && endsTurnSay(e.origin.kind) ? refsContext(e.text) : null;
             // a board it names brings its shapes, so the reply can link the ones it talks about (Chat shows them)
             const shapes = refs !== null ? await boardShapes($, promptBoardIds(e.text)) : [];
-            const added = [math, refs, ...shapes].filter((c): c is string => c !== null);
+            // the board beside this chat, so "this" and "the table" need no search
+            const seesBoard = wantsBoardView({
+                isActive: active,
+                isInteractive,
+                isCommand: !!e.command,
+                originKind: e.origin.kind,
+            });
+            const view = seesBoard ? await boardViewNote($) : null;
+            const added = [math, refs, ...shapes, view].filter((c): c is string => c !== null);
             if (added.length > 0) {
                 return next({ ...e, context: [...(e.context ?? []), ...added] });
             }
@@ -1220,6 +1247,16 @@ export const register: Register = (on) => {
         void $.prompt.fill({ text: e.text }).catch(() => undefined);
         return { drop: `arc: not sent to @${m.id}: ${next.error.message ?? next.error.kind}` };
     });
+
+    // a compacted or swapped conversation no longer holds the drawings' text: the next prompt carries it again
+    on("session.compact", ($, e, next) => {
+        boardViewNotes.reset();
+        return next(e);
+    }).catch(passOn);
+    on("session.load", ($, e, next) => {
+        boardViewNotes.reset();
+        return next(e);
+    }).catch(passOn);
 
     on("turn.start", async ($, e, next) => {
         turn.isOpen = true;
