@@ -160,7 +160,12 @@ function StepRow({ step, phase }: { step: Step; phase: StepsPhase }) {
     return (
         <div data-chat-step={state} className="flex items-start gap-2.5 py-1 text-[14px] leading-[1.45]">
             {/* the icons of two states crossfade, one over the other, in a fixed 16px cell */}
-            <span role="img" aria-label={STATE_LABEL[state]} className="relative mt-px h-4 w-4 flex-none">
+            <span
+                role="img"
+                aria-label={STATE_LABEL[state]}
+                title={STATE_LABEL[state]}
+                className="relative mt-px h-4 w-4 flex-none"
+            >
                 <AnimatePresence initial={false}>
                     <motion.span
                         key={state}

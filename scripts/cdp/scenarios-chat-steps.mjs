@@ -174,6 +174,23 @@ export default function (kit) {
                     );
                 });
 
+                await run("2b. hover an icon", async (name) => {
+                    const tips = [];
+                    for (let i = 0; i < SECOND.length; i++) {
+                        const at = await h.ev(`(() => { const r = ${layerOf(id)}.querySelectorAll("[data-chat-steps]")[1].querySelectorAll('[data-chat-step] [role="img"]')[${i}].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+                        await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+                        await polishNap(250);
+                        tips.push(await h.ev(`document.querySelector("[data-title-tip]")?.textContent ?? null`));
+                        if (i === 1) await h.shot("cdp-shots/chat-steps-2b-hover.png");
+                    }
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+                    rec(
+                        `${name}: the pointer on a step's icon shows a tip naming its state`,
+                        JSON.stringify(tips) === JSON.stringify(["Done", "In progress", "Not started", "Blocked", "Skipped", "Not started"]),
+                        { tips }
+                    );
+                });
+
                 await run("3. card chip", async (name) => {
                     let tasks = null;
                     for (let i = 0; i < 30 && tasks == null; i++) {
