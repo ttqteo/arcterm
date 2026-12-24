@@ -185,7 +185,7 @@ export default function (kit) {
             task: "",
             agent: "claude",
             model: "opus",
-            state: ctx.ask != null ? "asking" : "idle",
+            state: ctx.ask != null ? "asking" : ctx.working ? "working" : "idle",
             ...(ctx.ask != null ? { blockedMs: 30_000, ask: ctx.ask } : { idleSince: ctx.idleSince }),
             usage: { contextpct: 42 },
             id: ctx.tab.tabId,
@@ -1148,6 +1148,52 @@ export default function (kit) {
                         card.queued.includes(`Queued · after ${GOALS.after}, ${GOALS.after2}`),
                     { cardUp, card, entry: { id: entry.id, title: entry.title } }
                 );
+            });
+
+            // 9. a reply still streaming: the live copy (chatlivestore.ts) draws its arc-review block as the card, never as code
+            await run("9. a streaming review", async (name) => {
+                const setLive = (text) =>
+                    AC.agentPage(
+                        h,
+                        `const L = await mod("app/view/agents/chatlivestore.ts");
+                        globalStore.set(L.liveReplyAtom(${JSON.stringify(`chat:${A}:${ctx.transcript}`)}), ${text == null ? "null" : JSON.stringify({ turn: "t-live", step: 1, blocks: [{ index: 0, kind: "text", text }], done: false, at: Date.now() })});
+                        return true;`
+                    );
+                const read = () =>
+                    h.ev(`(() => {
+                        const layer = ${layerOf(A)};
+                        const live = [...(layer?.querySelectorAll("[data-chat-live]") ?? [])].map((e) => ${FLAT}(e));
+                        return { live, raw: (layer?.textContent ?? "").includes('"severity"'), state: ${cardOf(A, "verdict")}?.getAttribute("data-chat-bscard-state") ?? null };
+                    })()`);
+                const whole = `The streamed review is back.\n\n${block(V3)}\n\nTell me which to fix.`;
+                await turn("review the retry change again", { ends: false });
+                ctx.working = true;
+                await setAgent();
+                try {
+                    await setLive(whole.slice(0, whole.indexOf("Two naming")));
+                    const wordsUp = await waitText("The streamed review is back.");
+                    const half = await read();
+                    await setLive(whole);
+                    const cardUp = await waitCard("verdict", "working");
+                    await waitText("Tell me which to fix.");
+                    await scrollEnd();
+                    const full = await read();
+                    const card = await readVerdict();
+                    await shot("9-verdict-streaming");
+                    // the transcript's copy lands: one card, no live copy left beside it
+                    append(ctx, AC.assistantText(whole, stamp(ctx)));
+                    const landed = await until(async () => (await read()).live.length === 0);
+                    const after = await readVerdict();
+                    rec(
+                        `${name}: half written it shows only the words before the block; closed it is a working card with 2 findings and no JSON; once stored there is one card`,
+                        wordsUp && !half.raw && half.state == null && cardUp && !full.raw && card.findings.length === 2 && full.live.length === 2 && landed && after.cards === 1 && after.key === card.key,
+                        { wordsUp, half, cardUp, full, card, landed, after }
+                    );
+                } finally {
+                    await setLive(null);
+                    ctx.working = false;
+                    await turn("thanks");
+                }
             });
 
             return steps;

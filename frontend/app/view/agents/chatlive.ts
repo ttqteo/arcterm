@@ -6,8 +6,8 @@
 // ~/.arc/live/<session id>.json, and wavesrv streams that file here. A block draws as a prose part at the end of the
 // conversation until the transcript holds it: then the transcript's copy, drawn the same way in the same place, takes over.
 //
-// Text cut mid-stream is made safe to draw: a code fence still open is closed (an arc-visual one is left out until it
-// closes: its body names a file that is not whole yet), and a highlight mark still open is dropped until it closes.
+// Text cut mid-stream is made safe to draw: a code fence still open is closed (one that draws as a card, such as
+// arc-visual or arc-review, is left out until it closes), and a highlight mark still open is dropped until it closes.
 
 import { parseMarks } from "../../../../claude/skim-mod/hooks/highlight-core";
 import type { AgentState } from "./agentsviewmodel";
@@ -174,12 +174,12 @@ export function nextWorkingHold(
 }
 
 const FENCE = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/;
-// the fences that draw as a card (an arc-visual page, a pair's list, a judge's marks): left out until they close, so a
-// half-written one never shows as code first
-const HELD_LANGS: ReadonlySet<string> = new Set([VISUAL_LANG, PAIR_LANG, JUDGE_LANG]);
+// the fences that draw as a card (an arc-visual page, a pair's list, a judge's marks, a reviewer's verdict): left out
+// until they close, so a half-written one never shows as code first
+const HELD_LANGS: ReadonlySet<string> = new Set([VISUAL_LANG, PAIR_LANG, JUDGE_LANG, REVIEW_LANG]);
 
-/** Pure: text cut mid-stream made safe to draw. An open fence is closed, or, for an arc-visual, arc-pair or arc-judge
- *  one, left out; an open `==` mark on the last line is dropped. */
+/** Pure: text cut mid-stream made safe to draw. An open fence is closed, or, for one that draws as a card
+ *  (HELD_LANGS), left out; an open `==` mark on the last line is dropped. */
 export function tidyLiveText(text: string): string {
     const lines = text.split("\n");
     let open: { at: number; fence: string; held: boolean } | null = null;
@@ -232,7 +232,29 @@ export function liveTexts(reply: LiveReply | null, narrates: boolean): string[] 
     return reply.blocks.filter((b) => b.text.trim() !== "" && (b.kind === "text" || narrates)).map((b) => b.text);
 }
 
-/** Pure: `items` with the live texts that the transcript does not hold yet drawn at the end, as prose parts of the last
+// a live text as the transcript's copy will be cut (chatmodel.ts chatItems): prose, and a verdict card for each closed
+// ```arc-review block. `index` is the entry the text will likely be, so the card keeps its key when the copy lands
+function liveParts(raw: string, index: number): AgentPart[] {
+    const text = tidyLiveText(raw);
+    const pieces = text.includes(REVIEW_LANG) ? splitReviewBlocks(text) : [];
+    const blocks = pieces.filter((p) => p.kind === "verdict").length;
+    if (blocks === 0) {
+        return [{ kind: "prose", text, live: true }];
+    }
+    let n = 0;
+    return pieces.map((p) =>
+        p.kind === "prose"
+            ? { kind: "prose", text: p.text, live: true }
+            : {
+                  kind: "verdict",
+                  key: blocks > 1 ? `verdict:${index}.${n++}` : `verdict:${index}`,
+                  verdict: p.verdict,
+                  live: true,
+              }
+    );
+}
+
+/** Pure: `items` with the live texts the transcript does not hold yet drawn at the end, as parts (liveParts) of the last
  *  agent group, or of a group of their own after your message. A text counts as held when a prose part of the
  *  conversation's last agent group reads the same, or, for a reply the transcript cut around an ```arc-review block,
  *  when every piece of prose around its verdicts does and the group holds a verdict. The last agent group is looked for
@@ -273,9 +295,7 @@ export function withLiveReply(items: ChatItem[], texts: readonly string[], nextI
             pieces.every((p) => p.kind !== "prose" || held.has(sameText(p.text)))
         );
     };
-    const parts: AgentPart[] = texts
-        .filter((t) => !isHeld(t))
-        .map((text) => ({ kind: "prose", text: tidyLiveText(text), live: true }));
+    const parts: AgentPart[] = texts.filter((t) => !isHeld(t)).flatMap((text, i) => liveParts(text, nextIndex + i));
     if (parts.length === 0) {
         return items;
     }
