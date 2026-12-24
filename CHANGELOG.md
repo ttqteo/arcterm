@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A code or plan review the agent is still writing shows in Chat as its card, not as raw JSON until the reply ends.
+
 ## 1.19.34 — 2026-12-24
 
 ### Fixed

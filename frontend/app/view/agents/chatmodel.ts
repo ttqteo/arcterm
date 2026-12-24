@@ -66,8 +66,8 @@ export type AgentPart =
     // Five moments Chat draws as cards of their own (chatverdict.ts, chathandoff.ts, chatruncards.ts, chatcouncil.ts,
     // chatdocreview.ts); each `key` is `<kind>:<entry index>` of the message or call it came from, so it holds as entries
     // append. A reviewer's verdict: an ```arc-review block cut out of a reply, or a `ReportFindings` call (`reviewer`: the
-    // Agent / Task call a block judges, when one pairs)
-    | { kind: "verdict"; key: string; verdict: Verdict; reviewer?: ReviewerCall }
+    // Agent / Task call a block judges, when one pairs; `live`: its reply is still being written, as for prose)
+    | { kind: "verdict"; key: string; verdict: Verdict; reviewer?: ReviewerCall; live?: true }
     // the plan handoff: an AskUserQuestion with the header `Handoff`, answered or not (`question.picked` / `typed`)
     | { kind: "handoff"; key: string; question: AskQuestionDetail }
     // a `wsh runs start` call's run: where that run's card sits (the call itself stays a tool line in the work before it)
@@ -625,11 +625,12 @@ export function chatItems(entries: AgentEntry[]): ChatItem[] {
  * on you and folds. It did when it wrote another reply or made another call after the entry the verdict came from (the key
  * holds that entry's index), or is writing one now (a `live` prose part after it). The closing words of the reply that
  * holds a block ("Tell me which of these to fix.") are the same entry, so they are no sign of it: the card waits while
- * nothing but those follows it. `entries` are the ones `chatItems` was given.
+ * nothing but those follows it. The live prose after a `live` verdict is those closing words too. `entries` are the ones
+ * `chatItems` was given.
  */
 export function agentWentOn(entries: readonly AgentEntry[], parts: readonly AgentPart[], p: number): boolean {
     const part = parts[p];
-    if (part?.kind !== "verdict") {
+    if (part?.kind !== "verdict" || part.live) {
         return false;
     }
     if (parts.slice(p + 1).some((q) => q.kind === "prose" && q.live)) {

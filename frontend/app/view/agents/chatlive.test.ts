@@ -173,6 +173,10 @@ describe("tidyLiveText", () => {
         expect(tidyLiveText(closed)).toBe(closed);
     });
 
+    it("leaves out an arc-review block until it closes", () => {
+        expect(tidyLiveText('The review is back.\n\n```arc-review\n{\n  "kind": "co')).toBe("The review is back.");
+    });
+
     it("drops a mark still open on the last line, keeping its text", () => {
         expect(tidyLiveText("Done. ==The fix is in")).toBe("Done. The fix is in");
         expect(tidyLiveText("==a== and ==b")).toBe("==a== and b");
@@ -240,6 +244,28 @@ describe("withLiveReply", () => {
             expect(pieces.map((p) => p.kind)).toEqual(["prose", "verdict", "prose"]);
             const items: ChatItem[] = [you, { kind: "agent", key: "agent:1", parts: asParts(pieces) }];
             expect(withLiveReply(items, [reply], 3)).toBe(items);
+        });
+
+        it("draws a closed block as its card before the transcript holds it, keyed as the transcript's will be", () => {
+            const out = withLiveReply([you], [reply], 1);
+            expect(out[1].kind === "agent" && out[1].parts).toMatchObject([
+                { kind: "prose", text: "The plan review is back.", live: true },
+                { kind: "verdict", key: "verdict:1", verdict: { kind: "plan", pass: true }, live: true },
+                { kind: "prose", text: "I will start Task 1.", live: true },
+            ]);
+        });
+
+        it("draws only the words before a block still being written", () => {
+            const out = withLiveReply([you], [reply.slice(0, reply.indexOf('"pass"'))], 1);
+            expect(out[1].kind === "agent" && out[1].parts).toEqual([
+                { kind: "prose", text: "The plan review is back.", live: true },
+            ]);
+        });
+
+        it("leaves a closed block that does not parse as code", () => {
+            const broken = "Look:\n\n```arc-review\n{ not json\n```";
+            const out = withLiveReply([you], [broken], 1);
+            expect(out[1].kind === "agent" && out[1].parts).toEqual([{ kind: "prose", text: broken, live: true }]);
         });
 
         it("still draws while the transcript holds only part of it", () => {
