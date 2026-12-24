@@ -85,6 +85,8 @@ row's drawings on one board named for the topic (`thesis-progress`, `rq4-results
   several `<shape-id> "<text>"` pairs in one call, with no model turn. Nothing else on the board moves. An id the board
   does not list changes nothing (exit 1). The text is not re-wrapped to its box, so a much longer label, or a change to
   the layout, is a `--ask` fix. A board open beside Chat shows the new text once it is opened again.
+- With a board open beside your chat, the person's prompt carries what they see on it (the drawing in view, what is
+  selected, its text). `wsh board view` prints the same again as JSON, nothing when no board is on screen.
 - To rename a board: `wsh board rename <board:<id> | name> "<new name>"`. Never edit its file's `arc` record by hand.
   A name another board of the project has is refused.
 - A box can link to another drawing: a press on it moves the board there, and the header's Back (or Backspace)

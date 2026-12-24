@@ -7,6 +7,8 @@
 //   1. the message draws `board:<id>` as a badge: resolved, the Shapes mark, the board's name
 //   1b. the bubble in focus shows the board's chip in its one-row box (`[data-chat-board-chip]`, chatboardchip.tsx): the
 //       board's mark, 28px, its name in the label; a click attaches it to the next message and a second takes it off
+//   1c. the cockpit answers `wsh board view` (UiBoardView, which the arc mod asks as a prompt goes) with that board and the
+//       drawing in view, the other drawing once the row picks it, and nothing off the Agent surface
 //   2. `@draw` in the box lists both boards, the one open on the stage first
 //   3. Enter picks it: the box holds `board:<id> ` as text and draws it as the same badge
 //   4. with the board closed the box has no chip; a click on the message's badge opens that board on the stage, the agent a
@@ -16,7 +18,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
-import { installBoardStubs, putBoard, removeBoardStubs } from "./boards-fixtures.mjs";
+import { boxElements, installBoardStubs, putBoard, rectElement, removeBoardStubs } from "./boards-fixtures.mjs";
 
 const NAME = "chat-board-ref";
 const PROJECT = "chat-board-ref-fx";
@@ -27,6 +29,16 @@ const OTHER_ID = "b0a4d0b2";
 const OTHER_NAME = "wavesrv-startup";
 const AGENT_TITLE = `claude · ${PROJECT}`;
 const WAIT_MS = 10000;
+// two drawings far apart, so one is in view at a time; the board opens on the newest
+const D1 = "f-one";
+const D2 = "f-two";
+const frame = (id, x, n, name) => rectElement(id, x, 0, 400, 260, { type: "frame", name, customData: { arcDrawing: n } });
+const ELEMENTS = [
+    ...boxElements("b-one", 60, 60, "K1").map((e) => ({ ...e, frameId: D1 })),
+    frame(D1, 0, 1, "One"),
+    ...boxElements("b-two", 6060, 60, "H7").map((e) => ({ ...e, frameId: D2 })),
+    frame(D2, 6000, 2, "Two"),
+];
 
 const box = (id) => `document.querySelector('[data-agent-chat="${id}"] [data-agent-chat-composer] [data-chat-input]')`;
 const bubbleBadge = (id, token) =>
@@ -129,7 +141,7 @@ export default function (kit) {
                 await installBoardStubs(h);
                 const agent = { tabid: ctx.agent.tabId, title: AGENT_TITLE };
                 // the open board is the older one, so only its being open puts it first
-                await putBoard(h, { id: OPEN_ID, name: OPEN_NAME, project: PROJECT, agent, createdts: Date.now() - 7_200_000 });
+                await putBoard(h, { id: OPEN_ID, name: OPEN_NAME, project: PROJECT, agent, elements: ELEMENTS, createdts: Date.now() - 7_200_000 });
                 await putBoard(h, { id: OTHER_ID, name: OTHER_NAME, project: PROJECT, agent, createdts: Date.now() - 60_000 });
                 await AC.focusAgent(h, ctx.agent.tabId);
                 // the board is open on the stage and reads this Chat: its tie (the agent) becomes its bubble and the focus, and
@@ -207,6 +219,43 @@ export default function (kit) {
                         on?.pressed === "true" &&
                         takenOff,
                     { windowed, seen, off, on, pickedUp, takenOff }
+                );
+            });
+
+            await run("1c. the cockpit says which drawing is in view: the newest, then the one picked, and none off the Agent surface", async (name) => {
+                const ask = (want) =>
+                    AC.agentPage(
+                        h,
+                        `const { RpcApi } = await mod("app/store/wshclientapi.ts");
+                        const { TabRpcClient } = await mod("app/store/wshrpcutil.ts");
+                        let view = null;
+                        await until(async () => {
+                            view = await RpcApi.UiBoardViewCommand(TabRpcClient, { callerblockid: ${JSON.stringify(ctx.agent.blockId)} }, { route: "cockpit" });
+                            return (view?.drawingid ?? null) === ${JSON.stringify(want)};
+                        }, ${WAIT_MS});
+                        return view;`
+                    );
+                const newest = await ask(D2);
+                await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/boards/boardstore.ts");
+                    globalStore.set(S.boardPickAtom(${JSON.stringify(OPEN_ID)}), { drawingId: ${JSON.stringify(D1)}, ts: Date.now() });
+                    return true;`
+                );
+                const picked = await ask(D1);
+                await h.goto("cockpit");
+                const away = await ask(null);
+                await h.goto("agent");
+                rec(
+                    name,
+                    newest?.boardid === OPEN_ID &&
+                        newest.drawingid === D2 &&
+                        newest.drawingn === 2 &&
+                        newest.drawings === 2 &&
+                        picked?.drawingid === D1 &&
+                        picked.drawingtitle === "One" &&
+                        away?.boardid == null,
+                    { newest, picked, away }
                 );
             });
 

@@ -2691,6 +2691,12 @@ func UiAgentCloseSelfCommand(w *wshutil.WshRpc, data wshrpc.CommandUiAgentCloseS
 	return resp, err
 }
 
+// command "uiboardview", wshserver.UiBoardViewCommand
+func UiBoardViewCommand(w *wshutil.WshRpc, data wshrpc.CommandUiBoardViewData, opts *wshrpc.RpcOpts) (*wshrpc.UiBoardView, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.UiBoardView](w, "uiboardview", data, opts)
+	return resp, err
+}
+
 // command "uibrainstormclose", wshserver.UiBrainstormCloseCommand
 func UiBrainstormCloseCommand(w *wshutil.WshRpc, data wshrpc.CommandUiBrainstormCloseData, opts *wshrpc.RpcOpts) (string, error) {
 	resp, err := sendRpcRequestCallHelper[string](w, "uibrainstormclose", data, opts)
