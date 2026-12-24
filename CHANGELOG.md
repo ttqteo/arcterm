@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Hovering a step's icon in Chat's checklist says its state: Done, In progress, Not started, Blocked, Skipped or Not finished.
+
 ## 1.19.33 — 2026-12-24
 
 ### Changed
