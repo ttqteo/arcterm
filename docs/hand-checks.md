@@ -27,6 +27,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-24
+- [ ] (arcterm) **Chat keeps its turn when a board opens beside it** (`chatwidthhold.ts`; the `chat-scroll-keep` scenario
+  hides and narrows the scroller itself, no real board). Scroll an agent's long Chat a little above its end, open its
+  board: the Chat beside the board shows the same turn. Before, it jumped up some 9 turns.
+
 ## 2026-12-23
 - [ ] (arcterm) **A reply that points at a section of a file** (`MATH_SECTION` in `claude/arc-mod/hooks/chatmath-core.ts`;
   only unit tested): in a new Claude agent, ask which section of a long markdown file covers something. Its reply names
