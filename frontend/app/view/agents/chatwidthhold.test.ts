@@ -26,6 +26,21 @@ describe("widthMove", () => {
         expect(widthMove(noted, { width: 642, scrollTop: 0 }, true)).toBe("note");
         expect(widthMove({ ...noted, nearEnd: true }, { width: 642, scrollTop: 4000 }, true)).toBe("note");
     });
+
+    // 2026-12-24: read at 880px, hidden while a board opened, shown again beside it at a narrow width. The browser drops
+    // a hidden region's scrollTop, so 0 is not a scroll a commit wrote
+    it("holds the place a hidden Chat had when it is shown again, at the same width too", () => {
+        expect(widthMove(noted, { width: 380, scrollTop: 0 }, false, true)).toBe("hold");
+        expect(widthMove(noted, { width: 380, scrollTop: 0 }, true, true)).toBe("hold");
+        expect(widthMove(noted, { width: 380, scrollTop: 11581 }, true, true)).toBe("hold");
+        expect(widthMove(noted, { width: 880, scrollTop: 0 }, false, true)).toBe("hold");
+        expect(widthMove({ ...noted, nearEnd: true }, { width: 380, scrollTop: 0 }, false, true)).toBe("end");
+    });
+
+    it("leaves a jump a commit wrote as the Chat was shown again", () => {
+        expect(widthMove(noted, { width: 380, scrollTop: 4000 }, true, true)).toBe("note");
+        expect(widthMove(null, { width: 380, scrollTop: 0 }, false, true)).toBe("note");
+    });
 });
 
 describe("holdStands", () => {

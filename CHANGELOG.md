@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Chat no longer jumps up to an older turn when a board opens beside it: the turn you were reading stays in place.
+
 ## 1.19.32 — 2026-12-23
 
 ### Changed
