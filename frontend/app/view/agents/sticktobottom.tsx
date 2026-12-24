@@ -84,7 +84,7 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
         let shownHeight = el.clientHeight;
         const restore = () => {
             const height = el.clientHeight;
-            const top = scrollTopOnShow(shownHeight, height, stickRef.current, lastTopRef.current);
+            const top = scrollTopOnShow(shownHeight, height, stickRef.current, lastTopRef.current, el.scrollTop);
             shownHeight = height;
             if (top != null) {
                 el.scrollTop = top;

@@ -55154,6 +55154,36 @@ const chatScrollKeep = {
                 atEnd,
                 endNarrowed,
             });
+
+            // 7. Chat is hidden, its column narrows meanwhile, and it is shown again, as when a board opens over an agent
+            // and its Chat comes back beside it (2026-12-24: the old px was put back in taller content, turn 20 of 29)
+            const hide = (v) =>
+                h.ev(`(() => { document.querySelector('[data-agent-chat="${A}"] .overflow-y-auto').style.display = ${JSON.stringify(v)}; return true; })()`);
+            const hiddenNarrow = async () => {
+                await hide("none");
+                await new Promise((r) => setTimeout(r, 300));
+                await narrow("420px");
+                await hide("");
+                await new Promise((r) => setTimeout(r, 1000));
+                const seen = await h.ev(headRow);
+                await narrow("");
+                await new Promise((r) => setTimeout(r, 800));
+                return seen;
+            };
+            await h.ev(`(() => { const s = document.querySelector('[data-agent-chat="${A}"] .overflow-y-auto'); s.scrollTop = Math.round((s.scrollHeight - s.clientHeight) * 0.8); return true; })()`);
+            await new Promise((r) => setTimeout(r, 800));
+            const at7 = await h.ev(headRow);
+            const shown7 = await hiddenNarrow();
+            rec(
+                "7. hidden, narrowed, shown again: the row heading the view stays at its place (within 4 px)",
+                at7.key != null && shown7.key === at7.key && Math.abs(shown7.at - at7.at) <= 4 && shown7.height > at7.height,
+                { at7, shown7 }
+            );
+            await h.ev(`(() => { const s = document.querySelector('[data-agent-chat="${A}"] .overflow-y-auto'); s.scrollTop = s.scrollHeight; return true; })()`);
+            await new Promise((r) => setTimeout(r, 600));
+            const at7b = await h.ev(headRow);
+            const shown7b = await hiddenNarrow();
+            rec("7b. the same at the end: it is shown again at the end", at7b.end && shown7b.end && shown7b.height > at7b.height, { at7b, shown7b });
         } catch (e) {
             rec("the steps ran to the end", false, String(e?.message ?? e));
         }
