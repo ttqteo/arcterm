@@ -36,6 +36,9 @@ and a picture given to a line that is not big.
 ### Changed
 
 - With a board open beside a Claude chat, each message you send tells Claude which board and which drawing you are looking at, what you selected on it, and that drawing's text, so you can say "this one" without attaching the board. New sessions only.
+### Fixed
+
+- Chat no longer jumps up to an older turn when a board opens beside it: the turn you were reading stays in place.
 
 ## 1.19.32 — 2026-12-23
 

@@ -2605,8 +2605,9 @@ export function ChatConversation({
             cancelAnimationFrame(frame);
         };
     }, [placeId]);
-    // the place kept across a change of the column's width; after the restore and the jumps above, so it notes what they wrote
-    useChatWidthHold(rootRef, placeId);
+    // the place kept across a change of the column's width, or while Chat is hidden; after the restore and the jumps
+    // above, so it notes what they wrote
+    useChatWidthHold(rootRef, placeId, isStuck);
     // a diagnostic: logs the view moving far with no input (chatdriftwatch.ts)
     useChatDriftWatch(rootRef, placeId);
 
