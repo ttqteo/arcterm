@@ -3904,6 +3904,11 @@ declare global {
         via: string;
     };
 
+    // wshrpc.CommandUiBoardViewData
+    type CommandUiBoardViewData = {
+        callerblockid: string;
+    };
+
     // wshrpc.CommandUiBrainstormCloseData
     type CommandUiBrainstormCloseData = {
         file: string;
@@ -7693,6 +7698,17 @@ declare global {
         label: string;
         group: string;
         destructive?: boolean;
+    };
+
+    // wshrpc.UiBoardView
+    type UiBoardView = {
+        project?: string;
+        boardid?: string;
+        drawingid?: string;
+        drawingn?: number;
+        drawingtitle?: string;
+        drawings?: number;
+        selected?: string[];
     };
 
     // wshrpc.UiState

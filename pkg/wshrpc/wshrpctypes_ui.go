@@ -14,6 +14,7 @@ type UiCommands interface {
 	UiInvokeCommand(ctx context.Context, data CommandUiInvokeData) (string, error)
 	UiBrainstormCloseCommand(ctx context.Context, data CommandUiBrainstormCloseData) (string, error)
 	UiAgentCloseSelfCommand(ctx context.Context, data CommandUiAgentCloseSelfData) (string, error)
+	UiBoardViewCommand(ctx context.Context, data CommandUiBoardViewData) (*UiBoardView, error)
 }
 
 type UiState struct {
@@ -41,6 +42,23 @@ type CommandUiRevealData struct {
 type CommandUiInvokeData struct {
 	ActionId      string `json:"actionid"`
 	CallerBlockId string `json:"callerblockid,omitempty"`
+}
+
+// CommandUiBoardViewData asks what the board beside the caller's own chat shows (`wsh board view`).
+type CommandUiBoardViewData struct {
+	CallerBlockId string `json:"callerblockid"`
+}
+
+// UiBoardView is the board on screen beside an agent's chat and where the person is on it. BoardId is "" when no board
+// is; DrawingId is "" when no drawing is in view.
+type UiBoardView struct {
+	Project      string   `json:"project,omitempty"`
+	BoardId      string   `json:"boardid,omitempty"`
+	DrawingId    string   `json:"drawingid,omitempty"`
+	DrawingN     int      `json:"drawingn,omitempty"`
+	DrawingTitle string   `json:"drawingtitle,omitempty"`
+	Drawings     int      `json:"drawings,omitempty"` // how many drawings the board has
+	Selected     []string `json:"selected,omitempty"` // element ids selected in Edit
 }
 
 // CommandUiBrainstormCloseData closes the brainstorm the caller's agent has attached: its pane and Chat card go,

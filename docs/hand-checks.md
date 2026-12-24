@@ -606,3 +606,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   then by hand: open `+` and Add a flag, tick two flags, press Escape twice: the list shuts, then the menu, and typing
   goes on in the Task box. Pick Attach files: the file picker opens and the menu is gone. With two accounts and a full
   email the model label is whole, also with `CPU busy` on the row.
+- [ ] (arcterm) **A prompt tells Claude which drawing of the open board is in view** (`claude/arc-mod/hooks/boardview-core.ts`,
+  `wsh board view`, `boardinview.ts`; unit tests, and step 1c of `chat-board-ref` for the cockpit's answer; a real Claude
+  has not been prompted with it). In a new session with a board beside its Chat, open drawing 3 and ask "what is this
+  about?": Claude answers on that drawing with no `wsh board` call. Select a box in Edit and ask about "this one". Ask
+  something unrelated: the reply does not bring the board up. Sending feels no slower. Steps 1b, 2 and 3 of
+  `chat-board-ref` fail on 9fcc713d5 without this change too (the agent's window does not open over the board).
