@@ -140,6 +140,7 @@ import {
     boardDrawingsAtom,
     boardEditingAtom,
     boardPickAtom,
+    boardSelectedAtom,
     boardThemeAtom,
     boardViewportAtom,
     goBack,
@@ -1169,6 +1170,8 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
             }
             unregister();
             apiRef.current = null;
+            selectionRef.current = "";
+            globalStore.set(boardSelectedAtom(boardId), []);
             readyNow.reject(new Error("the board closed"));
         };
     }, [project, boardId]);
@@ -1575,6 +1578,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         if (selection !== selectionRef.current) {
             selectionRef.current = selection;
             setSelecting(ids.length > 0);
+            globalStore.set(boardSelectedAtom(boardId), ids);
         }
         views.set({ zoom: appState.zoom.value, scrollX: appState.scrollX, scrollY: appState.scrollY });
         // a zoom of the person's own (a pinch, the + and −) leaves the part; a scroll reads on through it

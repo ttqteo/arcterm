@@ -21,6 +21,10 @@ import { getCanvas } from "@/app/view/agents/canvasstore";
 import { closeTabLogged, logClose } from "@/app/view/agents/closetab";
 import { noteClosed } from "@/app/view/agents/recentlyclosed";
 import { isWaking } from "@/app/view/agents/wakingstore";
+import { boardBubblesAtom, stageShownAtom } from "@/app/view/boards/boardbubblesstore";
+import { openBoardsAtom } from "@/app/view/boards/boardentries";
+import { boardOnScreen, boardViewOf } from "@/app/view/boards/boardinview";
+import { boardDrawingsAtom, boardSelectedAtom } from "@/app/view/boards/boardstore";
 import { briefPeekRecordAtom } from "@/app/view/jarvis/jarvisstore";
 import { activeRunIdAtom, activeSubjectAtom } from "@/app/view/jarvis/jarvissubjectstore";
 import { openAddress } from "@/app/view/jarvis/openref";
@@ -183,6 +187,29 @@ class CockpitUiClient extends WshClient {
             CLOSE_SELF_DELAY_MS
         );
         return text.reply;
+    }
+
+    // `wsh board view`, which the arc mod runs as the person sends a prompt: the board on screen beside the caller's chat
+    // and the drawing in view. It only reads, so it neither waits for the person nor shows a toast.
+    async handle_uiboardview(_rh: RpcResponseHelper, data: CommandUiBoardViewData): Promise<UiBoardView> {
+        const agent = this.roster().find((a) => a.blockId != null && a.blockId === data.callerblockid);
+        if (agent == null || globalStore.get(this.model.surfaceAtom) !== "agent") {
+            return {};
+        }
+        const board = boardOnScreen(
+            agent.id,
+            globalStore.get(stageShownAtom(this.model)),
+            globalStore.get(boardBubblesAtom),
+            globalStore.get(openBoardsAtom)
+        );
+        if (board == null) {
+            return {};
+        }
+        return boardViewOf(
+            board,
+            globalStore.get(boardDrawingsAtom(board.boardId)),
+            globalStore.get(boardSelectedAtom(board.boardId))
+        );
     }
 
     private async waitForUser(): Promise<void> {

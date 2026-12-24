@@ -2700,6 +2700,12 @@ export class RpcApiType {
         return client.wshRpcCall("uiagentcloseself", data, opts);
     }
 
+    // command "uiboardview" [call]
+    UiBoardViewCommand(client: WshClient, data: CommandUiBoardViewData, opts?: RpcOpts): Promise<UiBoardView> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "uiboardview", data, opts);
+        return client.wshRpcCall("uiboardview", data, opts);
+    }
+
     // command "uibrainstormclose" [call]
     UiBrainstormCloseCommand(client: WshClient, data: CommandUiBrainstormCloseData, opts?: RpcOpts): Promise<string> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "uibrainstormclose", data, opts);

@@ -86,6 +86,67 @@ describe("a gating hook that fails", () => {
     });
 });
 
+describe("the board on screen beside the chat", () => {
+    const VIEW = JSON.stringify({
+        boardid: "3f2a1b9c",
+        name: "evopov",
+        drawings: 6,
+        drawing: { id: "frame003", n: 3, title: "Results" },
+        shapes: ["rect0001 K1"],
+    });
+    // sends one prompt through the hook, `wsh board view` answering with `ran`; the context it went on with
+    async function send(handlers: Map<string, Handler>, ran: object | Error, prompt: object = {}): Promise<string> {
+        const base = arcEngine([]);
+        const $ = {
+            ...base,
+            process: {
+                ...base.process,
+                run: async (argv: string[]) => {
+                    if (argv[1] !== "board" || argv[2] !== "view") {
+                        return { exitCode: 0, stdout: "", stderr: "" };
+                    }
+                    if (ran instanceof Error) {
+                        throw ran;
+                    }
+                    return ran;
+                },
+            },
+        };
+        await handlers.get("session.start")!($, { cwd: "/repo", isInteractive: true }, async () => undefined);
+        const next = vi.fn(async (_e: { context?: string[] }) => "sent");
+        await handlers.get("prompt.submit")!($, { text: "drop K1?", origin: { kind: "composer" }, ...prompt }, next);
+        expect(next).toHaveBeenCalledOnce();
+        return (next.mock.calls[0][0].context ?? []).join("\n");
+    }
+
+    it("rides the person's prompt, its text again after a compaction", async () => {
+        const handlers = registered();
+        await handlers.get("session.compact")!({}, {}, async () => undefined);
+        expect(await send(handlers, { exitCode: 0, stdout: VIEW, stderr: "" })).toContain("rect0001 K1");
+        const again = await send(handlers, { exitCode: 0, stdout: VIEW, stderr: "" });
+        expect(again).toContain('drawing 3 "Results"');
+        expect(again).not.toContain("rect0001 K1");
+        await handlers.get("session.compact")!({}, {}, async () => undefined);
+        expect(await send(handlers, { exitCode: 0, stdout: VIEW, stderr: "" })).toContain("rect0001 K1");
+    });
+
+    it("lets the prompt go on without it when wsh fails or says nothing", async () => {
+        const handlers = registered();
+        for (const ran of [
+            new Error("timed out"),
+            { exitCode: 1, stdout: "", stderr: "x" },
+            { exitCode: 0, stdout: "", stderr: "" },
+        ]) {
+            expect(await send(handlers, ran)).not.toContain("arc: the person has the board");
+        }
+    });
+
+    it("leaves a slash command alone", async () => {
+        const ran = { exitCode: 0, stdout: VIEW, stderr: "" };
+        expect(await send(registered(), ran, { command: { name: "x" } })).not.toContain("evopov");
+    });
+});
+
 // an engine inside an arcterm block whose wsh answers every jobslot with {"run":true}
 function arcEngine(spawned: string[][]) {
     return {

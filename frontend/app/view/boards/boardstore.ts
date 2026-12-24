@@ -52,6 +52,10 @@ export const boardEditingAtom = atomFamily((_boardId: string) => atom(false) as 
 export const boardDrawingsAtom = atomFamily(
     (_boardId: string) => atom<BoardDrawings | null>(null) as PrimitiveAtom<BoardDrawings | null>
 );
+// The ids of the shapes selected in the open canvas (Edit only: view mode selects nothing); empty once it closes.
+export const boardSelectedAtom = atomFamily(
+    (_boardId: string) => atom<readonly string[]>([]) as PrimitiveAtom<readonly string[]>
+);
 // A pick in the drawings row, which the canvas eases to; a new value (a new ts) applies again, so picking the drawing
 // already picked fits it again after the view moved off. A pick with a `view` (Back) eases to that view as it was.
 export interface BoardPick {
