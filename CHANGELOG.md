@@ -36,6 +36,7 @@ and a picture given to a line that is not big.
 ### Changed
 
 - A message between two agents has one look in Chat, in teal, whichever way the agent sent it; purple now means a skill only. A tag says where the other agent is: in arcterm, not found in arcterm, or a subagent. An agent in arcterm shows as a badge you can click to open it.
+- Pointing at an agent's bubble on a board outlines that agent's row in the sidebar, or its project when the project is folded.
 
 ### Fixed
 

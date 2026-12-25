@@ -104,7 +104,8 @@ export function useRunOriginTracking(): void {
     useEffect(() => watchOriginRuns(), []);
 }
 
-/** The origin agent of the run whose row is under the pointer, or null. */
+/** The agent whose row lights now, or null: the origin of the run whose row is under the pointer, or the agent whose
+ *  bubble on a board is (useBubbleRowLight). */
 export const hoveredOriginAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
 
 /** Where each agent's row is drawn now, as the hover lights it (runoriginlit.ts originLitTargets); the tree writes it. */
@@ -146,6 +147,15 @@ export function originHoverProps(
         onPointerEnter: () => globalStore.set(hoveredOriginAtom, origin()),
         onPointerLeave: () => globalStore.set(hoveredOriginAtom, null),
     };
+}
+
+/** The pointer handlers of an agent's bubble on a board: while the pointer is on it the agent's row in the tree is lit (or
+ *  the folded folder that holds it), since a bubble shows only its provider's mark. A bubble that goes from under the
+ *  pointer (its board closed) fires no leave, so its unmount clears the light too. */
+export function useBubbleRowLight(agentId: string): { onPointerEnter: () => void; onPointerLeave: () => void } {
+    const clear = () => globalStore.set(hoveredOriginAtom, (cur) => (cur === agentId ? null : cur));
+    useEffect(() => clear, [agentId]);
+    return { onPointerEnter: () => globalStore.set(hoveredOriginAtom, agentId), onPointerLeave: clear };
 }
 
 /** The agent whose row is under the pointer, or null: the other way round, it lights the rows of the runs it started
