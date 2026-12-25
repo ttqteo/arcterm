@@ -39,6 +39,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent that builds its brainstorm's design itself, without a run, now closes the brainstorm when it is done; the Confirm the design card stayed at the end of Chat, waiting on you, for work already in the code.
 - A message you send no longer vanishes from Chat after 5 seconds when the computer is slow and Claude Code takes longer than that to take it: it stays until the conversation holds it.
 - Chat opened at an agent's new turn that fits on screen follows the end again: it stayed where it was as more came in or the message box grew, and the next time you opened that agent it stood scrolled up a little.
 - The model menu in the New agent dialog opens above its label when the window is short of room below it; resuming a session with a long last message left it cut to a row and a half.
