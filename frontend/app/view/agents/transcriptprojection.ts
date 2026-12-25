@@ -431,6 +431,44 @@ export function turnStats(lines: string[]): TurnStats | null {
     return null;
 }
 
+/** Pure: when the turn at the end of a Claude transcript started (its prompt's time), or null when none is under way: the
+ *  last one ended (turn_duration), was stopped (Claude Code writes the interruption as your text and no end), or the lines
+ *  hold no prompt. NaN for a prompt with no time. */
+export function openTurnStart(lines: readonly string[]): number | null {
+    for (let i = lines.length - 1; i >= 0; i--) {
+        let rec: any;
+        try {
+            rec = JSON.parse(lines[i]);
+        } catch {
+            continue;
+        }
+        if (rec?.type === "system" && rec.subtype === "turn_duration") {
+            return null;
+        }
+        if (isPrompt(rec)) {
+            const content = rec.message.content;
+            const text = typeof content === "string" ? content : content.find((b: any) => b?.type === "text").text;
+            return isInterrupted(text) ? null : Date.parse(rec.timestamp);
+        }
+    }
+    return null;
+}
+
+/** Pure: when the transcript's newest record with a time was written, or null when none has one. */
+export function lastRecordAt(lines: readonly string[]): number | null {
+    for (let i = lines.length - 1; i >= 0; i--) {
+        try {
+            const at = Date.parse(JSON.parse(lines[i])?.timestamp);
+            if (Number.isFinite(at)) {
+                return at;
+            }
+        } catch {
+            continue;
+        }
+    }
+    return null;
+}
+
 // a message of yours as Claude Code writes it on the chain: your text, never a tool's result riding in a user record
 function isTypedPrompt(rec: any): boolean {
     const content = rec?.message?.content;
