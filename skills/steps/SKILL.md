@@ -45,6 +45,8 @@ the later blocks show nothing where they stand. So never write only the step tha
 - Before you end the turn, write the block once more with the finished steps ticked. Leave no step `[>]`: a step
   you could not finish because something stops you is `[!]` with its reason, one you dropped is `[-]`, and one you will
   begin later is `[ ]`. A step left `[>]` shows as "Not finished", which does not tell the person why.
+- The one exception: the step runs in the background (a build, a test run, a subagent) and will wake you. Leave it
+  `[>]`: Chat shows "Waiting for background work" for as long as it runs.
 
 ## Where it shows
 
