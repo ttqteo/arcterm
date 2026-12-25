@@ -238,7 +238,7 @@ import { agentProject } from "./runlineage";
 import { useConversationRuns } from "./runoriginstore";
 import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuestore";
 import { showSideChat, useSideChats } from "./sidechatstore";
-import { RELEASE_TAIL_EVENT } from "./sticktobottom";
+import { FOLLOW_TAIL_EVENT, tailEventAfterJump } from "./sticktobottom";
 import { backgroundTasksAtomFor, compactionsAtomFor, openSubagent, subagentsAtomFor } from "./subagentsstore";
 import {
     anchorIndex,
@@ -2448,6 +2448,7 @@ export function ChatConversation({
         const el = at >= 0 ? root.querySelector<HTMLElement>(":scope > [data-chat-unread-rule]") : null;
         if (el == null) {
             scroller.scrollTop = scroller.scrollHeight;
+            root.dispatchEvent(new Event(FOLLOW_TAIL_EVENT, { bubbles: true }));
             return;
         }
         const box = scroller.getBoundingClientRect();
@@ -2455,7 +2456,7 @@ export function ChatConversation({
             (el.getBoundingClientRect().top - box.top - pinnedBandReach(root, scroller)) *
                 layoutPerScreenPx(scroller.offsetHeight, box.height) -
             UNREAD_JUMP_MARGIN;
-        root.dispatchEvent(new Event(RELEASE_TAIL_EVENT, { bubbles: true }));
+        root.dispatchEvent(new Event(tailEventAfterJump(scroller), { bubbles: true }));
     }, [sized, rule, jumpedSeq, items, visible.length, placeId, unreadOpen, keyOffset]);
     useUnreadReading(rootRef, items, unread, unreadOpen == null || (rule != null && jumpedSeq === rule.seq));
 
