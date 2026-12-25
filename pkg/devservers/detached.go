@@ -34,6 +34,10 @@ const detachedStoppedShowMs = 5 * 60 * 1000
 // stamps the launch just after the process starts, so a pid created further off is another process that reused it
 const detachStartSlackMs = 5000
 
+// detachBootSlackMs is how far before the machine's boot a launch must sit to count as ended by it: the boot time is
+// the clock less the uptime, so it moves a little whenever the clock is corrected
+const detachBootSlackMs = 60 * 1000
+
 // what a stopped launch keeps of its log, read once when it is first seen stopped: the end of the file, cut to the
 // last lines that have text
 const (
@@ -62,11 +66,13 @@ type DetachedLaunch struct {
 }
 
 // ProcProbe is what ListDetached asks the process list: whether a pid runs, and when its process was created (false
-// when that can't be read). A nil func reads as "runs" and "can't be read", so a half-built probe stops nothing. A
-// process list that could not be read at all is no probe: ListDetached takes a nil *ProcProbe for it.
+// when that can't be read). A nil func reads as "runs" and "can't be read", so a half-built probe stops nothing.
+// BootMs is when the machine started, 0 when that can't be read. A process list that could not be read at all is no
+// probe: ListDetached takes a nil *ProcProbe for it.
 type ProcProbe struct {
 	Alive    func(int32) bool
 	CreateMs func(int32) (int64, bool)
+	BootMs   int64
 }
 
 var detachedMu sync.Mutex
@@ -189,18 +195,21 @@ func DetachedLaunches(path string) ([]DetachedLaunch, error) {
 }
 
 // stoppedDetached says whether launch l's process is gone: its pid is absent from the process list, or it is there
-// with a creation time that was read and lies outside the slack (another process reused the pid). A creation time that
-// can't be read changes nothing: the launch stays as it was.
+// with a creation time that was read and lies outside the slack (another process reused the pid). When the creation time
+// can't be read (Windows denies it for a service), a launch from before the machine's boot is gone, since no process
+// outlives a restart, and any other stays as it was. The boot time only stands in for a creation time: that one is
+// exact, while a boot time shifts with the clock.
 func stoppedDetached(l DetachedLaunch, probe ProcProbe) bool {
 	if probe.Alive != nil && !probe.Alive(l.Pid) {
 		return true
 	}
-	if probe.CreateMs == nil {
-		return false
+	var ct int64
+	var ok bool
+	if probe.CreateMs != nil {
+		ct, ok = probe.CreateMs(l.Pid)
 	}
-	ct, ok := probe.CreateMs(l.Pid)
 	if !ok || ct <= 0 {
-		return false
+		return probe.BootMs > 0 && l.StartMs < probe.BootMs-detachBootSlackMs
 	}
 	d := ct - l.StartMs
 	return d < -detachStartSlackMs || d > detachStartSlackMs
