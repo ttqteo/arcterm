@@ -78,6 +78,7 @@ const STATE_LABEL: Record<ShownStepState, string> = {
     blocked: "Blocked",
     skipped: "Skipped",
     unfinished: "Not finished",
+    background: "Waiting for background work",
 };
 
 // the marks inside the ring of the states that are a plain ring with one: a "!", a "–", a still dot
@@ -99,7 +100,7 @@ function StepIcon({ state, pulse }: { state: ShownStepState; pulse: boolean }) {
             </svg>
         );
     }
-    if (state === "working") {
+    if (state === "working" || state === "background") {
         return (
             // the pulse is pulsedriver's (pulse.ts), not a CSS animation: it writes this svg's opacity
             <svg
@@ -150,6 +151,7 @@ const TEXT_CLASS: Record<ShownStepState, string> = {
     blocked: "text-foreground",
     skipped: "text-muted line-through",
     unfinished: "text-secondary",
+    background: "text-foreground",
 };
 
 const ICON_FADE = { duration: MOTION.durMicro, ease: MOTION.easeFluid };

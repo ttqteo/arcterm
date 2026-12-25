@@ -99,6 +99,7 @@ import {
     type ShellResult,
 } from "./agentsviewmodel";
 import { plainText } from "./ansitext";
+import { backgroundActivity, withSubagents } from "./bgactivity";
 import { answeredRowsByNumber, procExited, talkInRail, type HistoryRow } from "./brainstormmodel";
 import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { ChatAgentAnswerCard, ChatAgentSendCard, SentMarkdown } from "./chatagentsendcard";
@@ -190,7 +191,7 @@ import {
 import { minuteNow, sentAgo, sentAtTitle, subscribeMinute } from "./chatsentago";
 import { withMarks } from "./chatskim";
 import { useSkimFold } from "./chatskimstore";
-import { placeStepLists, stepsPartKey, type AgentNow } from "./chatsteplist";
+import { agentNow, placeStepLists, stepsPartKey } from "./chatsteplist";
 import { ChatStepsHost, StepList, StepsPart } from "./chatsteplistview";
 import { foreignPathGuesses, turnFileAbs, turnFileDiff, turnFiles, type TurnFile } from "./chatsteps";
 import { ChatSteps, useAgentSubagents } from "./chatstepsview";
@@ -220,6 +221,7 @@ import { firstExistingFile } from "./filetabload";
 import { newestReplyCard, roundFolds } from "./judgefold";
 import { useFoldedRounds } from "./judgefoldstore";
 import { sessionIdFromTranscript } from "./launch";
+import { machineServersReadingAtom } from "./machineserversstore";
 import { CompactionDivider, InterruptedDivider, PromptImages, TaskNotificationRow } from "./narrationtimeline";
 import { placePairLists, withoutPairBlocks } from "./pairblocks";
 import { JudgeReplyMenu } from "./pairjudgemenu";
@@ -237,7 +239,7 @@ import { useConversationRuns } from "./runoriginstore";
 import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuestore";
 import { showSideChat, useSideChats } from "./sidechatstore";
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
-import { compactionsAtomFor, openSubagent } from "./subagentsstore";
+import { backgroundTasksAtomFor, compactionsAtomFor, openSubagent, subagentsAtomFor } from "./subagentsstore";
 import {
     anchorIndex,
     anchorOf,
@@ -1623,7 +1625,15 @@ export function ChatConversation({
     const exited = agent == null || procExited(procExit, agent.sleeping);
     // where each turn's step checklist draws and what it shows (chatsteplist.ts); the blocks read it through the host, so
     // an item kept from an earlier render still redraws its list when a later block of its turn arrives
-    const stepsNow: AgentNow = toolsLive ? "working" : active ? "waiting" : "idle";
+    const bgTasks = useAtomValue(backgroundTasksAtomFor(agent?.id ?? ""));
+    const bgSubagents = useAtomValue(subagentsAtomFor(agent?.id ?? ""));
+    const bgServers = useAtomValue(machineServersReadingAtom).servers;
+    const stepsNow = agentNow({
+        working: toolsLive,
+        active: !!active,
+        exited: exited || agent?.startError != null,
+        background: withSubagents(backgroundActivity(bgTasks, bgServers), bgSubagents),
+    });
     const stepLists = useMemo(() => placeStepLists(items, stepsNow), [items, stepsNow]);
     // which ```arc-pair list is the newest, drawn in full, and the list before each (pairblocks.ts); the blocks read it
     // and the agent's pair through the host

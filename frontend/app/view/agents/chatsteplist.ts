@@ -178,13 +178,32 @@ export function lastStepsOf(text: string): Step[] | null {
 
 /**
  * How a list's `[>]` step draws. `live`: the agent works on the turn, so the step pulses. `waiting`: the agent waits on
- * you (a permission prompt, a question) in that turn, so the step keeps its green ring, still. `over`: the agent is idle
- * or ended, or a later turn began, so the step draws as not finished.
+ * you (a permission prompt, a question) in that turn, so the step keeps its green ring, still. `background`: the turn
+ * ended while work it started still runs (a build, a subagent), which wakes the agent when it is done, so the step keeps
+ * the still ring and says it waits. `over`: the agent is idle with nothing running, or ended, or a later turn began, so
+ * the step draws as not finished.
  */
-export type StepsPhase = "live" | "waiting" | "over";
+export type StepsPhase = "live" | "waiting" | "background" | "over";
 
 /** What the agent is doing now, as ChatConversation knows it. */
-export type AgentNow = "working" | "waiting" | "idle";
+export type AgentNow = "working" | "waiting" | "background" | "idle";
+
+/** Pure: what the agent is doing now, for its step list. `background` is what its row in the tree reads
+ *  (bgactivity.ts): a command at work or one that only watches, either of which goes on after the turn. */
+export function agentNow(a: {
+    working: boolean;
+    active: boolean;
+    exited: boolean;
+    background: "working" | "waiting" | null;
+}): AgentNow {
+    if (a.working) {
+        return "working";
+    }
+    if (a.active) {
+        return "waiting";
+    }
+    return a.background != null && !a.exited ? "background" : "idle";
+}
 
 /** A turn's list where it is drawn: at the block whose steps read `anchor`, showing the turn's latest `steps`. */
 export interface PlacedSteps {
@@ -214,7 +233,7 @@ export function startsTurn(item: ChatItem): boolean {
  * compaction, a background task's notification, an interruption) does not end it. The list is drawn at the first block
  * of the turn that lists a step and shows the turn's last such block. The map holds, for each prose part with such a
  * block, its turn's list when the list is drawn there, or null when its blocks draw nothing. Only the last turn can be
- * live or waiting, and only while the agent has not exited.
+ * live, waiting or on its background work, and only while the agent has not exited.
  */
 export function placeStepLists(items: readonly ChatItem[], now: AgentNow): Map<string, PlacedSteps | null> {
     const out = new Map<string, PlacedSteps | null>();
@@ -251,20 +270,24 @@ export function placeStepLists(items: readonly ChatItem[], now: AgentNow): Map<s
     }
     // the list of the turn under way: the last turn, when nothing of yours came after it
     if (turn != null) {
-        turn.phase = now === "working" ? "live" : now === "waiting" ? "waiting" : "over";
+        turn.phase = now === "working" ? "live" : now === "idle" ? "over" : now;
     }
     return out;
 }
 
-/** A step's state as drawn: `unfinished` is a `[>]` step whose turn is over. */
-export type ShownStepState = StepState | "unfinished";
+/** A step's state as drawn: `unfinished` is a `[>]` step whose turn is over, `background` one whose turn ended on work
+ *  that still runs. */
+export type ShownStepState = StepState | "unfinished" | "background";
 
 /**
  * How a step draws, once the list's phase is applied. A `[>]` step of a turn that is over draws as not finished, apart
  * from the steps nobody began: an agent that stopped on a step often leaves it `[>]` without saying why.
  */
 export function shownState(state: StepState, phase: StepsPhase): ShownStepState {
-    return state === "working" && phase === "over" ? "unfinished" : state;
+    if (state !== "working") {
+        return state;
+    }
+    return phase === "over" ? "unfinished" : phase === "background" ? "background" : state;
 }
 
 /** Pure: the line under a step: why it is blocked or skipped. A blocked step with no reason still says it is blocked. */

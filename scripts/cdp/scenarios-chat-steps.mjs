@@ -219,6 +219,25 @@ export default function (kit) {
                     );
                 });
 
+                await run("4b. idle on background work", async (name) => {
+                    await AC.setRoster(h, roster(ctx, "idle"));
+                    const tasks = (list) =>
+                        AC.agentPage(h, `const S = await mod("app/view/agents/subagentsstore.ts"); globalStore.set(S.backgroundTasksByIdAtom, (m) => ({ ...m, [${JSON.stringify(id)}]: ${JSON.stringify(list)} })); return true;`);
+                    await tasks([{ toolUseId: "toolu_steps_bg", label: "Import the sessions", command: "node import.mjs", status: "running" }]);
+                    const ok = await until(`s.lists[1]?.phase === "background"`);
+                    await scrollTo(1);
+                    await polishNap(500);
+                    const s = await h.ev(seen(id));
+                    await h.shot("cdp-shots/chat-steps-4b-background.png");
+                    await tasks([]);
+                    const second = s.lists[1];
+                    rec(
+                        `${name}: idle while a command it started still runs, the step in progress keeps a still green ring and says Waiting for background work; the first turn's list is not touched`,
+                        ok && states(second) === "done,background,pending,blocked,skipped,pending" && second.rows[1].label === "Waiting for background work" && !second.rows[1].pulse && s.lists[0].phase === "over",
+                        s
+                    );
+                });
+
                 await run("5. agent idle", async (name) => {
                     await AC.setRoster(h, roster(ctx, "idle"));
                     const ok = await until(`s.lists[1]?.phase === "over"`);
