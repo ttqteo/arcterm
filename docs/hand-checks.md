@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-25
+- [ ] (arcterm) **Chat follows the end after it opens at a new turn** (`tailEventAfterJump` in `sticktobottom.tsx`; read from the
+  code and 38 opens in `waveapp.log`, not reproduced in an app). Let an agent finish a short reply while you are on another
+  one, open it (Chat is at the end, no ↓ pill), then send it a message or make the box taller: the end stays in view. Go to
+  another agent and back: it is still at the end, not some 100 to 200 px above it.
 - [ ] (arcterm) **An agent of a tied project wakes on its own Claude account on a slow machine** (`makeSwapToken` in
   `blockcontroller.go`; a unit test makes the tab lookup fail, no real slow wake). With the active account another one than
   the project's, wake a sleeping agent of that project while the disk is busy: the footer under its Chat names the
