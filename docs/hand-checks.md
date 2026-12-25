@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-25
+- [ ] (arcterm) **An agent that builds its own design closes the brainstorm** ("Built without a run" in
+  `skills/brainstorm/SKILL.md`; a rule for the agent, never seen followed). In a new agent, brainstorm something small,
+  then tell it "làm luôn đi" instead of pressing Check with a builder: when it says the work is done, the Confirm the design
+  card and the Brainstorm tab are gone, and they stay gone on its next turn.
 - [ ] (arcterm) **Chat follows the end after it opens at a new turn** (`tailEventAfterJump` in `sticktobottom.tsx`; read from the
   code and 38 opens in `waveapp.log`, not reproduced in an app). Let an agent finish a short reply while you are on another
   one, open it (Chat is at the end, no ↓ pill), then send it a message or make the box taller: the end stays in view. Go to

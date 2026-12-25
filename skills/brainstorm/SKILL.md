@@ -496,7 +496,8 @@ the turn with one line linking the drawing.
 last part. Write it as a `guess` once nothing is left to ask.
 
 **Done.** Set `done: true` only when nothing is left to ask and `question` is `null`. Arc enables
-**Check with a builder** once `done` is true, no question is open and every decision is `yours`.
+**Check with a builder** once `done` is true, no question is open and every decision is `yours`. A design
+you built yourself in this session has no use for that check: close it (**Built without a run**, below).
 
 **After a compaction**, before anything else: re-read the file, set `compacted` to the current Unix
 time in milliseconds, write it back. Carry on from the file, not from memory.
@@ -603,6 +604,20 @@ A run you start or queue yourself from the command line for this brainstorm (`ws
 sends you `brainstorm: run <id>` once the run exists. When the goal or the plan names the spec, it is linked on its
 own and `wsh runs start` prints a line saying so. Never hand-write `run` with a queue id: write it only from
 `brainstorm: run <id>`.
+
+**Built without a run.** When the user has you build the design yourself in this session ("just build it",
+"làm luôn đi"), no run comes to end the brainstorm. Arc reads `check` and `run`, never a part's words, so a
+part that says it is built changes nothing: the card stays on "Waiting on you" and offers **Check with a
+builder** for work that is already in the code. Close it yourself, in the turn where the build is done and
+your checks on it passed:
+
+- First the file's last write, when the build changed a part or an answer is not in it yet.
+- Then `wsh brainstorm close <absolute path of brainstorm.json>`, and read what it prints, as **Closing it**
+  says. After it, do not write the file: a write brings the card back.
+- Say in your reply that the design is built and its brainstorm closed. Name what was left for later there; it
+  is no reason to keep the brainstorm open.
+
+Do not close it while a question is open or while you are still building.
 
 **Resuming.** Asked to resume a brainstorm from a `brainstorm.json` path (a new agent after the old
 one exited): read the file, carry on from its `question` or its next step, and keep writing the
