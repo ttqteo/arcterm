@@ -17,6 +17,15 @@ import { transcriptPlace } from "./transcriptplace";
 // summary: the region lets go of the tail as a scroll up does, so what opened grows down from where it was clicked
 // instead of the view following the tail to its end
 export const RELEASE_TAIL_EVENT = "sticktobottom:release";
+// The other way: what opened the region elsewhere (`released`) landed at its end after all, so it follows the tail
+export const FOLLOW_TAIL_EVENT = "sticktobottom:follow";
+
+/** Pure: what an open that jumped to a turn tells the region: one whose turn fits above the end has landed at the end and
+ *  follows the tail as any open there does. Let go there, it never stuck again (a release waits for the reader to leave the
+ *  end first), so a reply or a taller box left the end behind and the next open stood that much above it (2026-12-25). */
+export function tailEventAfterJump(m: { scrollTop: number; scrollHeight: number; clientHeight: number }): string {
+    return isNearBottom(m) ? FOLLOW_TAIL_EVENT : RELEASE_TAIL_EVENT;
+}
 
 // a transcript its reader left above the end opens there (CompactTranscript's placeId restores it), not stuck; nor does
 // one the caller opens elsewhere (`released`: Chat at an agent's first unread turn)
@@ -30,7 +39,7 @@ const opensAtEnd = (placeId: string | undefined, released: boolean) =>
 // back (PROMPT_JUMP_EVENT) releases it as scrolling up does. `placeId`: the id the feed's CompactTranscript keeps its
 // reader's place under; with a place kept, the region starts released, and again whenever the id changes. `released`:
 // the caller opens the region elsewhere than the end, read with placeId (a region already open lets go of the tail on
-// RELEASE_TAIL_EVENT).
+// RELEASE_TAIL_EVENT, and takes it again on FOLLOW_TAIL_EVENT).
 export function useStickToBottom(entries: unknown[], placeId?: string, released = false) {
     const scrollRef = useRef<HTMLDivElement>(null);
     const stickRef = useRef(opensAtEnd(placeId, released));
@@ -123,6 +132,12 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
             arrivingRef.current = false;
             setAtBottom(false);
         };
+        const follow = () => {
+            stickRef.current = true;
+            leavingRef.current = false;
+            arrivingRef.current = false;
+            setAtBottom(true);
+        };
         // capture: a press that stops its click (Open on a Task card) still counts
         const noteClick = (e: MouseEvent) => {
             const row = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-chat-item]") : null;
@@ -133,10 +148,12 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
         };
         el.addEventListener(PROMPT_JUMP_EVENT, release);
         el.addEventListener(RELEASE_TAIL_EVENT, release);
+        el.addEventListener(FOLLOW_TAIL_EVENT, follow);
         el.addEventListener("click", noteClick, true);
         return () => {
             el.removeEventListener(PROMPT_JUMP_EVENT, release);
             el.removeEventListener(RELEASE_TAIL_EVENT, release);
+            el.removeEventListener(FOLLOW_TAIL_EVENT, follow);
             el.removeEventListener("click", noteClick, true);
         };
     });
