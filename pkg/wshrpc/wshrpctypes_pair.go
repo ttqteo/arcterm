@@ -80,6 +80,8 @@ type PairSide struct {
 	Harness string `json:"harness"`           // claude | pi
 	Session string `json:"session,omitempty"` // the agent's session id (its transcript's file name); "" until the pair has taken one
 	Gone    bool   `json:"gone,omitempty"`
+	// Launched is a judge arcterm launched for the job: it closes with the working agent, where one the person picked stays
+	Launched bool `json:"launched,omitempty"`
 }
 
 // PairInfo is a pair as the list shows it. State: relaying | stopped | ended. StopReason, while stopped: no-new-points |

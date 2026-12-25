@@ -6007,6 +6007,7 @@ declare global {
         harness: string;
         session?: string;
         gone?: boolean;
+        launched?: boolean;
     };
 
     // wshrpc.PairUpdateData

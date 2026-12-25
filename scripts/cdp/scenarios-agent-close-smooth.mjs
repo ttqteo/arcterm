@@ -11,6 +11,8 @@
 //      there, React error 185, and the whole cockpit went blank)
 //   3. a close wavesrv refuses: the row goes, then comes back
 //   4. the close key pressed twice, the second before the next agent has drawn, closes two agents
+//   5. an agent whose brainstorm ran a builder check and a judge, folded under its row: closing it brings neither out as a
+//      row of its own, while wavesrv is held or after, and wavesrv closes both with it (their runs are real, never started)
 // The `[agent-close]` line gives the numbers: the row, the next Chat, and the frames of 50 ms or more.
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -41,7 +43,7 @@ const chatShown = (id) =>
     `(() => { const l = document.querySelector('[data-agent-chat="${id}"]'); return l != null && l.getClientRects().length > 0 && getComputedStyle(l).visibility !== "hidden" && l.querySelector("[data-chat-item]") != null; })()`;
 
 export default function (kit) {
-    const { polishWaitFor, polishNap } = kit;
+    const { polishWaitFor, polishNap, fstWriteRun } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures(kit);
 
     // wavesrv's CloseTab, held `ms` before it is sent, or refused after that: the app's own service object, which calls
@@ -61,6 +63,97 @@ export default function (kit) {
                 }
             };
             return true;`
+        );
+
+    const reportIdle = (h, blockId, title, transcriptpath) =>
+        h.rpc("eventpublish", {
+            event: "agent:status",
+            scopes: [`block:${blockId}`],
+            persist: 1,
+            data: { oref: `block:${blockId}`, state: "idle", agent: "claude", title, transcriptpath, ts: Date.now() },
+        });
+
+    // a one-shot session of a brainstorm (its builder check, its judge): a deferred run nothing starts, and the tab it names
+    const makeStage = async (h, ctx, stagerole) => {
+        const created = await h.rpc("createrun", {
+            channelid: ctx.channelId,
+            workspaceid: ctx.workspaceId,
+            goal: `verify ${NAME}: a seeded ${stagerole}`,
+            runtime: "claude",
+            mode: "quick",
+            deferstart: true,
+        });
+        const runId = created.run.id;
+        const { tabId, blockId } = await makeTab(h, ctx, {
+            label: `close E ${stagerole}`,
+            blockMeta: { view: "term", "cmd:cwd": "~" },
+            tabMeta: { "session:project": PROJECT, "jarvis:runoref": `run:${runId}` },
+        });
+        await fstWriteRun(h, runId, (run) => ({
+            ...run,
+            stagerole,
+            status: "done",
+            phases: [{ kind: "execute", state: "done", workerorefs: [`tab:${tabId}`], donets: Date.now() }],
+        }));
+        const path = AC.writeTranscript(ctx.dir, `close-E-${stagerole}`, turn(stagerole, 1));
+        await reportIdle(h, blockId, `close E ${stagerole}`, path);
+        return { runId, tabId };
+    };
+
+    // the agent that brainstormed, with both sessions answered: the tree folds them under its row
+    const makeBrainstormer = async (h, ctx) => {
+        ctx.channelId = (await h.rpc("createchannel", { name: `verify-${NAME}`, projectpath: ctx.dir })).oid;
+        const check = await makeStage(h, ctx, "builder-check");
+        const judge = await makeStage(h, ctx, "brainstorm-judge");
+        const record = (key, runId) => ({
+            [`${key}state`]: "answered",
+            [`${key}ts`]: Date.now(),
+            [`${key}run`]: runId,
+            [`${key}channel`]: ctx.channelId,
+        });
+        const { tabId, blockId } = await makeTab(h, ctx, {
+            label: "close E",
+            blockMeta: { view: "term", "cmd:cwd": "~" },
+            tabMeta: {
+                "session:project": PROJECT,
+                ...record("brainstorm:check", check.runId),
+                ...record("brainstorm:judge", judge.runId),
+            },
+        });
+        await reportIdle(h, blockId, "close E", AC.writeTranscript(ctx.dir, "close-E", turn("close E", 1)));
+        return { id: tabId, stages: [check.tabId, judge.tabId] };
+    };
+
+    // closes `id` and notes, frame by frame, when a row of one of `stages` is in the tree, and what the workspace holds after
+    const closeWithStages = (h, id, stages) =>
+        AC.agentPage(
+            h,
+            `const A = await mod("app/view/agents/agentactions.ts");
+            const { atoms } = await mod("app/store/global-atoms.ts");
+            const model = agentsModel();
+            const vm = globalStore.get(model.agentsAtom).find((a) => a.id === ${q(id)});
+            if (vm == null) throw new Error("the agent to close is not on the roster");
+            const stages = ${q(stages)};
+            const onRoster = () => stages.filter((s) => globalStore.get(model.agentsAtom).some((a) => a.id === s)).length;
+            const row = (x) => document.querySelector('[data-agent-row="' + x + '"]') != null;
+            const out = { rosterBefore: onRoster(), rowsBefore: stages.filter(row).length, ownerBefore: row(${q(id)}), cameOut: null, ownerGone: null };
+            const t0 = performance.now();
+            window.__closeAnswered = null;
+            A.confirmCloseSession(vm, model, "verify");
+            await new Promise((done) => {
+                const tick = () => {
+                    const t = Math.round(performance.now() - t0);
+                    if (out.cameOut == null && stages.some(row)) out.cameOut = t;
+                    if (out.ownerGone == null && !row(${q(id)})) out.ownerGone = t;
+                    if (t < ${WATCH_MS}) requestAnimationFrame(tick);
+                    else done();
+                };
+                requestAnimationFrame(tick);
+            });
+            out.answered = window.__closeAnswered == null ? null : Math.round(window.__closeAnswered - t0);
+            const open = globalStore.get(atoms.workspace).tabids;
+            out.stillOpen = [${q(id)}, ...stages].filter((x) => open.includes(x));
+            return out;`
         );
 
     const focusAndDraw = async (h, id) => {
@@ -145,19 +238,7 @@ export default function (kit) {
                             blockMeta: { view: "term", "cmd:cwd": "~" },
                             tabMeta: { "session:project": PROJECT },
                         });
-                        await h.rpc("eventpublish", {
-                            event: "agent:status",
-                            scopes: [`block:${blockId}`],
-                            persist: 1,
-                            data: {
-                                oref: `block:${blockId}`,
-                                state: "idle",
-                                agent: "claude",
-                                title: who,
-                                transcriptpath: path,
-                                ts: Date.now(),
-                            },
-                        });
+                        await reportIdle(h, blockId, who, path);
                         await AC.agentPage(
                             h,
                             `const M = await mod("app/view/agents/chatmodestore.ts"); M.setChatMode(${q(tabId)}, "chat"); return true;`
@@ -231,6 +312,27 @@ export default function (kit) {
                     c4.eq("its row is the only one left", end.rows, [D.id]);
                     c4.eq("and the one marked", end.marked, [D.id]);
                     rec("4. the close key twice in a row closes two agents", c4.ok, end, c4.list);
+
+                    const E = await makeBrainstormer(h, ctx);
+                    await polishWaitFor(h, `document.querySelector('[data-agent-row="${E.id}"]') != null`, WAIT_MS);
+                    // the tab records reach the tree after its row does: until then the two sessions are rows of their own
+                    const folded = await polishWaitFor(
+                        h,
+                        `${q(E.stages)}.every((s) => document.querySelector('[data-agent-row="' + s + '"]') == null)`,
+                        WAIT_MS
+                    );
+                    await polishNap(1_000);
+                    await holdClose(h, SLOW_MS, false);
+                    const w = await closeWithStages(h, E.id, E.stages);
+                    console.log(`[agent-close] with its check and judge ${q(w)}`);
+                    const c5 = checks();
+                    c5.is("both sessions fold under the agent before the close", Boolean(folded) && w.rowsBefore === 0, w.rowsBefore);
+                    c5.eq("both are on the roster", w.rosterBefore, 2);
+                    c5.is("the agent's row stood, and leaves", w.ownerBefore && w.ownerGone != null, [w.ownerBefore, w.ownerGone]);
+                    c5.is("wavesrv answered within the watch", w.answered != null, w.answered);
+                    c5.eq("neither session comes out as a row", w.cameOut, null);
+                    c5.eq("wavesrv closed all three tabs", w.stillOpen, []);
+                    rec("5. closing an agent brings out none of the sessions that close with it", c5.ok, w, c5.list);
                 } catch (e) {
                     rec("threw", false, String(e?.message ?? e));
                 }
@@ -241,6 +343,11 @@ export default function (kit) {
                 await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: false });
                 // the first one is closed already: closeTabs logs its failure and goes on
                 await closeTabs(h, ctx);
+                if (ctx.channelId) {
+                    await h
+                        .rpc("deletechannel", { channelid: ctx.channelId })
+                        .catch((e) => console.error(`${NAME} teardown: deleting the channel failed: ${e?.message ?? e}`));
+                }
                 rmSync(ctx.dir, { recursive: true, force: true });
             },
         },

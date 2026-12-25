@@ -312,7 +312,7 @@ func settled(p *Pair, live []Side, w int) bool {
 }
 
 func sideInfo(s Side) wshrpc.PairSide {
-	return wshrpc.PairSide{Tab: s.Tab, Name: s.Name, Harness: s.Harness, Session: s.Session, Gone: s.Gone}
+	return wshrpc.PairSide{Tab: s.Tab, Name: s.Name, Harness: s.Harness, Session: s.Session, Gone: s.Gone, Launched: s.Launched}
 }
 
 // Info is the pair as the list shows it.

@@ -39,6 +39,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Closing an agent that has a builder check or a judge takes them out of the Agent list with it at once; they used to come out as rows of their own for a moment, and only then close.
 - A board with a drawing you have not seen yet shows "1 new" with an arrow at the end of its row of drawings; press it to go there. On a board with many drawings the new one landed past the end of the row, blue dot included, so nothing on the board said where it was.
 - Going to a small or narrow drawing on a board marks it as the one you are on and clears its blue dot; when a larger drawing stood beside it, the board took that one instead, the dot stayed and › did not move on.
 - An agent that builds its brainstorm's design itself, without a run, now closes the brainstorm when it is done; the Confirm the design card stayed at the end of Chat, waiting on you, for work already in the code.

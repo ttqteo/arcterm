@@ -87431,7 +87431,7 @@ export const SCENARIOS = [
     ...boardGroupsScenarios(CR_KIT),
     ...boardNewShapesScenarios(CR_KIT),
     ...boardCleanLookScenarios(CR_KIT),
-    ...agentCloseSmoothScenarios(RT_KIT),
+    ...agentCloseSmoothScenarios({ ...RT_KIT, fstWriteRun }),
     ...pendingActionScenarios({ ...JARVIS_KIT, fstGitInit }),
     ...askingJumpScenarios(CR_KIT),
     ...agentReadingsScenarios(CR_KIT),

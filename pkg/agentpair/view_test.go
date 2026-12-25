@@ -593,6 +593,16 @@ func TestInfoCarriesTheSessionsAndTheUpdatedTime(t *testing.T) {
 	}
 }
 
+// the cockpit hides the judges that close with their worker at the press, so the list says which ones arcterm launched
+func TestInfoSaysWhichJudgesArctermLaunched(t *testing.T) {
+	p := newPair("j1", "j2")
+	p.Judges[0].Launched = true
+	info := Info(p)
+	if !info.Judges[0].Launched || info.Judges[1].Launched || info.Worker.Launched {
+		t.Fatalf("launched = %v %v, worker %v, want only j1", info.Judges[0].Launched, info.Judges[1].Launched, info.Worker.Launched)
+	}
+}
+
 // a caller tells "no such pair" from a failed read by errors.Is; the message stays what it was
 func TestErrNoPairIsWrappedAndKeepsItsMessage(t *testing.T) {
 	err := errNoPair("p9")
