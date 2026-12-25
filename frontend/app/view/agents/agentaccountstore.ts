@@ -9,11 +9,25 @@ import { selectAtom } from "jotai/utils";
 import { useMemo } from "react";
 import { agentAccountBadges, type AccountBadge } from "./agentaccountbadge";
 import { devRosterAtom } from "./devmock";
+import { projectsAtom } from "./projectsstore";
 import { activeClaudeAccountAtom, claudeIdentityAtom } from "./ratelimitstore";
+import { agentProject } from "./runlineage";
+import { lineageAtomFor } from "./runlineagestore";
 
-export const agentAccountBadgesAtom = atom((get) =>
-    agentAccountBadges(get(devRosterAtom), get(claudeIdentityAtom), get(activeClaudeAccountAtom))
-);
+// a run's worker sits in an engine tree: its project is its lead's (agentProject), as Chat's usage strip reads it
+const lineageAtom = lineageAtomFor(devRosterAtom);
+
+export const agentAccountBadgesAtom = atom((get) => {
+    const agents = get(devRosterAtom);
+    const lineage = get(lineageAtom);
+    const projects = get(projectsAtom);
+    return agentAccountBadges(
+        agents,
+        get(claudeIdentityAtom),
+        get(activeClaudeAccountAtom),
+        (a) => projects[agentProject(lineage, agents, a)]?.claudeaccount
+    );
+});
 
 function sameBadge(a: AccountBadge | undefined, b: AccountBadge | undefined): boolean {
     return a?.text === b?.text && a?.title === b?.title;
