@@ -1124,10 +1124,10 @@ function BrainstormTreeLine({
     );
 }
 
-// The mark a row takes while the pointer is on a row linked to it: a run its agent started, the agent that started its
-// run, or one whose agent its fold hides. A thin accent edge and no fill, so it never reads as the selected row's fill or
-// the hovered row's; behind the row's content (its row turns `isolate` while lit, so the edge stays inside it). It comes
-// and goes with the pointer, with no motion, so moving across runs leaves no trail.
+// The mark a row takes while the pointer is on what is linked to it: a run its agent started, the agent that started its
+// run, one whose agent its fold hides, or its agent's bubble on a board. A thin accent edge and no fill, so it never reads
+// as the selected row's fill or the hovered row's; behind the row's content (its row turns `isolate` while lit, so the
+// edge stays inside it). It comes and goes with the pointer, with no motion, so moving across runs leaves no trail.
 function OriginLitWash() {
     return (
         <span

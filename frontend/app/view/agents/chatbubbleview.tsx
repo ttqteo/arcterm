@@ -28,6 +28,7 @@ import { draftAttachKey, draftHasContent, draftWindowId } from "./chatbubbledraf
 import { boardDraftsAtom, bubbleOpenAtom, draftSentAtom, toggleBubble } from "./chatbubblestore";
 import { attachmentDraftsAtom } from "./composerattachments";
 import { machineServersReadingAtom } from "./machineserversstore";
+import { useBubbleRowLight } from "./runoriginlitstore";
 import { RuntimeMark } from "./runtimemark";
 import { StatusDot } from "./statusdot";
 import { backgroundTasksAtomFor } from "./subagentsstore";
@@ -137,6 +138,7 @@ function BubbleButton({
     const shown = useShownState(agent);
     const badge = bubbleBadge(agent.state, unread);
     const words = `${agent.name}, ${STATE_LABEL[shown]}`;
+    const rowLight = useBubbleRowLight(agent.id);
     return (
         <button
             type="button"
@@ -146,6 +148,7 @@ function BubbleButton({
             title={words}
             onClick={() => toggleBubble(agent.id)}
             onContextMenu={(e) => ContextMenuModel.getInstance().showContextMenu(bubbleMenuItems(model, agent), e)}
+            {...rowLight}
             className={cn(
                 "relative flex h-[48px] w-[48px] flex-none cursor-pointer items-center justify-center rounded-full bg-surface-raised hover:bg-surface-hover",
                 open ? "border-2 border-accent" : "border border-edge-strong",
