@@ -14,14 +14,25 @@ import { pushToast } from "@/app/cockpit/notificationstore";
 import { cardVariants, indicatorSlide, microFade, popoverReveal } from "@/app/element/motiontokens";
 import { cn } from "@/util/util";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { Camera, ChevronLeft, ChevronRight, Download, Frame, PenLine, Trash2 } from "lucide-react";
+import {
+    ArrowLeft,
+    ArrowRight,
+    Camera,
+    ChevronLeft,
+    ChevronRight,
+    Download,
+    Frame,
+    PenLine,
+    Trash2,
+} from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { boardCommands, type ExportKind } from "./boardcommands";
-import { stepDrawing } from "./boarddrawings";
+import { stepDrawing, type BoardDrawings } from "./boarddrawings";
 import { boardKey } from "./boardentries";
 import { useMenu } from "./boardheader";
 import { boardDrawingsAtom, boardEditingAtom, boardPickAtom } from "./boardstore";
+import { nextUnread, type NextUnread } from "./boardunread";
 import { boardUnreadAtom } from "./boardunreadstore";
 
 // the current chip keeps this far from the row's edge when the row scrolls to it
@@ -309,10 +320,44 @@ function StepButton({ step, to, onPick }: { step: 1 | -1; to: string | null; onP
     );
 }
 
+// "1 new →" at the end of the row, while the drawer added or changed a drawing you have not seen yet: a press goes to the
+// nearest one (nextUnread), the arrow pointing its way along the row. The chip's own dot is not enough: on a board with
+// more drawings than the row has room for, a new one lands past the row's end, dot and all.
+function NewDrawingButton({
+    next,
+    onPick,
+}: {
+    next: NextUnread<BoardDrawings["drawings"][number]>;
+    onPick: (id: string) => void;
+}) {
+    const { drawing, step, count } = next;
+    const Arrow = step === 1 ? ArrowRight : ArrowLeft;
+    return (
+        <motion.button
+            type="button"
+            data-board-new-jump={drawing.id}
+            variants={microFade}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            aria-label={`${count} new: go to drawing ${drawing.n}, ${drawing.title}`}
+            title={`Go to drawing ${drawing.n}, not seen yet: ${drawing.title}`}
+            // a mouse press leaves focus on the canvas, as a chip's does
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onPick(drawing.id)}
+            className="ml-1 flex h-[22px] flex-none cursor-pointer items-center gap-[5px] whitespace-nowrap rounded-full border border-unread/45 bg-surface-raised px-[9px] text-[11px] font-semibold tabular-nums text-unread hover:border-unread focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+        >
+            {step === -1 ? <Arrow size={12} strokeWidth={2.2} aria-hidden /> : null}
+            {count} new
+            {step === 1 ? <Arrow size={12} strokeWidth={2.2} aria-hidden /> : null}
+        </motion.button>
+    );
+}
+
 // the board's drawings by number and title: the one in view is current, a new chip enters and the current marker slides
 // between chips, and a drawing the drawer added or changed that you have not seen yet has a dot after its title (the
-// board's unread store, boardunreadstore.ts); ‹ › on either side step through them while there are two or more; hidden
-// while the board has none
+// board's unread store, boardunreadstore.ts), with "N new" at the row's end to go to it; ‹ › on either side step through
+// them while there are two or more; hidden while the board has none
 function DrawingsRow({ project, boardId }: { project: string; boardId: string }) {
     const state = useAtomValue(boardDrawingsAtom(boardId));
     const unread = useAtomValue(boardUnreadAtom)[boardKey({ project, boardId })] ?? [];
@@ -322,8 +367,10 @@ function DrawingsRow({ project, boardId }: { project: string; boardId: string })
     const navRef = useRef<HTMLElement>(null);
     const inView = state?.inView ?? null;
     const count = state?.drawings.length ?? 0;
+    const next = nextUnread(state?.drawings ?? [], unread, inView);
+    const hasNew = next != null;
 
-    // the current chip stays in view as the row scrolls sideways
+    // the current chip stays in view as the row scrolls sideways, and as "N new" takes room from the row
     useEffect(() => {
         const nav = navRef.current;
         const chip = nav?.querySelector<HTMLElement>('[aria-current="true"]');
@@ -335,7 +382,7 @@ function DrawingsRow({ project, boardId }: { project: string; boardId: string })
         } else if (chip.offsetLeft + chip.offsetWidth > nav.scrollLeft + nav.clientWidth) {
             nav.scrollLeft = chip.offsetLeft + chip.offsetWidth - nav.clientWidth + CHIP_MARGIN_PX;
         }
-    }, [inView, count]);
+    }, [inView, count, hasNew]);
 
     if (state == null || count === 0) {
         return null;
@@ -415,6 +462,9 @@ function DrawingsRow({ project, boardId }: { project: string; boardId: string })
                 {steppers ? (
                     <StepButton key="next" step={1} to={stepDrawing(state.drawings, inView, 1)} onPick={pickId} />
                 ) : null}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+                {next != null ? <NewDrawingButton key="new" next={next} onPick={pickId} /> : null}
             </AnimatePresence>
         </MotionConfig>
     );

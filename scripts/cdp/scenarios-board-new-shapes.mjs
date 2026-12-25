@@ -22,6 +22,9 @@
 //   4. a History press on the turn from before (shapeids [A], no marks) shows one outline around A and no tag; a press on the
 //      turn that made drawing 2 (`marks: {}`) shows no outline
 //   5. with prefers-reduced-motion emulated, step 3's press shows the outlines and tags with no blink at any time
+//   6. a second board with 13 drawings, more than the strip has room for, drawing 8 in view: drawing 14 lands past the end of
+//      the row, dot and all, and the strip shows "1 new →"; a press goes to it, its dot and the button gone. An edit of
+//      drawing 1 from there shows "← 1 new", which goes back to it
 //
 // The marks are read from the pointer layer: an outline `[data-board-mark="<key>"]` (the key is the shape's id), its tag
 // `[data-board-mark-tag]` (none on an untagged outline) and the blink `[data-board-mark-blink="<key>"]`. A blink lasts 1.6 s
@@ -71,6 +74,13 @@ const T_OLD = "t-pipeline";
 const T_CACHE = "t-cache";
 const T_EDIT = "t-add-n";
 
+// step 6's board: 13 drawings of one box each, with titles long enough that the row cannot show them all
+const LONG_ID = "b0a6e002";
+const LONG_NAME = "roadmap";
+const LONG_COUNT = 13;
+const longFrame = (n) => `f-long-${n}`;
+const longBox = (n) => `box-long-${n}`;
+
 const q = JSON.stringify;
 
 // a labelled box or an arrow in a drawing's frame
@@ -101,6 +111,12 @@ const ELEMENTS = [
     ...inFrame(boxElements(BOX_X, 1640, 40, "Box X"), D2),
     frame(D2, 1600, 0, 260, 160, 2, "Cache"),
 ];
+
+// far apart, as drawings 1 and 2 above, so a fit shows one drawing and no other
+const LONG_ELEMENTS = Array.from({ length: LONG_COUNT }, (_, i) => i + 1).flatMap((n) => [
+    ...inFrame(boxElements(longBox(n), n * 1600 + 40, 40, `Step ${n}`), longFrame(n)),
+    frame(longFrame(n), n * 1600, 0, 260, 160, n, `Roadmap part ${n}, what it holds`),
+]);
 
 // the drawer's edit answer as Go sends it: N and an arrow into it added in drawing 1 (scene coordinates, below B and right of
 // C), B's label changed. The arrow starts at C's right edge; a skeleton binds only to the shapes it comes with.
@@ -675,6 +691,106 @@ export default function (kit) {
                 if (result != null) editMarks(c, result.m);
                 c.is("reduced motion is off again", back === false, back);
                 rec(name, c, { reduced, back, blink: result?.watch?.blink, marks: result?.m.marks.map((x) => x.key), tags: result?.m.tags.map((t) => t.text) });
+            });
+
+            // --- 6. more drawings than the row shows: "N new" says one landed out of sight and goes to it ---
+            await run("6. on a board of 13 drawings with drawing 8 in view, drawing 14 lands past the row's end and the strip shows 1 new with an arrow right; a press goes to it. An edit of drawing 1 shows the arrow left, and a press goes back", async (name) => {
+                const LSTAGE = `[data-board-stage="${PROJECT}/${LONG_ID}"] [data-board-cell="${LONG_ID}"]`;
+                const LCANVAS = `${LSTAGE} [data-board-canvas="${LONG_ID}"]`;
+                const JUMP = `${LSTAGE} [data-board-strip] [data-board-new-jump]`;
+                const lchip = (id) => `${LSTAGE} [data-board-drawings] [data-board-drawing="${id}"]`;
+                const lview = () => h.ev(`document.querySelector(${q(LCANVAS)})?.getAttribute("data-board-in-view") ?? null`);
+                // the strip as it is laid out: the button, whether a pointer at its middle hits it, and how much of `id`'s chip
+                // and of its dot the row shows
+                const strip = (id) =>
+                    h.ev(`(() => {
+                        const el = document.querySelector(${q(JUMP)});
+                        const nav = document.querySelector(${q(`${LSTAGE} [data-board-drawings]`)})?.getBoundingClientRect();
+                        const bar = document.querySelector(${q(`${LSTAGE} [data-board-strip]`)})?.getBoundingClientRect();
+                        const chip = document.querySelector(${q(lchip(id))});
+                        const shows = (n) => {
+                            const r = n?.getBoundingClientRect();
+                            return r == null || nav == null ? null : Math.max(0, Math.round(Math.min(r.right, nav.right) - Math.max(r.left, nav.left)));
+                        };
+                        const r = el?.getBoundingClientRect();
+                        const hit = r == null ? null : document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                        return {
+                            jump: el == null ? null : {
+                                to: el.getAttribute("data-board-new-jump"),
+                                text: (el.textContent ?? "").trim(),
+                                arrow: el.querySelector(".lucide-arrow-right") != null ? "right" : el.querySelector(".lucide-arrow-left") != null ? "left" : null,
+                                title: el.getAttribute("title"),
+                                inStrip: bar != null && r.left >= bar.left && r.right <= bar.right && r.top >= bar.top && r.bottom <= bar.bottom,
+                                hit: hit != null && el.contains(hit),
+                            },
+                            chipShows: shows(chip),
+                            dot: chip?.querySelector("[data-board-drawing-new]") != null,
+                            dotShows: shows(chip?.querySelector("[data-board-drawing-new]")),
+                        };
+                    })()`);
+                const landLong = async (turnId, body) => {
+                    const answerId = `ans-${turnId}`;
+                    const now = Date.now();
+                    await putTurns(h, LONG_ID, [{ id: turnId, ts: now - 5000, kind: "request", question: "draw it", title: body.title, state: "answering", startedts: now - 4000 }]);
+                    await putAnswer(h, LONG_ID, { id: answerId, turnid: turnId, ...body });
+                    await feedBoardUpdate(h, { project: PROJECT, boardid: LONG_ID, what: "answer" });
+                    return until(async () => (await boardCalls(h, "BoardAnswerAckCommand")).some((c) => c.answerid === answerId && c.error == null));
+                };
+
+                await putBoard(h, { id: LONG_ID, name: LONG_NAME, project: PROJECT, agent: { tabid: A, title: AGENT_TITLE }, turns: [], elements: LONG_ELEMENTS });
+                await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/boards/boardsplitstore.ts");
+                    S.openBoard(agentsModel(), ${q(A)}, ${q(PROJECT)}, ${q(LONG_ID)});
+                    return true;`
+                );
+                const shown = await until(() => h.ev(`document.querySelector(${q(LCANVAS)})?.dataset.boardReady === "true"`));
+                await foldWindows();
+                await click(lchip(longFrame(8)));
+                const onEight = await until(async () => (await lview()) === longFrame(8), 6000);
+                await polishNap(400);
+                const before = await strip(longFrame(8));
+
+                const landedNew = await landLong("t-long-new", {
+                    title: "Roadmap part 14, just drawn",
+                    add: JSON.stringify([{ type: "rectangle", x: 0, y: 0, width: 180, height: 70, label: { text: "Step 14" } }]),
+                });
+                const appeared = await until(async () => (await count(JUMP)) === 1, 6000);
+                const newId = await h.ev(`[...document.querySelectorAll(${q(`${LSTAGE} [data-board-drawings] [data-board-drawing]`)})].at(-1)?.getAttribute("data-board-drawing") ?? null`);
+                await polishNap(500);
+                const right = await strip(newId);
+                const stayed = await lview();
+                const eightShows = (await strip(longFrame(8))).chipShows;
+                await shot("6-new-past-the-row");
+                await click(JUMP);
+                const onNew = await until(async () => (await lview()) === newId, 6000);
+                const gone = await until(async () => (await count(JUMP)) === 0, 4000);
+                await polishNap(400);
+                const after = await strip(newId);
+                await shot("6-went-to-new");
+
+                const landedEdit = await landLong("t-long-edit", { title: "Step 1 again", drawingid: longFrame(1), update: JSON.stringify([{ id: longBox(1), label: "Step 1 redone" }]) });
+                const appearedLeft = await until(async () => (await count(JUMP)) === 1, 6000);
+                await polishNap(500);
+                const left = await strip(longFrame(1));
+                await shot("6-changed-before-the-row");
+                await click(JUMP);
+                const onFirst = await until(async () => (await lview()) === longFrame(1), 6000);
+                const goneLeft = await until(async () => (await count(JUMP)) === 0, 4000);
+
+                const c = checks();
+                c.is("the board opened and drawing 8 is in view, with no button", shown && onEight && before.jump == null, { shown, onEight, jump: before.jump });
+                c.is("drawing 14 landed and left the view on drawing 8", landedNew && stayed === longFrame(8), { landedNew, stayed });
+                c.is("its chip has the dot, and the row shows none of it", right.dot && right.dotShows === 0, { dot: right.dot, dotShows: right.dotShows, chipShows: right.chipShows });
+                c.is("the button came up", appeared, right.jump);
+                c.eq("it reads 1 new, points right and goes to drawing 14", [right.jump?.text, right.jump?.arrow, right.jump?.to], ["1 new", "right", newId]);
+                c.is("it is whole in the strip, and a pointer reaches it", right.jump?.inStrip === true && right.jump.hit === true, right.jump);
+                c.is("drawing 8's chip still shows beside it", eightShows > 40, eightShows);
+                c.is("a press went to drawing 14 and the button and the dot are gone", onNew && gone && !after.dot && after.chipShows > 40, { onNew, gone, after });
+                c.is("an edit of drawing 1 brought the button back", landedEdit && appearedLeft, left.jump);
+                c.eq("it reads 1 new, points left and goes to drawing 1", [left.jump?.text, left.jump?.arrow, left.jump?.to], ["1 new", "left", longFrame(1)]);
+                c.is("a press went to drawing 1 and the button is gone", onFirst && goneLeft, { onFirst, goneLeft });
+                rec(name, c, { before, right, after, left, eightShows });
             });
 
             return steps;

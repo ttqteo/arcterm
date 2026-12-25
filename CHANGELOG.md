@@ -39,6 +39,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A board with a drawing you have not seen yet shows "1 new" with an arrow at the end of its row of drawings; press it to go there. On a board with many drawings the new one landed past the end of the row, blue dot included, so nothing on the board said where it was.
+- Going to a small or narrow drawing on a board marks it as the one you are on and clears its blue dot; when a larger drawing stood beside it, the board took that one instead, the dot stayed and › did not move on.
 - An agent that builds its brainstorm's design itself, without a run, now closes the brainstorm when it is done; the Confirm the design card stayed at the end of Chat, waiting on you, for work already in the code.
 - A message you send no longer vanishes from Chat after 5 seconds when the computer is slow and Claude Code takes longer than that to take it: it stays until the conversation holds it.
 - Chat opened at an agent's new turn that fits on screen follows the end again: it stayed where it was as more came in or the message box grew, and the next time you opened that agent it stood scrolled up a little.
