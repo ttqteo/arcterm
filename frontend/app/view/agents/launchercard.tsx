@@ -30,6 +30,7 @@ import {
     type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { DROP_PAD, dropPlace, type DropPlace } from "./dropplace";
 import type { StatusLine } from "./launcher";
 import { besidePlace } from "./launcheraddmenu";
 import type { PromptBox } from "./promptbox";
@@ -158,10 +159,7 @@ export function LauncherCard({
     );
 }
 
-// How far a popover keeps from the window's edge and from its button, and the room under the button it would like before
-// it flips above it
-const POP_GAP = 4;
-const POP_PAD = 8;
+// The room under its button a popover would like before it flips above it
 const POP_ROOM = 220;
 
 // a second panel beside a popover's own, one at a time (the `+` menu's flag list)
@@ -211,14 +209,7 @@ export function CardPopover({
     beside,
     children,
 }: CardPopoverProps) {
-    const [at, setAt] = useState<{
-        left: number;
-        w: number;
-        room: number;
-        origin: string;
-        top?: number;
-        bottom?: number;
-    } | null>(null);
+    const [at, setAt] = useState<(DropPlace & { left: number; w: number }) | null>(null);
     const box = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
         if (!open) {
@@ -228,21 +219,9 @@ export function CardPopover({
         if (r == null) {
             return;
         }
-        const w = Math.min(Math.max(width, r.width), window.innerWidth - 2 * POP_PAD);
-        const left = Math.max(POP_PAD, Math.min(r.left, window.innerWidth - w - POP_PAD));
-        const below = window.innerHeight - r.bottom - POP_GAP - POP_PAD;
-        const above = r.top - POP_GAP - POP_PAD;
-        setAt(
-            below >= POP_ROOM || below >= above
-                ? { left, w, room: Math.max(0, below), origin: "top left", top: r.bottom + POP_GAP }
-                : {
-                      left,
-                      w,
-                      room: Math.max(0, above),
-                      origin: "bottom left",
-                      bottom: window.innerHeight - r.top + POP_GAP,
-                  }
-        );
+        const w = Math.min(Math.max(width, r.width), window.innerWidth - 2 * DROP_PAD);
+        const left = Math.max(DROP_PAD, Math.min(r.left, window.innerWidth - w - DROP_PAD));
+        setAt({ ...dropPlace(r, window.innerHeight, POP_ROOM), left, w });
     }, [open, anchorRef, width]);
     useEffect(() => {
         if (!open) {
@@ -276,17 +255,24 @@ export function CardPopover({
         at == null || beside == null
             ? null
             : besidePlace({ left: at.left, width: at.w }, beside.width, window.innerWidth);
-    const up = at?.bottom != null;
+    const up = at?.up ?? false;
     return createPortal(
         <div
             ref={box}
             onKeyDown={onKeyDown}
             className="fixed z-[80]"
             style={
-                at == null ? { visibility: "hidden" } : { left: at.left, top: at.top, bottom: at.bottom, width: at.w }
+                at == null
+                    ? { visibility: "hidden" }
+                    : {
+                          left: at.left,
+                          top: at.up ? undefined : at.offset,
+                          bottom: at.up ? at.offset : undefined,
+                          width: at.w,
+                      }
             }
         >
-            <PopoverReveal open={open} origin={at?.origin ?? "top left"} className={POP_PANEL} style={fit}>
+            <PopoverReveal open={open} origin={up ? "bottom left" : "top left"} className={POP_PANEL} style={fit}>
                 <div role={role} aria-label={label} data-launcher-popover={name}>
                     {children}
                 </div>

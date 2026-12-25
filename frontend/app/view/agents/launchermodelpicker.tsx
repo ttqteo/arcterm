@@ -18,9 +18,10 @@
 // handlers (the draft's pick is the draft's, never the dialog's), and opens the menu upward, from the window's foot.
 //
 // The dialog clips what overflows it (ModalShell's overflow-hidden), and a short one would cut the menu off, so the
-// panels are portaled to the body, fixed under the button (ModalShell lets a popover portaled out of its panel take its
-// own Escape, and closes only on a press on its scrim). A panel taller than the window's room below scrolls. The main
-// panel and the submenus are siblings in one box, as the chat footer has them, so each frosts what is behind.
+// panels are portaled to the body, fixed under the button, or over it when the room below is short (dropplace.ts)
+// (ModalShell lets a popover portaled out of its panel take its own Escape, and closes only on a press on its scrim). A
+// panel taller than its room scrolls. The main panel and the submenus are siblings in one box, as the chat footer has
+// them, so each frosts what is behind.
 
 import { PopoverReveal } from "@/app/element/popoverreveal";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -31,6 +32,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from "react-dom";
 import { MENU_CAPTION, menuRow } from "./chatfooter";
 import type { AccountChoice } from "./claudeaccount";
+import { dropPlace, placeAbove, type DropPlace } from "./dropplace";
 import { CardPopover } from "./launchercard";
 import {
     effortChoices,
@@ -66,9 +68,8 @@ export interface LaunchAccounts {
 const PANEL = "rounded-[10px] border border-edge-mid frost p-[6px] shadow-popover overflow-y-auto";
 // beside the main panel's left edge, tops level
 const SUBMENU = cn("absolute right-[calc(100%+5px)] top-0 z-10", PANEL);
-// the gap between the button and the menu, and the room kept under the menu's bottom
-const GAP = 4;
-const WINDOW_PAD = 8;
+// the room under the button the menu needs whole, at its tallest: a caption and five models, More models, the effort row
+const MENU_ROOM = 320;
 
 // A model picked. It never closes the menu: the keys 1–4, which the dialog sends through here, keep it open too.
 export function pickLaunchModel(id: LaunchModel): void {
@@ -195,13 +196,14 @@ export function LaunchModelPicker({
     onModel?: (id: LaunchModel) => void;
     onEffort?: (level: LaunchEffort) => void;
     onOpenChange?: (open: boolean) => void;
-    // the menu opens over the button instead of under it, for a button at the foot of a window
+    // the menu always opens over the button, for a button at the foot of a window; left out, it does so only when the room
+    // under the button is short
     above?: boolean;
 }) {
     const setOpen = onOpenChange;
     const [sub, setSub] = useState<Sub | null>(null);
-    // where the box stands: under the button (over it, `above`), right edges level, and the room on that side
-    const [at, setAt] = useState<{ top?: number; bottom?: number; right: number; room: number } | null>(null);
+    // where the box stands: under the button or over it, right edges level, and the room on that side
+    const [at, setAt] = useState<(DropPlace & { right: number }) | null>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const box = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
@@ -213,14 +215,8 @@ export function LaunchModelPicker({
         if (r == null) {
             return;
         }
-        const right = window.innerWidth - r.right;
-        if (above) {
-            const bottom = window.innerHeight - r.top + GAP;
-            setAt({ bottom, right, room: Math.max(0, r.top - GAP - WINDOW_PAD) });
-            return;
-        }
-        const top = r.bottom + GAP;
-        setAt({ top, right, room: Math.max(0, window.innerHeight - top - WINDOW_PAD) });
+        const place = above ? placeAbove(r, window.innerHeight) : dropPlace(r, window.innerHeight, MENU_ROOM);
+        setAt({ ...place, right: window.innerWidth - r.right });
     }, [open, above]);
     // What settings.json names is re-read at mount (each dialog open) and each menu open, so an edit shows.
     const settings = useAtomValue(claudeSettingsAtom);
@@ -241,8 +237,9 @@ export function LaunchModelPicker({
     // the More models row names the pick it holds, unless the first row already is that model
     const moreValue = more.find((r) => r.on && !rows.some((x) => x.id === r.id))?.label ?? "";
     // the submenus stand beside the main panel, tops level (bottoms level when the menu opens upward)
-    const submenu = above ? cn(SUBMENU, "bottom-0 top-auto") : SUBMENU;
-    const origin = above ? "bottom right" : "top right";
+    const up = at?.up ?? above;
+    const submenu = up ? cn(SUBMENU, "bottom-0 top-auto") : SUBMENU;
+    const origin = up ? "bottom right" : "top right";
     const title = sourceWords(current, rows.find((r) => r.on)?.note);
     return (
         <div
@@ -295,7 +292,16 @@ export function LaunchModelPicker({
                     ref={box}
                     data-launcher-model-box
                     className="fixed z-[80] w-[300px]"
-                    style={at == null ? { visibility: "hidden" } : { top: at.top, bottom: at.bottom, right: at.right }}
+                    data-launcher-model-side={up ? "above" : "below"}
+                    style={
+                        at == null
+                            ? { visibility: "hidden" }
+                            : {
+                                  top: at.up ? undefined : at.offset,
+                                  bottom: at.up ? at.offset : undefined,
+                                  right: at.right,
+                              }
+                    }
                 >
                     <PopoverReveal open={open} origin={origin} className={PANEL} style={fit}>
                         <div role="menu" aria-label="Model" data-launcher-model-menu>
