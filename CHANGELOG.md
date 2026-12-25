@@ -41,6 +41,7 @@ and a picture given to a line that is not big.
 
 - A message an agent sent to an agent that could not be reached says Not sent in Chat, and one sent to an address shows the other agent's name, not a `uds:` pipe path.
 - The highlight on the line a file link points to fades after 3 seconds; it stayed on the text for as long as the file was open.
+- A detached command that a restart of the PC ended no longer stays in the agent tree as running.
 
 ## 1.19.35 — 2026-12-24
 
