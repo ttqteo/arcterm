@@ -86,11 +86,12 @@ export type BtwAnswer = { answer: string } | { failure: string };
 
 /** A message between this session and another agent's (SendMessage, Claude Code's peer messaging): `in` came from it,
  *  `out` this agent sent. `name` is the other session's, absent when the record names none; `failed`, an `out` one the
- *  send refused. */
+ *  send refused; `subagent`, an `out` one that went to a subagent of this session, not to a session of its own. */
 export interface PeerMessage {
     dir: "in" | "out";
     name?: string;
     failed?: true;
+    subagent?: true;
 }
 
 // One item of "previous info": something the agent said, or something it did.
