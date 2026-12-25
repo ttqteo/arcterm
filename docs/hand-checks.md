@@ -28,6 +28,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-25
+- [ ] (arcterm) **A pair's judge leaves the list with its agent** (`closesWith` in `closetab.ts`; `agent-close-smooth` step 5
+  sees it for a brainstorm's builder check and judge, a launched judge of a pair only has unit tests). Press ⚖ under a reply
+  to launch a judge, then close the working agent while the judge still reads: no "Judge: …" row comes out in the Agent
+  list, and the judge's tab is closed too. A judge you picked from the live list stays, as a row of its own.
 - [ ] (arcterm) **An agent that builds its own design closes the brainstorm** ("Built without a run" in
   `skills/brainstorm/SKILL.md`; a rule for the agent, never seen followed). In a new agent, brainstorm something small,
   then tell it "làm luôn đi" instead of pressing Check with a builder: when it says the work is done, the Confirm the design
