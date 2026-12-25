@@ -615,7 +615,18 @@ func debugLog(ctx context.Context, fmtStr string, args ...interface{}) {
 // or claudeaccount.DefaultPick for Default. It stays on the block, so a respawn (a resume, a restart) keeps the account.
 const MetaKey_ClaudeAccount = "agent:claudeaccount"
 
-func makeSwapToken(ctx context.Context, logCtx context.Context, blockId string, blockMeta waveobj.MetaMapType, remoteName string, shellType string) *shellutil.TokenSwapEntry {
+// swapped by tests
+var projectLaunchEnv = claudeaccount.ProjectLaunchEnv
+
+// how long makeSwapToken's own reads may take. A clock of their own: they once shared the start's 2 s one, which the steps
+// before them had used up on a slow machine (2026-12-25), so the tab was not found and the launch lost its account
+const swapTokenReadTimeout = 5 * time.Second
+
+// makeSwapToken builds the environment a block's process starts with. knownTabId is the tab its controller was made for,
+// which stands in when the store does not answer.
+func makeSwapToken(logCtx context.Context, blockId string, knownTabId string, blockMeta waveobj.MetaMapType, remoteName string, shellType string) *shellutil.TokenSwapEntry {
+	ctx, cancelFn := context.WithTimeout(context.Background(), swapTokenReadTimeout)
+	defer cancelFn()
 	token := &shellutil.TokenSwapEntry{
 		Token: uuid.New().String(),
 		Env:   make(map[string]string),
@@ -627,11 +638,11 @@ func makeSwapToken(ctx context.Context, logCtx context.Context, blockId string, 
 	token.Env["WAVETERM"] = "1"
 	tabId, err := wstore.DBFindTabForBlockId(ctx, blockId)
 	if err != nil {
-		log.Printf("error finding tab for block: %v\n", err)
-	} else {
-		token.Env["WAVETERM_TABID"] = tabId
+		log.Printf("error finding tab for block %s, starting it with the tab it was made for (%q): %v\n", blockId, knownTabId, err)
+		tabId = knownTabId
 	}
 	if tabId != "" {
+		token.Env["WAVETERM_TABID"] = tabId
 		wsId, err := wstore.DBFindWorkspaceForTabId(ctx, tabId)
 		if err != nil {
 			log.Printf("error finding workspace for tab: %v\n", err)
@@ -641,20 +652,26 @@ func makeSwapToken(ctx context.Context, logCtx context.Context, blockId string, 
 	}
 	token.Env["WAVETERM_CLIENTID"] = wstore.GetClientId()
 	token.Env["WAVETERM_CONN"] = remoteName
-	if tabId != "" && isLocalConnName(remoteName) {
+	if isLocalConnName(remoteName) {
 		// a project tied to a Claude account runs its agents and terminals on it; the block's own cmd:env, applied
 		// below, still wins
-		// (the tab's launch-time project, else the project holding the block's folder)
+		// (the tab's launch-time project, else the project holding the block's folder, so a launch whose tab cannot be
+		// read still finds its account)
 		project := ""
-		if tab, err := wstore.DBGet[*waveobj.Tab](ctx, tabId); err == nil && tab != nil {
-			project = tab.Meta.GetString(waveobj.MetaKey_SessionProject, "")
+		if tabId != "" {
+			tab, err := wstore.DBGet[*waveobj.Tab](ctx, tabId)
+			if err != nil {
+				log.Printf("error reading tab %s for block %s, taking its project from its folder: %v\n", tabId, blockId, err)
+			} else if tab != nil {
+				project = tab.Meta.GetString(waveobj.MetaKey_SessionProject, "")
+			}
 		}
 		cwd := blockMeta.GetString(waveobj.MetaKey_CmdCwd, "")
 		projects := wconfig.GetWatcher().GetFullConfig().Projects
 		// an account picked for this launch in the New dialog (MetaKey_ClaudeAccount) wins over the project's
 		env := claudeaccount.PickedLaunchEnv(blockMeta.GetString(MetaKey_ClaudeAccount, ""))
 		if env == nil {
-			env = claudeaccount.ProjectLaunchEnv(project, cwd, projects, wavebase.GetHomeDir())
+			env = projectLaunchEnv(project, cwd, projects, wavebase.GetHomeDir())
 		}
 		maps.Copy(token.Env, env)
 	}

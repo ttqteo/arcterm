@@ -4,8 +4,10 @@
 // The page's claudeIdentityAtom is set to the /login account plus a Work token account (a dev store holds no second
 // account), and a mock roster holds two claude agents: A, a real tab whose chat is open, on the /login account (its usage
 // names none), and B on Work. Steps: two accounts, A's footer names its account left of the model chip and no row names
-// one; B moved to /login, A's word stays; B back on Work, it stays and still no row names one. The tree is opened for the run. Teardown puts the identity, the roster, the tree's fold and the
-// tab back.
+// one; B moved to /login, A's word stays; B back on Work, it stays and still no row names one; A with no usage yet, in a
+// project tied to Work (projects.json claudeaccount, set in the page's config only), names Work and not the active
+// /login. The tree is opened for the run. Teardown puts the identity, the roster, the config, the tree's fold and the tab
+// back.
 
 import * as AC from "./agent-page-fixtures.mjs";
 
@@ -37,7 +39,18 @@ export default function (kit) {
             return true;`
         );
 
-    const roster = (ctx, bAccount) => [
+    // the page's copy of the config with PROJECT tied to an account; the store's own projects.json is not touched
+    const tieProject = (h, accountId) =>
+        AC.agentPage(
+            h,
+            `const G = await mod("app/store/global.ts");
+            const cfg = globalStore.get(G.atoms.fullConfigAtom);
+            if (!("__agentAccountPrevConfig" in window)) window.__agentAccountPrevConfig = cfg;
+            globalStore.set(G.atoms.fullConfigAtom, { ...cfg, projects: { ...cfg?.projects, ${JSON.stringify(PROJECT)}: { path: "", claudeaccount: ${JSON.stringify(accountId)} } } });
+            return true;`
+        );
+
+    const roster = (ctx, bAccount, aUsage = { contextpct: 20 }) => [
         {
             id: ctx.tab.tabId,
             name: "account A",
@@ -47,7 +60,7 @@ export default function (kit) {
             agent: "claude",
             model: "opus 4.8",
             state: "idle",
-            usage: { contextpct: 20 },
+            ...(aUsage ? { usage: aUsage } : {}),
         },
         {
             id: "fx-account-b",
@@ -145,6 +158,16 @@ export default function (kit) {
                 await AC.setRoster(h, roster(ctx, WORK.id));
                 const back = await waitFor(h, `!!${sel}`);
                 rec(`3. back to two accounts: the footer word stays, no row word`, back && !(await h.ev(`!!document.querySelector("[data-row-account]")`)), await read(h, A));
+
+                // 4. A just resumed, no usage yet, in a project tied to Work: wavesrv started it on Work. It once named the
+                // active /login account until its first report, so a resume read as an account switch
+                ctx.config = true;
+                await tieProject(h, WORK.id);
+                await AC.setRoster(h, roster(ctx, WORK.id, null));
+                const named = await waitFor(h, `(${sel}?.textContent ?? "").trim() === ${JSON.stringify(WORK.label)}`, 4000);
+                got = await read(h, A);
+                await h.shot("cdp-shots/agent-account-4-project.png");
+                rec(`4. no usage yet, in a project tied to ${WORK.label}: the footer reads "${WORK.label}", not the active ${LOGIN}`, named && got.word?.title === `Claude account: ${WORK.label}`, got);
                 return steps;
             },
             async teardown(h, ctx) {
@@ -153,6 +176,14 @@ export default function (kit) {
                         h,
                         `const R = await mod("app/view/agents/ratelimitstore.ts");
                         if ("__agentAccountPrevIdentity" in window) { globalStore.set(R.claudeIdentityAtom, window.__agentAccountPrevIdentity); delete window.__agentAccountPrevIdentity; }
+                        return true;`
+                    ).catch(() => {});
+                }
+                if (ctx.config) {
+                    await AC.agentPage(
+                        h,
+                        `const G = await mod("app/store/global.ts");
+                        if ("__agentAccountPrevConfig" in window) { globalStore.set(G.atoms.fullConfigAtom, window.__agentAccountPrevConfig); delete window.__agentAccountPrevConfig; }
                         return true;`
                     ).catch(() => {});
                 }
