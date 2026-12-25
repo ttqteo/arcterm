@@ -755,6 +755,20 @@ export default function (kit) {
                 );
             });
 
+            await run("1c2. the pointer on a bubble outlines its agent's row in the tree and no other; off it, no row is outlined", async (name) => {
+                const lit = () => h.ev(`[...document.querySelectorAll("[data-agent-tree] [data-origin-lit]")].map((e) => e.closest("[data-agent-row]")?.getAttribute("data-agent-row") ?? "other")`);
+                const at = await h.ev(`(() => { const r = document.querySelector(${q(BUBBLE(A))})?.getBoundingClientRect(); return r == null ? null : { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+                const before = await lit();
+                if (at != null) await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+                await new Promise((r) => setTimeout(r, 300));
+                const on = await lit();
+                await shot("1c2-bubble-row-lit");
+                if (at != null) await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x - 300, y: at.y - 200 });
+                await new Promise((r) => setTimeout(r, 300));
+                const off = await lit();
+                rec(name, at != null && before.length === 0 && on.join() === A && off.length === 0, { at, before, on, off });
+            });
+
             // --- 2. the status line: there only while the drawer works or the latest turn failed ---
             await run("2. with no turn answering, the status line shows only a failed latest turn (Couldn't draw, its reason, Retry); drawn, forwarded, stopped and an earlier failed turn show none", async (name) => {
                 const now = Date.now();
