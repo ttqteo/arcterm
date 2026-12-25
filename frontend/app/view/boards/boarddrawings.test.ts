@@ -185,6 +185,33 @@ describe("drawingInView", () => {
         expect(drawingInView([outer, inner], view(600, 600, 2))).toBe("inner");
         expect(drawingInView([], view(0, 0))).toBeNull();
     });
+
+    describe("on a view fitted to a drawing", () => {
+        // a tall, narrow drawing fits by its height, so the wide one beside it covers more of the view than it does
+        const wide = drawing("wide", 1, 0, 0, 1200, 900);
+        const tall = drawing("tall", 2, 1300, 0, 1500, 1000);
+        const fit = drawingViewport(tall, 1600, 900);
+        const at = (vp: { scrollX: number; scrollY: number; zoom: number }): ViewRect => ({
+            ...vp,
+            width: 1600,
+            height: 900,
+        });
+
+        it("is the drawing it was fitted to, whatever shows beside it", () => {
+            expect(drawingInView([wide, tall], at(fit))).toBe("wide");
+            expect(drawingInView([wide, tall], at(fit), { id: "tall", ...fit })).toBe("tall");
+        });
+
+        it("is the drawing covering the most again once the view has moved or zoomed", () => {
+            const fitted = { id: "tall", ...fit };
+            expect(drawingInView([wide, tall], at({ ...fit, scrollX: fit.scrollX + 40 }), fitted)).toBe("wide");
+            expect(drawingInView([wide, tall], at({ ...fit, zoom: fit.zoom * 0.9 }), fitted)).toBe("wide");
+        });
+
+        it("is the drawing covering the most when the fitted one is gone from the board", () => {
+            expect(drawingInView([wide], at(fit), { id: "tall", ...fit })).toBe("wide");
+        });
+    });
 });
 
 describe("drawingShapes", () => {
