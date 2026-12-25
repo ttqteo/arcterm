@@ -2829,17 +2829,40 @@ function agentMessage(origin, prompt) {
   };
 }
 var SEND_MESSAGE_TOOL = "SendMessage";
-function sentMessage(input) {
+var PEER_ADDRESS = /^uds:/i;
+var SUBAGENT_ID = /^a[0-9a-f]{16}$/;
+var SEND_REFUSED = /^\s*\{\s*"success"\s*:\s*false\b/;
+var SEND_RESUMED = /"resumedAgentId"\s*:/;
+function peerNamesByAddress(recs) {
+  const names = /* @__PURE__ */ new Map();
+  for (const rec of recs) {
+    const origin = rec?.origin ?? rec?.attachment?.origin;
+    if (origin?.kind !== "peer" || typeof origin.from !== "string" || typeof origin.name !== "string") {
+      continue;
+    }
+    const name = origin.name.trim();
+    if (name !== "") {
+      names.set(origin.from, name);
+    }
+  }
+  return names;
+}
+function sentMessage(input, names) {
   const text = typeof input?.message === "string" ? input.message.trim() : "";
   if (text === "") {
     return null;
   }
-  const to = typeof input?.to === "string" ? input.to.replace(/\s*\[[0-9a-f]+\]\s*$/i, "").trim() : "";
+  const target = typeof input?.to === "string" ? input.to.replace(/\s*\[[0-9a-f]+\]\s*$/i, "").trim() : "";
+  const to = names.get(target) ?? (PEER_ADDRESS.test(target) ? "" : target);
   return {
     kind: "notification",
     summary: `Message to ${to !== "" ? to : "another agent"}`,
     result: text,
-    peer: { dir: "out", ...to !== "" ? { name: to } : {} }
+    peer: {
+      dir: "out",
+      ...to !== "" ? { name: to } : {},
+      ...SUBAGENT_ID.test(target) ? { subagent: true } : {}
+    }
   };
 }
 function projectTranscript(lines2) {
@@ -2855,6 +2878,7 @@ function projectTranscript(lines2) {
     }
   }
   const dead = deadBranchUuids(recs);
+  const peerNames = peerNamesByAddress(recs);
   for (let rec of recs) {
     if (dead.size > 0 && typeof rec?.uuid === "string" && dead.has(rec.uuid)) {
       continue;
@@ -2897,7 +2921,7 @@ function projectTranscript(lines2) {
           if (block.name === HANDBACK_TOOL) {
             continue;
           }
-          const sent = block.name === SEND_MESSAGE_TOOL ? sentMessage(block.input) : null;
+          const sent = block.name === SEND_MESSAGE_TOOL ? sentMessage(block.input, peerNames) : null;
           if (sent != null) {
             entries.push(sent);
             if (typeof block.id === "string") {
@@ -3027,8 +3051,13 @@ function projectTranscript(lines2) {
           continue;
         }
         const sent = sentById.get(block.tool_use_id);
-        if (sent?.peer != null && block.is_error === true) {
-          sent.peer.failed = true;
+        if (sent?.peer != null) {
+          const said = toolResultText(block.content);
+          if (block.is_error === true || SEND_REFUSED.test(said)) {
+            sent.peer.failed = true;
+          } else if (SEND_RESUMED.test(said)) {
+            sent.peer.subagent = true;
+          }
         }
         const action = actionById.get(block.tool_use_id);
         if (action == null) {

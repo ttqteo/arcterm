@@ -348,7 +348,7 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
             </MdDocCore>
         );
     } else if (state.kind === "text") {
-        body = <SourceView key={openKey(ref)} abs={abs} text={state.text} line={ref.line} wrap={wrap} />;
+        body = <SourceView key={openKey(ref)} fileRef={ref} abs={abs} text={state.text} line={ref.line} wrap={wrap} />;
     } else {
         body = (
             <FileStateMessage

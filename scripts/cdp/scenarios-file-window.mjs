@@ -784,11 +784,13 @@ export default function (kit) {
                         };
                     })()`);
                     await shotOf(at, "source");
+                    // the mark says where the link points, then goes; the row keeps its attribute
+                    const faded = await wait(at, `getComputedStyle(document.querySelector("[data-src-hit]")).borderLeftColor === "rgba(0, 0, 0, 0)"`);
                     const closed = await closeWindow(ctx, at);
                     rec(
                         S.source,
-                        rows && read.rows >= APP_LINES.length && read.colours >= 2 && JSON.stringify(read.hits) === JSON.stringify([String(APP_HIT_LINE)]) && read.inView && !read.monaco && closed,
-                        { ...read, closed }
+                        rows && read.rows >= APP_LINES.length && read.colours >= 2 && JSON.stringify(read.hits) === JSON.stringify([String(APP_HIT_LINE)]) && read.inView && !read.monaco && faded && closed,
+                        { ...read, faded, closed }
                     );
                 });
 

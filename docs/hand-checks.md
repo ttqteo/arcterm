@@ -430,7 +430,7 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   `getting-started-new-dialog.png`, `orchestrator-new-orchestrate.png` and `plan-launcher-preview.png` are the old
   three-column dialog. Retake them on the dev app (New agent on Claude Code with a task; New run on Orchestrate, from a goal
   and from a plan file), and reword the alt text of the last three, which still describes the old pictures.
-- [ ] (arcterm) **A long message between two Claude sessions scrolls in its own box** (`narrationtimeline.tsx`
+- [ ] (arcterm) **A long message between two Claude sessions scrolls in its own box** (`agentmessagecard.tsx`
   `PeerMessageRow`; the `chat-peer-messages` scenario has only short texts). In an agent's Chat, ask it to send a chat in
   Claude Desktop a message of 15 lines or more, and have Desktop answer: the "To" and "From" rows each show the text in
   a box about four lines high that scrolls to the last line, and Chat itself keeps its place. (ad46fd9e0)

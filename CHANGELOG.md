@@ -33,6 +33,15 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A message between two agents has one look in Chat, in teal, whichever way the agent sent it; purple now means a skill only. A tag says where the other agent is: in arcterm, not found in arcterm, or a subagent. An agent in arcterm shows as a badge you can click to open it.
+
+### Fixed
+
+- A message an agent sent to an agent that could not be reached says Not sent in Chat, and one sent to an address shows the other agent's name, not a `uds:` pipe path.
+- The highlight on the line a file link points to fades after 3 seconds; it stayed on the text for as long as the file was open.
+
 ## 1.19.35 — 2026-12-24
 
 ### Fixed

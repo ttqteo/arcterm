@@ -491,19 +491,54 @@ function agentMessage(origin: any, prompt: unknown): Extract<AgentEntry, { kind:
 
 const SEND_MESSAGE_TOOL = "SendMessage";
 
+// the address of another session's inbox, which an agent answers a message by: no name to show a person
+const PEER_ADDRESS = /^uds:/i;
+// a subagent's id, which SendMessage takes to resume it
+const SUBAGENT_ID = /^a[0-9a-f]{16}$/;
+// a send that reached no one is no error result: its JSON says so
+const SEND_REFUSED = /^\s*\{\s*"success"\s*:\s*false\b/;
+// what a send that resumed a subagent answers with
+const SEND_RESUMED = /"resumedAgentId"\s*:/;
+
+/** Pure: the names of the sessions that wrote to this one, by the address each wrote from. The last name wins: a
+ *  session's title changes as it works. */
+function peerNamesByAddress(recs: readonly any[]): Map<string, string> {
+    const names = new Map<string, string>();
+    for (const rec of recs) {
+        const origin = rec?.origin ?? rec?.attachment?.origin;
+        if (origin?.kind !== "peer" || typeof origin.from !== "string" || typeof origin.name !== "string") {
+            continue;
+        }
+        const name = origin.name.trim();
+        if (name !== "") {
+            names.set(origin.from, name);
+        }
+    }
+    return names;
+}
+
 /** A SendMessage call that carries text: the message this agent wrote to another one, to the name it used without the
- *  " [ref]" a listing adds. null for a call with no text (an idle subscription), which stays a step. */
-function sentMessage(input: any): Extract<AgentEntry, { kind: "notification" }> | null {
+ *  " [ref]" a listing adds. One sent to an address takes the name of the session that wrote from it (`names`), or none.
+ *  null for a call with no text (an idle subscription), which stays a step. */
+function sentMessage(
+    input: any,
+    names: ReadonlyMap<string, string>
+): Extract<AgentEntry, { kind: "notification" }> | null {
     const text = typeof input?.message === "string" ? input.message.trim() : "";
     if (text === "") {
         return null;
     }
-    const to = typeof input?.to === "string" ? input.to.replace(/\s*\[[0-9a-f]+\]\s*$/i, "").trim() : "";
+    const target = typeof input?.to === "string" ? input.to.replace(/\s*\[[0-9a-f]+\]\s*$/i, "").trim() : "";
+    const to = names.get(target) ?? (PEER_ADDRESS.test(target) ? "" : target);
     return {
         kind: "notification",
         summary: `Message to ${to !== "" ? to : "another agent"}`,
         result: text,
-        peer: { dir: "out", ...(to !== "" ? { name: to } : {}) },
+        peer: {
+            dir: "out",
+            ...(to !== "" ? { name: to } : {}),
+            ...(SUBAGENT_ID.test(target) ? { subagent: true as const } : {}),
+        },
     };
 }
 
@@ -525,6 +560,7 @@ export function projectTranscript(lines: string[]): AgentEntry[] {
         }
     }
     const dead = deadBranchUuids(recs);
+    const peerNames = peerNamesByAddress(recs);
     for (let rec of recs) {
         if (dead.size > 0 && typeof rec?.uuid === "string" && dead.has(rec.uuid)) {
             continue;
@@ -576,7 +612,7 @@ export function projectTranscript(lines: string[]): AgentEntry[] {
                     }
                     // a message to another agent is drawn with its text in place of a step; its result only says
                     // whether it went
-                    const sent = block.name === SEND_MESSAGE_TOOL ? sentMessage(block.input) : null;
+                    const sent = block.name === SEND_MESSAGE_TOOL ? sentMessage(block.input, peerNames) : null;
                     if (sent != null) {
                         entries.push(sent);
                         if (typeof block.id === "string") {
@@ -727,8 +763,13 @@ export function projectTranscript(lines: string[]): AgentEntry[] {
                     continue;
                 }
                 const sent = sentById.get(block.tool_use_id);
-                if (sent?.peer != null && block.is_error === true) {
-                    sent.peer.failed = true;
+                if (sent?.peer != null) {
+                    const said = toolResultText(block.content);
+                    if (block.is_error === true || SEND_REFUSED.test(said)) {
+                        sent.peer.failed = true;
+                    } else if (SEND_RESUMED.test(said)) {
+                        sent.peer.subagent = true;
+                    }
                 }
                 const action = actionById.get(block.tool_use_id);
                 if (action == null) {

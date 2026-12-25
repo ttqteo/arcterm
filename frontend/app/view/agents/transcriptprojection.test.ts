@@ -2330,6 +2330,57 @@ describe("projectTranscript: a message to another agent", () => {
         ]);
     });
 
+    const said = (id: string, content: string) =>
+        JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content }] } });
+    const PIPE = "uds:\\\\.\\pipe\\LOCAL\\cc-msg-78f6423ab1c7f34c39b986e5cae7add2";
+    const peerOf = (entries: ReturnType<typeof projectTranscript>) =>
+        entries.flatMap((e) => (e.kind === "notification" && e.peer?.dir === "out" ? [e.peer] : []));
+
+    it("marks a message that reached no one, which Claude Code reports as no error", () => {
+        const entries = projectTranscript([
+            send("t1", { to: "lead", message: "ping" }),
+            said("t1", '{"success":false,"message":"No agent named \'lead\' is reachable."}'),
+        ]);
+        expect(peerOf(entries)).toEqual([{ dir: "out", name: "lead", failed: true }]);
+    });
+
+    it("names a session answered by its address after the message it wrote from there, the last name it had", () => {
+        const wrote = (name: string) =>
+            JSON.stringify({
+                type: "user",
+                isMeta: true,
+                origin: { kind: "peer", from: PIPE, name, body: "hi" },
+                message: { content: "x" },
+            });
+        const entries = projectTranscript([
+            wrote("mit-thesis-70"),
+            send("t1", { to: PIPE, message: "ping" }),
+            said("t1", '{"success":true}'),
+            wrote("S0, rule H"),
+        ]);
+        expect(peerOf(entries)).toEqual([{ dir: "out", name: "S0, rule H" }]);
+    });
+
+    it("never shows an address as a name", () => {
+        const entries = projectTranscript([send("t1", { to: PIPE, message: "ping" }), said("t1", '{"success":true}')]);
+        expect(entries).toEqual([
+            { kind: "notification", summary: "Message to another agent", result: "ping", peer: { dir: "out" } },
+        ]);
+    });
+
+    it("knows a message to a subagent by its id, or by the result that says it was resumed", () => {
+        const entries = projectTranscript([
+            send("t1", { to: "ab24e9e39016fcce4", message: "go on" }),
+            said("t1", '{"success":true}'),
+            send("t2", { to: "web-fetch", message: "one more" }),
+            said("t2", '{"success":true,"message":"Resuming agent ab24e9e","resumedAgentId":"ab24e9e39016fcce4"}'),
+        ]);
+        expect(peerOf(entries)).toEqual([
+            { dir: "out", name: "ab24e9e39016fcce4", subagent: true },
+            { dir: "out", name: "web-fetch", subagent: true },
+        ]);
+    });
+
     it("keeps a call that sends no text (an idle subscription) as a step", () => {
         const entries = projectTranscript([send("t1", { to: "lead", notify_when_idle: true }), result("t1")]);
         expect(entries).toHaveLength(1);
