@@ -40,6 +40,9 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - A message you send no longer vanishes from Chat after 5 seconds when the computer is slow and Claude Code takes longer than that to take it: it stays until the conversation holds it.
+- The model menu in the New agent dialog opens above its label when the window is short of room below it; resuming a session with a long last message left it cut to a row and a half.
+- An agent in a project tied to its own Claude account no longer wakes or resumes on the active account when the computer is too slow to answer in time.
+- An agent in a project tied to its own Claude account names that account under Chat from the start; until its first reply, or while asleep, it named the active account, so a resume looked like a switch to another account.
 
 ## 1.19.36 — 2026-12-25
 

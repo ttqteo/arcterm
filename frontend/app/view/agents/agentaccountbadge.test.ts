@@ -51,6 +51,21 @@ describe("agentAccountBadges", () => {
         expect(out.t2.text).toBe("Spare");
     });
 
+    it("reads the project's own account before the agent reports, as its launch did", () => {
+        const agents = [
+            { id: "t1", agent: "claude" },
+            { id: "t2", agent: "claude", accountPick: "login" },
+            { id: "t3", agent: "claude", usage: {} },
+            { id: "t4", agent: "claude" },
+        ];
+        // t1 to t3 are in a project tied to a2, t4 in one that follows the active account (/login here)
+        const out = agentAccountBadges(agents, identity, "", (a) => (a.id === "t4" ? undefined : "a2"));
+        expect(out.t1.text).toBe("Spare");
+        expect(out.t2.text).toBe("me@home.dev");
+        expect(out.t3.text).toBe("me@home.dev");
+        expect(out.t4.text).toBe("me@home.dev");
+    });
+
     it("tells Default agents apart by the /login email each started on", () => {
         const agents = [
             { id: "t1", agent: "claude", usage: {}, loginEmail: "me@home.dev" },

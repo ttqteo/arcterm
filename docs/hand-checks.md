@@ -28,6 +28,13 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-25
+- [ ] (arcterm) **An agent of a tied project wakes on its own Claude account on a slow machine** (`makeSwapToken` in
+  `blockcontroller.go`; a unit test makes the tab lookup fail, no real slow wake). With the active account another one than
+  the project's, wake a sleeping agent of that project while the disk is busy: the footer under its Chat names the
+  project's account, also after its first reply. If `waveapp.log` says "error finding tab for block", that is the case.
+- [ ] (arcterm) **The model menu opens over its label in the resume step** (`dropplace.ts`; seen in the `launcher` scenario
+  with a long task, not with a resumed session; its `L-model-short` step was changed after its last run). In New agent press
+  Resume…, pick a session with a long last message in a short window, press the model label: the menu is whole, above it.
 - [ ] (arcterm) **A sent message stays in Chat while Claude Code's hook hangs** (`pendingIdleSince`, `PENDING_UNSEEN_MS` in
   `chatpending.ts`; unit tests on the times of agent dbb4e3cc, no real hung hook). On a slow machine send a message to an
   idle Claude agent, then a second one: both bubbles stay until the conversation holds them. Then send one, press Esc
