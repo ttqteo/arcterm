@@ -115,6 +115,7 @@ import {
     droppedIds,
     idledOutIds,
     landedIds,
+    pendingIdleSince,
     pendingLine,
     pendingStill,
     queuedBubbleUp,
@@ -152,7 +153,7 @@ import {
     useModelSuggest,
 } from "./chatsuggeststore";
 import { TaggedPromptText } from "./chattagblock";
-import { mergeTaken, withoutTakenBack } from "./chattakeback";
+import { boxShowsTyped, mergeTaken, withoutTakenBack } from "./chattakeback";
 import { noteTakenBack, takeBackDropped, useTakenBack } from "./chattakebackstore";
 import { VERDICT_TOPIC } from "./chatverdict";
 import { ChatVisualHost } from "./chatvisualview";
@@ -210,6 +211,9 @@ function useHadMessages(path: string, has: boolean): boolean {
     }
     return has || seen.current === path;
 }
+
+// how many bottom rows of the terminal hold Claude Code's box, for whether a sent message is back in it
+const BOX_ROWS = 40;
 
 function useIdleSince(idle: boolean): number | null {
     const [since, setSince] = useState<number | null>(() => (idle ? Date.now() : null));
@@ -1382,7 +1386,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     const hasEarlier = view != null && view.win.start > 0;
 
     // the messages sent from the box that the transcript does not hold yet; re-read each second while any shows, for the
-    // two-minute limit and the idle one (a message cleared with Esc in the terminal never lands: PENDING_IDLE_MS)
+    // two-minute limit and the idle ones (a message cleared with Esc in the terminal never lands: PENDING_IDLE_MS)
     const sent = usePending(agent.id);
     // a message the transcript took is forgotten, so its bubble never comes back when a rewind later drops its record
     useEffect(() => {
@@ -1413,15 +1417,26 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
         fireAndForget(() => takeBackDropped(agent.id, blockId, texts, put));
     }, [sent, entries, agent.id, agent.blockId]);
     const [now, setNow] = useState(() => Date.now());
-    const idleSince = useIdleSince(agent.state === "idle");
+    const reportedIdle = useIdleSince(agent.state === "idle");
+    const hasSent = sent.length > 0;
+    const idleSince = useMemo(
+        () => (hasSent ? pendingIdleSince(reportedIdle, lines, agent.forkedAt) : reportedIdle),
+        [hasSent, reportedIdle, lines, agent.forkedAt]
+    );
     // a message the idle rule ended is forgotten, so its bubble does not come back at the agent's next turn. Only while the
     // agent is idle: idleSince lags the state by a commit, and a message sent as a turn starts is not to be lost to it
     const idle = agent.state === "idle";
     useEffect(() => {
-        if (idle) {
-            dropPendingIds(agent.id, idledOutIds(sent, now, idleSince));
+        if (!idle) {
+            return;
         }
-    }, [sent, now, idle, idleSince, agent.id]);
+        // one back in Claude Code's own box never went in, and goes sooner than one seen nowhere
+        const inBox = (p: PendingMessage) => {
+            const screen = agent.blockId != null ? readTermLines(agent.blockId, BOX_ROWS) : null;
+            return screen != null && boxShowsTyped(screen, p.text) === true;
+        };
+        dropPendingIds(agent.id, idledOutIds(sent, now, idleSince, inBox));
+    }, [sent, now, idle, idleSince, agent.id, agent.blockId]);
     const pending = pendingStill(sent, entries, now, idleSince, sentHistory(agent.id));
     const showsPending = pending.length > 0;
     // the live reply, which ChatConversation reads itself so its ticks redraw only the conversation: held back while the
