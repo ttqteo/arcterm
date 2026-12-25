@@ -1855,6 +1855,131 @@ export default function (kit) {
                 await until(async () => (await layout(id)).look === "window");
             });
 
+            // --- a board left as it stands comes back as it stands; closed and opened again it starts folded and fitted ---
+            await run("7i5. a board left for another agent comes back with its chat's column, the place it was panned to and its right panel; closed and opened again it starts folded, fitted and with the panel shut", async (name) => {
+                const id = ctx.other.tabId;
+                const setSplit = (on) =>
+                    AC.agentPage(
+                        h,
+                        `const C = await mod("app/view/agents/chatbubblestore.ts");
+                        globalStore.set(C.bubbleSplitAtom, ${on});
+                        return true;`
+                    );
+                // the view as the canvas shows it, and what is kept of it
+                const view = () =>
+                    AC.agentPage(
+                        h,
+                        `${APP}
+                        const { boardViewportAtom } = await mod("app/view/boards/boardstore.ts");
+                        const st = app()?.state;
+                        const t = (n) => Math.round(n * 100) / 100;
+                        return st == null ? null : {
+                            x: t(st.scrollX), y: t(st.scrollY), zoom: t(st.zoom.value),
+                            moved: globalStore.get(boardViewportAtom(${JSON.stringify(BOARD_ID)}))?.moved ?? null,
+                        };`
+                    );
+                const ready = () => until(() => h.ev(`document.querySelector(${JSON.stringify(CANVAS)}) != null && document.querySelector('[data-board-canvas="${BOARD_ID}"]')?.getAttribute("data-board-ready") === "true"`));
+                await setSplit(true);
+                await until(async () => (await layout(id)).look === "column");
+                // the panel opened over the board, as `d` does
+                await AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); globalStore.set(R.railVisibleAtom, true); return true;`);
+                await polishNap(600);
+                const fitted = await view();
+                // a real drag on the canvas pans it off the fit
+                const c = await h.ev(`(() => { const r = document.querySelector("[data-board-canvas-area]").getBoundingClientRect(); return { left: r.left, top: r.top, height: r.height }; })()`);
+                const x = Math.round(c.left + 60);
+                const y = Math.round(c.top + c.height / 2);
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+                await h.cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+                for (let i = 1; i <= 4; i++) {
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: x + i * 20, y: y + i * 10, button: "left", buttons: 1 });
+                }
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: x + 80, y: y + 40, button: "left", buttons: 0, clickCount: 1 });
+                await polishNap(400);
+                const panned = await view();
+                const before = await layout(id);
+                await shot("left-with-column");
+                // another agent, then the board's row
+                const toFirst = await click(`[data-agent-row="${A}"]`);
+                await until(async () => (await state()).stage == null);
+                await polishNap(400);
+                const away = await state();
+                const rowAgain = await click(BOARD_ROW);
+                await until(async () => (await state()).stage === STAGE_KEY);
+                await ready();
+                await polishNap(800);
+                const back = await layout(id);
+                const backView = await view();
+                await shot("back-with-column");
+                // the header's x, then opened again as any opener opens it: the defaults of a board just opened
+                const closed = await click("[data-board-close]");
+                await until(async () => (await state()).stage == null);
+                await AC.agentPage(
+                    h,
+                    `const B = await mod("app/view/boards/boardsplitstore.ts");
+                    B.openBoard(agentsModel(), undefined, ${JSON.stringify(PROJECT)}, ${JSON.stringify(BOARD_ID)});
+                    return true;`
+                );
+                await until(async () => (await state()).stage === STAGE_KEY);
+                await ready();
+                await polishNap(800);
+                const reopened = await layout(id);
+                const reopenedView = await view();
+                await shot("closed-and-opened-again");
+                await setSplit(false);
+                rec(
+                    name,
+                    before.look === "column" &&
+                        before.rail === true &&
+                        fitted != null &&
+                        panned != null &&
+                        panned.moved === true &&
+                        Math.abs(panned.x - fitted.x) > 20 &&
+                        toFirst &&
+                        away.stage == null &&
+                        rowAgain &&
+                        back.look === "column" &&
+                        back.rail === true &&
+                        near(back.cell?.left, before.cell?.left, 1) &&
+                        near(back.cell?.width, before.cell?.width, 1) &&
+                        near(backView?.x, panned.x, 0.5) &&
+                        near(backView?.y, panned.y, 0.5) &&
+                        near(backView?.zoom, panned.zoom, 0.01) &&
+                        closed &&
+                        reopened.look === "bubble" &&
+                        reopened.rail === false &&
+                        reopenedView?.moved === false,
+                    { fitted, panned, before, away, back, backView, reopened, reopenedView }
+                );
+                // the next step starts from an open window
+                await click(BUBBLE_OF(id));
+                await until(async () => (await layout(id)).look === "window");
+            });
+
+            // --- a shape's name clicked in the Chat of a bubble shown alone (boardphrase.tsx) brings its board up beside it ---
+            await run("7i6. from a bubble's agent shown alone, showBoardBesideChat puts its board on the stage with that chat open as a column", async (name) => {
+                const id = ctx.other.tabId;
+                await click(`[data-agent-row="${A}"]`);
+                await until(async () => (await state()).stage == null);
+                await click(`[data-agent-row="${id}"]`);
+                const alone = await until(async () => {
+                    const s = await state();
+                    return s.stage == null && s.focus === id && (await layout(id)).look === "cell";
+                });
+                await AC.agentPage(h, `const C = await mod("app/view/agents/chatbubblestore.ts"); C.showBoardBesideChat(${JSON.stringify(id)}); return true;`);
+                const up = await until(async () => (await state()).stage === STAGE_KEY);
+                await polishNap(800);
+                const beside = await layout(id);
+                await shot("board-beside-chat");
+                await AC.agentPage(h, `const C = await mod("app/view/agents/chatbubblestore.ts"); globalStore.set(C.bubbleSplitAtom, false); return true;`);
+                rec(name, alone && up && beside.look === "column", { alone, up, look: beside.look });
+                // the next step starts from an open window
+                if ((await layout(id)).look === "bubble") {
+                    await click(BUBBLE_OF(id));
+                }
+                await until(async () => (await layout(id)).look === "window");
+            });
+
             // --- a board with no bubble (spec point 7, D10): shown alone with the + and no agent header over it ---
             await run("7j. a board with no bubble shows alone with the + button, no bubble and no agent header over it", async (name) => {
                 // the last bubble's window is open from the step before: Dock takes it, so the board holds none, then the board is

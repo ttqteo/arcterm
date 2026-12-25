@@ -39,6 +39,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A board you leave for another agent comes back as you left it: the chat open beside it, the place you had panned and zoomed to, and the right panel. It came back with its chat folded into a bubble, fitted to a whole drawing. A board you close and open again still starts folded and fitted.
+- Clicking a shape's name in a Chat whose board is not on screen shows the board with that chat beside it again; the chat folded into its bubble as the board came up.
 - A board with a drawing you have not seen yet shows "1 new" with an arrow at the end of its row of drawings; press it to go there. On a board with many drawings the new one landed past the end of the row, blue dot included, so nothing on the board said where it was.
 - Going to a small or narrow drawing on a board marks it as the one you are on and clears its blue dot; when a larger drawing stood beside it, the board took that one instead, the dot stayed and › did not move on.
 - An agent that builds its brainstorm's design itself, without a run, now closes the brainstorm when it is done; the Confirm the design card stayed at the end of Chat, waiting on you, for work already in the code.

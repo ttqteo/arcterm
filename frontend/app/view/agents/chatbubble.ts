@@ -59,6 +59,26 @@ export function windowToOpen(
         : undefined;
 }
 
+/** Pure: the window a board is left with as it leaves the stage: the open one the next stage (`next`, the windows that can
+ *  stand on it) has no place for. undefined with none open, and for one the person was folding just then (`folded`). */
+export function windowLeft(
+    open: ReadonlySet<string>,
+    next: readonly string[],
+    folded: ReadonlySet<string>
+): string | undefined {
+    return [...open].find((id) => !next.includes(id) && !folded.has(id));
+}
+
+/** Pure: the window that opens as a board comes back to the stage: the one it was left with (`left`), while it can stand
+ *  there (`windows`: the board's bubbles and its draft) and no window is open yet. */
+export function windowBack(
+    left: string | undefined,
+    windows: readonly string[],
+    open: ReadonlySet<string>
+): string | undefined {
+    return left != null && open.size === 0 && windows.includes(left) ? left : undefined;
+}
+
 /** Pure: the badge a bubble wears. An asking agent shows "?" whatever its unread count (a bubble is one agent, so
  *  there is no count of askers to show); else its unread count as the sidebar draws it; else none. */
 export function bubbleBadge(state: string, unread: number): BubbleBadge | null {

@@ -134,6 +134,11 @@ function isAtFit(view: ViewRect, fitted: FittedView): boolean {
     );
 }
 
+// Whether the view was moved by hand since the last fit to a drawing (`fitted`, null for none), whatever size the canvas has
+export function movedOffFit(view: ViewRect, fitted: FittedView | null): boolean {
+    return fitted == null || !isAtFit(view, fitted);
+}
+
 // The drawing covering the most of the view; drawings run oldest to newest, so a tie goes to the newer. A view still where
 // a fit put it (`fitted`) shows the drawing it was fitted to instead: a small or a narrow one leaves room beside it, where
 // a larger neighbour can cover more, and a drawing you went to would then never be the one in view, nor be read.
@@ -180,21 +185,28 @@ export function isFollowing(drawings: readonly Drawing[], inView: string | null)
     return drawings.length === 0 || inView === drawings[drawings.length - 1].id;
 }
 
-// The drawing a board opens fitted to, given the view it was left in (`left`, null for a board never opened here): a
-// board always opens fitted to one whole drawing, never at the pan and zoom it was left at. The newest, unless it was
-// left on an earlier drawing that is still there (left not following, its `inView` on the board). Null with no drawing.
+// The drawing a board opens fitted to, given the view it was left in (`left`, null for a board never opened here). The
+// newest, unless it was left on an earlier drawing that is still there (left not following, its `inView` on the board).
+// Null with no drawing, and for a view moved by hand (`moved`): the board comes back to that very place, unless a newer
+// drawing landed on a board left following, or the drawing it was on is gone. Closing the board drops `moved`
+// (boardsplitstore.ts closeBoard), so a board opened again starts fitted to a whole drawing.
 export function drawingToFit(
     drawings: readonly Drawing[],
-    left: { following?: boolean; inView?: string | null } | null
+    left: { following?: boolean; inView?: string | null; newest?: string | null; moved?: boolean } | null
 ): string | null {
     const newest = drawings.at(-1);
     if (newest == null) {
         return null;
     }
-    if (left != null && left.following !== true && left.inView != null && drawings.some((d) => d.id === left.inView)) {
-        return left.inView;
+    if (left == null) {
+        return newest.id;
     }
-    return newest.id;
+    const there = left.inView != null && drawings.some((d) => d.id === left.inView);
+    const newer = left.following === true && left.newest !== newest.id;
+    if (left.moved === true && !newer && (there || left.inView == null)) {
+        return null;
+    }
+    return left.following !== true && there ? left.inView! : newest.id;
 }
 
 // The row the canvas publishes next. Returns prev itself when nothing the row shows changed, so the canvas sets the atom

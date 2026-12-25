@@ -33,8 +33,10 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { liveBubbles, panelBoard } from "@/app/view/boards/boardbubbles";
 import {
     boardBubblesAtom,
+    boardLeft,
     boardStageAtom,
     bubbleAloneAtom,
+    keepBoardLeft,
     pruneBoardBubbles,
     setReportedAgents,
     showAloneUnlessInFront,
@@ -90,7 +92,7 @@ import { useCanvasPoller } from "./canvaspoller";
 import { canvasStateAtom } from "./canvasstore";
 import { cellInputOf } from "./cellinput";
 import { nextCellOrder } from "./cellorder";
-import { bubbleIds, cellLook, windowToOpen } from "./chatbubble";
+import { bubbleIds, cellLook, windowBack, windowLeft, windowToOpen } from "./chatbubble";
 import { draftWindowId } from "./chatbubbledraft";
 import { BubbleDraft } from "./chatbubbledraftview";
 import {
@@ -102,6 +104,7 @@ import {
     draftSentAtom,
     foldBubble,
     foldBubbleMoving,
+    reopenBubble,
     toggleBubble,
     toggleBubbleSplit,
 } from "./chatbubblestore";
@@ -560,9 +563,12 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
         ? (bubbles.find((id) => bubbleOpen.has(id)) ?? (draftOpen ? draftId! : undefined))
         : undefined;
     // a window stays open only while its agent is a bubble on the stage: the board leaving it, the agent docked or ended or
-    // another board in front folds it, so the next time the board shows it starts from the bubbles. The same for the
-    // board's draft window (its text is kept), save while its message is being sent: the launch moves the focus to the
-    // new tab, and the window must still stand there when the agent's own takes its place.
+    // another board in front folds it. The same for the board's draft window (its text is kept), save while its message is
+    // being sent: the launch moves the focus to the new tab, and the window must still stand there when the agent's own
+    // takes its place. A board left with a window open (another agent picked, another board) comes back with it, where one
+    // just opened starts from the bubbles (boardbubblesstore.ts BoardLeft).
+    const shownBoard = stageShown ? stageKey : null;
+    const shownBoardRef = useRef<string | null>(null);
     const bubbleKey = [
         ...bubbles,
         ...(draftId != null ? [draftId] : []),
@@ -570,20 +576,35 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     ].join("\n");
     useEffect(() => {
         const now = bubbleKey === "" ? [] : bubbleKey.split("\n");
+        const before = shownBoardRef.current;
+        shownBoardRef.current = shownBoard;
+        if (before != null && before !== shownBoard) {
+            keepBoardLeft(before, { window: windowLeft(bubbleOpen, now, globalStore.get(bubbleFoldedAtom)) });
+        }
         for (const id of bubbleOpen) {
             if (!now.includes(id)) {
                 foldBubble(id);
             }
         }
-    }, [bubbleKey, bubbleOpen]);
+        // the bubbles can show a render after their board does: an agent's window waits for them, and is tried once
+        const left = shownBoard != null ? boardLeft(shownBoard)?.window : undefined;
+        if (shownBoard != null && left != null && (bubbles.length > 0 || left === draftId)) {
+            const back = windowBack(left, now, globalStore.get(bubbleOpenAtom));
+            keepBoardLeft(shownBoard, { window: undefined });
+            if (back != null) {
+                reopenBubble(back);
+            }
+        }
+    }, [shownBoard, bubbleKey, bubbleOpen]);
     // The focus moves onto a bubble of the board in front (the tree, a notification, a cockpit key, + New agent going live):
     // its chat window opens, one at a time. Keyed on the board and on whether the focus is a bubble, not on the open set, so a
     // window the person folded stays folded while the focus stays; read the open set when it runs. A window the person
     // folded stays folded when the focus comes back to it, too (bubbleFoldedAtom), until they open it.
     // A board coming on the stage opens with its chats folded to bubbles, the board filling the area: the focus already
-    // on one of its bubbles as it comes (the drawing agent's own board, a tree click) opens nothing. Only a focus move
-    // while the board stays opens a window. Keyed on the board with its bubbles drawn, as they can show a render after
-    // the board does; a new agent from the board's + opens its own window (chatbubblestore.ts sendDraft).
+    // on one of its bubbles as it comes (the drawing agent's own board, a tree click) opens nothing, save the window it was
+    // left with (above). Only a focus move while the board stays opens a window. Keyed on the board with its bubbles drawn,
+    // as they can show a render after the board does; a new agent from the board's + opens its own window
+    // (chatbubblestore.ts sendDraft).
     const focusedBubble = agent != null && bubbles.includes(agent.id);
     const bubbleBoard = bubbles.length > 0 ? stageKey : null;
     const bubbleBoardRef = useRef<string | null | undefined>(undefined);
@@ -598,18 +619,24 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
             toggleBubble(id);
         }
     }, [bubbleBoard, agent?.id, focusedBubble]);
-    // A board coming on the stage closes the right panel, so the board has the width; `d` opens it again. As the last
-    // board leaves the stage the panel goes back to how it was before the first came.
+    // A board coming on the stage closes the right panel, so the board has the width; `d` opens it again. One come back to
+    // has the panel as it was left. As the last board leaves the stage the panel goes back to how it was before the first
+    // came.
     const railBeforeBoardRef = useRef<{ wide: boolean; narrow: boolean } | null>(null);
+    const railOfBoardRef = useRef<string | null>(null);
     useEffect(() => {
+        const now = { wide: globalStore.get(railWideVisibleAtom), narrow: globalStore.get(railNarrowVisibleAtom) };
+        const before = railOfBoardRef.current;
+        railOfBoardRef.current = stageKey;
+        if (before != null && before !== stageKey) {
+            keepBoardLeft(before, { rail: now });
+        }
         if (stageKey != null) {
-            railBeforeBoardRef.current ??= {
-                wide: globalStore.get(railWideVisibleAtom),
-                narrow: globalStore.get(railNarrowVisibleAtom),
-            };
+            railBeforeBoardRef.current ??= now;
             // both widths' choices: the window may be resized while the board is up
-            globalStore.set(railWideVisibleAtom, false);
-            globalStore.set(railNarrowVisibleAtom, false);
+            const rail = boardLeft(stageKey)?.rail;
+            globalStore.set(railWideVisibleAtom, rail?.wide ?? false);
+            globalStore.set(railNarrowVisibleAtom, rail?.narrow ?? false);
         } else if (railBeforeBoardRef.current != null) {
             globalStore.set(railWideVisibleAtom, railBeforeBoardRef.current.wide);
             globalStore.set(railNarrowVisibleAtom, railBeforeBoardRef.current.narrow);
@@ -1517,7 +1544,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                         windowMotion(
                                             bubbleSplit ? "column" : "window",
                                             bubbleFolding === draftId,
-                                            false
+                                            bubbleHandoff === draftId
                                         )
                                     )}
                                 >

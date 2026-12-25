@@ -13,6 +13,7 @@ import {
     isFrame,
     isModelFrame,
     markModelFrame,
+    movedOffFit,
     rowState,
     stepDrawing,
     type BoardDrawings,
@@ -298,9 +299,52 @@ describe("drawingToFit", () => {
         expect(drawingToFit([d1, d2], { ...view, following: false })).toBe("d2");
     });
 
+    it("fits nothing when the view was moved by hand: the board shows the very place it was left at", () => {
+        const moved = { ...view, moved: true, newest: "d2" };
+        expect(drawingToFit([d1, d2], { ...moved, following: false, inView: "d1" })).toBeNull();
+        expect(drawingToFit([d1, d2], { ...moved, following: true, inView: "d2" })).toBeNull();
+        // between the drawings, on none of them
+        expect(drawingToFit([d1, d2], { ...moved, following: false, inView: null })).toBeNull();
+    });
+
+    it("fits the newest over a view moved by hand when a newer one landed since on a board left following", () => {
+        const left = { ...view, moved: true, following: true, inView: "d1", newest: "d1" };
+        expect(drawingToFit([d1, d2], left)).toBe("d2");
+        // left on an earlier drawing, what landed since does not take the view away
+        expect(drawingToFit([d1, d2], { ...left, following: false })).toBeNull();
+    });
+
+    it("fits the newest over a view moved by hand when its drawing is gone", () => {
+        const left = { ...view, moved: true, following: false, inView: "gone", newest: "d2" };
+        expect(drawingToFit([d1, d2], left)).toBe("d2");
+    });
+
     it("fits nothing on a board with no drawings", () => {
         expect(drawingToFit([], null)).toBeNull();
         expect(drawingToFit([], { ...view, following: false, inView: "d1" })).toBeNull();
+    });
+});
+
+describe("movedOffFit", () => {
+    const fit = { id: "d1", scrollX: -120, scrollY: 40, zoom: 0.52 };
+    const at = (over: Partial<ViewRect> = {}): ViewRect => ({
+        scrollX: fit.scrollX,
+        scrollY: fit.scrollY,
+        zoom: fit.zoom,
+        width: 1006,
+        height: 1048,
+        ...over,
+    });
+
+    it("is false where the fit put the view, whatever size the canvas has now", () => {
+        expect(movedOffFit(at(), fit)).toBe(false);
+        expect(movedOffFit(at({ width: 1440 }), fit)).toBe(false);
+    });
+
+    it("is true once the view was panned or zoomed, and with no fit at all", () => {
+        expect(movedOffFit(at({ scrollX: fit.scrollX + 60 }), fit)).toBe(true);
+        expect(movedOffFit(at({ zoom: 0.8 }), fit)).toBe(true);
+        expect(movedOffFit(at(), null)).toBe(true);
     });
 });
 

@@ -21,6 +21,7 @@ import {
     boardStageAtom,
     bubbleAloneAtom,
     detachFromBoard,
+    forgetBoardLeft,
     stageShownAtom,
 } from "./boardbubblesstore";
 import {
@@ -31,7 +32,7 @@ import {
     parseBoardKey,
     type BoardSplit,
 } from "./boardentries";
-import { boardListAtom } from "./boardstore";
+import { boardListAtom, boardViewportAtom } from "./boardstore";
 
 export type { BoardSplit } from "./boardentries";
 
@@ -172,10 +173,15 @@ export function removeFromBoard(model: GridModel, agentId: string): void {
 }
 
 // The board leaves the open list and the stage clears, so the agent in focus shows alone; its tree row stays (dismissBoard
-// is the person's Close). The bubbles stay the board's and show again when it opens. `_model` keeps the signature its
-// callers have.
+// is the person's Close). The bubbles stay the board's and show again when it opens, folded, the view fitted to a drawing:
+// how the board was left is only for coming back to one still open. `_model` keeps the signature its callers have.
 export function closeBoard(_model: GridModel, ref: BoardSplit): void {
     setOpen(ref, false);
+    forgetBoardLeft(boardKey(ref));
+    const view = globalStore.get(boardViewportAtom(ref.boardId));
+    if (view?.moved) {
+        globalStore.set(boardViewportAtom(ref.boardId), { ...view, moved: false });
+    }
     if (globalStore.get(boardStageAtom)?.board === boardKey(ref)) {
         globalStore.set(boardStageAtom, null);
     }

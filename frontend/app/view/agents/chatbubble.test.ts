@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { liveBubbles, type BubbleTab, type Bubbles } from "../boards/boardbubbles";
-import { bubbleBadge, bubbleIds, cellLook, toggleOpen, windowToOpen } from "./chatbubble";
+import { bubbleBadge, bubbleIds, cellLook, toggleOpen, windowBack, windowLeft, windowToOpen } from "./chatbubble";
 import { unreadLabel } from "./unreadagents";
 
 const BOARD = "proj/b1";
@@ -117,6 +117,35 @@ describe("windowToOpen", () => {
         expect(windowToOpen("z", ["a"], new Set(), new Set())).toBeUndefined();
         expect(windowToOpen(undefined, ["a"], new Set(), new Set())).toBeUndefined();
         expect(windowToOpen("a", [], new Set(), new Set())).toBeUndefined();
+    });
+});
+
+describe("windowLeft", () => {
+    it("is the open window the next stage has no place for", () => {
+        expect(windowLeft(new Set(["a"]), [], new Set())).toBe("a");
+        expect(windowLeft(new Set(["a"]), ["b"], new Set(["b"]))).toBe("a");
+    });
+
+    it("is nothing with no window open, or one that stays up", () => {
+        expect(windowLeft(new Set(), ["b"], new Set())).toBeUndefined();
+        expect(windowLeft(new Set(["a"]), ["a"], new Set())).toBeUndefined();
+    });
+
+    it("is nothing for a window the person was folding as the board left", () => {
+        expect(windowLeft(new Set(["a"]), [], new Set(["a"]))).toBeUndefined();
+    });
+});
+
+describe("windowBack", () => {
+    it("is the window the board was left with, once its bubble is drawn", () => {
+        expect(windowBack("a", ["a", "b"], new Set())).toBe("a");
+        expect(windowBack("a", [], new Set())).toBeUndefined();
+    });
+
+    it("is nothing for a board left folded, an agent no longer its bubble, or with a window open already", () => {
+        expect(windowBack(undefined, ["a"], new Set())).toBeUndefined();
+        expect(windowBack("gone", ["a"], new Set())).toBeUndefined();
+        expect(windowBack("a", ["a", "b"], new Set(["b"]))).toBeUndefined();
     });
 });
 
