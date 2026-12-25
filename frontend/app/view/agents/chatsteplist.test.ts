@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatItem } from "./chatmodel";
 import {
+    agentNow,
     lastStepsOf,
     parseSteps,
     placeStepLists,
@@ -201,6 +202,14 @@ describe("placeStepLists", () => {
         const items = [you(0), agent(1, block("[>] A"))];
         expect(placeStepLists(items, "waiting").get("agent:1#0")?.phase).toBe("waiting");
         expect(placeStepLists(items, "idle").get("agent:1#0")?.phase).toBe("over");
+        expect(placeStepLists(items, "background").get("agent:1#0")?.phase).toBe("background");
+    });
+
+    it("leaves an earlier turn over while the last one waits on its background work", () => {
+        const items = [you(0), agent(1, block("[>] A")), you(2), agent(3, block("[>] B"))];
+        const out = placeStepLists(items, "background");
+        expect(out.get("agent:1#0")?.phase).toBe("over");
+        expect(out.get("agent:3#0")?.phase).toBe("background");
     });
 
     it("skips a block that lists no step, so the next valid one anchors the list", () => {
@@ -217,7 +226,29 @@ describe("placeStepLists", () => {
     });
 });
 
+describe("agentNow", () => {
+    const idle = { working: false, active: false, exited: false, background: null };
+    it("reads an idle agent with work still running as on its background work, whichever kind", () => {
+        expect(agentNow(idle)).toBe("idle");
+        expect(agentNow({ ...idle, background: "working" })).toBe("background");
+        expect(agentNow({ ...idle, background: "waiting" })).toBe("background");
+    });
+    it("puts the turn under way and a question to you first", () => {
+        expect(agentNow({ ...idle, working: true, active: true, background: "working" })).toBe("working");
+        expect(agentNow({ ...idle, active: true, background: "working" })).toBe("waiting");
+    });
+    it("reads no background work of an agent that exited: nothing wakes it", () => {
+        expect(agentNow({ ...idle, exited: true, background: "working" })).toBe("idle");
+    });
+});
+
 describe("shownState", () => {
+    it("says a [>] step waits while the turn's background work runs, and leaves the rest", () => {
+        expect(shownState("working", "background")).toBe("background");
+        expect(shownState("pending", "background")).toBe("pending");
+        expect(shownState("blocked", "background")).toBe("blocked");
+        expect(shownState("done", "background")).toBe("done");
+    });
     it("draws a [>] step of a turn that is over as not finished, and leaves the rest", () => {
         expect(shownState("working", "over")).toBe("unfinished");
         expect(shownState("pending", "over")).toBe("pending");
