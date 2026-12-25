@@ -13,6 +13,9 @@ const DRAWING_KEY = "arcDrawing";
 const MODEL_KEY = "main";
 // a drawing fits whole with a tenth of the view left around it
 const FIT = 0.9;
+// a view this close to where a fit put it, in screen pixels and in zoom, has not been moved since
+const AT_FIT_PX = 0.5;
+const AT_FIT_ZOOM = 1e-4;
 
 export interface Drawing {
     id: string;
@@ -30,6 +33,11 @@ export interface ViewRect {
     zoom: number;
     width: number;
     height: number;
+}
+
+// the last fit to a drawing: which one, and the view it gave
+export interface FittedView extends Viewport {
+    id: string;
 }
 
 // what the open canvas of a board publishes for the drawings row: the drawings in order and the one in view. Which of
@@ -118,8 +126,25 @@ function visibleArea(d: Drawing, view: ViewRect): number {
     return w > 0 && h > 0 ? w * h : 0;
 }
 
-// the drawing covering the most of the view; drawings run oldest to newest, so a tie goes to the newer
-export function drawingInView(drawings: readonly Drawing[], view: ViewRect): string | null {
+function isAtFit(view: ViewRect, fitted: FittedView): boolean {
+    return (
+        Math.abs(view.zoom - fitted.zoom) < AT_FIT_ZOOM &&
+        Math.abs(view.scrollX - fitted.scrollX) * view.zoom < AT_FIT_PX &&
+        Math.abs(view.scrollY - fitted.scrollY) * view.zoom < AT_FIT_PX
+    );
+}
+
+// The drawing covering the most of the view; drawings run oldest to newest, so a tie goes to the newer. A view still where
+// a fit put it (`fitted`) shows the drawing it was fitted to instead: a small or a narrow one leaves room beside it, where
+// a larger neighbour can cover more, and a drawing you went to would then never be the one in view, nor be read.
+export function drawingInView(
+    drawings: readonly Drawing[],
+    view: ViewRect,
+    fitted: FittedView | null = null
+): string | null {
+    if (fitted != null && isAtFit(view, fitted) && drawings.some((d) => d.id === fitted.id)) {
+        return fitted.id;
+    }
     let best: string | null = null;
     let bestArea = 0;
     for (const d of drawings) {

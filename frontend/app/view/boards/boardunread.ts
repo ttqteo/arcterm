@@ -64,6 +64,28 @@ export function unreadDrawingsLabel(n: number): string {
     return `${n} ${n === 1 ? "drawing" : "drawings"} not seen yet`;
 }
 
+/** Where the strip's "N new" button goes, which way that is along the row, and how many are unread. */
+export interface NextUnread<D> {
+    drawing: D;
+    step: 1 | -1;
+    count: number;
+}
+
+/** The nearest unread drawing after the one in view, else the nearest before it. The drawing in view is not counted (it is
+ *  read as the window gets the focus), nor an id no longer on the board. Null with none left. */
+export function nextUnread<D extends { id: string }>(
+    drawings: readonly D[],
+    unread: readonly string[],
+    inView: string | null
+): NextUnread<D> | null {
+    const at = drawings.findIndex((d) => d.id === inView);
+    const isNew = (d: D) => d.id !== inView && unread.includes(d.id);
+    const after = drawings.slice(at + 1).filter(isNew);
+    const before = drawings.slice(0, Math.max(at, 0)).filter(isNew);
+    const drawing = after[0] ?? before.at(-1);
+    return drawing == null ? null : { drawing, step: after.length > 0 ? 1 : -1, count: after.length + before.length };
+}
+
 /** The drawings a turn's undo takes back to what you last saw: the frames of the shapes it added and of the ones it
  *  changed, and any frame it added or changed itself. `elements` is the scene before the undo, where the shapes the
  *  turn added still are. */

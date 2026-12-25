@@ -77,6 +77,12 @@ shows the same badge and bold name.
 In the drawings strip, a chip for an unread drawing shows a small round `bg-unread` dot after its title, in place of
 today's muted "new" word. It has no number: a chip is one drawing.
 
+**Added 2026-12-25:** the row scrolls sideways, so on a board with many drawings a new one's chip lands past the row's end
+and its dot with it. While any drawing but the one in view is unread, the strip ends in a button, "1 new →"
+(`boardstrip.tsx` `NewDrawingButton`), outside the part that scrolls. A press goes to the nearest unread drawing after the
+one in view, else the nearest before it ("← 1 new"); `boardunread.ts` `nextUnread` picks it. It shows even when the
+chip's dot is in sight, so it needs no measuring of the row.
+
 ### Kept across restarts
 
 The store is saved in localStorage, so a restart or a reload keeps the marks.
