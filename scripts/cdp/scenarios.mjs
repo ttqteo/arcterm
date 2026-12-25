@@ -29979,6 +29979,68 @@ const launcherScenario = {
             }
         );
 
+        // a window with less room under the label than the menu needs: it once opened there anyway, cut to a row and a half
+        // (2026-12-25, the resume step's tall dialog)
+        await lstep(
+            "L-model-short. with a tall dialog in a short window, the label near the window's foot, the model menu opens over it, whole and inside the window, and More models beside it stays inside the window, scrolling when it is taller than the room; in the usual window the menu opens under it",
+            async () => {
+                const PIN = { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false };
+                const menuAt = () =>
+                    h.ev(`(() => {
+                        const whole = (el) => {
+                            const p = el?.parentElement;
+                            const r = p?.getBoundingClientRect();
+                            return r ? { top: Math.round(r.top), bottom: Math.round(r.bottom), cut: p.scrollHeight > p.clientHeight + 1 } : null;
+                        };
+                        const b = ${MODEL_BUTTON}?.getBoundingClientRect();
+                        return {
+                            window: window.innerHeight,
+                            label: b ? { top: Math.round(b.top), bottom: Math.round(b.bottom) } : null,
+                            side: document.querySelector('[data-launcher-model-box]')?.getAttribute('data-launcher-model-side') ?? null,
+                            menu: whole(${MODEL_MENU}),
+                            more: whole(document.querySelector('[data-launcher-submenu="more"]')),
+                        };
+                    })()`);
+                const inside = (p, w) => p != null && p.top >= 0 && p.bottom <= w;
+                try {
+                    await launcherReopen(h, "claude", { clear: true });
+                    await openModelMenu();
+                    const tall = await menuAt();
+                    await h.ev(`${MODEL_BUTTON}?.click()`);
+                    await polishWaitFor(h, `!${MODEL_MENU}`, 3000);
+                    await h.cdp("Emulation.setDeviceMetricsOverride", { ...PIN, height: 620 });
+                    // a long task grows the card to the dialog's full height, as the resume step's messages do
+                    await h.ev(setTaskExpr(Array.from({ length: 40 }, (_, i) => `verify launcher: line ${i + 1}`).join("\n")));
+                    await polishNap(900);
+                    await openModelMenu();
+                    await h.ev(`document.querySelector('[data-launcher-opens-sub="more"]')?.click()`);
+                    await polishWaitFor(h, `!!document.querySelector('[data-launcher-submenu="more"]')`, 3000);
+                    await polishNap(300);
+                    const short = await menuAt();
+                    await h.shot("cdp-shots/launcher-L-model-short.png");
+                    await h.ev(`${MODEL_BUTTON}?.click()`);
+                    await polishWaitFor(h, `!${MODEL_MENU}`, 3000);
+                    const roomUnder = short.label == null ? null : short.window - short.label.bottom;
+                    return {
+                        ok:
+                            inside(tall.menu, tall.window) &&
+                            !tall.menu.cut &&
+                            tall.side === (tall.window - tall.label.bottom - 12 >= 320 ? "below" : "above") &&
+                            short.side === "above" &&
+                            inside(short.menu, short.window) &&
+                            !short.menu.cut &&
+                            inside(short.more, short.window) &&
+                            short.menu.bottom <= short.label.top,
+                        detail: { tall, short, roomUnder },
+                    };
+                } finally {
+                    await h.ev(setTaskExpr(""));
+                    await h.cdp("Emulation.setDeviceMetricsOverride", PIN);
+                    await polishNap(400);
+                }
+            }
+        );
+
         await lstep(
             "L-account. an account label beside the model label opens the accounts: a pick closes the list and the label names it, the first one put back names the first again, and the model menu has no Account row",
             async () => {
