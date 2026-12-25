@@ -40,6 +40,7 @@ import { quoteFileInChat } from "./chatquote";
 import { OUTLINE_SELECTOR, OutlineRail } from "./docoutlineview";
 import { toggleTaskInFile } from "./filetabload";
 import { FocusReadBand, FocusReadPill } from "./focusreadpill";
+import { useLineHit } from "./linehit";
 import { CardSlot, MdDocContext, type MdDocCtx } from "./mdcommentcards";
 import {
     blockForLine,
@@ -167,6 +168,7 @@ export function MdDoc({
     const box = state.box?.file === fileRef.abs ? state.box : undefined;
     const line = fileRef.line;
     const hitIndex = line != null ? blockForLine(blocks, line) : -1;
+    const hitLit = useLineHit(hitIndex >= 0 ? fileRef : null);
 
     // the marks (the :line block, the open box's blocks), each comment's gutter bar, and each image's top-right corner
     // for its Comment button, in content coordinates
@@ -482,7 +484,11 @@ export function MdDoc({
                                 key={m.kind}
                                 data-md-mark={m.kind}
                                 data-lines={m.lines}
-                                className="absolute left-5 right-8 rounded-r-[4px] bg-surface-hover"
+                                // the :line block's mark fades once it has said where the link points (linehit.ts)
+                                className={cn(
+                                    "absolute left-5 right-8 rounded-r-[4px] bg-surface-hover transition-opacity duration-300 motion-reduce:transition-none",
+                                    m.kind === "hit" && !hitLit && "opacity-0"
+                                )}
                                 style={{ top: m.top - 4, height: m.height + 8 }}
                             >
                                 <div className="absolute inset-y-0 left-0 w-0.5 bg-accent" />

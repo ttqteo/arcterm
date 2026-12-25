@@ -4,9 +4,11 @@
 // The file window's Source: the file as coloured lines with their numbers, drawn here where the File tab loads Monaco
 // (this page never does). Every line is in the DOM, so the shared find bar (DocFindBar) finds over it as it does over
 // a Preview: the scroller is a [data-md-doc], and the line numbers are `select-none`, which the bar skips and a copy
-// leaves out. The line a link named is marked as the File tab marks it (a grey fill, an accent mark at the edge) and
-// scrolled to the middle once per open.
+// leaves out. The line a link named is marked as the File tab marks it (a grey fill, an accent mark at the edge, both
+// fading after a moment: linehit.ts) and scrolled to the middle once per open.
 
+import type { FileRef } from "@/app/view/agents/agentrailtabs";
+import { useLineHit } from "@/app/view/agents/linehit";
 import { cn } from "@/util/util";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { sourceLines } from "./sourcelines";
@@ -14,13 +16,17 @@ import { sourceLines } from "./sourcelines";
 // the line a link named: a grey fill (selection is grey, DESIGN.md) and an accent mark at the edge
 const HIT_LINE = "bg-surface-hover";
 const HIT_MARK = "border-accent";
+const HIT_FADE = "transition-colors duration-300 motion-reduce:transition-none";
 
 export function SourceView({
+    fileRef,
     abs,
     text,
     line,
     wrap,
 }: {
+    /** this open of the file: its mark is timed once for it */
+    fileRef: FileRef;
     abs: string;
     text: string;
     /** the line to mark and centre, 1-based; absent, the top */
@@ -30,6 +36,7 @@ export function SourceView({
     const scrollRef = useRef<HTMLDivElement>(null);
     const lines = useMemo(() => sourceLines(text, abs), [text, abs]);
     const hit = line != null && line >= 1 ? line : null;
+    const lit = useLineHit(hit != null ? fileRef : null);
     // once per open: the file read again (the text changing) keeps the reader's place
     useLayoutEffect(() => {
         const scroller = scrollRef.current;
@@ -56,19 +63,25 @@ export function SourceView({
             <div className={cn(!wrap && "w-max min-w-full")}>
                 {lines.map((tokens, i) => {
                     const n = i + 1;
-                    const marked = n === hit;
+                    const isHit = n === hit;
+                    const marked = isHit && lit;
                     return (
                         <div
                             key={i}
                             data-src-line={n}
-                            data-src-hit={marked ? "" : undefined}
-                            className={cn("flex border-l-2", marked ? cn(HIT_LINE, HIT_MARK) : "border-transparent")}
+                            data-src-hit={isHit ? "" : undefined}
+                            className={cn(
+                                "flex border-l-2",
+                                isHit && HIT_FADE,
+                                marked ? cn(HIT_LINE, HIT_MARK) : "border-transparent"
+                            )}
                         >
                             <span
                                 aria-hidden
                                 style={{ minWidth: gutter }}
                                 className={cn(
                                     "sticky left-0 flex-none select-none pl-2 pr-3 text-right text-ink-faint",
+                                    isHit && HIT_FADE,
                                     marked ? HIT_LINE : "bg-surface-code"
                                 )}
                             >
