@@ -30,6 +30,9 @@ export interface BoardViewport {
     newest?: string | null;
     // the drawing in view when the view was kept: a board reopened off the newest is fitted to it again (drawingToFit)
     inView?: string | null;
+    // the view was moved by hand off the fit to a drawing: coming back to the board shows this very view, not a fit
+    // (drawingToFit). Dropped as the board closes (boardsplitstore.ts closeBoard).
+    moved?: boolean;
 }
 
 // null = not read yet
@@ -39,7 +42,7 @@ export const boardListAtom = atomFamily(
 export const boardTalkAtom = atomFamily(
     (_boardId: string) => atom<BoardTalk | null>(null) as PrimitiveAtom<BoardTalk | null>
 );
-// where the open canvas was looking, so a board closed and opened again (or expanded) shows the same place
+// where the open canvas was looking, so a board left for another agent and come back to shows the same place
 export const boardViewportAtom = atomFamily(
     (_boardId: string) => atom<BoardViewport | null>(null) as PrimitiveAtom<BoardViewport | null>
 );

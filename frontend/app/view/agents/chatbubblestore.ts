@@ -13,8 +13,14 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { projectPathFor } from "@/app/view/jarvis/initiativework";
 import { atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
-import { liveBubbles } from "../boards/boardbubbles";
-import { attachToBoard, boardBubblesAtom, boardStageAtom, bubbleAloneAtom } from "../boards/boardbubblesstore";
+import { boardOfBubble, liveBubbles } from "../boards/boardbubbles";
+import {
+    attachToBoard,
+    boardBubblesAtom,
+    boardStageAtom,
+    bubbleAloneAtom,
+    keepBoardLeft,
+} from "../boards/boardbubblesstore";
 import { boardKey, type BoardSplit } from "../boards/boardentries";
 import { boardTie } from "../boards/boardsplitstore";
 import { resolveCwd } from "./agentcwdresolve";
@@ -74,8 +80,8 @@ export const boardDraftsAtom = atom<BoardDrafts>(new Map()) as PrimitiveAtom<Boa
 export type SentDraft = { board: string; text: string; images: number };
 export const draftSentAtom = atom<SentDraft | null>(null) as PrimitiveAtom<SentDraft | null>;
 
-// the agent whose window took the place of the draft window that started it: it is there already, so it opens with no
-// entrance (agentsurface.tsx). Cleared when that window folds.
+// the window that opens with no entrance (agentsurface.tsx), as it stood there already: the agent's that took the place of
+// the draft window that started it, or the one a board comes back with (reopenBubble). Cleared when that window folds.
 export const bubbleHandoffAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
 
 // the open window that is shrinking back into its bubble (foldBubbleMoving): still open, drawn with bubble-window-out
@@ -112,6 +118,14 @@ export function toggleBubble(id: string): void {
     }
 }
 
+/** The board is back on the stage: the window it was left with (chatbubble.ts windowBack) stands there again at once. */
+export function reopenBubble(id: string): void {
+    stopFoldMotion();
+    markFolded(id, false);
+    globalStore.set(bubbleHandoffAtom, id);
+    setOpen(new Set([id]));
+}
+
 // Every change of the open set goes here: a board's draft window that closes leaves its draft behind only when it holds
 // something (chatbubbledraft.ts foldedDrafts), and an agent's window that closes forgets that it was handed a draft's place.
 function setOpen(next: ReadonlySet<string>): void {
@@ -125,7 +139,8 @@ function setOpen(next: ReadonlySet<string>): void {
         if (board != null) {
             const atts = draftAttachments(draftAttachKey(board)).length;
             globalStore.set(boardDraftsAtom, foldedDrafts(globalStore.get(boardDraftsAtom), board, atts));
-        } else if (globalStore.get(bubbleHandoffAtom) === id) {
+        }
+        if (globalStore.get(bubbleHandoffAtom) === id) {
             globalStore.set(bubbleHandoffAtom, null);
         }
     }
@@ -181,11 +196,15 @@ export function foldBubble(id: string): void {
 /** A board pointer clicked in a Chat whose board is not on screen (boardphrase.tsx): the board comes to the front with
  *  the chat beside it as a column, so the shapes show without the conversation going away. Only the bubble shown alone
  *  keeps the board off the stage here, so clearing it is what brings the board up; the window itself is opened by the
- *  Agent surface, which opens the focused bubble's window as the board comes to the front (windowToOpen). */
+ *  Agent surface, which opens the window a board was left with as it comes back (windowBack): this chat's, from now. */
 export function showBoardBesideChat(agentId: string): void {
     globalStore.set(bubbleSplitAtom, true);
     // asked for the chat beside the board: a fold the person did earlier does not keep its window shut
     markFolded(agentId, false);
+    const board = boardOfBubble(globalStore.get(boardBubblesAtom), agentId);
+    if (board != null) {
+        keepBoardLeft(board, { window: agentId });
+    }
     if (globalStore.get(bubbleAloneAtom) === agentId) {
         globalStore.set(bubbleAloneAtom, null);
     }

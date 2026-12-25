@@ -380,6 +380,18 @@ describe("closeBoard", () => {
         expect(c.globalStore.get(m.focusIdAtom)).toBe("a1");
     });
 
+    it("forgets how it was left, so opening it again starts folded and fitted, on the drawing it was at", async () => {
+        const c = await fresh();
+        const m = modelOf(c, ["a1"]);
+        c.S.openBoard(m, "a1", "arcterm", "b1");
+        c.BB.keepBoardLeft("arcterm/b1", { window: "a1" });
+        const view = { scrollX: 5, scrollY: 6, zoom: 0.5, following: false, newest: "d2", inView: "d1" };
+        c.globalStore.set(c.L.boardViewportAtom("b1"), { ...view, moved: true });
+        c.S.closeBoard(m, B1);
+        expect(c.BB.boardLeft("arcterm/b1")).toBeUndefined();
+        expect(c.globalStore.get(c.L.boardViewportAtom("b1"))).toEqual({ ...view, moved: false });
+    });
+
     it("leaves the stage of another board alone", async () => {
         const c = await fresh();
         const m = modelOf(c, ["a1", "a2"]);

@@ -52,6 +52,37 @@ export const boardStageAtom = atom<Stage | null>(null) as PrimitiveAtom<Stage | 
 // and when a board opens (openBoard). In memory.
 export const bubbleAloneAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
 
+// How a board stood as it left the stage (another agent picked, another board): the chat window open over or beside it (an
+// agent's id, or its draft window's), and whether the right panel showed at each width. Coming back to it shows it so again,
+// while a board just opened starts with its chats folded and the panel shut (agentsurface.tsx). Closing it forgets this
+// (boardsplitstore.ts closeBoard), and so does a restart: in memory.
+export interface BoardLeft {
+    window?: string;
+    rail?: { wide: boolean; narrow: boolean };
+}
+const boardLeftAtom = atom<ReadonlyMap<string, BoardLeft>>(new Map<string, BoardLeft>()) as PrimitiveAtom<
+    ReadonlyMap<string, BoardLeft>
+>;
+
+export function boardLeft(board: string): BoardLeft | undefined {
+    return globalStore.get(boardLeftAtom).get(board);
+}
+
+// Keeps the parts given, the others as they were. Nothing for a board that is not open: it left the stage by closing.
+export function keepBoardLeft(board: string, part: BoardLeft): void {
+    if (globalStore.get(openBoardsAtom).has(board)) {
+        const now = globalStore.get(boardLeftAtom);
+        globalStore.set(boardLeftAtom, new Map(now).set(board, { ...now.get(board), ...part }));
+    }
+}
+
+export function forgetBoardLeft(board: string): void {
+    const next = new Map(globalStore.get(boardLeftAtom));
+    if (next.delete(board)) {
+        globalStore.set(boardLeftAtom, next);
+    }
+}
+
 // The board (its `project/id` key) whose bubble's tree row is under the pointer: the board's own row lights while it is,
 // so a bubble far from its board (pinned, in another block) still shows which row is its board. In memory.
 export const hoveredBubbleBoardAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;

@@ -32,6 +32,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   sees it for a brainstorm's builder check and judge, a launched judge of a pair only has unit tests). Press ⚖ under a reply
   to launch a judge, then close the working agent while the judge still reads: no "Judge: …" row comes out in the Agent
   list, and the judge's tab is closed too. A judge you picked from the live list stays, as a row of its own.
+- [ ] (arcterm) **A board left for another agent comes back as it was** (`BoardLeft` in `boardbubblesstore.ts`, `movedOffFit` in
+  `boarddrawings.ts`; step 7i5 of `boards-chat` does it on a fixture board). On a real board with many drawings: open its
+  chat as a column, go to an older drawing, pan a little, pick another agent, then press the board's row: the column, the
+  place and the right panel are as you left them, with no jump as the column comes in. The same between two open boards.
+- [ ] (arcterm) **A shape's name in Chat brings the board up with the chat beside it** (`showBoardBesideChat`; only a unit test).
+  With a bubble's agent shown alone, click a dotted shape name in its reply: the board shows with that chat as a column.
 - [ ] (arcterm) **An agent that builds its own design closes the brainstorm** ("Built without a run" in
   `skills/brainstorm/SKILL.md`; a rule for the agent, never seen followed). In a new agent, brainstorm something small,
   then tell it "làm luôn đi" instead of pressing Check with a builder: when it says the work is done, the Confirm the design

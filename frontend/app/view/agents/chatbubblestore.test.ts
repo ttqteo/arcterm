@@ -22,6 +22,7 @@ vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 vi.mock("@/app/store/wps", () => ({ waveEventSubscribeSingle: () => () => {} }));
 
 import type { BubbleTab } from "../boards/boardbubbles";
+import { draftWindowId } from "./chatbubbledraft";
 
 // The node environment has no localStorage, so a Map-backed one stands in as window.localStorage (jotai reads it per call).
 const stored = new Map<string, string>();
@@ -33,10 +34,11 @@ async function fresh() {
     const { atom } = await import("jotai");
     const S = await import("./chatbubblestore");
     const BB = await import("../boards/boardbubblesstore");
+    const E = await import("../boards/boardentries");
     const L = await import("../boards/boardstore");
     const N = await import("./naflagsstore");
     const Launch = await import("./launch");
-    return { globalStore, atom, S, BB, L, N, Launch };
+    return { globalStore, atom, S, BB, E, L, N, Launch };
 }
 
 type Fresh = Awaited<ReturnType<typeof fresh>>;
@@ -381,6 +383,27 @@ describe("the open windows", () => {
     });
 });
 
+describe("reopenBubble", () => {
+    it("opens the window with no entrance, as it stood there before, until it folds", async () => {
+        const c = await fresh();
+        c.S.reopenBubble("a1");
+        expect([...c.globalStore.get(c.S.bubbleOpenAtom)]).toEqual(["a1"]);
+        expect(c.globalStore.get(c.S.bubbleHandoffAtom)).toBe("a1");
+        c.S.foldBubble("a1");
+        expect(c.globalStore.get(c.S.bubbleHandoffAtom)).toBeNull();
+    });
+
+    it("does the same for a board's draft", async () => {
+        const c = await fresh();
+        const id = draftWindowId("arcterm/b1");
+        c.S.reopenBubble(id);
+        expect([...c.globalStore.get(c.S.bubbleOpenAtom)]).toEqual([id]);
+        expect(c.globalStore.get(c.S.bubbleHandoffAtom)).toBe(id);
+        c.S.foldBubble(id);
+        expect(c.globalStore.get(c.S.bubbleHandoffAtom)).toBeNull();
+    });
+});
+
 describe("showBoardBesideChat", () => {
     it("takes the chat off showing alone, so its board comes up, and puts the window in a column", async () => {
         const c = await fresh();
@@ -389,6 +412,15 @@ describe("showBoardBesideChat", () => {
         c.S.showBoardBesideChat("a");
         expect(c.globalStore.get(c.BB.bubbleAloneAtom)).toBeNull();
         expect(c.globalStore.get(c.S.bubbleSplitAtom)).toBe(true);
+    });
+
+    it("has the board come back with this chat's window open, whatever window it was left with", async () => {
+        const c = await fresh();
+        c.globalStore.set(c.E.boardEntriesAtom, [B1]);
+        c.globalStore.set(c.BB.boardBubblesAtom, { "arcterm/b1": ["b", "a"] });
+        c.BB.keepBoardLeft("arcterm/b1", { window: "b" });
+        c.S.showBoardBesideChat("a");
+        expect(c.BB.boardLeft("arcterm/b1")?.window).toBe("a");
     });
 
     it("leaves another chat's alone bubble where it is", async () => {

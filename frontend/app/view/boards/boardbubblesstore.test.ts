@@ -434,3 +434,34 @@ describe("stageShownAtom", () => {
         expect(globalStore.get(store.stageShownAtom(model))).toBe("arcterm/b1");
     });
 });
+
+describe("how a board was left", () => {
+    const RAIL = { wide: true, narrow: false };
+
+    it("keeps the window and the panel of an open board, each part on its own", async () => {
+        const { globalStore, store, boardEntriesAtom } = await fresh();
+        globalStore.set(boardEntriesAtom, [B1]);
+        store.keepBoardLeft("arcterm/b1", { window: "a" });
+        store.keepBoardLeft("arcterm/b1", { rail: RAIL });
+        expect(store.boardLeft("arcterm/b1")).toEqual({ window: "a", rail: RAIL });
+        // left again with no window open
+        store.keepBoardLeft("arcterm/b1", { window: undefined });
+        expect(store.boardLeft("arcterm/b1")).toEqual({ window: undefined, rail: RAIL });
+    });
+
+    it("keeps nothing for a board that is closed as it leaves the stage", async () => {
+        const { store } = await fresh();
+        store.keepBoardLeft("arcterm/b1", { window: "a" });
+        expect(store.boardLeft("arcterm/b1")).toBeUndefined();
+    });
+
+    it("forgets one board and no other", async () => {
+        const { globalStore, store, boardEntriesAtom } = await fresh();
+        globalStore.set(boardEntriesAtom, [B1, { project: "arcterm", boardId: "b2" }]);
+        store.keepBoardLeft("arcterm/b1", { window: "a" });
+        store.keepBoardLeft("arcterm/b2", { window: "b" });
+        store.forgetBoardLeft("arcterm/b1");
+        expect(store.boardLeft("arcterm/b1")).toBeUndefined();
+        expect(store.boardLeft("arcterm/b2")).toEqual({ window: "b" });
+    });
+});
