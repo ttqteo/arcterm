@@ -44071,13 +44071,17 @@ const mdComments = {
         await h.shot("cdp-shots/md-comments-asking.png");
         rec("10. while the agent asks, Send is disabled with the reason and Copy stays enabled", disabled && copyOk && tray10.includes("is waiting on a question"), JSON.stringify({ disabled, copyOk, tray10 }));
 
-        // 11. Source: Monaco at the line (the File tab's accent mark on line 9, filetab.tsx HIT_MARK), and the tray
+        // 11. Source: Monaco at the line (the File tab's accent mark on line 9, filetab.tsx HIT_MARK), and the tray. The
+        // link is followed again from Source: its mark lasts LINE_HIT_MS from the open, and step 10 may have used it up
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-md-mode="source"]')?.click()`);
-        const monaco = await polishWaitFor(h, `!!${MDC_ASIDE}?.querySelector("[data-rail-file] .monaco-editor .border-accent")`, 8000);
+        const source = await polishWaitFor(h, `!!${MDC_ASIDE}?.querySelector("[data-rail-file] .monaco-editor .view-line")`, 8000);
+        await h.ev(`[...document.querySelectorAll('[data-agent-chat="${MDC_AGENT}"] [data-path-link]')].find((b) => b.dataset.pathLink.endsWith("guide.md"))?.click()`);
+        const monaco = source && (await polishWaitFor(h, `!!${MDC_ASIDE}?.querySelector("[data-rail-file] .monaco-editor .border-accent")`, 8000));
         const tray11 = await h.ev(mdcTray);
         await h.shot("cdp-shots/md-comments-source.png");
+        const gone11 = await polishWaitFor(h, `!!${MDC_ASIDE}?.querySelector("[data-rail-file] .monaco-editor .view-line") && !${MDC_ASIDE}?.querySelector("[data-rail-file] .monaco-editor .border-accent")`, 8000);
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-md-mode="preview"]')?.click()`);
-        rec("11. Source shows Monaco with line 9 marked and keeps the tray", monaco && tray11.includes("1 comment on 1 file"), JSON.stringify({ monaco, tray11 }));
+        rec("11. Source shows Monaco with line 9 marked, a mark that goes after a moment, and keeps the tray", monaco && gone11 && tray11.includes("1 comment on 1 file"), JSON.stringify({ source, monaco, gone11, tray11 }));
 
         // 12. an agent with no terminal: the tray offers Copy alone; Copy writes the exact message, says so, and keeps
         // the card. The reload drops step 10's comment (drafts are in memory only)
