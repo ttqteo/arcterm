@@ -58,6 +58,7 @@ colors:
   pill: "rgba(255, 255, 255, 0.05)"
   # identity (theme-agnostic by design)
   skill: "#c58cff"
+  peer: "#5cc8d8"
   conn-1: "#53b4ea"
   conn-2: "#aa67ff"
   conn-3: "#fda7fd"
@@ -263,7 +264,8 @@ against `background`; `muted` on a hovered row (`surface-hover`) is 4.74:1.
 
 These stay at `@theme` defaults across all runtime themes so identity stays
 recognizable: **commit graph lanes** `graphlane-1..6` + `graphlane-fold` (positional, never
-identity), **runtime accents** `rt-claude` `#d97757` (the one a theme may tint: the
+identity), **a message between two agents** `peer` `#5cc8d8` (with `peer-soft`: the label, rail and tint of
+its card, whichever tool carried it; `skill` purple is a skill's alone), **runtime accents** `rt-claude` `#d97757` (the one a theme may tint: the
 Claude theme draws it in its ivory text, like the Codex and Pi marks, because its accent is that
 clay; `CLAUDE_BRAND` in `themes.ts` holds the clay) / `rt-codex` `#ececec` /
 `rt-opencode` `#a78bfa` / `rt-pi` `#ececec` / `rt-terminal` (with `-soft` and

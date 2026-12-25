@@ -1,17 +1,18 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// A message between two agents as Chat draws it. SentMarkdown is its text, on both sides: the receiver's card
-// (chatconversation.tsx SentCard) and the sender's. On the sender's side, a `wsh agents send` call is a card in the
-// agent's column after the call (which stays a tool line): "to" and the badge of the agent it went to, what the send
-// did, the message as Markdown; and the answer a `--wait` or a `wsh agents read` brought back is a card under it, set in
-// a step, naming who answered (chatagentsend.ts reads both from the calls).
+// What `wsh agents` carried between two agents, as Chat draws it. On the sender's side, a `wsh agents send` call is a
+// card in the agent's column after the call (which stays a tool line), and the answer a `--wait` or a `wsh agents read`
+// brought back is a card under it; both have the look every message between agents has (agentmessagecard.tsx), with the
+// badge of the tab at the other end (chatagentsend.ts reads both from the calls). SentMarkdown is the text of the
+// receiver's card (chatconversation.tsx SentCard).
 
 import { MOTION } from "@/app/element/motiontokens";
 import { cn } from "@/util/util";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FileText } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { AgentMessageCard } from "./agentmessagecard";
 import type { AgentAnswer, AgentSend } from "./chatagentsend";
 import { RefBadge } from "./chatrefbadge";
 import { CouncilText } from "./councilchat";
@@ -81,66 +82,53 @@ function Peer({ tab }: { tab: string }) {
     );
 }
 
-const CARD = "flex min-w-0 max-w-[640px] flex-col gap-[6px] self-start rounded-[12px] border px-[14px] py-[9px]";
-
 function fileName(path: string): string {
     return path.split(/[/\\]/).pop() || path;
 }
 
 /** The message this agent sent another: who to, what the send did, the text. */
 export function ChatAgentSendCard({ send }: { send: AgentSend }) {
-    const status =
-        send.failed != null
-            ? `not sent: ${send.failed}`
-            : send.how === "started"
-              ? "started a turn"
-              : send.how === "joined"
-                ? "joined its turn"
-                : "sending…";
+    const status = send.how === "started" ? "started a turn" : send.how === "joined" ? "joined its turn" : "sending…";
     return (
-        <div
-            data-chat-agent-send
-            data-send-state={send.failed != null ? "failed" : (send.how ?? "pending")}
-            className={cn(CARD, "mb-3", send.failed != null ? "border-error/50" : "border-edge-mid")}
-        >
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px]">
-                <ArrowRight size={12} strokeWidth={2} aria-hidden className="flex-none text-muted" />
-                <span className="flex-none text-muted">message to</span>
-                <Peer tab={send.tab} />
-                <span
-                    className={cn(
-                        "ml-auto min-w-0 truncate text-[11.5px]",
-                        send.failed != null ? "text-error" : "text-muted"
-                    )}
-                    title={status}
-                >
-                    {status}
-                </span>
-            </div>
-            {send.text != null && send.text.trim() !== "" ? <SentMarkdown text={send.text} /> : null}
-            {send.file != null ? (
-                <div className="flex min-w-0 items-center gap-1 text-[11.5px] text-muted" title={send.file}>
-                    <FileText size={11} strokeWidth={2} aria-hidden className="flex-none" />
-                    <span className="truncate">
-                        {send.text != null ? "from " : ""}
-                        {fileName(send.file)}
-                    </span>
-                </div>
-            ) : null}
+        <div data-chat-agent-send data-send-state={send.failed != null ? "failed" : (send.how ?? "pending")}>
+            <AgentMessageCard
+                className="mb-3"
+                kind="sent"
+                who={<Peer tab={send.tab} />}
+                place={send.failed != null ? undefined : "arcterm"}
+                status={send.failed != null ? undefined : status}
+                failed={send.failed}
+                text={send.text}
+                footer={
+                    send.file != null ? (
+                        <div
+                            className="mt-1 flex min-w-0 items-center gap-1 text-[11.5px] text-muted"
+                            title={send.file}
+                        >
+                            <FileText size={11} strokeWidth={2} aria-hidden className="flex-none" />
+                            <span className="truncate">
+                                {send.text != null ? "from " : ""}
+                                {fileName(send.file)}
+                            </span>
+                        </div>
+                    ) : null
+                }
+            />
         </div>
     );
 }
 
-/** What the other agent answered, set in a step under the message. */
+/** What the other agent answered, under the message. */
 export function ChatAgentAnswerCard({ answer }: { answer: AgentAnswer }) {
     return (
-        <div data-chat-agent-answer className={cn(CARD, "mb-3 ml-5 border-edge-mid bg-surface/40")}>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px]">
-                <ArrowLeft size={12} strokeWidth={2} aria-hidden className="flex-none text-muted" />
-                <span className="flex-none text-muted">answer from</span>
-                <Peer tab={answer.tab} />
-            </div>
-            <SentMarkdown text={answer.text} />
+        <div data-chat-agent-answer>
+            <AgentMessageCard
+                className="mb-3"
+                kind="answer"
+                who={<Peer tab={answer.tab} />}
+                place="arcterm"
+                text={answer.text}
+            />
         </div>
     );
 }

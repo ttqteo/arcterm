@@ -1,10 +1,12 @@
-// chat-peer-messages: an agent's talk with another Claude session (SendMessage; another agent or a chat in Claude Desktop)
-// in Chat (frontend/app/view/agents/transcriptprojection.ts agentMessage / sentMessage, narrationtimeline.tsx
-// PeerMessageRow). One fixture Claude agent over a real tab, whose transcript (a temp file) holds a message it sent, the
-// reply that came in mid-turn (a queued attachment), the idle notice and a second reply that reached it idle (meta user
-// records), and a send that was refused. Chat draws each message as a row with its text shown and who it came from or went
-// to, without the " [ref]" a listing adds; the idle notice and the old folded "Task" card do not draw. Nothing runs and
-// nothing is written into ~/.claude/projects.
+// chat-peer-messages: an agent's talk with other agents in Chat, by SendMessage (another agent, or a chat in Claude
+// Desktop; frontend/app/view/agents/transcriptprojection.ts agentMessage / sentMessage, agentmessagecard.tsx
+// PeerMessageRow) and by `wsh agents send --wait` (chatagentsendcard.tsx): one look, with a tag for where the other is.
+// One fixture Claude agent over a real tab, whose transcript (a temp file) holds a message it sent, the reply that came
+// in mid-turn (a queued attachment), the idle notice and a second reply that reached it idle (meta user records), a send
+// that was refused, an answer sent to the reply's own address, a message to an agent open in arcterm, and the same agent
+// asked over `wsh agents`. Chat draws each message with its text shown and who it came from or went to, without the
+// " [ref]" a listing adds; the idle notice and the old folded "Task" card do not draw. Nothing runs and nothing is
+// written into ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -20,6 +22,10 @@ const WAIT_MS = 15_000;
 const DESKTOP = "Mục 12.23 PREREG_EVOPOV";
 const PING = 'Test ping from arcterm: please reply "pong".';
 const SECOND = "pong (second time, sent with SendMessage)";
+const PIPE = "uds:\\\\.\\pipe\\LOCAL\\cc-msg-fx";
+// an agent open in arcterm: a row of the fixture roster, with no terminal behind it
+const OPEN_ID = "feedc0de-1111-4a4a-8b8b-000000000001";
+const OPEN_NAME = "rule H review";
 
 // what Claude Code writes for a message from another session: queued mid-turn as an attachment, or, when it reaches the
 // session idle, as a meta user record; both carry the same origin
@@ -54,7 +60,20 @@ function writeFixture(dir) {
         AC.assistantText("Got the second pong. Telling the lead.", at(4.8 * 60_000)),
         AC.toolUse("toolu_send2", "SendMessage", { to: "lead", message: "Desktop answered twice." }, at(4.7 * 60_000)),
         AC.toolResult("toolu_send2", "No agent named lead is listed.", { ...at(4.6 * 60_000), isError: true }),
-        AC.assistantText("The lead is gone, so I stop here.", at(4.5 * 60_000)),
+        AC.assistantText("The lead is gone. Thanking Desktop.", at(4.5 * 60_000)),
+        AC.toolUse("toolu_send3", "SendMessage", { to: PIPE, message: "Thanks, all done." }, at(4.4 * 60_000)),
+        AC.toolResult("toolu_send3", '{"success":true}', at(4.3 * 60_000)),
+        AC.assistantText("Now the reviewer.", at(4.2 * 60_000)),
+        AC.toolUse("toolu_send4", "SendMessage", { to: `${OPEN_NAME} [40fdea]`, message: "Please leave the draft alone." }, at(4.1 * 60_000)),
+        AC.toolResult("toolu_send4", '{"success":true}', at(4 * 60_000)),
+        AC.assistantText("And one question it must answer.", at(3.9 * 60_000)),
+        AC.toolUse("toolu_ask", "Bash", { command: 'wsh agents send feedc0de "Are the numbers ready?" --wait' }, at(3.8 * 60_000)),
+        AC.toolResult(
+            "toolu_ask",
+            "sent to feedc0de: it started a turn\nread the answer with: wsh agents read feedc0de\nThe numbers are ready.\nNothing else is open.",
+            at(3.7 * 60_000)
+        ),
+        AC.assistantText("All answered, so I stop here.", at(3.6 * 60_000)),
     ]);
 }
 
@@ -64,11 +83,14 @@ const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 const seen = (id) => `(() => {
     const layer = ${layerOf(id)};
     const text = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
-    const rows = [...(layer?.querySelectorAll("[data-peer-message]") ?? [])].map((r) => ({
-        dir: r.getAttribute("data-peer-message"),
+    const rows = [...(layer?.querySelectorAll("[data-agent-message]") ?? [])].map((r) => ({
+        kind: r.getAttribute("data-agent-message"),
+        place: r.getAttribute("data-agent-place"),
         // its words are flex items with a gap between them, so no space stands in the text itself
-        head: [...(r.querySelector(".leading-5")?.children ?? [])].map(text).join(" "),
+        head: [...(r.querySelector("[data-agent-message-head]")?.children ?? [])].map(text).join(" "),
         body: text(r.querySelector(".agent-md")),
+        badge: r.querySelector("[data-ref-state]")?.getAttribute("data-ref-state") ?? null,
+        rail: getComputedStyle(r.querySelector(".agent-md")?.parentElement ?? r).borderLeftColor,
     }));
     return {
         rows,
@@ -93,6 +115,15 @@ export default function (kit) {
             model: "opus",
             blockId: ctx.blockId,
             transcriptPath: ctx.path,
+        },
+        {
+            id: OPEN_ID,
+            name: OPEN_NAME,
+            project: "fx-chat-peer-messages",
+            task: "",
+            state: "working",
+            agent: "claude",
+            model: "opus",
         },
     ];
 
@@ -133,19 +164,22 @@ export default function (kit) {
                     return steps;
                 }
                 try {
-                    const loaded = await polishWaitFor(h, `(${seen(ctx.id)}).rows.length >= 4`, WAIT_MS);
-                    await h.ev(`${layerOf(ctx.id)}?.querySelector("[data-peer-message]")?.scrollIntoView({ block: "start" })`);
+                    const loaded = await polishWaitFor(h, `(${seen(ctx.id)}).rows.length >= 8`, WAIT_MS);
+                    await h.ev(`${layerOf(ctx.id)}?.querySelector("[data-agent-message]")?.scrollIntoView({ block: "start" })`);
                     await polishNap(500);
                     const got = (await h.ev(seen(ctx.id))) ?? { rows: [] };
                     await h.shot(`cdp-shots/${NAME}.png`);
-                    const [sent, reply, second, refused] = got.rows;
+                    await h.ev(`[...(${layerOf(ctx.id)}?.querySelectorAll("[data-agent-message]") ?? [])].at(-1)?.scrollIntoView({ block: "end" })`);
+                    await polishNap(500);
+                    await h.shot(`cdp-shots/${NAME}-open.png`);
+                    const [sent, reply, second, refused, thanks, open, ask, answer] = got.rows;
 
                     const c = checks();
-                    c.is("four message rows drew", loaded, got.rows.length);
-                    c.eq("their directions", got.rows.map((r) => r.dir), ["out", "in", "in", "out"]);
-                    c.eq("the sent one names where it went, without its [ref]", sent?.head, `Sent to ${DESKTOP}`);
+                    c.is("eight messages drew", loaded, got.rows.length);
+                    c.eq("their kinds", got.rows.map((r) => r.kind), ["sent", "received", "received", "sent", "sent", "sent", "sent", "answer"]);
+                    c.eq("the sent one names where it went, without its [ref]", sent?.head, `Sent to ${DESKTOP} not found in arcterm`);
                     c.eq("the sent one shows its text", sent?.body, PING);
-                    c.eq("the reply names who sent it", reply?.head, `Message from ${DESKTOP}`);
+                    c.eq("the reply names who sent it", reply?.head, `Message from ${DESKTOP} not found in arcterm`);
                     c.eq("the reply shows its text", reply?.body, "pong");
                     rec(`${NAME}: 1. a message the agent sent and the reply that came in mid-turn draw as rows with their text`, c, got.rows);
 
@@ -159,6 +193,18 @@ export default function (kit) {
                     c3.eq("a refused send says Not sent", refused?.head, "Sent to lead Not sent");
                     c3.eq("and keeps its text", refused?.body, "Desktop answered twice.");
                     rec(`${NAME}: 3. a send that was refused says Not sent`, c3, refused);
+
+                    const c4 = checks();
+                    c4.eq("one sent to an address shows the name of who wrote from it", thanks?.head, `Sent to ${DESKTOP} not found in arcterm`);
+                    c4.eq("one to an open agent says so", open?.head, `Sent to ${OPEN_NAME} in arcterm`);
+                    c4.eq("and names it by its badge", open?.badge, "resolved");
+                    rec(`${NAME}: 4. a message says whether the other agent is in arcterm`, c4, [thanks, open]);
+
+                    const c5 = checks();
+                    c5.eq("the wsh message", [ask?.head, ask?.body, ask?.place], [`Sent to ${OPEN_NAME} in arcterm started a turn`, "Are the numbers ready?", "arcterm"]);
+                    c5.eq("its answer", [answer?.head, answer?.body, answer?.place], [`Answer from ${OPEN_NAME} in arcterm`, "The numbers are ready. Nothing else is open.", "arcterm"]);
+                    c5.eq("one colour for every message", [...new Set(got.rows.map((r) => r.rail))].length, 1);
+                    rec(`${NAME}: 5. a message by wsh agents and its answer have the same look as one by SendMessage`, c5, [ask, answer]);
                 } catch (e) {
                     rec(`${NAME}: the scenario threw`, false, String(e?.stack ?? e));
                 }
