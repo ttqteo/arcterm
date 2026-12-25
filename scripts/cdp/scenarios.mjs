@@ -43908,7 +43908,8 @@ const mdComments = {
         const front = await h.ev(`(${MDC_DOC}?.innerText ?? "").includes("Guide") && !(${MDC_DOC}?.innerText ?? "").includes("title: Guide\\n---")`);
         const tray1 = await h.ev(mdcTray);
         await h.shot("cdp-shots/md-comments-open.png");
-        rec("1. docs/guide.md:9 opens in Preview with line 9's block marked, the image rendered, and the tray's hint line", opened && hit === "9-9" && img && front && tray1.includes("Select text and press"), JSON.stringify({ opened, hit, img, front, tray1 }));
+        const faded = await polishWaitFor(h, `getComputedStyle(${MDC_DOC}?.querySelector('[data-md-mark="hit"]')).opacity === "0"`, 8000);
+        rec("1. docs/guide.md:9 opens in Preview with line 9's block marked, a mark that fades after a moment, the image rendered, and the tray's hint line", opened && hit === "9-9" && faded && img && front && tray1.includes("Select text and press"), JSON.stringify({ opened, hit, faded, img, front, tray1 }));
 
         // 2. a selection floats nothing; a right-click on it opens Comment, Quote in chat (the agent has a chat box) and
         // Copy; the menu's Comment, then a note: while the first note is unsaved the tray reads No comments yet with Copy
