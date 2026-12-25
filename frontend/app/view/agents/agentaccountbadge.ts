@@ -23,11 +23,14 @@ export interface AccountBadgeAgent {
     loginEmail?: string;
 }
 
-// The badge of each claude agent, by agent id; an agent of another harness has none.
-export function agentAccountBadges(
-    agents: AccountBadgeAgent[],
+// The badge of each claude agent, by agent id; an agent of another harness has none. `projectAccount` is the account an
+// agent's project is tied to (its claudeaccount): an agent that has not reported yet, or sleeps, runs on that one before
+// the active one, as wavesrv starts it.
+export function agentAccountBadges<T extends AccountBadgeAgent>(
+    agents: T[],
     identity: ClaudeIdentity,
-    activeId: string
+    activeId: string,
+    projectAccount: (agent: T) => string | undefined = () => undefined
 ): Record<string, AccountBadge> {
     const out: Record<string, AccountBadge> = {};
     for (const a of agents) {
@@ -35,7 +38,10 @@ export function agentAccountBadges(
             continue;
         }
         const meta = a.accountPick ? { [CLAUDE_ACCOUNT_META]: a.accountPick } : undefined;
-        const accountId = agentAccountId(a.usage, meta, activeId);
+        const accountId = agentAccountId(a.usage, meta, activeId, {
+            account: projectAccount(a),
+            accounts: identity.accounts,
+        });
         const label =
             accountId === ""
                 ? defaultAccountName(identity, a.loginEmail)
