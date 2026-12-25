@@ -27,6 +27,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-25
+- [ ] (arcterm) **A sent message stays in Chat while Claude Code's hook hangs** (`pendingIdleSince`, `PENDING_UNSEEN_MS` in
+  `chatpending.ts`; unit tests on the times of agent dbb4e3cc, no real hung hook). On a slow machine send a message to an
+  idle Claude agent, then a second one: both bubbles stay until the conversation holds them. Then send one, press Esc
+  in the agent's terminal so Claude Code puts it back in its own box: its bubble goes about five seconds later.
+
 ## 2026-12-24
 - [ ] (arcterm) **Chat keeps its turn when a board opens beside it** (`chatwidthhold.ts`; the `chat-scroll-keep` scenario
   hides and narrows the scroller itself, no real board). Scroll an agent's long Chat a little above its end, open its

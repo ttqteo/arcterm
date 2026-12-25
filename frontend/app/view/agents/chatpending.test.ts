@@ -8,6 +8,7 @@ import {
     PENDING_IDLE_MS,
     PENDING_MAX_MS,
     PENDING_QUEUED_MAX_MS,
+    PENDING_UNSEEN_MS,
     REPEAT_SEND_MS,
     SubmitError,
     WAKING_LINE,
@@ -22,6 +23,7 @@ import {
     isSendNowKey,
     landedIds,
     pastesBody,
+    pendingIdleSince,
     pendingKind,
     pendingLine,
     pendingMessage,
@@ -284,15 +286,15 @@ describe("pendingStill", () => {
         expect(pendingStill([p()], [user("hello")], 1000 + PENDING_QUEUED_MAX_MS - 1)).toHaveLength(1);
         expect(pendingStill([p()], [user("hello")], 1000 + PENDING_QUEUED_MAX_MS)).toEqual([]);
     });
-    it("drops one the agent has sat idle on for PENDING_IDLE_MS since it was sent", () => {
-        // idle from 3000; sent at 1000 (queued before the turn ended, then cleared with Esc)
-        expect(pendingStill([p()], [user("hello")], 3000 + PENDING_IDLE_MS - 1, 3000)).toHaveLength(1);
-        expect(pendingStill([p()], [user("hello")], 3000 + PENDING_IDLE_MS, 3000)).toEqual([]);
+    it("drops one the agent has sat idle on for PENDING_UNSEEN_MS since it was sent", () => {
+        // idle from 3000; sent at 1000 (queued before the turn ended)
+        expect(pendingStill([p()], [user("hello")], 3000 + PENDING_UNSEEN_MS - 1, 3000)).toHaveLength(1);
+        expect(pendingStill([p()], [user("hello")], 3000 + PENDING_UNSEEN_MS, 3000)).toEqual([]);
     });
     it("counts the idle wait from the send when it was sent to an idle agent", () => {
-        // idle since 500, sent at 1000 (typed in but never submitted)
-        expect(pendingStill([p()], [user("hello")], 1000 + PENDING_IDLE_MS - 1, 500)).toHaveLength(1);
-        expect(pendingStill([p()], [user("hello")], 1000 + PENDING_IDLE_MS, 500)).toEqual([]);
+        // idle since 500, sent at 1000
+        expect(pendingStill([p()], [user("hello")], 1000 + PENDING_UNSEEN_MS - 1, 500)).toHaveLength(1);
+        expect(pendingStill([p()], [user("hello")], 1000 + PENDING_UNSEEN_MS, 500)).toEqual([]);
     });
     it("keeps a queued message past two minutes while the agent works: a long tool call holds the queue that long", () => {
         // queued 02:30:56, taken 02:34:17, while a 400 s typecheck ran
@@ -302,20 +304,29 @@ describe("pendingStill", () => {
     it("keeps an open panel or a running command while the agent sits idle, up to PENDING_MAX_MS", () => {
         for (const kind of ["panel", "bash"] as const) {
             const q = p({ kind, text: "/config", seen: 0 });
-            expect(pendingStill([q], [], 3000 + PENDING_IDLE_MS + 1, 3000)).toHaveLength(1);
+            expect(pendingStill([q], [], 3000 + PENDING_UNSEEN_MS + 1, 3000)).toHaveLength(1);
             expect(pendingStill([q], [], 1000 + PENDING_MAX_MS, 3000)).toEqual([]);
         }
     });
 
     // hidden by the idle rule but kept, a bubble came back at the agent's next turn (2026-12-23)
     it("names the messages the idle rule ends, which the store forgets", () => {
-        const at = 3000 + PENDING_IDLE_MS;
+        const at = 3000 + PENDING_UNSEEN_MS;
         expect(idledOutIds([p()], at - 1, 3000)).toEqual([]);
         expect(idledOutIds([p()], at, 3000)).toEqual(["a"]);
         // while it works nothing is idled out, however old; nor is one still on its way, a panel or a running command
         expect(idledOutIds([p()], at + 60_000, null)).toEqual([]);
         const waits = [p({ waking: true }), p({ sending: true }), p({ kind: "panel" }), p({ kind: "bash" })];
         expect(idledOutIds(waits, at, 3000)).toEqual([]);
+        expect(idledOutIds(waits, at, 3000, () => true)).toEqual([]);
+    });
+    it("ends one whose text Claude Code's box holds after PENDING_IDLE_MS: it never went in", () => {
+        // cleared with Esc in the terminal, or typed in and never submitted
+        const at = 3000 + PENDING_IDLE_MS;
+        const boxed = (q: PendingMessage) => q.id === "a";
+        const two = [p(), p({ id: "b", text: "two", seen: 0 })];
+        expect(idledOutIds(two, at - 1, 3000, boxed)).toEqual([]);
+        expect(idledOutIds(two, at, 3000, boxed)).toEqual(["a"]);
     });
 
     it("matches each pending against its own text", () => {
@@ -355,12 +366,69 @@ describe("a message a wake carries", () => {
         expect(p.waking).toBeUndefined();
         expect(p.sentAt).toBe(21_000);
         expect(pendingLine([p])).toBeNull();
-        expect(pendingStill([p], entries, 21_000 + PENDING_IDLE_MS - 1, 0)).toHaveLength(1);
-        expect(pendingStill([p], entries, 21_000 + PENDING_IDLE_MS, 0)).toEqual([]);
+        expect(pendingStill([p], entries, 21_000 + PENDING_UNSEEN_MS - 1, 0)).toHaveLength(1);
+        expect(pendingStill([p], entries, 21_000 + PENDING_UNSEEN_MS, 0)).toEqual([]);
     });
     it("goes once the transcript holds it", () => {
         const p = pendingMessage("w5", "go on", entries, 1_000, false, true);
         expect(pendingStill([p], [user("go on")], 2_000, 0)).toEqual([]);
+    });
+});
+
+// 2026-12-25, agent dbb4e3cc: the UserPromptSubmit hook hung and Claude Code killed it. Claude Code writes a prompt only
+// once its hooks are done, so "sau đó đổi được ko" (13:13:33) reached the transcript at 13:13:58, and the hook's working
+// reached arcterm no sooner: for 25 s the agent read idle with the message nowhere, and its bubble went after five. "which
+// one", sent at 13:13:50 into that same turn, went the same way and was drawn again at 13:15:06.
+describe("a message whose hook hangs", () => {
+    const T = (hms: string) => Date.parse(`2026-12-25T${hms}Z`);
+    const L = (o: unknown) => JSON.stringify(o);
+    const ended = L({ type: "system", subtype: "turn_duration", timestamp: "2026-12-25T06:12:19.215Z" });
+    const enqueued = L({ type: "queue-operation", operation: "enqueue", timestamp: "2026-12-25T06:13:50.619Z" });
+    const prompt = L({
+        type: "user",
+        timestamp: "2026-12-25T06:13:33.932Z",
+        message: { content: "sau đó đổi được ko" },
+    });
+    const reply = L({
+        type: "assistant",
+        timestamp: "2026-12-25T06:14:22.601Z",
+        message: { content: [{ type: "text" }] },
+    });
+    const ended2 = L({ type: "system", subtype: "turn_duration", timestamp: "2026-12-25T06:14:36.916Z" });
+    const idleSince = T("06:12:20.000");
+    const first = pendingMessage("h1", "sau đó đổi được ko", [], T("06:13:33.000"), false);
+    const second = pendingMessage("h2", "which one", [], T("06:13:50.500"), false);
+    const still = (p: PendingMessage, at: string, lines: string[]) =>
+        pendingStill([p], [], T(at), pendingIdleSince(idleSince, lines, undefined)).length === 1;
+
+    it("keeps its bubble until the transcript takes it, 25 s on", () => {
+        expect(still(first, "06:13:39.000", [ended])).toBe(true);
+        expect(still(first, "06:13:57.900", [ended, enqueued])).toBe(true);
+    });
+    it("keeps the one sent into that turn for as long as the transcript shows the turn under way", () => {
+        expect(still(second, "06:13:57.900", [ended, enqueued])).toBe(true);
+        expect(pendingIdleSince(idleSince, [ended, enqueued, prompt], undefined)).toBeNull();
+        expect(still(second, "06:16:00.000", [ended, enqueued, prompt])).toBe(true);
+    });
+    it("counts the wait from the transcript's last record once the turn ended, as its own hook hangs too", () => {
+        const lines = [ended, enqueued, prompt, reply, ended2];
+        expect(pendingIdleSince(idleSince, lines, undefined)).toBe(T("06:14:36.916"));
+        expect(still(second, "06:15:06.400", lines)).toBe(true);
+        expect(still(second, "06:15:37.000", lines)).toBe(false);
+    });
+    it("reads the agent's own idle where the transcript is older, is not read, or ends on a stopped turn", () => {
+        expect(pendingIdleSince(idleSince, [ended], undefined)).toBe(idleSince);
+        expect(pendingIdleSince(idleSince, undefined, undefined)).toBe(idleSince);
+        const stopped = L({
+            type: "user",
+            timestamp: "2026-12-25T06:11:00.000Z",
+            message: { content: [{ type: "text", text: "[Request interrupted by user]" }] },
+        });
+        expect(pendingIdleSince(idleSince, [prompt, stopped], undefined)).toBe(idleSince);
+    });
+    it("takes no turn from the history a fork copied, and none while the agent works", () => {
+        expect(pendingIdleSince(idleSince, [prompt], T("07:00:00.000"))).toBe(T("06:13:33.932"));
+        expect(pendingIdleSince(null, [ended], undefined)).toBeNull();
     });
 });
 
@@ -371,9 +439,9 @@ describe("a message still on its way to an awake agent (sending)", () => {
         expect(pendingMessage("s2", "go on", entries, 1_000, false, true, [], true).sending).toBeUndefined();
         expect(pendingMessage("s3", "go on", entries, 1_000, false).sending).toBeUndefined();
     });
-    it("stays while the idle agent's box has not shown it yet, past PENDING_IDLE_MS", () => {
+    it("stays while the idle agent's box has not shown it yet, past PENDING_UNSEEN_MS", () => {
         const p = pendingMessage("s4", "go on", entries, 1_000, false, false, [], true);
-        expect(pendingStill([p], entries, 1_000 + PENDING_IDLE_MS + 3_000, 0)).toHaveLength(1);
+        expect(pendingStill([p], entries, 1_000 + PENDING_UNSEEN_MS + 3_000, 0)).toHaveLength(1);
         // and draws as a message sent to an idle agent: no line under it
         expect(pendingLine([p])).toBeNull();
     });
@@ -381,8 +449,8 @@ describe("a message still on its way to an awake agent (sending)", () => {
         const p = delivered(pendingMessage("s5", "go on", entries, 1_000, false, false, [], true), 7_000);
         expect(p.sending).toBeUndefined();
         expect(p.sentAt).toBe(7_000);
-        expect(pendingStill([p], entries, 7_000 + PENDING_IDLE_MS - 1, 0)).toHaveLength(1);
-        expect(pendingStill([p], entries, 7_000 + PENDING_IDLE_MS, 0)).toEqual([]);
+        expect(pendingStill([p], entries, 7_000 + PENDING_UNSEEN_MS - 1, 0)).toHaveLength(1);
+        expect(pendingStill([p], entries, 7_000 + PENDING_UNSEEN_MS, 0)).toEqual([]);
     });
     it("goes once the transcript holds it, delivered or not", () => {
         const p = pendingMessage("s6", "go on", entries, 1_000, false, false, [], true);
