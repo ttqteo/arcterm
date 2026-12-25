@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.36 — 2026-12-25
+
 ### Changed
 
 - A message between two agents has one look in Chat, in teal, whichever way the agent sent it; purple now means a skill only. A tag says where the other agent is: in arcterm, not found in arcterm, or a subagent. An agent in arcterm shows as a badge you can click to open it.
