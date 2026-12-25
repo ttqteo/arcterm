@@ -6,10 +6,12 @@
 // chatpendingstore.ts; the views in chatpane.tsx and chatcomposer.tsx.
 
 import type { AgentEntry } from "./agentsviewmodel";
+import { turnInFork } from "./chatfork";
 import { stripResultLines } from "./chatinitiative";
 import { unwrapWholePaste } from "./chattagblocks";
 import type { TypedEcho } from "./chattakeback";
 import { opensPanel } from "./slashcommands";
+import { lastRecordAt, openTurnStart } from "./transcriptprojection";
 
 /** What a pending command stands for until its row lands: a panel open on Claude Code's own screen (`panel`), which
  *  writes its row only once it closes, or a bash-mode `! cmd` running (`bash`), whose row Claude Code writes only once it
@@ -39,8 +41,8 @@ export interface PendingMessage {
     waking?: boolean;
     /** On its way to an awake agent: the send types it into Claude Code's box and waits until the box shows it before
      *  the Enter, which takes seconds while Claude Code is busy (up to ECHO_ABSENT_MAX_MS). Like a waking one, the idle
-     *  rule does not drop it meanwhile: dropped at five seconds and drawn again as its record landed, the message blinked
-     *  out and back. Once the Enter goes the mark goes (delivered) and its idle wait starts from then. */
+     *  rule does not drop it meanwhile: dropped and drawn again as its record landed, the message blinked out and back.
+     *  Once the Enter goes the mark goes (delivered) and its idle wait starts from then. */
     sending?: boolean;
     /** How many dropped prompts (droppedCount) the transcript held when it was sent: one more after it means a hook
      *  dropped this message (droppedIds). Absent when no transcript was read at the send. */
@@ -75,7 +77,7 @@ export function pendingMessage(
 }
 
 /** The pending message once the wake or the send that carried it has delivered it at `now`: no longer waking or
- *  sending, and its idle wait (PENDING_IDLE_MS) counted from the delivery, not from the press seconds before. */
+ *  sending, and its idle wait (idledOut) counted from the delivery, not from the press seconds before. */
 export function delivered(p: PendingMessage, now: number): PendingMessage {
     const { waking: _w, sending: _s, ...rest } = p;
     return { ...rest, sentAt: now };
@@ -121,7 +123,7 @@ export const PENDING_MAX_MS = 120_000;
 /** A message's Queued bubble goes after this long even when the transcript never showed it (Claude Code dropped it, or
  *  the session was reset). Claude Code takes a queued message only at the turn's next gap, so a long tool call holds it
  *  for minutes: at two minutes the bubble went while the message still waited. An idle agent drops it sooner
- *  (PENDING_IDLE_MS). */
+ *  (PENDING_IDLE_MS, PENDING_UNSEEN_MS). */
 export const PENDING_QUEUED_MAX_MS = 30 * 60_000;
 
 const HISTORY_MAX = 20;
@@ -256,33 +258,68 @@ export function pendingKind(text: string): PendingKind | undefined {
     return bare != null && opensPanel(bare[1]) ? "panel" : undefined;
 }
 
-/** A pending bubble also goes once the agent has sat idle this long since it was sent (or since the agent went idle,
- *  whichever is later): Claude Code submits a queued message the moment its turn ends, so one still missing after
- *  that never went in (Esc in the terminal put it back in Claude Code's own box, or it was never submitted). */
+/** A pending bubble goes once the agent has sat idle this long since it was sent (or since the agent went idle,
+ *  whichever is later) with its text in Claude Code's own box: it never went in (Esc in the terminal put it back there,
+ *  or it was never submitted). */
 export const PENDING_IDLE_MS = 5_000;
 
-// whether the agent has sat idle on the message for PENDING_IDLE_MS (a panel, a running command and one still on its way
-// wait through an idle)
-function idledOut(p: PendingMessage, now: number, idleSince: number | null): boolean {
+/** The same wait for a message seen nowhere: not in the transcript, and not in Claude Code's box, or with no box to read.
+ *  Claude Code took it from its box, and it writes a prompt only once its UserPromptSubmit hooks are done: with arcterm's
+ *  own hook hung on a slow machine (10 s timeout, and the kill late) that was 25 s, and no "working" reaches arcterm
+ *  meanwhile, since that hook is what reports it. At five seconds the bubble went, and the message read as swallowed
+ *  (2026-12-25). Past this it is taken for lost (a session reset). */
+export const PENDING_UNSEEN_MS = 60_000;
+
+// whether the agent has sat idle on the message long enough to end it: PENDING_IDLE_MS with its text back in Claude Code's
+// box (`boxed`), PENDING_UNSEEN_MS otherwise (a panel, a running command and one still on its way wait through an idle)
+function idledOut(p: PendingMessage, now: number, idleSince: number | null, boxed: boolean): boolean {
     return (
         p.kind == null &&
         p.waking !== true &&
         p.sending !== true &&
         idleSince != null &&
-        now - Math.max(idleSince, p.sentAt) >= PENDING_IDLE_MS
+        now - Math.max(idleSince, p.sentAt) >= (boxed ? PENDING_IDLE_MS : PENDING_UNSEEN_MS)
     );
 }
 
 /** Pure: the pending messages the idle rule ended, which the store forgets (chatpane.tsx): only hidden, their bubbles came
- *  back at the agent's next turn, until PENDING_QUEUED_MAX_MS (2026-12-23). */
-export function idledOutIds(pending: PendingMessage[], now: number, idleSince: number | null): string[] {
-    return pending.filter((p) => idledOut(p, now, idleSince)).map((p) => p.id);
+ *  back at the agent's next turn, until PENDING_QUEUED_MAX_MS (2026-12-23). `inBox`: whether Claude Code's box holds the
+ *  message's text now, asked only of one that has waited PENDING_IDLE_MS. */
+export function idledOutIds(
+    pending: PendingMessage[],
+    now: number,
+    idleSince: number | null,
+    inBox: (p: PendingMessage) => boolean = () => false
+): string[] {
+    return pending
+        .filter((p) => idledOut(p, now, idleSince, false) || (idledOut(p, now, idleSince, true) && inBox(p)))
+        .map((p) => p.id);
+}
+
+/** Pure: since when the agent sits idle on its pending messages, or null while it works on something. `idleSince` is what
+ *  its reports say (null: it reads working); a lost report reads idle through a whole turn, so the transcript has a say
+ *  too: a turn under way there is work, and otherwise the wait counts from its newest record, which is Claude Code at
+ *  work a moment ago. `forkedAt`: a prompt the fork copied from its source is no turn of its own. */
+export function pendingIdleSince(
+    idleSince: number | null,
+    lines: readonly string[] | undefined,
+    forkedAt: number | undefined
+): number | null {
+    if (idleSince == null || lines == null) {
+        return idleSince;
+    }
+    const startedAt = openTurnStart(lines);
+    if (startedAt != null && turnInFork({ startedAt }, forkedAt) != null) {
+        return null;
+    }
+    return Math.max(idleSince, lastRecordAt(lines) ?? idleSince);
 }
 
 /** The pending messages still to draw: the transcript holds the text no more often than when it was sent, it is not
  *  older than PENDING_QUEUED_MAX_MS (a panel or a running command: PENDING_MAX_MS), and the agent has not sat idle on it
- *  for PENDING_IDLE_MS, counted once it is delivered (a waking or sending one waits on its way). `idleSince` is when the
- *  agent last went idle, null while it works. A panel or a running command
+ *  for PENDING_UNSEEN_MS, counted once it is delivered (a waking or sending one waits on its way); one back in Claude
+ *  Code's box goes sooner, by idledOutIds. `idleSince` is when the agent last went idle, null while it works
+ *  (pendingIdleSince). A panel or a running command
  *  waits on the agent while it sits idle (the panel's row once it closes, the command's once it finishes), so only
  *  PENDING_MAX_MS ends those. `sent` is the box's history (sentHistory), for a short message that landed behind one. */
 export function pendingStill(
@@ -295,7 +332,7 @@ export function pendingStill(
     return pending.filter(
         (p) =>
             now - p.sentAt < (p.kind != null ? PENDING_MAX_MS : PENDING_QUEUED_MAX_MS) &&
-            !idledOut(p, now, idleSince) &&
+            !idledOut(p, now, idleSince, false) &&
             !landed(p, entries, sent)
     );
 }

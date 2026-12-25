@@ -37,6 +37,10 @@ and a picture given to a line that is not big.
 
 - A step in an agent's checklist says "Waiting for background work" and keeps its green ring while a build, a test run or a subagent the agent started still runs after its turn; "Not finished" now shows only when nothing runs.
 
+### Fixed
+
+- A message you send no longer vanishes from Chat after 5 seconds when the computer is slow and Claude Code takes longer than that to take it: it stays until the conversation holds it.
+
 ## 1.19.36 — 2026-12-25
 
 ### Changed

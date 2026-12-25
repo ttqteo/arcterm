@@ -8,6 +8,8 @@ import {
     extractBackgroundTasks,
     extractSubagentSpawns,
     extractTasks,
+    lastRecordAt,
+    openTurnStart,
     projectTranscript,
     subagentCallEntry,
     turnStats,
@@ -155,6 +157,34 @@ const LINES: string[] = [
     "{ not valid json", // skipped
     JSON.stringify({ type: "file-history-snapshot", foo: 1 }), // unknown type -> ignored
 ];
+
+describe("openTurnStart and lastRecordAt", () => {
+    const L = (o: unknown) => JSON.stringify(o);
+    const prompt = L({ type: "user", timestamp: "2026-12-25T06:13:33.932Z", message: { content: "go" } });
+    const ended = L({ type: "system", subtype: "turn_duration", timestamp: "2026-12-25T06:14:36.916Z" });
+    const stopped = L({
+        type: "user",
+        timestamp: "2026-12-25T06:14:00.000Z",
+        message: { content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] },
+    });
+
+    it("gives the prompt of a turn with no end yet, through records of the turn and lines that are not JSON", () => {
+        const at = Date.parse("2026-12-25T06:13:33.932Z");
+        expect(openTurnStart([ended, prompt])).toBe(at);
+        expect(openTurnStart([prompt, L({ type: "assistant", message: { content: [] } }), "{not json"])).toBe(at);
+    });
+    it("gives none once the turn ended or was stopped, nor where no line is a prompt", () => {
+        expect(openTurnStart([prompt, ended])).toBeNull();
+        expect(openTurnStart([prompt, stopped])).toBeNull();
+        expect(openTurnStart([])).toBeNull();
+    });
+    it("reads the newest record that carries a time", () => {
+        expect(lastRecordAt([prompt, ended, L({ type: "file-history-snapshot" })])).toBe(
+            Date.parse("2026-12-25T06:14:36.916Z")
+        );
+        expect(lastRecordAt([L({ type: "mode" }), "{not json"])).toBeNull();
+    });
+});
 
 describe("projectTranscript", () => {
     it("projects messages, actions, and outcomes in order", () => {
