@@ -7,6 +7,7 @@ import {
     dropBoard,
     keepLive,
     loadBoardUnread,
+    nextUnread,
     parseBoardUnread,
     saveBoardUnread,
     turnDrawings,
@@ -87,6 +88,33 @@ describe("unreadCount and its label", () => {
     it("says how many drawings are not seen yet", () => {
         expect(unreadDrawingsLabel(1)).toBe("1 drawing not seen yet");
         expect(unreadDrawingsLabel(2)).toBe("2 drawings not seen yet");
+    });
+});
+
+describe("nextUnread", () => {
+    const row = ["d1", "d2", "d3", "d4", "d5"].map((id, i) => ({ id, n: i + 1, title: `Drawing ${i + 1}` }));
+
+    it("goes to the nearest unread drawing after the one in view, whatever order they were marked in", () => {
+        expect(nextUnread(row, ["d5", "d4"], "d2")).toEqual({ drawing: row[3], step: 1, count: 2 });
+    });
+
+    it("goes back to the nearest one before when none is after", () => {
+        expect(nextUnread(row, ["d1", "d2"], "d4")).toEqual({ drawing: row[1], step: -1, count: 2 });
+    });
+
+    it("counts both sides and goes after first", () => {
+        expect(nextUnread(row, ["d1", "d5"], "d3")).toEqual({ drawing: row[4], step: 1, count: 2 });
+    });
+
+    it("leaves out the drawing in view and ids that are not on the board", () => {
+        expect(nextUnread(row, ["d3", "gone"], "d3")).toBeNull();
+        expect(nextUnread(row, ["d3", "gone", "d4"], "d3")).toEqual({ drawing: row[3], step: 1, count: 1 });
+    });
+
+    it("goes to the first unread one with no drawing in view, and nowhere with none unread", () => {
+        expect(nextUnread(row, ["d4", "d2"], null)).toEqual({ drawing: row[1], step: 1, count: 2 });
+        expect(nextUnread(row, [], "d1")).toBeNull();
+        expect(nextUnread([], ["d1"], null)).toBeNull();
     });
 });
 

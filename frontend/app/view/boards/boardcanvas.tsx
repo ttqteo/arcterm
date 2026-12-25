@@ -85,6 +85,7 @@ import {
     rowState,
     stepDrawing,
     type Drawing,
+    type FittedView,
 } from "./boarddrawings";
 import { wrapEarlierIfDrawn } from "./boardearlier";
 import { boardKey } from "./boardentries";
@@ -315,6 +316,8 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
     // closing as the board comes on the stage widens it) until the person moves the view (a press, the wheel, a key, a
     // pick).
     const openFitRef = useRef<{ id: string; width: number; height: number } | null>(null);
+    // the last fit to a drawing: while the view stands where it put it, that drawing is the one in view (drawingInView)
+    const fittedRef = useRef<FittedView | null>(null);
     const startViewRef = useRef<BoardViewport | null>(null);
     // the first frame has placed the view where the board opens; until then a change publishes nothing
     const openedRef = useRef(false);
@@ -557,6 +560,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         }
         closePart();
         const to = drawingViewport(d, seenW(st.width), st.height);
+        fittedRef.current = { id: d.id, ...to };
         if (jump) {
             stopEasing();
             applyView(to, false);
@@ -626,13 +630,17 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
             return;
         }
         const drawings = drawingsOf(elements);
-        const inView = drawingInView(drawings, {
-            scrollX: appState.scrollX,
-            scrollY: appState.scrollY,
-            zoom: appState.zoom.value,
-            width: appState.width,
-            height: appState.height,
-        });
+        const inView = drawingInView(
+            drawings,
+            {
+                scrollX: appState.scrollX,
+                scrollY: appState.scrollY,
+                zoom: appState.zoom.value,
+                width: appState.width,
+                height: appState.height,
+            },
+            fittedRef.current
+        );
         const following = isFollowing(drawings, inView);
         const newest = drawings.at(-1)?.id ?? null;
         const drawingChanged = inView !== inViewRef.current;
@@ -891,6 +899,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts, onOpenBo
         rememberBack(boardId, { drawing: inViewRef.current, view: from }, view);
         unglowLink();
         closePart();
+        fittedRef.current = { id: d.id, ...view };
         easeTo(view);
         globalStore.set(boardFlashAtom(boardId), { ids: [target], ts: Date.now() });
     }
