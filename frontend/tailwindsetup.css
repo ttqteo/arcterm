@@ -72,6 +72,9 @@
     /* skill invocation chip */
     --color-skill: #c58cff;
     --color-skill-soft: #dcc0ff;
+    /* a message between two agents (agentmessagecard.tsx): a teal no status, accent or skill has */
+    --color-peer: #5cc8d8;
+    --color-peer-soft: #a9e4ec;
 
     /* Status: amber = asking, green = working */
     --color-error: #e0726c;

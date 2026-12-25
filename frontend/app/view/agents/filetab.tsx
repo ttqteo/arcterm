@@ -61,6 +61,7 @@ import { FileTabDiff } from "./filetabdiff";
 import { afterReread, readPanelFile, type PanelFile } from "./filetabload";
 import { frameToTop, HtmlFrame } from "./htmlframe";
 import { ImageFrame } from "./imageframe";
+import { lineHitLeft } from "./linehit";
 import { LiveOutput } from "./liveoutput";
 import { cancelBox, mdCommentAtom } from "./mdcommentstore";
 import { MdCommentTray } from "./mdcommenttray";
@@ -82,7 +83,7 @@ const OPTIONS: MonacoTypes.editor.IEditorOptions = {
 };
 const LIVE_POLL_MS = 1000;
 const WATCH_POLL_MS = 1500;
-// the line a link named: a grey fill (selection is grey, DESIGN.md) and an accent mark in the gutter
+// the line a link named: a grey fill (selection is grey, DESIGN.md) and an accent mark in the gutter, for LINE_HIT_MS
 const HIT_LINE = "bg-surface-hover";
 const HIT_MARK = "border-l-2 border-accent";
 
@@ -528,6 +529,11 @@ export function FileTab({
                             editor.revealLineInCenter(line);
                             editor.setPosition({ lineNumber: line, column: 1 });
                         }
+                        // the mark goes once it has said where the link points
+                        const hitMs = lineHitLeft(ref, Date.now());
+                        if (hitMs === 0) {
+                            return unmount;
+                        }
                         const hit = editor.createDecorationsCollection([
                             {
                                 range: new monacoApi.Range(line, 1, line, 1),
@@ -538,7 +544,9 @@ export function FileTab({
                                 },
                             },
                         ]);
+                        const hitTimer = window.setTimeout(() => hit.clear(), hitMs);
                         return () => {
+                            window.clearTimeout(hitTimer);
                             hit.clear();
                             unmount();
                         };
