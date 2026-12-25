@@ -94,6 +94,9 @@ func TestOSProcProbeSeesThisProcessAndNotAPidNoOneHas(t *testing.T) {
 	if age := time.Since(time.UnixMilli(ct)); !ok || age < 0 || age > 24*time.Hour {
 		t.Fatalf("creation time of this test = %d, %v (%v ago); want one read, a moment ago", ct, ok, age)
 	}
+	if boot := probe.BootMs; boot <= 0 || boot > ct {
+		t.Fatalf("boot time = %d; want one read, before this test started at %d", boot, ct)
+	}
 	const nobody = int32(2_147_000_000)
 	if probe.Alive(nobody) {
 		t.Fatalf("pid %d reads as running", nobody)
@@ -183,6 +186,39 @@ func TestListDetachedLeavesALaunchWhoseCreationTimeCannotBeReadRunning(t *testin
 	}
 	if len(got) != 1 || got[0].StopMs != 0 {
 		t.Fatalf("list = %+v; want pid 100 running: an unread creation time never stops a launch", got)
+	}
+}
+
+// After a restart a service can hold a launch's pid, and Windows denies its creation time.
+func TestListDetachedStopsALaunchFromBeforeTheBootWhoseCreationTimeCannotBeRead(t *testing.T) {
+	const boot = int64(10_000_000)
+	for _, tc := range []struct {
+		name     string
+		startMs  int64
+		createMs int64
+		bootMs   int64
+		stopped  bool
+	}{
+		{"before the boot", boot - 2*60*60*1000, -1, boot, true},
+		{"after the boot", boot + 5_000, -1, boot, false},
+		{"within the slack of the boot", boot - detachBootSlackMs + 1, -1, boot, false},
+		{"boot time not read", boot - 2*60*60*1000, -1, 0, false},
+		{"creation time read and matching wins over the boot", boot - 2*60*60*1000, boot - 2*60*60*1000, boot, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "detached.json")
+			recordAll(t, path, DetachedLaunch{Pid: 100, StartMs: tc.startMs})
+			probe := probeOf(map[int32]int64{100: tc.createMs})
+			probe.BootMs = tc.bootMs
+			now := boot + 60_000
+			got, err := ListDetached(path, probe, now)
+			if err != nil || len(got) != 1 {
+				t.Fatalf("list = %+v, %v; want the one launch", got, err)
+			}
+			if stopped := got[0].StopMs == now; stopped != tc.stopped {
+				t.Fatalf("stop time = %d; want stopped = %v", got[0].StopMs, tc.stopped)
+			}
+		})
 	}
 }
 
