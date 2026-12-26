@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.37 — 2026-12-26
+
 ### Changed
 
 - A step in an agent's checklist says "Waiting for background work" and keeps its green ring while a build, a test run or a subagent the agent started still runs after its turn; "Not finished" now shows only when nothing runs.
