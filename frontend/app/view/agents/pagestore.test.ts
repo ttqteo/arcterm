@@ -105,6 +105,7 @@ describe("the tracked address", () => {
     });
     it("on another port loads nothing, so the frame stays, and keeps the address left for Back", async () => {
         openPage(model, "a", HERE);
+        await checkPagePort("a");
         const before = page();
         address = "http://localhost:4322/from-a";
         await trackPageAddress("a");
@@ -156,17 +157,21 @@ describe("Reload", () => {
 
 describe("Back and Forward", () => {
     const OTHER = "http://localhost:4322/from-a";
+    const opened = async () => {
+        openPage(model, "a", HERE);
+        await checkPagePort("a");
+    };
     const steps = () => invoke.mock.calls.filter((c) => c[0] === "app_frame_action").map((c) => c[1].action);
 
     it("step the frame's own pages, and load nothing", async () => {
-        openPage(model, "a", HERE);
+        await opened();
         await pageHistory("a", -1);
         await pageHistory("a", 1);
         expect(steps()).toEqual(["back", "forward"]);
         expect(page()).toMatchObject({ url: HERE, nav: 0 });
     });
     it("go to the page left on another port and back again, in the same frame", async () => {
-        openPage(model, "a", HERE);
+        await opened();
         address = OTHER;
         await trackPageAddress("a");
         acted = false;
@@ -177,18 +182,40 @@ describe("Back and Forward", () => {
         expect(page()).toMatchObject({ url: OTHER, nav: 2, frame: 0 });
     });
     it("Back pressed before the new address was read still goes to the page left", async () => {
-        openPage(model, "a", HERE);
+        await opened();
         address = OTHER;
         acted = false;
         await pageHistory("a", -1);
         expect(page()).toMatchObject({ url: HERE, nav: 1 });
     });
     it("stay where they are with no page to go to", async () => {
-        openPage(model, "a", HERE);
+        await opened();
         acted = false;
         await pageHistory("a", -1);
         await pageHistory("a", 1);
         expect(page()).toMatchObject({ url: HERE, nav: 0 });
+    });
+    it("load the page left on another port once, though its server had stopped", async () => {
+        await opened();
+        answers = false;
+        await checkPagePort("a");
+        address = OTHER;
+        await trackPageAddress("a");
+        answers = true;
+        await checkPagePort("a");
+        expect(page()).toMatchObject({ url: OTHER, nav: 0, port: "up" });
+    });
+    it("ask for no step while nothing has answered: with no frame it would move another page", async () => {
+        const windowBack = vi.fn();
+        vi.stubGlobal("window", { history: { back: windowBack, forward: windowBack } });
+        openPage(model, "a", HERE);
+        await pageHistory("a", -1);
+        answers = false;
+        await checkPagePort("a");
+        await pageHistory("a", 1);
+        vi.unstubAllGlobals();
+        expect(steps()).toEqual([]);
+        expect(windowBack).not.toHaveBeenCalled();
     });
 });
 

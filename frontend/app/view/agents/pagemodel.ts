@@ -157,11 +157,17 @@ export function openedPages(pages: Record<string, Page>, agentId: string, url: s
     return { ...pages, [agentId]: page };
 }
 
+// The port's state right after the frame went to another one: "down" would be the server it left, and the new one's
+// first answer would then load the page a second time
+const ACROSS: PortState = "up";
+
 // The page after the frame moved by itself. The browser gives a page only the frame's entries of its own origin, and
 // another port is another origin, so the address left there is kept for Back. A move leaves nothing ahead.
 export function movedPage(page: Page, url: string): Page {
-    const left = pageHost(url) === pageHost(page.url) ? [] : [page.url];
-    return { ...page, url, behind: [...page.behind, ...left], ahead: [] };
+    if (pageHost(url) === pageHost(page.url)) {
+        return { ...page, url, ahead: [] };
+    }
+    return { ...page, url, port: ACROSS, behind: [...page.behind, page.url], ahead: [] };
 }
 
 // Back (-1) or Forward (1) over a change of port: the address kept there, loaded again in the same frame. Null with none.
@@ -174,6 +180,7 @@ export function steppedAcross(page: Page, step: -1 | 1): Page | null {
         ...page,
         url,
         nav: page.nav + 1,
+        port: ACROSS,
         behind: step < 0 ? page.behind.slice(0, -1) : [...page.behind, page.url],
         ahead: step < 0 ? [...page.ahead, page.url] : page.ahead.slice(0, -1),
     };

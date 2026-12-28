@@ -13,6 +13,7 @@ import type { AgentsViewModel } from "./agents";
 import { appLoadingAtom, dropAppFrame, frameAction, historyStep, setAppLoading } from "./appstore";
 import { jumpToAgent } from "./channelsprimitives";
 import {
+    hasFrame,
     keptAddress,
     movedPage,
     nextPortState,
@@ -140,8 +141,12 @@ export async function reloadPage(agentId: string): Promise<void> {
     loadAgain(agentId);
 }
 
-// Back and Forward: the frame's own pages first, then the page left on another port
+// Back and Forward: the frame's own pages first, then the page left on another port. With no frame yet the step would
+// fall back to the window's history, which moves another page
 export async function pageHistory(agentId: string, step: -1 | 1): Promise<void> {
+    if (!hasFrame(globalStore.get(pagesAtom)[agentId]?.port ?? "checking")) {
+        return;
+    }
     // a link followed just now may not have been read yet
     await trackPageAddress(agentId);
     if (await historyStep(pageFrameName(agentId), step)) {

@@ -85,6 +85,7 @@ function PageHeader({ agentId, page }: { agentId: string; page: Page }) {
                 data-page-back
                 aria-label="Back"
                 title="Back"
+                disabled={!hasFrame(page.port)}
                 onClick={() => void pageHistory(agentId, -1)}
                 className={BUTTON}
             >
@@ -95,6 +96,7 @@ function PageHeader({ agentId, page }: { agentId: string; page: Page }) {
                 data-page-forward
                 aria-label="Forward"
                 title="Forward"
+                disabled={!hasFrame(page.port)}
                 onClick={() => void pageHistory(agentId, 1)}
                 className={BUTTON}
             >

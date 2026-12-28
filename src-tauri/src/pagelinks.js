@@ -3,7 +3,7 @@
 // The CSP's frame-src would only show a blocked page there, and WebKit checks it before the host is asked about the
 // navigation, so the host never hears such a click. window.open reaches main.rs's on_new_window, which cannot tell who
 // asked, so the script also keeps the page from opening a window with no click or key in it.
-/* global window, navigator, addEventListener, removeEventListener, queueMicrotask */
+/* global window, document, navigator, URL, addEventListener, removeEventListener, queueMicrotask */
 (() => {
     // the cockpit's own page and a frame nested in a page or an app are not a page frame, whatever their name
     if (window === window.top || window.parent !== window.top || !window.name.startsWith("arc-page-")) {
@@ -13,6 +13,17 @@
     // a WebKit too old to say (before macOS 13.3) reads as active
     const noClick = () => navigator.userActivation?.isActive === false;
     const linkOf = (e) => e.composedPath().find((el) => el.localName === "a" || el.localName === "area");
+    // where a link goes: an SVG link's own href is no string, and it has no protocol or hostname
+    const addressOf = (link) => {
+        if (typeof link?.href === "string") {
+            return link;
+        }
+        try {
+            return new URL(link.href.baseVal, document.baseURI);
+        } catch {
+            return null;
+        }
+    };
     const nativeOpen = window.open.bind(window);
     // as a browser's popup blocker does; _self, _parent and _top open no new window
     window.open = (...args) => (!noClick() || /^_(self|parent|top)$/i.test(args[1]) ? nativeOpen(...args) : null);
@@ -20,11 +31,11 @@
         if (!e.isTrusted || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) {
             return;
         }
-        const link = linkOf(e);
-        const outside = link?.protocol === "https:" || (link?.protocol === "http:" && !own.includes(link.hostname));
+        const to = addressOf(linkOf(e));
+        const outside = to?.protocol === "https:" || (to?.protocol === "http:" && !own.includes(to.hostname));
         if (outside) {
             e.preventDefault();
-            nativeOpen(link.href);
+            nativeOpen(to.href);
         }
     };
     // added during the capture pass, so it runs after every handler the page has, those on window included

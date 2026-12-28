@@ -26,6 +26,8 @@ function frame({ name = "arc-page-a1", top = {}, parent = top, activation = { is
             return args;
         },
         navigator: { userActivation: activation },
+        document: { baseURI: "http://localhost:4321/docs/" },
+        URL,
         queueMicrotask,
     };
     win.window = win;
@@ -38,7 +40,7 @@ function frame({ name = "arc-page-a1", top = {}, parent = top, activation = { is
         listeners.filter((l) => l.type === event.type && l.capture === capture).forEach((l) => l.fn(event));
 
     async function click(href, { onPage, target = "", svg = false, ...init } = {}) {
-        const url = new URL(href);
+        const url = new URL(href, win.document.baseURI);
         // an SVG link's properties are SVGAnimatedStrings, and it has no protocol or hostname
         const link = {
             localName: "a",
@@ -210,6 +212,16 @@ describe("pagelinks.js", () => {
         const active = frame();
         expect((await active.click("https://example.com/", init)).defaultPrevented).toBe(false);
         expect(none.opened).toEqual([]);
+    });
+
+    it("opens a clicked outside link in an SVG, and leaves a local or a broken one to the page", async () => {
+        const page = frame();
+        expect((await page.click("https://example.com/", { svg: true })).defaultPrevented).toBe(true);
+        expect((await page.click("/docs", { svg: true })).defaultPrevented).toBe(false);
+        expect((await page.click("http://localhost:3000/", { svg: true })).defaultPrevented).toBe(false);
+        const broken = { composedPath: () => [{ localName: "a", href: { baseVal: "http://" }, getAttribute: () => null }] };
+        expect((await page.click("https://example.com/", broken)).defaultPrevented).toBe(false);
+        expect(page.opened).toEqual(["https://example.com/"]);
     });
 
     it("opens a clicked outside link even when the page has used up its click", async () => {

@@ -710,6 +710,8 @@ export default function (kit) {
                     c.is("a port nothing answers on shows the card", s.card && !s.frame, s);
                     const buttons = await h.ev(`[...document.querySelectorAll("[data-page-card] button")].map((b) => b.textContent.trim())`);
                     c.eq("with both buttons", buttons, ["Try again", "Open in browser"]);
+                    const steps = await h.ev(`["back", "forward"].map((b) => document.querySelector("[data-page-" + b + "]")?.disabled ?? null)`);
+                    c.eq("Back and Forward are off with no page", steps, [true, true]);
                     await click(h, `document.querySelector("[data-page-retry]")`);
                     await sleep(1000);
                     s = await state(h, A);

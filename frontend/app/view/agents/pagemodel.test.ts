@@ -157,6 +157,7 @@ const OTHER = "http://localhost:4322/other";
 describe("a page that moves by itself", () => {
     const at = (url: string, behind: string[] = [], ahead: string[] = []) => ({
         ...openedPages({}, "a", url).a,
+        port: "up" as PortState,
         behind,
         ahead,
     });
@@ -167,6 +168,15 @@ describe("a page that moves by itself", () => {
     });
     it("has nothing ahead any more", () => {
         expect(movedPage(at(HERE, [], [OTHER]), "http://localhost:4321/x").ahead).toEqual([]);
+    });
+    it("is not loaded a second time when the server it left had stopped", () => {
+        const stopped = { ...at(HERE), port: "down" as const };
+        const moved = movedPage(stopped, OTHER);
+        expect(nextPortState(moved.port, true).loadAgain).toBe(false);
+        const back = steppedAcross({ ...moved, port: "down" }, -1)!;
+        expect(nextPortState(back.port, true).loadAgain).toBe(false);
+        // on its own port the server is still the one that stopped
+        expect(movedPage(stopped, "http://localhost:4321/x").port).toBe("down");
     });
     it("goes back over each port it left, and forward again", () => {
         const third = "http://127.0.0.1:4322/third";
