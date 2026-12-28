@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A markdown file with a comment line (`# …`) in its frontmatter shows the frontmatter as the card again; the whole block came out as large headings at the top of the document.
+
 ## 1.19.37 — 2026-12-26
 
 ### Changed

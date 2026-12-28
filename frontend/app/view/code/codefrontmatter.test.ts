@@ -39,6 +39,20 @@ describe("splitFrontmatter", () => {
         // a thematic break with no closing fence is prose, not frontmatter
         expect(splitFrontmatter("---\nname: x\n\nmore")).toEqual({ fields: [], body: "---\nname: x\n\nmore" });
     });
+    it("skips comment lines between the fields", () => {
+        const doc = "---\nmarp: true\n# Render: npx marp slide.md\nstyle: |\n  #logo { top: 0; }\n# end\n---\nbody";
+        expect(splitFrontmatter(doc)).toEqual({
+            fields: [
+                ["marp", "true"],
+                ["style", "#logo { top: 0; }"],
+            ],
+            body: "body",
+        });
+    });
+    it("leaves a block of comment lines alone, which is a heading between two rules", () => {
+        const doc = "---\n# Title\n---\nbody";
+        expect(splitFrontmatter(doc)).toEqual({ fields: [], body: doc });
+    });
     it("leaves a block that is not key: value lines alone", () => {
         const doc = "---\njust a sentence\n---\n";
         expect(splitFrontmatter(doc)).toEqual({ fields: [], body: doc });
