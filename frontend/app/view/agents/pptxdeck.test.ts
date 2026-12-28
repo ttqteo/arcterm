@@ -99,6 +99,19 @@ describe("loadDeck", () => {
         });
         await expect(load({ signal: abort.signal })).rejects.toBe(abort.signal.reason);
     });
+
+    it("stops reading the file on an abort, which fetch itself never hears", async () => {
+        const abort = new AbortController();
+        const cancel = vi.fn();
+        const body = new ReadableStream({ pull: () => abort.abort(), cancel });
+        mocks.fetch.mockResolvedValue(new Response(body));
+        const thrown = await load({ signal: abort.signal }).catch((e: unknown) => e);
+        expect(abort.signal.aborted).toBe(true);
+        expect(thrown).toBe(abort.signal.reason);
+        expect(cancel).toHaveBeenCalledOnce();
+        // Tauri's http plugin answers an abort after the read with a rejection nobody can catch
+        expect(mocks.fetch.mock.calls[0][1]).not.toHaveProperty("signal");
+    });
 });
 
 describe("failureLine", () => {

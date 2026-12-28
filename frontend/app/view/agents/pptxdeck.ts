@@ -125,10 +125,12 @@ function fileName(path: string): string {
     return path.slice(path.lastIndexOf("/") + 1);
 }
 
-// hidden (its own cNvPr, or a group's around it) or the branch of an AlternateContent the library does not take
+// Hidden (its own cNvPr, or a group's around it), or in a Fallback the library does not draw. It draws the one of an
+// embedded object (an Excel sheet, an old equation), whose AlternateContent sits in graphicData: the preview picture is
+// only there, as the Choice asks for VML.
 function isLeftOut(el: Element): boolean {
     for (let at: Element | null = el; at != null; at = at.parentElement) {
-        if (at.localName === "Fallback") {
+        if (at.localName === "Fallback" && at.parentElement?.parentElement?.localName !== "graphicData") {
             return true;
         }
         const props = Array.from(at.children).find((c) => c.localName.startsWith("nv"));
@@ -268,11 +270,13 @@ function makeDeck(lib: Library, presentation: PresentationData): Deck {
 }
 
 async function fetchDeck(path: string, version: number, signal: AbortSignal): Promise<ArrayBuffer> {
-    const resp = await fetch(streamFileUrl(path, version), { cache: "no-store", signal });
+    // The signal ends the read below and is not given to fetch: Tauri's http plugin keeps listening to it after the
+    // body is read, and an abort then cancels a request the host has dropped, which rejects with nobody to catch it.
+    const resp = await fetch(streamFileUrl(path, version), { cache: "no-store" });
     if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}`);
     }
-    return resp.arrayBuffer();
+    return new Response(resp.body.pipeThrough(new TransformStream(), { signal })).arrayBuffer();
 }
 
 /** Rejects with a DeckError, or with the abort when `signal` ends the load. */

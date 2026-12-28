@@ -288,7 +288,12 @@ const ESCAPE = (win) => key(win, "Escape", "Escape", 27);
 const DOC = `document.querySelector("[data-file-window-body] [data-md-doc]")`;
 const FILE_NAME = `(document.querySelector("[data-file-head]")?.textContent ?? "")`;
 const viewPressed = (v) => `document.querySelector('[data-file-view="${v}"]')?.getAttribute("aria-pressed") === "true"`;
-const clickView = (win, v) => win.ev(`document.querySelector('[data-file-view="${v}"]')?.click()`);
+// the switch offers Diff only once git has answered for the file's folder, a moment after the file's name shows
+const clickView = async (win, v) => {
+    const button = `document.querySelector('[data-file-view="${v}"]')`;
+    await wait(win, `!!${button}`);
+    await win.ev(`${button}?.click()`);
+};
 // element/markdown.tsx draws a Markdown heading as a div.heading.is-N (its Heading component; docoutlineview.tsx's
 // OUTLINE_SELECTOR.markdown is the same selector), never an h1
 const hasHeading = (text) =>
@@ -554,7 +559,7 @@ export default function (kit) {
                     missing: "16. missing: the file deleted shows the missing state, and put back it reads again",
                     binary: "17. binary: blob.bin shows the binary state and big.txt the too-large one, and Monaco has still not loaded",
                     maximize: "18. maximize: the maximize button fills the screen's work area, and again restores the size",
-                    minimize: "19. minimize: the minimize button hides the page within 3 s; the window closes with its own button and a fresh one opens",
+                    minimize: "19. minimize: the minimize button minimizes the window within 3 s; the window closes with its own button and a fresh one opens",
                     pin: "20. pin and reopen: the pin toggles, and a window closed and opened again comes back at the same frame with the pin pressed",
                     second: `21. second window: with one open, a second opens ${OFFSET_PX} px down and right of it, and the window closed last is where the next one opens`,
                     openCode: "22. open in code: the window's Open in Code puts the main window on Code with that file",
@@ -989,20 +994,22 @@ export default function (kit) {
                     rec(S.maximize, preState && filled && restoredOk, { avail, before, maximized, restored, preState });
                 });
 
-                // ---- 19. minimize: the page hides, then this window closes and a fresh one opens for the rest
+                // ---- 19. minimize: then this window closes and a fresh one opens for the rest
                 await run(S.minimize, async () => {
                     await shotOf(win, "minimize");
-                    // attachWindow turned focus emulation on, and Chromium keeps a page with emulated focus visible, so
-                    // document.hidden would stay false however the window is minimized. It is turned off here for good: the
-                    // step closes this window right after, and a fresh window has its own session and its own emulation
-                    await win.cdp("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
+                    const label = await win.ev(`window.__TAURI_INTERNALS__.metadata.currentWindow.label`);
                     await clickHeader(win, "data-file-window-min");
-                    const hidden = await wait(win, `document.hidden === true`, 3000);
+                    // the window is asked, through the main page's grant: its own page has none, and document.hidden stays
+                    // false in a Final, which keeps every page shown for its shots (ARC_KEEP_PAGE_SHOWN)
+                    const minimized = await until(
+                        () => h.ev(`window.__TAURI_INTERNALS__.invoke("plugin:window|is_minimized", { label: ${JSON.stringify(label)} })`),
+                        3000
+                    );
                     const closed = await closeWindow(ctx, win);
                     const fresh = await openFromCode(h, ctx);
                     st.win = fresh;
                     const drawn = await wait(fresh, GUIDE_DRAWN, 30_000);
-                    rec(S.minimize, hidden && closed && drawn, { hidden, closed, drawn });
+                    rec(S.minimize, minimized && closed && drawn, { minimized, closed, drawn });
                 });
                 if (st.win === win || st.win == null) return steps;
                 const w2 = st.win;

@@ -4,7 +4,7 @@
 //
 // The fixture is a temp git repo and one fixture agent with no shell (a made-up block id) working in it, its cwd read from a
 // one-line transcript, as code-pins does. deck.pptx is the committed fixture (scripts/cdp/fixtures/pptx/make-deck.py:
-// ten slides; 5 and 6 miss a part, 7 has the links, 8 is hidden); every other deck is made from it with jszip, which only
+// ten slides; 5, 6 and 10 miss a part, 7 has the links, 8 is hidden); every other deck is made from it with jszip, which only
 // frontend/node_modules of a run's tree has.
 //
 // Steps: loading, file-tab, no-switch, follow, near, zoom, resize, missing, hidden, links, select, slide-error (File tab);
@@ -611,14 +611,14 @@ export default function (kit) {
 
                 await step("missing", async (c) => {
                     const got = {};
-                    for (let n = 1; n <= 7; n++) {
+                    for (const n of [1, 2, 3, 4, 5, 6, 7, 10]) {
                         await toSlide(h, DECK, n);
                         // the line follows the slide's draw; a slide that must not have one gets the same time
-                        if (n === 5 || n === 6) await until(h, DECK, `s.missing.includes(${n})`);
+                        if (n === 5 || n === 6 || n === 10) await until(h, DECK, `s.missing.includes(${n})`);
                         else await sleep(1200);
                         got[n] = (await probe(h, DECK)).missing.includes(n);
                     }
-                    c.eq("slides 5 and 6 alone carry the line", got, { 1: false, 2: false, 3: false, 4: false, 5: true, 6: true, 7: false });
+                    c.eq("slides 5, 6 and 10 alone carry the line", got, { 1: false, 2: false, 3: false, 4: false, 5: true, 6: true, 7: false, 10: true });
                     // for the shot: a slide can be taller than the pane, and the line is under it
                     await toSlide(h, DECK, 5);
                     await until(h, DECK, `s.missing.includes(5)`);

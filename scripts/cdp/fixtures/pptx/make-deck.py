@@ -11,7 +11,7 @@ Slides, in order. "missing" marks a slide that must carry the "Something on this
    7  a web link in text, one on a shape, and a link to slide 2
    8  a hidden slide
    9  plain text
-  10  plain text
+  10  an embedded sheet whose preview is that same EMF              missing
 
 Run: python scripts/cdp/fixtures/pptx/make-deck.py
 """
@@ -145,15 +145,33 @@ def unreadable_emf():
     return header + eof
 
 
-def emf_picture(slide):
-    rid = part(slide, "/ppt/media/image1.emf", "image/x-emf", unreadable_emf(), RT.IMAGE)
+def emf_pic(slide, n):
+    """A picture (its XML) of the EMF above, as image<n>.emf."""
+    rid = part(slide, f"/ppt/media/image{n}.emf", "image/x-emf", unreadable_emf(), RT.IMAGE)
+    return (
+        f"<p:pic {NS}>"
+        f'<p:nvPicPr><p:cNvPr id="{200 + n}" name="Picture EMF {n}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
+        f'<p:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+        f'<p:spPr><a:xfrm><a:off x="1828800" y="1828800"/><a:ext cx="5486400" cy="3657600"/></a:xfrm>'
+        f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
+    )
+
+
+def embedded_sheet(slide):
+    """An embedded object as PowerPoint writes one: the Choice names it for VML, the Fallback holds its preview picture."""
+    ole = part(slide, "/ppt/embeddings/oleObject1.bin", "application/vnd.openxmlformats-officedocument.oleObject",
+               b"made up", RT.OLE_OBJECT)
+    obj = f'<p:oleObj name="Worksheet" r:id="{ole}" imgW="5486400" imgH="3657600" progId="Excel.Sheet.12"><p:embed/>'
     slide.shapes._spTree.append(
         parse_xml(
-            f"<p:pic {NS}>"
-            f'<p:nvPicPr><p:cNvPr id="200" name="Picture EMF"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
-            f'<p:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
-            f'<p:spPr><a:xfrm><a:off x="1828800" y="1828800"/><a:ext cx="5486400" cy="3657600"/></a:xfrm>'
-            f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
+            f"<p:graphicFrame {NS}>"
+            f'<p:nvGraphicFramePr><p:cNvPr id="300" name="Object 1"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
+            f'<p:xfrm><a:off x="1828800" y="1828800"/><a:ext cx="5486400" cy="3657600"/></p:xfrm>'
+            f'<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole">'
+            f'<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+            f'<mc:Choice xmlns:v="urn:schemas-microsoft-com:vml" Requires="v">{obj}</p:oleObj></mc:Choice>'
+            f"<mc:Fallback>{obj}{emf_pic(slide, 2)}</p:oleObj></mc:Fallback>"
+            f"</mc:AlternateContent></a:graphicData></a:graphic></p:graphicFrame>"
         )
     )
 
@@ -190,7 +208,8 @@ smartart(titled("Quy trình đóng gói"), 1, ["Kiểm tra", "Đóng gói", "Gia
 smartart(titled("Quy trình không có bản vẽ"), 2, ["Một", "Hai", "Ba"], drawn=False)
 
 # 6
-emf_picture(titled("Ảnh EMF"))
+slide = titled("Ảnh EMF")
+slide.shapes._spTree.append(parse_xml(emf_pic(slide, 1)))
 
 # 7
 slide = titled("Liên kết")
@@ -210,9 +229,11 @@ slide = titled("Trang ẩn")
 paragraphs(slide, ["Trang này không trình chiếu."])
 slide._element.set("show", "0")
 
-# 9, 10
+# 9
 paragraphs(titled("Ghi chú"), ["Họp đầu tuần lúc 9 giờ.", "Mang theo số liệu kho."])
-paragraphs(titled("Kết"), ["Cảm ơn mọi người."])
+
+# 10
+embedded_sheet(titled("Bảng tính nhúng"))
 
 out = Path(__file__).with_name("deck.pptx")
 prs.save(out)
