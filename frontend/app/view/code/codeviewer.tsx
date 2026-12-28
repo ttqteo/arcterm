@@ -27,15 +27,7 @@ import { joinRepoPath } from "@/util/paths";
 import { fireAndForget } from "@/util/util";
 import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import type * as MonacoTypes from "monaco-editor";
-import {
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    type MouseEvent as ReactMouseEvent,
-    type ReactNode,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { OUTLINE_SELECTOR, WithOutline } from "../agents/docoutlineview";
 import { CodeBlameColumn, type EditorLineLayout } from "./codeblamecolumn";
 import { codeBlameOnAtom } from "./codeblamestore";
@@ -59,7 +51,7 @@ import {
     setCommentSelectionReader,
     startComment,
 } from "./codereviewstore";
-import { applyScroll, keepScroll, keptScroll, scrollKey } from "./codescroll";
+import { scrollKey } from "./codescroll";
 import {
     codeDraftsAtom,
     codeFileAtom,
@@ -88,6 +80,7 @@ import {
 import { wordAt } from "./codesymbolquery";
 import { useWrap } from "./codewrap";
 import { FrontmatterCard } from "./frontmattercard";
+import { KeptScroll } from "./keptscroll";
 import { isMarpDoc } from "./marpdeck";
 import { texPdfMeta } from "./texpdf";
 import { TexPreview } from "./texpreview";
@@ -272,8 +265,8 @@ type PreviewReveal = "notready" | "off" | "shown";
 
 function revealPreviewLine(root: HTMLElement | null, line: number): PreviewReveal {
     // the document itself rather than the scroller: which element scrolls is the Markdown component's
-    // business, and scrollIntoView finds it. The first viewport is the document's; the TOC's comes after.
-    const doc = root?.querySelector<HTMLElement>("[data-overlayscrollbars-viewport]");
+    // business, and scrollIntoView finds it.
+    const doc = root?.querySelector<HTMLElement>("[data-markdown-contents]");
     const outline = globalStore.get(codeOutlineAtom);
     const headings = Array.from(doc?.querySelectorAll<HTMLElement>(".heading") ?? []);
     if (doc == null || (headings.length === 0 && outline.some((s) => s.kind === "heading"))) {
@@ -291,9 +284,9 @@ function revealPreviewLine(root: HTMLElement | null, line: number): PreviewRevea
     return shown.top >= frame.top - 1 && shown.top < frame.bottom ? "shown" : "off";
 }
 
-// A fresh document's scroller resets its offset after it mounts (OverlayScrollbars wraps the content once
-// it initializes, and KeptScroll may put back where the reader last was), undoing a reveal made on arrival,
-// so the reveal is re-asserted each frame until it has held this many in a row and for this long.
+// A fresh document moves after it mounts (its images and diagrams fill in, and KeptScroll may put back where
+// the reader last was), undoing a reveal made on arrival, so the reveal is re-asserted each frame until it
+// has held this many in a row and for this long.
 const PREVIEW_JUMP_SETTLE_FRAMES = 8;
 const PREVIEW_JUMP_SETTLE_MS = 700;
 // the bound on that, after which a document that rendered gives the jump up
@@ -346,63 +339,6 @@ function revealPendingInPreview(): () => void {
     };
     step();
     return stop;
-}
-
-// the element a preview scrolls: the markdown document's OverlayScrollbars viewport (its first; the TOC's comes after),
-// or the TeX preview's root
-const PREVIEW_SCROLLER = "[data-overlayscrollbars-viewport], [data-tex-preview]";
-const RESTORE_FRAMES = 30; // about half a second for the document to reach its height
-
-// KeptScroll records where a preview is scrolled and puts it back on the next mount (codescroll.ts)
-function KeptScroll({ id, children }: { id: string; children: ReactNode }) {
-    const ref = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        const target = keptScroll(id);
-        if (target == null || target <= 0) {
-            return;
-        }
-        let frames = 0;
-        let raf = 0;
-        const step = () => {
-            const el = ref.current?.querySelector<HTMLElement>(PREVIEW_SCROLLER);
-            if (el != null && applyScroll(el, target)) {
-                return;
-            }
-            if (++frames < RESTORE_FRAMES) {
-                raf = requestAnimationFrame(step);
-            } else if (el != null) {
-                el.scrollTop = target; // as far as the document now goes
-            }
-        };
-        raf = requestAnimationFrame(step);
-        // the reader scrolling first wins over a restore still waiting for the document to grow
-        const stop = () => cancelAnimationFrame(raf);
-        const host = ref.current;
-        host?.addEventListener("wheel", stop, { once: true, passive: true });
-        host?.addEventListener("pointerdown", stop, { once: true });
-        host?.addEventListener("keydown", stop, { once: true });
-        return () => {
-            stop();
-            host?.removeEventListener("wheel", stop);
-            host?.removeEventListener("pointerdown", stop);
-            host?.removeEventListener("keydown", stop);
-        };
-    }, [id]);
-    return (
-        <div
-            ref={ref}
-            className="h-full min-h-0"
-            // scroll does not bubble; the capture phase sees the inner scroller's
-            onScrollCapture={(e) => {
-                const el = e.target as HTMLElement;
-                if (el.matches?.(PREVIEW_SCROLLER)) {
-                    keepScroll(id, el.scrollTop);
-                }
-            }}
-        >
-            {children}
-        </div>
-    );
 }
 
 // A markdown file read as a document. Its own component because the zoom view holds state: a click on a resolved image
@@ -724,7 +660,14 @@ export function CodeViewer({ model }: { model: AgentsViewModel }) {
                             <span className="min-w-0 truncate text-muted">{file.path}</span>
                         </div>
                         <div className="min-h-0 flex-1">
-                            <CodeDiffView key={file.path} path={file.path} text="" wrap={wrap} fixedTarget="head" />
+                            <CodeDiffView
+                                key={file.path}
+                                path={file.path}
+                                abs={project != null ? joinRepoPath(project.path, file.path) : file.path}
+                                text=""
+                                wrap={wrap}
+                                fixedTarget="head"
+                            />
                         </div>
                     </div>
                 );
@@ -821,7 +764,15 @@ export function CodeViewer({ model }: { model: AgentsViewModel }) {
             // keyed by path: MonacoDiffViewer creates its models once, so a new file needs a new
             // instance or it keeps the previous file's model URI and language
             if (mode === "diff") {
-                return <CodeDiffView key={file.path} path={file.path} text={draft?.text ?? file.text} wrap={wrap} />;
+                return (
+                    <CodeDiffView
+                        key={file.path}
+                        path={file.path}
+                        abs={abs}
+                        text={draft?.text ?? file.text}
+                        wrap={wrap}
+                    />
+                );
             }
             // the PDF last built from this .tex file's root, never compiled for the view, so its line says how old
             if (mode === "pdf" && texPdf != null) {

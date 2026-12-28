@@ -4,7 +4,8 @@
 
 // The side column: one file, read-only, in Preview, Source or PDF. It reads the file the way the Agent panel's File
 // tab does (filetabload.ts), re-reading once a second while it changes, and shows the main column's draft instead
-// when both show the same file, so a preview follows the typing. Editing is the main column's: "Open in main".
+// when both show the same file, so a preview follows the typing. Editing is the main column's: "Open in main". Its keys in
+// codescroll.ts are its own ("side-…"), so one file read in both columns keeps a place in each.
 
 import { Markdown } from "@/app/element/markdown";
 import { openLink } from "@/app/store/global";
@@ -28,10 +29,12 @@ import { OUTLINE_SELECTOR, WithOutline } from "../agents/docoutlineview";
 import { isHtmlPath, isMarkdownPath, isTexPath, languageForPath } from "./codeclassify";
 import { splitFrontmatter } from "./codefrontmatter";
 import { isPreviewable } from "./codepreviewable";
+import { scrollKey, trackEditorScroll } from "./codescroll";
 import { closeSide, effectiveSideMode, setSideMode, sideModesFor, type CodeSide } from "./codeside";
 import { codeDraftsAtom, openPath, type CodeProject } from "./codestore";
 import { useWrap } from "./codewrap";
 import { FrontmatterCard } from "./frontmattercard";
+import { KeptScroll } from "./keptscroll";
 import { isMarpDoc } from "./marpdeck";
 import { texPdfMeta } from "./texpdf";
 import { TexPreview } from "./texpreview";
@@ -206,13 +209,15 @@ export function CodeSidePane({ project, side }: { project: CodeProject; side: Co
                 );
             } else if (mode === "preview" && tex) {
                 body = (
-                    <WithOutline selector={OUTLINE_SELECTOR.tex} textKey={text}>
-                        <TexPreview
-                            text={text}
-                            onSource={() => setSideMode("source")}
-                            onLink={(href) => fireAndForget(() => openLink(href))}
-                        />
-                    </WithOutline>
+                    <KeptScroll key={abs} id={scrollKey("side-tex", abs)}>
+                        <WithOutline selector={OUTLINE_SELECTOR.tex} textKey={text}>
+                            <TexPreview
+                                text={text}
+                                onSource={() => setSideMode("source")}
+                                onLink={(href) => fireAndForget(() => openLink(href))}
+                            />
+                        </WithOutline>
+                    </KeptScroll>
                 );
             } else if (mode === "preview" && isHtmlPath(side.rel)) {
                 body = <HtmlFrame data-code-side-html={side.rel} path={abs} version={file.stamp} title={name} />;
@@ -221,17 +226,19 @@ export function CodeSidePane({ project, side }: { project: CodeProject; side: Co
             } else if (mode === "preview" && isMarkdownPath(side.rel)) {
                 const doc = splitFrontmatter(text);
                 body = (
-                    <WithOutline selector={OUTLINE_SELECTOR.markdown} textKey={doc.body}>
-                        <Markdown
-                            text={doc.body}
-                            header={doc.fields.length > 0 ? <FrontmatterCard fields={doc.fields} /> : null}
-                            scrollable
-                            className="markdown-doc h-full"
-                            contentClassName="px-8 pb-12 pt-7"
-                            fontSizeOverride={DOC_FONT_SIZE}
-                            resolveOpts={{ connName: "local", baseDir: abs.replace(/[\\/][^\\/]*$/, "") }}
-                        />
-                    </WithOutline>
+                    <KeptScroll key={abs} id={scrollKey("side-preview", abs)}>
+                        <WithOutline selector={OUTLINE_SELECTOR.markdown} textKey={doc.body}>
+                            <Markdown
+                                text={doc.body}
+                                header={doc.fields.length > 0 ? <FrontmatterCard fields={doc.fields} /> : null}
+                                scrollable
+                                className="markdown-doc h-full"
+                                contentClassName="px-8 pb-12 pt-7"
+                                fontSizeOverride={DOC_FONT_SIZE}
+                                resolveOpts={{ connName: "local", baseDir: abs.replace(/[\\/][^\\/]*$/, "") }}
+                            />
+                        </WithOutline>
+                    </KeptScroll>
                 );
             } else {
                 body = (
@@ -245,6 +252,7 @@ export function CodeSidePane({ project, side }: { project: CodeProject; side: Co
                             language={languageForPath(side.rel)}
                             readonly
                             options={options}
+                            onMount={(editor) => trackEditorScroll(editor, scrollKey("side-source", abs)).dispose}
                         />
                     </Suspense>
                 );

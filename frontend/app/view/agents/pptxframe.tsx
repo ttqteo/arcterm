@@ -3,7 +3,7 @@
 //
 // The slides of a .pptx on disk, stacked in one scroll (docs/superpowers/specs/2026-12-28-pptx-view-design.md). One
 // view for the File tab, the file window, Code and Code's side column. The deck is read and drawn by pptxdeck.ts; the
-// positions, zoom and retries are pptxmodel.ts.
+// positions, zoom and retries are pptxmodel.ts; where the reader left each deck is pptxplace.ts.
 
 import { getApi } from "@/app/store/global";
 import { HEAD_ICON_BTN, HEAD_ROW } from "@/app/view/code/fileheader";
@@ -28,6 +28,7 @@ import {
     type DeckView,
     type Place,
 } from "./pptxmodel";
+import { keepDeckPlace, keptDeckPlace } from "./pptxplace";
 
 const RETRY_MS = 1000;
 const STALE_LINE = "The file on disk cannot be read. This is the version before it.";
@@ -131,13 +132,15 @@ function DeckFile({ path, version, size, title, ...data }: PptxFrameProps) {
 // the bar and the scroll of slides; it stays mounted while one deck replaces another, which keeps zoom and place
 function DeckPages({ deck, path, title, stale }: { deck: Deck; path: string; title: string; stale: boolean }) {
     const scrollRef = useRef<HTMLDivElement>(null);
-    const [zoom, setZoom] = useState(100);
+    // where the reader left this deck, on the mount that opens it again
+    const [kept] = useState(() => keptDeckPlace(path));
+    const [zoom, setZoom] = useState(kept.zoom);
     const [pane, setPane] = useState({ width: 0, height: 0 });
     const [top, setTop] = useState(0);
     // bumped when a hidden pane shows again: the browser may have lost its scroll
     const [placeTick, setPlaceTick] = useState(0);
     // the point in the middle of the pane, which a zoom, a resize and a new deck keep there
-    const placeRef = useRef<Place>({ slide: 0, at: 0 });
+    const placeRef = useRef<Place>(kept.place);
     const layout = useMemo(
         () => deckLayout({ count: deck.count, slideW: deck.width, slideH: deck.height, paneW: pane.width, zoom }),
         [deck, pane.width, zoom]
@@ -184,7 +187,11 @@ function DeckPages({ deck, path, title, stale }: { deck: Deck; path: string; tit
         }
         setTop(el.scrollTop);
         placeRef.current = el.scrollTop === 0 ? { slide: 0, at: 0 } : placeOf(layout, el.scrollTop, pane.height);
+        keepDeckPlace(path, { place: placeRef.current, zoom });
     };
+
+    // a zoom at the top of the deck scrolls nothing
+    useEffect(() => keepDeckPlace(path, { place: placeRef.current, zoom }), [path, zoom]);
 
     useEffect(() => {
         const el = scrollRef.current!;

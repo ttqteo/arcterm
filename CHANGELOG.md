@@ -33,6 +33,13 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A PowerPoint deck opens at the slide and zoom you left it at, in the File tab, a file window, Code and Code's side column. It used to go back to slide 1 each time you came back from another file, agent or surface.
+- A Markdown preview in Code opens where you left it when you come back from another file or surface, and stays there when the pane changes size. Both used to send it back to the top.
+- Code's side column keeps your place in a Markdown preview, a TeX preview and Source, and Code's Diff keeps its own, when you go to another file or surface and come back.
+- A file window's Source and Diff keep your place when you switch views or go Back and Forward.
+
 ## 1.19.39 — 2026-12-28
 
 ### Added

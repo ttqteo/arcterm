@@ -115,8 +115,8 @@ const FIXTURE = {
 const PATH_SHOWN = `(document.querySelector("[data-code-path]")?.getAttribute("data-code-path") ?? null)`;
 const CARET_LINE = `(() => { const el = document.querySelector(".monaco-editor .active-line-number"); return el ? Number(el.textContent.trim()) : null; })()`;
 const SHOWN_LINES = `[...document.querySelectorAll(".monaco-editor .line-numbers")].map((e) => Number(e.textContent.trim()))`;
-// the preview's document scroller (the first viewport holding headings; the TOC's comes after)
-const VIEWPORT = `([...document.querySelectorAll("[data-code-preview] [data-overlayscrollbars-viewport]")].find((v) => v.querySelector(".heading") != null) ?? null)`;
+// the preview's document scroller, once its headings are drawn
+const VIEWPORT = `([...document.querySelectorAll("[data-code-preview] [data-markdown-scroll]")].find((v) => v.querySelector(".heading") != null) ?? null)`;
 // a heading's offset below the preview's top edge: small once a jump scrolled to it, null until it renders
 const headingTop = (name) => `(() => {
     const v = ${VIEWPORT};

@@ -239,6 +239,7 @@ import sessionSearchHistoryScenarios from "./scenarios-session-search-history.mj
 import sessionSearchLauncherScenarios from "./scenarios-session-search-launcher.mjs";
 import setupInstructionsScenarios from "./scenarios-setup-instructions.mjs";
 import fileWindowScenarios from "./scenarios-file-window.mjs";
+import keptPlacesScenarios from "./scenarios-kept-places.mjs";
 import pptxViewScenarios from "./scenarios-pptx-view.mjs";
 import sidecarScenarios from "./scenarios-sidecar.mjs";
 import surfacesSpringScenarios from "./scenarios-surfaces-spring.mjs";
@@ -87355,6 +87356,7 @@ export const SCENARIOS = [
     // project picker and tree come from CODE_KIT, the reveal route from RT_KIT
     ...fileWindowScenarios({ ...CODE_KIT, ...RT_KIT }),
     ...pptxViewScenarios(RT_KIT),
+    ...keptPlacesScenarios(),
     ...terminalStatusLineScenarios(RT_KIT),
     ...jarvisCardsScenarios(JARVIS_KIT),
     ...jarvisInitiativeGroupsScenarios(JARVIS_KIT),

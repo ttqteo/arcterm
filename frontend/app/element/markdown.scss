@@ -303,9 +303,9 @@
     line-height: 1.7;
     color: var(--color-secondary);
 
-    // each top-level block is held to the column, not the scroll area: the viewport keeps the pane's full
+    // each top-level block is held to the column, not the scroll area: the scroller keeps the pane's full
     // width, so the wheel works anywhere in it and the scrollbar sits at the pane's edge
-    [data-overlayscrollbars-contents] > * {
+    [data-markdown-contents] > * {
         max-width: 760px;
         margin-left: auto;
         margin-right: auto;

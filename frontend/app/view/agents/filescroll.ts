@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Where the reader left each file the Agent panel's File tab holds, per view (a pixel offset), and the file line they
+// Where the reader left each file the Agent panel's File tab or a file window holds, per view (a pixel offset), and the file line they
 // were on, so switching agents, tabs or Back and Forward comes back to it instead of the top, and switching between
 // Diff and Source opens the other view at the same line. Keyed by the FileRef itself: a fresh open of the same file is
 // a new ref and starts where its link points, and a ref dropped from the panel takes its places with it.
@@ -16,6 +16,24 @@ export function savedScroll(ref: FileRef, view: FileView): number | undefined {
 
 export function saveScroll(ref: FileRef, view: FileView, top: number): void {
     places.set(ref, { ...places.get(ref), [view]: top });
+}
+
+// For a view that is a plain scroller with all its lines drawn (the file window's Source and Diff): puts it back where
+// this open of the file was left, and says whether there was such a place
+export function restorePlace(el: { scrollTop: number }, ref: FileRef, view: FileView): boolean {
+    const top = savedScroll(ref, view);
+    if (top == null) {
+        return false;
+    }
+    el.scrollTop = top;
+    return true;
+}
+
+export function keepPlace(el: { scrollTop: number; clientHeight: number }, ref: FileRef, view: FileView): void {
+    // a hidden scroller has no height and clamps to the top: not the reader's place
+    if (el.clientHeight > 0) {
+        saveScroll(ref, view, el.scrollTop);
+    }
 }
 
 // The file line at the top of the view the reader scrolled last, and which view that was. A line of the working copy,

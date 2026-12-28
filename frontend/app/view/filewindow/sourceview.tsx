@@ -5,9 +5,11 @@
 // (this page never does). Every line is in the DOM, so the shared find bar (DocFindBar) finds over it as it does over
 // a Preview: the scroller is a [data-md-doc], and the line numbers are `select-none`, which the bar skips and a copy
 // leaves out. The line a link named is marked as the File tab marks it (a grey fill, an accent mark at the edge, both
-// fading after a moment: linehit.ts) and scrolled to the middle once per open.
+// fading after a moment: linehit.ts) and scrolled to the middle once per open; Back, Forward and the view switch come back
+// to where the reader left it instead (filescroll.ts).
 
 import type { FileRef } from "@/app/view/agents/agentrailtabs";
+import { keepPlace, restorePlace } from "@/app/view/agents/filescroll";
 import { useLineHit } from "@/app/view/agents/linehit";
 import { cn } from "@/util/util";
 import { useLayoutEffect, useMemo, useRef } from "react";
@@ -40,19 +42,23 @@ export function SourceView({
     // once per open: the file read again (the text changing) keeps the reader's place
     useLayoutEffect(() => {
         const scroller = scrollRef.current;
-        const row = hit == null ? null : scroller?.querySelector<HTMLElement>("[data-src-hit]");
-        if (scroller == null || row == null) {
+        if (scroller == null || restorePlace(scroller, fileRef, "source")) {
+            return;
+        }
+        const row = hit == null ? null : scroller.querySelector<HTMLElement>("[data-src-hit]");
+        if (row == null) {
             return;
         }
         const box = row.getBoundingClientRect();
         const view = scroller.getBoundingClientRect();
         scroller.scrollTop += box.top - view.top - (view.height - box.height) / 2;
-    }, [abs, hit]);
+    }, [abs, hit, fileRef]);
     // the gutter is as wide as the last number, plus its padding
     const gutter = `${String(lines.length).length + 3}ch`;
     return (
         <div
             ref={scrollRef}
+            onScroll={(e) => keepPlace(e.currentTarget, fileRef, "source")}
             data-md-doc
             data-file-source={abs}
             data-wrap={wrap ? "on" : "off"}

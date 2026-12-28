@@ -20,7 +20,7 @@ import remarkQuoteBreaks from "@/app/element/remark-quote-breaks";
 import { boundNumber, cn, useAtomValueSafe } from "@/util/util";
 import clsx from "clsx";
 import { Atom } from "jotai";
-import { OverlayScrollbarsComponent, OverlayScrollbarsComponentRef } from "overlayscrollbars-react";
+import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
@@ -325,7 +325,7 @@ const Markdown = memo(function Markdown({
     const textAtomValue = useAtomValueSafe<string>(textAtom);
     const tocRef = useRef<TocItem[]>([]);
     const showToc = useAtomValueSafe(showTocAtom) ?? false;
-    const contentsOsRef = useRef<OverlayScrollbarsComponentRef>(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
     const [focusedHeading, setFocusedHeading] = useState<string>(null);
 
     // Ensure uniqueness of ids between MD preview instances.
@@ -346,9 +346,9 @@ const Markdown = memo(function Markdown({
         if (heading == null) {
             return;
         }
-        const viewport = contentsOsRef.current?.osInstance()?.elements().viewport;
-        if (viewport != null) {
-            viewport.scrollBy({ top: heading.getBoundingClientRect().top - viewport.getBoundingClientRect().top });
+        const scroller = scrollRef.current;
+        if (scroller != null) {
+            scroller.scrollBy({ top: heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top });
         } else {
             // not scrollable: the host's scroller moves (the Agent panel's markdown Preview)
             heading.scrollIntoView({ block: "start" });
@@ -576,14 +576,14 @@ const Markdown = memo(function Markdown({
     return (
         <div className={clsx("markdown", className)} style={mergedStyle}>
             {scrollable ? (
-                <OverlayScrollbarsComponent
-                    ref={contentsOsRef}
-                    className={cn("content", contentClassName)}
-                    options={{ scrollbars: { autoHide: "leave" } }}
-                >
-                    {header}
-                    {rendered}
-                </OverlayScrollbarsComponent>
+                // a plain scroller, not OverlayScrollbars: no page loads that library's CSS, and without it the library
+                // put this element back to its top on every resize and change of the content
+                <div ref={scrollRef} data-markdown-scroll className={cn("content", contentClassName)}>
+                    <div data-markdown-contents>
+                        {header}
+                        {rendered}
+                    </div>
+                </div>
             ) : (
                 <div className={cn("content non-scrollable", contentClassName)}>
                     {header}

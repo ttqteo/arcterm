@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { lineAt, openKey, savedScroll, saveScroll, saveTopLine, startPlace, topFor } from "./filescroll";
+import {
+    keepPlace,
+    lineAt,
+    openKey,
+    restorePlace,
+    savedScroll,
+    saveScroll,
+    saveTopLine,
+    startPlace,
+    topFor,
+} from "./filescroll";
 
 describe("file scroll", () => {
     it("gives an open file back where it was left", () => {
@@ -75,5 +85,40 @@ describe("the reader's line across views", () => {
         expect(topFor(marks, 99)).toBe(140);
         expect(lineAt(marks, topFor(marks, 8))).toBe(8);
         expect(topFor([], 4)).toBe(0);
+    });
+});
+
+describe("a view that is a plain scroller", () => {
+    const el = (scrollTop: number, clientHeight = 400) => ({ scrollTop, clientHeight });
+
+    it("comes back to where this open of the file was left, per view", () => {
+        const ref = { abs: "/repo/a.ts", root: "/repo" };
+        keepPlace(el(900), ref, "source");
+        const again = el(0);
+        expect(restorePlace(again, ref, "source")).toBe(true);
+        expect(again.scrollTop).toBe(900);
+        const diff = el(0);
+        expect(restorePlace(diff, ref, "diff")).toBe(false);
+        expect(diff.scrollTop).toBe(0);
+    });
+
+    it("comes back to the top when that is where it was left, not to the opened line", () => {
+        const ref = { abs: "/repo/a.ts", root: "/repo", line: 40 };
+        keepPlace(el(0), ref, "source");
+        expect(restorePlace(el(0), ref, "source")).toBe(true);
+    });
+
+    it("a fresh open of the same file has no place yet", () => {
+        keepPlace(el(900), { abs: "/repo/a.ts", root: "/repo" }, "source");
+        expect(restorePlace(el(0), { abs: "/repo/a.ts", root: "/repo" }, "source")).toBe(false);
+    });
+
+    it("a hidden scroller, which clamps to the top, keeps nothing", () => {
+        const ref = { abs: "/repo/a.ts", root: "/repo" };
+        keepPlace(el(900), ref, "source");
+        keepPlace(el(0, 0), ref, "source");
+        const again = el(0);
+        restorePlace(again, ref, "source");
+        expect(again.scrollTop).toBe(900);
     });
 });

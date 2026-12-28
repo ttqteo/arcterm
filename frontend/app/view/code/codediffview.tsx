@@ -24,6 +24,7 @@ import {
     type DiffBase,
     type DiffTarget,
 } from "./codedifftarget";
+import { scrollKey, trackEditorScroll } from "./codescroll";
 import {
     codeDiffBaseAtom,
     codeDiffTargetAtom,
@@ -87,13 +88,16 @@ function DiffTargetPick({ target, base }: { target: DiffTarget; base: DiffBase |
 
 // fixedTarget pins the comparison and drops the pick, for a view that has only one honest answer (a
 // file deleted in the working tree is only ever shown against HEAD).
+// `path` is the file in its project; `abs` names it across projects, for the place its reader left it at.
 export function CodeDiffView({
     path,
+    abs,
     text,
     wrap,
     fixedTarget,
 }: {
     path: string;
+    abs: string;
     text: string;
     wrap: boolean;
     fixedTarget?: DiffTarget;
@@ -142,6 +146,8 @@ export function CodeDiffView({
         [width, wrap]
     );
 
+    // per target: the same line sits at another offset against another base
+    const placeKey = scrollKey(`diff-${target}`, abs);
     const matched = headMatches(head, path, ref) ? head : null;
     let body: React.ReactNode;
     if (target === "base" && base?.kind === "error") {
@@ -156,7 +162,12 @@ export function CodeDiffView({
         // inserts, so the whole file is drawn as inserted instead
         body = (
             <Suspense fallback={null}>
-                <MonacoInsertedText path={`code-new/${path}`} text={text} options={options} />
+                <MonacoInsertedText
+                    path={`code-new/${path}`}
+                    text={text}
+                    options={options}
+                    onMount={(editor) => trackEditorScroll(editor, placeKey).dispose}
+                />
             </Suspense>
         );
     } else if (matched?.kind === "text" && fixedTarget == null && diffUnchanged(matched, text)) {
@@ -172,6 +183,18 @@ export function CodeDiffView({
                     modified={text}
                     language={languageForPath(path)}
                     options={options}
+                    onMount={(diff) => {
+                        const place = trackEditorScroll(diff.getModifiedEditor(), placeKey);
+                        // the removed lines take their room only once the diff is computed
+                        const computed = diff.onDidUpdateDiff(() => {
+                            computed.dispose();
+                            place.restore();
+                        });
+                        return () => {
+                            computed.dispose();
+                            place.dispose();
+                        };
+                    }}
                 />
             </Suspense>
         );

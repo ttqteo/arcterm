@@ -8,13 +8,16 @@
 // in the DOM and sits in a [data-md-doc] scroller with its numbers, signs and fold rows `select-none`, so the shared
 // find bar finds over the lines alone and a copy leaves the gutter out.
 
+import type { FileRef } from "@/app/view/agents/agentrailtabs";
+import { keepPlace, restorePlace } from "@/app/view/agents/filescroll";
 import { loadDiffBase, shownDiff, type LoadedBase } from "@/app/view/agents/filetabdiffload";
 import { highlightLine, type CodeToken } from "@/app/view/agents/highlight";
 import { cn, fireAndForget } from "@/util/util";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { lineDiff, type DiffRow } from "./linediff";
 
 export type DiffViewProps = {
+    fileRef: FileRef; // this open of the file: its place is kept for it
     abs: string;
     cwd: string; // the folder `rel` is relative to
     rel: string;
@@ -45,7 +48,7 @@ const GUTTER_TINT: Record<"add" | "del", CSSProperties> = {
 };
 const SIGN = { add: "+", del: "-", ctx: " " } as const;
 
-export function DiffView({ abs, cwd, rel, base, end, modified, reread, wrap }: DiffViewProps) {
+export function DiffView({ fileRef, abs, cwd, rel, base, end, modified, reread, wrap }: DiffViewProps) {
     // the base as read, with what it was read for: another file or base is read from nothing, while a reread (the file
     // changed, a commit was made) keeps what is on screen until the new answer is in
     const key = [cwd, rel, base, end ?? ""].join("\0");
@@ -86,6 +89,15 @@ export function DiffView({ abs, cwd, rel, base, end, modified, reread, wrap }: D
         }
         return `${String(last).length + 2}ch`;
     }, [rows]);
+
+    // the rows come a moment after the mount, once the base is read: back to the reader's place in the frame they appear
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const drawn = shown?.kind === "diff";
+    useLayoutEffect(() => {
+        if (drawn && scrollRef.current != null) {
+            restorePlace(scrollRef.current, fileRef, "diff");
+        }
+    }, [drawn, fileRef]);
 
     if (orig == null) {
         return null;
@@ -131,6 +143,8 @@ export function DiffView({ abs, cwd, rel, base, end, modified, reread, wrap }: D
                 </div>
             ) : null}
             <div
+                ref={scrollRef}
+                onScroll={(e) => keepPlace(e.currentTarget, fileRef, "diff")}
                 data-md-doc
                 data-line-diff={abs}
                 data-wrap={wrap ? "on" : "off"}

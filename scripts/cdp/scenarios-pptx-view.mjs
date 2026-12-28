@@ -7,7 +7,7 @@
 // ten slides; 5, 6 and 10 miss a part, 7 has the links, 8 is hidden); every other deck is made from it with jszip, which only
 // frontend/node_modules of a run's tree has.
 //
-// Steps: loading, file-tab, no-switch, follow, near, zoom, resize, missing, hidden, links, select, slide-error (File tab);
+// Steps: loading, file-tab, no-switch, follow, near, zoom, kept, resize, missing, hidden, links, select, slide-error (File tab);
 // changed, shorter, broken-on-screen, broken-at-open, reasons (the file changing or failing on disk); code, code-failed,
 // code-side, code-side-failed (Code); memory (a 44-slide deck in a file window).
 //
@@ -593,6 +593,26 @@ export default function (kit) {
                     await clickIn(h, DECK, "[data-deck-zoom]");
                     await until(h, DECK, `s.zoom === "100%"`);
                     return { fit: width, wheel: wheel.s?.zoom };
+                });
+
+                await step("kept", async (c) => {
+                    await toSlide(h, DECK, 5);
+                    // the view has taken the scroll once it counts it: a zoom before that keeps the slide before it
+                    await until(h, DECK, `s.count === "5 / 10"`);
+                    await clickIn(h, DECK, "[data-deck-zoom-in]");
+                    const left = await until(h, DECK, `s.count === "5 / 10" && s.zoom === "125%"`);
+                    c.is("slide 5 at 125%", left.ok, [left.s?.count, left.s?.zoom]);
+                    await openInTab(h, ctx, "ref.pptx");
+                    const other = await shown(h, tabDeck("ref.pptx"), 30_000);
+                    c.eq("another deck keeps its own place", [other.s?.count, other.s?.zoom], ["1 / 10", "100%"]);
+                    c.is("the first deck is gone", (await probe(h, DECK)) == null);
+                    await openInTab(h, ctx, "deck.pptx");
+                    const back = await until(h, DECK, `s.state === "shown" && s.count === "5 / 10" && s.drawn.includes(5)`, 30_000);
+                    c.is("opened again, it is on slide 5", back.ok, [back.s?.count, back.s?.drawn]);
+                    c.eq("at the zoom it was left at", back.s?.zoom, "125%");
+                    await clickIn(h, DECK, "[data-deck-zoom]");
+                    await until(h, DECK, `s.zoom === "100%"`);
+                    return { left: [left.s?.count, left.s?.scrollTop], back: [back.s?.count, back.s?.scrollTop] };
                 });
 
                 await step("resize", async (c) => {

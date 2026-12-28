@@ -9,7 +9,7 @@
 // "Committed in". On disk, uncommitted: guide.md and app.ts edited, bad.txt rewritten as plain text; and untracked,
 // empty.txt (0 bytes) and big.txt (over the 2 MB the viewers read).
 //
-// Steps (the plan's names): code menu, opens, preview, diagram, find, link, media, source, wrap, top, diff, committed,
+// Steps (the plan's names): code menu, opens, preview, diagram, find, link, media, source, wrap, top, place, diff, committed,
 // diff refused, same, refresh, missing, binary (and too large), maximize, minimize, pin and reopen, second window, open in
 // code, file tab, ram. The window itself is driven over its own CDP socket; a link is followed in it with a real click, a
 // key goes in with Input.dispatchKeyEvent, and the window calls (pin, maximize, minimize, close) are its own buttons.
@@ -148,6 +148,11 @@ function guideText(edited) {
 
 const appText = (edited) => APP_LINES.join("\n") + "\n" + (edited ? "export const editedOnDisk = true;\n" : "");
 
+// long.ts, for the place a reader leaves: every fourth line edited on disk, so its Diff is as long as its Source
+const LONG_LINES = 300;
+const longText = (edited) =>
+    Array.from({ length: LONG_LINES }, (_, i) => `export const value${i + 1} = ${edited && i % 4 === 0 ? '"edited"' : i + 1};`).join("\n") + "\n";
+
 // the repo, the fixture agent's transcript (its cwd is how the Agent panel finds the repo, as code-pins does) and the
 // commits the steps name
 function seed(base) {
@@ -174,6 +179,7 @@ function seed(base) {
     put("page.html", PAGE_HTML);
     put("slide.md", "---\nmarp: true\n---\n\n# First slide\n\n---\n\n# Second slide\n");
     put("deck.pptx", readFileSync(new URL("./fixtures/pptx/deck.pptx", import.meta.url)));
+    put("long.ts", longText(false));
     put("blob.bin", BLOB_BYTES);
     put("bad.txt", BAD_BYTES);
     git("add", ".");
@@ -186,6 +192,7 @@ function seed(base) {
     // on disk only
     put("guide.md", guideText(true));
     put("app.ts", appText(true));
+    put("long.ts", longText(true));
     put("bad.txt", BAD_TEXT);
     put("empty.txt", "");
     put("big.txt", ("x".repeat(1023) + "\n").repeat(2560)); // 2.5 MB: over MAX_VIEW_BYTES (codeclassify.ts)
@@ -552,6 +559,7 @@ export default function (kit) {
                     source: "8. source: Source has numbered rows with token colours, and a window opened at a line marks that row",
                     wrap: "9. wrap: the ⋯ menu's Wrap turns the Source's wrap off and on, and the long line's row height follows",
                     top: "10. top: scrolled down, Back to the top brings the scroller to 0",
+                    place: "10b. place: long.ts's Source and Diff each come back where they were scrolled after a switch of view, and a line's window opens at the line first",
                     diff: "11. diff: guide.md's Diff against HEAD shows add and del rows and a gap",
                     committed: "12. committed: notes.ts's Diff names the second commit in its Committed in bar",
                     refused: "13. diff refused: bad.txt's Diff is Cannot show the diff, its base not being UTF-8",
@@ -857,6 +865,43 @@ export default function (kit) {
                     const atTop = await wait(win, `(${DOC}?.scrollTop ?? -1) < 1`, 5000);
                     await shotOf(win, "top");
                     rec(S.top, moved > 100 && clicked === true && atTop, { moved, clicked, atTop });
+                });
+
+                // ---- 10b. place
+                await run(S.place, async () => {
+                    const at = await openByQuery(h, ctx, "long.ts", { line: "150" });
+                    const ready = (v) => wait(at, v === "source" ? `!!document.querySelector("[data-file-source] [data-src-line]")` : `!!document.querySelector("[data-line-diff] [data-diff-row]")`, 20_000);
+                    const top = () => at.ev(`Math.round(${DOC}?.scrollTop ?? -1)`);
+                    const scrollTo = async (y) => {
+                        await at.ev(`(() => { const s = ${DOC}; s.scrollTop = ${y}; s.setAttribute("data-kept-mark", ""); })()`);
+                        await sleep(300);
+                        return top();
+                    };
+                    const marked = () => at.ev(`!!document.querySelector("[data-kept-mark]")`);
+                    await ready("source");
+                    await sleep(500);
+                    const atLine = await top();
+                    const source = await scrollTo(700);
+                    await clickView(at, "diff");
+                    const diffDrawn = await ready("diff");
+                    const diffFirst = await top();
+                    const diff = await scrollTo(1100);
+                    await clickView(at, "source");
+                    await ready("source");
+                    const sourceBack = await top();
+                    const sourceNew = !(await marked());
+                    await clickView(at, "diff");
+                    await ready("diff");
+                    const diffBack = await top();
+                    const diffNew = !(await marked());
+                    await shotOf(at, "place");
+                    const closed = await closeWindow(ctx, at);
+                    const near = (a, b) => Math.abs(a - b) <= SIZE_SLACK;
+                    rec(
+                        S.place,
+                        atLine > 1500 && near(source, 700) && diffDrawn && diffFirst === 0 && near(diff, 1100) && near(sourceBack, 700) && sourceNew && near(diffBack, 1100) && diffNew && closed,
+                        { atLine, source, diffFirst, diff, sourceBack, sourceNew, diffBack, diffNew, closed }
+                    );
                 });
 
                 // ---- 11. diff

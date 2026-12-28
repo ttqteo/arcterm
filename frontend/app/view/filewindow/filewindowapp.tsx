@@ -304,6 +304,7 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
         body = (
             <DiffView
                 key={openKey(ref)}
+                fileRef={ref}
                 abs={abs}
                 cwd={diff.cwd}
                 rel={diff.rel}

@@ -13,10 +13,13 @@ export function MonacoInsertedText({
     text,
     path,
     options,
+    onMount,
 }: {
     text: string;
     path: string;
     options: MonacoTypes.editor.IEditorOptions;
+    // as MonacoCodeEditor's: returns its own teardown
+    onMount?: (editor: MonacoTypes.editor.IStandaloneCodeEditor) => () => void;
 }) {
     return (
         <MonacoCodeEditor
@@ -40,7 +43,9 @@ export function MonacoInsertedText({
                 };
                 mark();
                 const sub = editor.onDidChangeModelContent(mark);
+                const unmount = onMount?.(editor);
                 return () => {
+                    unmount?.();
                     sub.dispose();
                     lines.clear();
                 };
