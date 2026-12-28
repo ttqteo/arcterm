@@ -1,4 +1,5 @@
 use crate::applog::log_line;
+use crate::offscreen;
 use tauri::{AppHandle, Emitter};
 
 // Phase 1 minimal wave-init payload — proves the Rust→FE event round-trip.
@@ -68,6 +69,11 @@ pub fn open_external(url: String) {
     if let Some(reason) = external_url_rejection(&url) {
         // {:?} escapes the control characters a refused URL may carry, so one log line stays one line
         log_line(&format!("[open-external] rejected URL with {}: {:?}", reason, url));
+        return;
+    }
+    // an off-screen verify run opens no browser on the person's screen; its scenario reads this line
+    if offscreen::active() {
+        log_line(&format!("[open-external] not opened (off-screen run): {url}"));
         return;
     }
     // that_detached with shellexecute-on-windows hands the URL to ShellExecuteExW as one string;

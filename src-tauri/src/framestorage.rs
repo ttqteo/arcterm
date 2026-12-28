@@ -5,8 +5,9 @@
 // which 127.0.0.1 never has here (it is never the top page, and a click in its frame does not count). So an app's dark
 // mode and other settings were gone after every restart, while the same app in a browser kept them (2026-10-31).
 // AllowAll puts a frame's storage on disk (under the app's own origin, as a top page's would be), and ITP is turned off
-// for the webview's data store: the webview frames only 127.0.0.1 (the CSP's frame-src) and sends every other link to
-// the browser, so ITP had nothing to protect. Both setters are WebKit's private ones; set on the built webview they hold
+// for the webview's data store: the webview frames only this machine's servers, 127.0.0.1 and localhost (the CSP's
+// frame-src: the pinned apps and an agent's page), and sends every other link to the browser, so ITP had nothing to
+// protect. Both setters are WebKit's private ones; set on the built webview they hold
 // for every frame loaded afterwards, and no app frame loads before wavesrv is up. WebView2 (Chromium) keeps a cross-site
 // frame's storage on disk, partitioned by top-level site, and has no such deletion, so Windows needs nothing.
 

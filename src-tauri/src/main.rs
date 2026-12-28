@@ -21,6 +21,7 @@ mod droppaths;
 mod pagekeys;
 mod pagevisible;
 mod paths;
+mod portcheck;
 mod shellenv;
 mod sidecar;
 mod tray;
@@ -706,6 +707,8 @@ fn main() {
             clipboard::clipboard_text,
             droppaths::drag_pasteboard_paths,
             pagekeys::app_frame_action,
+            pagekeys::app_frame_address,
+            portcheck::port_answers,
             notify::notify_os,
             macwindow::set_folded_chrome,
             macwindow::redirect_minimize,
@@ -764,9 +767,11 @@ fn main() {
             }
             // The window is tauri.conf.json's, built here ("create": false) to hear a page's new windows: a link with
             // target=_blank or a window.open, from a pinned app's page or the cockpit, goes to the default browser.
-            // Nothing else opens a second webview, so none is ever created for it.
+            // Nothing else opens a second webview, so none is ever created for it. pagelinks.js sends a clicked outside
+            // link in an agent's page there too; it is this window's alone.
             if let Some(conf) = app.config().app.windows.iter().find(|w| w.label == MAIN_WINDOW_LABEL) {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), conf)?
+                    .initialization_script_for_all_frames(include_str!("pagelinks.js"))
                     .on_new_window(|url, _| {
                         commands::open_external(url.to_string());
                         tauri::webview::NewWindowResponse::Deny

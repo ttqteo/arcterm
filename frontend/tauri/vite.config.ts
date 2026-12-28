@@ -1,6 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react-swc";
-import { cpSync, createReadStream, existsSync, realpathSync } from "fs";
+import { cpSync, createReadStream, existsSync, readFileSync, realpathSync } from "fs";
 import { relative, resolve, sep } from "path";
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 import { buildCommit } from "./buildcommit";
@@ -94,6 +94,20 @@ function excalidrawFonts(): Plugin {
     };
 }
 
+// Tauri applies its CSP only to a built app, so the dev server sends its frame-src, the one directive: a dev app then
+// blocks the same frames, and a page redirected to an outside address shows as blocked there too.
+function appFrameSrc(): string {
+    const conf = JSON.parse(readFileSync(resolve(fe, "../src-tauri/tauri.conf.json"), "utf8"));
+    const directive = String(conf.app.security.csp)
+        .split(";")
+        .map((d) => d.trim())
+        .find((d) => d.startsWith("frame-src "));
+    if (!directive) {
+        throw new Error("tauri.conf.json's CSP has no frame-src");
+    }
+    return directive;
+}
+
 // Mirror tsconfig.json "paths" exactly (deterministic prefix aliases; @/store -> app/store, etc.).
 // A flat "@" -> frontend alias would mis-resolve @/store, @/view, @/element.
 export default defineConfig({
@@ -121,6 +135,7 @@ export default defineConfig({
     server: {
         port: 5174,
         strictPort: true,
+        headers: { "Content-Security-Policy": appFrameSrc() },
         // a worktree's node_modules is a junction to the main checkout's, and vite resolves it to that real
         // path, outside the worktree: without it every asset a package loads by url() (monaco's codicon
         // font) is refused with a 403 in a worktree's dev app

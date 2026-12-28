@@ -1,0 +1,124 @@
+// src-tauri/src/pagelinks.js runs in every frame of the main window; here it runs against a stand-in window.
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { describe, expect, it } from "vitest";
+
+const source = readFileSync("src-tauri/src/pagelinks.js", "utf8");
+
+// A window that dispatches a click as a browser does at the window: the capture listeners, then the page's own handler
+// on the link, then the bubble listeners, each pass over the list as it stands when the pass starts.
+function frame({ name = "arc-page-a1", top = {}, parent = top } = {}) {
+    const listeners = [];
+    const opened = [];
+    const win = {
+        name,
+        addEventListener(type, fn, capture = false) {
+            if (!listeners.some((l) => l.type === type && l.fn === fn && l.capture === capture)) {
+                listeners.push({ type, fn, capture });
+            }
+        },
+        removeEventListener(type, fn, capture = false) {
+            const i = listeners.findIndex((l) => l.type === type && l.fn === fn && l.capture === capture);
+            if (i >= 0) listeners.splice(i, 1);
+        },
+        open: (url) => opened.push(url),
+    };
+    win.window = win;
+    win.top = top ?? win;
+    win.parent = parent ?? win;
+    vm.runInNewContext(source, win);
+
+    const run = (event, capture) =>
+        listeners.filter((l) => l.type === event.type && l.capture === capture).forEach((l) => l.fn(event));
+
+    function click(href, { onPage, ...init } = {}) {
+        const url = new URL(href);
+        const link = { localName: "a", href, protocol: url.protocol, hostname: url.hostname };
+        const event = {
+            type: "click",
+            isTrusted: true,
+            button: 0,
+            ctrlKey: false,
+            shiftKey: false,
+            altKey: false,
+            metaKey: false,
+            defaultPrevented: false,
+            preventDefault() {
+                this.defaultPrevented = true;
+            },
+            composedPath: () => [{ localName: "span" }, link, win],
+            ...init,
+        };
+        run(event, true);
+        onPage?.(event, win);
+        run(event, false);
+        return event;
+    }
+    return { win, opened, click };
+}
+
+describe("pagelinks.js", () => {
+    it.each(["https://example.com/docs", "http://example.com/", "http://192.168.1.4:3000/", "https://localhost:8443/"])(
+        "opens and cancels a clicked outside link: %s",
+        (href) => {
+            const page = frame();
+            const event = page.click(href);
+            expect(page.opened).toEqual([href]);
+            expect(event.defaultPrevented).toBe(true);
+        }
+    );
+
+    it.each(["http://localhost:5173/about", "http://127.0.0.1:8000/", "mailto:dev@example.com"])(
+        "leaves alone %s",
+        (href) => {
+            const page = frame();
+            expect(page.click(href).defaultPrevented).toBe(false);
+            expect(page.opened).toEqual([]);
+        }
+    );
+
+    it.each([
+        ["a Ctrl click", { ctrlKey: true }],
+        ["a Shift click", { shiftKey: true }],
+        ["an Alt click", { altKey: true }],
+        ["a Meta click", { metaKey: true }],
+        ["a middle click", { button: 1 }],
+        ["an untrusted click", { isTrusted: false }],
+    ])("leaves alone %s", (_, init) => {
+        const page = frame();
+        expect(page.click("https://example.com/", init).defaultPrevented).toBe(false);
+        expect(page.opened).toEqual([]);
+    });
+
+    it("leaves alone a click the page cancelled", () => {
+        const page = frame();
+        page.click("https://example.com/", { onPage: (e) => e.preventDefault() });
+        expect(page.opened).toEqual([]);
+    });
+
+    it("leaves alone a click the page cancelled on window, listening after the script", () => {
+        const page = frame();
+        page.win.addEventListener("click", (e) => e.preventDefault());
+        page.click("https://example.com/");
+        page.click("https://example.com/");
+        expect(page.opened).toEqual([]);
+    });
+
+    it("opens a link once per click", () => {
+        const page = frame();
+        page.click("https://example.com/a");
+        page.click("https://example.com/b");
+        expect(page.opened).toEqual(["https://example.com/a", "https://example.com/b"]);
+    });
+
+    it.each([
+        ["an app's frame", { name: "arc-app-t1" }],
+        ["a frame with another name", { name: "preview" }],
+        ["the cockpit's own page", { name: "", top: null }],
+        ["a frame nested in a page", { parent: {} }],
+    ])("does nothing in %s", (_, opts) => {
+        const page = frame(opts);
+        expect(page.click("https://example.com/").defaultPrevented).toBe(false);
+        expect(page.opened).toEqual([]);
+    });
+});
