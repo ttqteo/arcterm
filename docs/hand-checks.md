@@ -33,6 +33,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   within a second or two, open a new agent: its row is in the sidebar and stays. Drag a row to reorder its project's
   agents right after: every row is still there, in the new order. Backend only, tested in `pkg/wcore`
   (`rosterrace_test.go`), not tried in the app. `fix/lost-tab`.
+- [ ] (arcterm) **A Marp deck previews as its slides** (`deckframe.tsx`, `pkg/htmlserve/deck.go`; the `code-deck`
+  scenario, step 5b of `md-comments` and step 7 of `file-window` ran on the dev app on Windows; no installed build and
+  no Mac). On an installed build open a deck with math and an image beside it: the slides draw (Marp's package loads
+  under the release CSP). Click a web link in a slide: it opens in the browser and the slides stay. Open the deck to the
+  side and type in Source: the slides follow and keep their place. On a Mac: the slides are drawn at the right size
+  (Marp's own script patches WebKit's SVG scaling) and the frame's background is the app's.
 
 ## 2026-12-25
 - [ ] (arcterm) **A pair's judge leaves the list with its agent** (`closesWith` in `closetab.ts`; `agent-close-smooth` step 5

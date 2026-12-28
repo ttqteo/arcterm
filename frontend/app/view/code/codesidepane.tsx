@@ -10,6 +10,7 @@ import { Markdown } from "@/app/element/markdown";
 import { openLink } from "@/app/store/global";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { DeckFrame } from "@/app/view/agents/deckframe";
 import { formatSize, readPanelFile, type PanelFile } from "@/app/view/agents/filetabload";
 import { HtmlFrame } from "@/app/view/agents/htmlframe";
 import { ImageFrame } from "@/app/view/agents/imageframe";
@@ -30,6 +31,7 @@ import { closeSide, effectiveSideMode, setSideMode, sideModesFor, type CodeSide 
 import { codeDraftsAtom, openPath, type CodeProject } from "./codestore";
 import { useWrap } from "./codewrap";
 import { FrontmatterCard } from "./frontmattercard";
+import { isMarpDoc } from "./marpdeck";
 import { texPdfMeta } from "./texpdf";
 import { TexPreview } from "./texpreview";
 
@@ -199,6 +201,8 @@ export function CodeSidePane({ project, side }: { project: CodeProject; side: Co
                 );
             } else if (mode === "preview" && isHtmlPath(side.rel)) {
                 body = <HtmlFrame data-code-side-html={side.rel} path={abs} version={file.stamp} title={name} />;
+            } else if (mode === "preview" && isMarpDoc(side.rel, text)) {
+                body = <DeckFrame data-code-side-html={side.rel} path={abs} text={text} title={name} />;
             } else if (mode === "preview" && isMarkdownPath(side.rel)) {
                 const doc = splitFrontmatter(text);
                 body = (

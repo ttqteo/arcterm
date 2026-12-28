@@ -36,7 +36,8 @@ export function splitFrontmatter(text: string): FrontmatterSplit {
     }
     const fields: [string, string][] = [];
     for (const line of rest.slice(0, close.index).split(/\r?\n/)) {
-        if (line.trim() === "") {
+        // an indented `#` is left to its field: in a block scalar (a deck's CSS) it is text, not a comment
+        if (line.trim() === "" || line.startsWith("#")) {
             continue;
         }
         const field = /^\s/.test(line) ? null : FIELD.exec(line);

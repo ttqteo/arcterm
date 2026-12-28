@@ -52,7 +52,7 @@ const STATE_WAIT_MS = 9_000; // the window polls the file every 1.5 s; a state c
 
 // ---- the fixture ------------------------------------------------------------------------------------------------------
 
-const LINKS = ["app.ts", "notes.ts", "pic.png", "doc.pdf", "page.html", "blob.bin", "bad.txt", "empty.txt", "big.txt"];
+const LINKS = ["app.ts", "notes.ts", "pic.png", "doc.pdf", "page.html", "slide.md", "blob.bin", "bad.txt", "empty.txt", "big.txt"];
 const WORD = "zebra";
 // the paragraph and the last line, as committed and as edited on disk. The word shows twice in Preview and Source, once
 // in the Diff's removed line and twice in its added one
@@ -171,6 +171,7 @@ function seed(base) {
     put("pic.png", PNG);
     put("doc.pdf", minimalPdf());
     put("page.html", PAGE_HTML);
+    put("slide.md", "---\nmarp: true\n---\n\n# First slide\n\n---\n\n# Second slide\n");
     put("blob.bin", BLOB_BYTES);
     put("bad.txt", BAD_BYTES);
     git("add", ".");
@@ -540,7 +541,7 @@ export default function (kit) {
                     diagram: "4. diagram: the mermaid fence draws, its toolbar's Expand opens the viewer, and Escape closes it",
                     find: `5. find: Ctrl+F opens the find bar, and "${WORD}" counts 2 in Preview, 2 in Source and 3 in Diff`,
                     link: "6. link: the app.ts link opens it in the same page at Source (no new page target), Back returns, Forward again",
-                    media: "7. media: the links to pic.png, doc.pdf and page.html show the image, PDF and HTML frames in turn, Back between them",
+                    media: "7. media: the links to pic.png, doc.pdf, page.html and slide.md (a Marp deck) show the image, PDF, HTML and slide frames in turn, Back between them",
                     source: "8. source: Source has numbered rows with token colours, and a window opened at a line marks that row",
                     wrap: "9. wrap: the ⋯ menu's Wrap turns the Source's wrap off and on, and the long line's row height follows",
                     top: "10. top: scrolled down, Back to the top brings the scroller to 0",
@@ -741,6 +742,7 @@ export default function (kit) {
                         ["pic.png", "[data-file-image]"],
                         ["doc.pdf", "[data-file-pdf]"],
                         ["page.html", "[data-file-html]"],
+                        ["slide.md", "iframe[data-deck]"],
                     ]) {
                         const opened = await visit(win, link);
                         const shown = opened && (await wait(win, `!!document.querySelector(${JSON.stringify(sel)})`));

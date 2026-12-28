@@ -24,6 +24,7 @@ import {
     HEAD_ROW,
     ViewSwitch,
 } from "@/app/view/code/fileheader";
+import { isMarpDoc } from "@/app/view/code/marpdeck";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { fileWindowMenuItems, fileWindowTargetOfRef } from "@/app/view/filewindow/openfilewindow";
 import { cn, fireAndForget } from "@/util/util";
@@ -54,6 +55,7 @@ import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { hasChatBox } from "./chatinsert";
 import { quoteFileInChat } from "./chatquote";
+import { DeckFrame } from "./deckframe";
 import { DocFindBar } from "./docfindbar";
 import { openKey, saveScroll, saveTopLine, startPlace } from "./filescroll";
 import { FILE_BTN, FileStateMessage } from "./filestatemessage";
@@ -247,6 +249,8 @@ export function FileTab({
     const views = fileViews(markdown || html, diff != null);
     const view = currentFileView(markdown || html, diff != null, mdMode, diffOn);
     const preview = view === "preview";
+    // a Marp deck's Preview is its slides, in a frame: no document to find in or comment on
+    const deck = preview && state.kind === "text" && isMarpDoc(ref.abs, state.text);
     // a file deleted since the base still has a diff: everything removed
     const diffable = view === "diff" && (state.kind === "text" || state.kind === "missing");
     const { dir, name } = fileLabel(ref);
@@ -263,7 +267,7 @@ export function FileTab({
     };
     // Live output draws in its program's colours, not in Monaco (liveoutput.tsx)
     const liveText = !!ref.live && !preview && !diffable && state.kind === "text";
-    const findable = (markdown && preview && state.kind === "text") || liveText;
+    const findable = (markdown && preview && !deck && state.kind === "text") || liveText;
     const finding = findOpen && findable;
     const mdDoc = () => bodyRef.current?.querySelector<HTMLElement>("[data-md-doc]") ?? null;
     // a Preview's Top button: Source and Diff have Monaco's Ctrl+Home
@@ -432,6 +436,8 @@ export function FileTab({
                 title={name}
             />
         );
+    } else if (deck && state.kind === "text") {
+        body = <DeckFrame data-file-html={ref.abs} path={ref.abs} text={state.text} title={name} />;
     } else if (state.kind === "text" && preview) {
         // re-read in place, as Live does: no skeleton, the scroll stays. Not against the stamp: a flipped box keeps
         // the size, and a write in the same modtime tick would read as unchanged
@@ -688,7 +694,7 @@ export function FileTab({
                     ) : null}
                 </div>
                 {agent != null &&
-                (markdown || drafts.comments.length > 0 || drafts.lastSend != null || drafts.box != null) ? (
+                ((markdown && !deck) || drafts.comments.length > 0 || drafts.lastSend != null || drafts.box != null) ? (
                     <MdCommentTray model={model} agent={agent} shownAbs={ref.abs} />
                 ) : null}
             </motion.div>

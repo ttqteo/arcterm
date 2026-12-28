@@ -5,7 +5,8 @@
 // page's relative images, styles and scripts load beside it. The preview is an iframe, which cannot send
 // arcterm's auth header, so a folder is reached through an unguessable token in the path instead, as
 // canvasserve does for design boards. Every HTML page is served with scrollScript and bridgeScript after
-// it; any other file is served as it is.
+// it; any other file is served as it is. A markdown file previews as a Marp deck through a page of this
+// package's own (deck.go), at the same path, so the images beside it load too.
 package htmlserve
 
 import (
@@ -37,8 +38,8 @@ var (
 	roots  = map[string]string{} // token -> folder of a previewed page
 )
 
-// only ever an HTML file, so a token is never handed out for a folder nobody asked to preview
-func validateHTMLFile(path string) (string, error) {
+// only ever an HTML or markdown file, so a token is never handed out for a folder nobody asked to preview
+func validatePreviewFile(path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%s is not an absolute path", path)
 	}
@@ -47,8 +48,8 @@ func validateHTMLFile(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("reading %s: %w", path, err)
 	}
-	if !isHTMLName(clean) {
-		return "", fmt.Errorf("%s is not an HTML file", path)
+	if !isHTMLName(clean) && !isMarkdownName(clean) {
+		return "", fmt.Errorf("%s is not an HTML or markdown file", path)
 	}
 	info, err := os.Stat(clean)
 	if err != nil {
@@ -60,10 +61,11 @@ func validateHTMLFile(path string) (string, error) {
 	return clean, nil
 }
 
-// Register makes an HTML file's folder servable and returns the URL path the file is served at. The token
-// is derived from the folder, so every page in it shares one path for the life of the process.
+// Register makes a file's folder servable and returns the URL path it previews at: an HTML file's own, or the
+// folder's deck page for a markdown file. The token is derived from the folder, so every page in it shares one
+// path for the life of the process.
 func Register(path string) (string, error) {
-	clean, err := validateHTMLFile(path)
+	clean, err := validatePreviewFile(path)
 	if err != nil {
 		return "", err
 	}
@@ -81,7 +83,11 @@ func Register(path string) (string, error) {
 	mac.Write([]byte(dir))
 	token := hex.EncodeToString(mac.Sum(nil))[:tokenHexLen]
 	roots[token] = dir
-	return PathPrefix + token + "/" + url.PathEscape(filepath.Base(clean)), nil
+	name := deckPage
+	if isHTMLName(clean) {
+		name = filepath.Base(clean)
+	}
+	return PathPrefix + token + "/" + url.PathEscape(name), nil
 }
 
 // cdns are the hosts a previewed page may load code and styles from: the design runtime's React and Babel come from
@@ -132,12 +138,16 @@ func Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, rel, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, PathPrefix), "/")
 		dir, ok := rootFor(token)
-		if !ok || rel == "" || hasHiddenSegment(rel) {
+		if !ok || rel == "" || (rel != deckPage && hasHiddenSegment(rel)) {
 			http.NotFound(w, r)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if rel == deckPage {
+			serveDeckPage(w)
 			return
 		}
 		// served directly rather than through http.FileServer, which redirects a request for index.html to its

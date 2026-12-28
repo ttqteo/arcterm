@@ -10,6 +10,7 @@
 import { ContextMenuHost } from "@/app/element/contextmenuhost";
 import { SkeletonLine } from "@/app/element/skeleton";
 import { fileLabel, fileRel, type FileRef } from "@/app/view/agents/agentrailtabs";
+import { DeckFrame } from "@/app/view/agents/deckframe";
 import { DocFindBar } from "@/app/view/agents/docfindbar";
 import { OUTLINE_SELECTOR, OutlineRail } from "@/app/view/agents/docoutlineview";
 import { openKey } from "@/app/view/agents/filescroll";
@@ -31,6 +32,7 @@ import {
     HEAD_ROW,
     ViewSwitch,
 } from "@/app/view/code/fileheader";
+import { isMarpDoc } from "@/app/view/code/marpdeck";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { cn, fireAndForget } from "@/util/util";
 import { emitTo } from "@tauri-apps/api/event";
@@ -235,7 +237,9 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
     // a file deleted since the base still has a diff: everything removed
     const diffShown = view === "diff" && diff != null && (state.kind === "text" || state.kind === "missing");
     const text = state.kind === "text";
-    const findable = (view === "preview" && markdown && text) || (view === "source" && text) || diffShown;
+    // a Marp deck's Preview is its slides, in a frame the find bar cannot reach into
+    const deck = view === "preview" && state.kind === "text" && isMarpDoc(abs, state.text);
+    const findable = (view === "preview" && markdown && text && !deck) || (view === "source" && text) || diffShown;
     const find = useFind(bodyRef, findable, `${openKey(ref)}:${view}`);
 
     // the window's title tells two file windows apart in the taskbar and Alt+Tab (spec decision 14)
@@ -333,6 +337,8 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
                 title={name}
             />
         );
+    } else if (deck && state.kind === "text") {
+        body = <DeckFrame data-file-html={abs} path={abs} text={state.text} title={name} />;
     } else if (state.kind === "text" && view === "preview") {
         // no onToggleTask: the window is read-only, so task boxes show and do not tick. One core per open, which centres
         // the opened line once and keeps the reader's place under this ref. The outline rail is the File tab's, on the

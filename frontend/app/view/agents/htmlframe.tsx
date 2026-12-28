@@ -39,6 +39,13 @@ export function servedPath(path: string): Promise<string> {
     return p;
 }
 
+// the app's color-scheme for a page's root (htmlserve.go bridgeScript): a frame whose scheme differs from the app's is
+// drawn on an opaque canvas, never see-through
+function schemeHash(): string {
+    const scheme = getComputedStyle(document.documentElement).colorScheme.trim().split(/\s+/)[0];
+    return scheme === "dark" || scheme === "light" ? `#arc-scheme=${scheme}` : "";
+}
+
 // back to the top of a frame's page, which only the page itself can scroll
 export function frameToTop(frame: HTMLIFrameElement): void {
     if (frame.src !== "") {
@@ -47,16 +54,22 @@ export function frameToTop(frame: HTMLIFrameElement): void {
 }
 
 // `version` reloads the page when the file is rewritten at the same path; data-* attributes pass through so each
-// caller keeps its own test hook
+// caller keeps its own test hook. `feed` is for a page the app fills in (deckframe.tsx): the message is posted once the
+// page has loaded and again each time it changes, and the page is drawn on the app's own background. `onPageMessage`
+// hears every message the page posts.
 export function HtmlFrame({
     path,
     version,
     title,
+    feed,
+    onPageMessage,
     ...data
 }: {
     path: string;
     version?: number | string;
     title: string;
+    feed?: object;
+    onPageMessage?: (data: unknown) => void;
     [dataAttr: `data-${string}`]: string | boolean | undefined;
 }) {
     const [src, setSrc] = useState<{ path: string; url: string } | null>(null);
@@ -70,6 +83,7 @@ export function HtmlFrame({
     // on white), and a new frame (each file switch) would otherwise flash that white before the page paints
     const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
     const key = scrollKey("html", path);
+    const fed = feed != null;
     const url =
         src == null || src.path !== path
             ? null
@@ -82,7 +96,11 @@ export function HtmlFrame({
     useEffect(() => {
         const onMessage = (e: MessageEvent) => {
             const frame = frameRef.current;
-            if (frame == null || e.source !== frame.contentWindow || !restoredRef.current) {
+            if (frame == null || e.source !== frame.contentWindow) {
+                return;
+            }
+            onPageMessage?.(e.data);
+            if (!restoredRef.current) {
                 return;
             }
             const y = pageScrollReport(e.data);
@@ -92,18 +110,23 @@ export function HtmlFrame({
         };
         window.addEventListener("message", onMessage);
         return () => window.removeEventListener("message", onMessage);
-    }, [key]);
+    }, [key, onPageMessage]);
+    useEffect(() => {
+        if (feed != null && url != null && loadedUrl === url) {
+            frameRef.current?.contentWindow?.postMessage(feed, new URL(url).origin);
+        }
+    }, [feed, url, loadedUrl]);
     useEffect(() => {
         let live = true;
         setError(null);
         servedPath(path).then(
-            (p) => live && setSrc({ path, url: getWebServerEndpoint() + p }),
+            (p) => live && setSrc({ path, url: getWebServerEndpoint() + p + (fed ? schemeHash() : "") }),
             (e) => live && setError(String(e?.message ?? e))
         );
         return () => {
             live = false;
         };
-    }, [path]);
+    }, [path, fed]);
     if (error != null) {
         return (
             <div className="flex flex-1 items-center justify-center px-10 text-center text-[12px] text-muted">
@@ -135,7 +158,7 @@ export function HtmlFrame({
             // the page runs its own scripts (a slide deck's navigation) at wavesrv's origin, never the app's, and
             // reaches nothing but its own folder: the token in its path is not the auth key
             sandbox="allow-scripts allow-same-origin"
-            className={cn("min-h-0 w-full flex-1 border-0 bg-page-canvas", loadedUrl !== url && "invisible")}
+            className={cn("min-h-0 w-full flex-1 border-0", !fed && "bg-page-canvas", loadedUrl !== url && "invisible")}
         />
     );
 }
