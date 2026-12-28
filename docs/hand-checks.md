@@ -27,6 +27,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-28
+- [ ] (arcterm) **A `.sql` file opens as text** (`TEXTISH_MIME` in `codeclassify.ts`; only unit tests saw it). In the Agent
+  panel's file tree open `supabase/seed_java_core.sql` (228 KB): its SQL shows, coloured, not "Binary file". Open in Code
+  shows the same.
+
 ## 2026-12-25
 - [ ] (arcterm) **A pair's judge leaves the list with its agent** (`closesWith` in `closetab.ts`; `agent-close-smooth` step 5
   sees it for a brainstorm's builder check and judge, a launched judge of a pair only has unit tests). Press ⚖ under a reply

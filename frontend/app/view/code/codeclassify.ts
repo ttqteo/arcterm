@@ -32,7 +32,9 @@ export function isHtmlPath(rel: string): boolean {
     return HTML_EXT.test(rel);
 }
 
-// application/* types that are really text. Anything else outside text/* is binary.
+// application/* types that are really text, as the backend's table (pkg/util/fileutil/mimetypes.go) names them.
+// Anything else outside text/* and the +json / +xml types is binary. A listed type can still hold a binary file (a
+// DER .crt): hasNulByte catches it after the read.
 const TEXTISH_MIME = new Set([
     "application/json",
     "application/javascript",
@@ -43,7 +45,19 @@ const TEXTISH_MIME = new Set([
     "application/toml",
     "application/x-latex",
     "application/x-tex",
+    "application/sql",
+    "application/x-php",
+    "application/x-ruby", // .rb and .erb
+    "application/graphql",
+    "application/liquid",
+    "application/xml-dtd",
+    "application/x-pem-file",
+    "application/x-x509-ca-cert",
+    "application/x-freemind", // .mm: a FreeMind map is XML, and Objective-C++ shares the extension
 ]);
+
+// a type built on JSON or XML says so in its suffix (RFC 6839): .geojson, .webmanifest, .xsl, .xhtml
+const TEXT_SUFFIX = /\+(?:json|xml)$/;
 
 // the images WebView2 and WKWebView both draw in an <img>; a .tiff or .heic stays binary
 const IMAGE_MIME = new Set([
@@ -77,7 +91,7 @@ export function classifyFile(size: number, mimeType: string): FileClass {
     if (IMAGE_MIME.has(m)) {
         return size > MAX_IMAGE_BYTES ? "toolarge" : "image";
     }
-    if (m === "" || m.startsWith("text/") || TEXTISH_MIME.has(m)) {
+    if (m === "" || m.startsWith("text/") || TEXTISH_MIME.has(m) || TEXT_SUFFIX.test(m)) {
         return size > MAX_VIEW_BYTES ? "toolarge" : "text";
     }
     return "binary";

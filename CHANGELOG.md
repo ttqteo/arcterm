@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A `.sql` file opens as text instead of saying "Binary file", in the Agent panel, Code and the terminal's peek. So do `.php`, `.rb`, `.erb`, `.graphql`, `.liquid`, `.mm`, `.pem`, `.crt`, `.geojson`, `.webmanifest`, `.xsl` and other files built on JSON or XML.
+
 ## 1.19.37 — 2026-12-26
 
 ### Changed
