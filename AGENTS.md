@@ -77,8 +77,10 @@ There are no jsdom render tests: verify rendered UI over CDP (`task verify:ui --
 the running dev app (`node scripts/cdp-shot.mjs` for one shot; on a Mac `task dev:browser` first, since WKWebView has
 no CDP). Setup, ports and fixtures: dev-workflow "Visual verification".
 
-- **One live pass, when the UI work is done:** run the view's scenario on the dev app; there is no separate check per
-  commit. If it could not run, say exactly what was not verified.
+- **One live pass, when the UI work is done:** run the view's scenario once, by name, with
+  `task verify:ui -- <scenario>`, on its own app; there is no separate check per commit. Don't use `-- --live` for it:
+  the dev app shares the person's vault, so scenario data shows up in their installed arcterm. If the pass could not
+  run, say exactly what was not verified.
 - **A toggle the person presses to get room back shows and hides at once** (file tree, sidebar, panels): no slide.
 - **An agent an Arc run started (`ARC_RUN_AGENT` is set) runs no CDP:** the run's Final is its only live pass. The
   agent writes or updates the scenario Final runs, and adds a `- [ ]` line to `docs/hand-checks.md` for what it could
