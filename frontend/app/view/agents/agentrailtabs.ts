@@ -30,6 +30,8 @@ import { AGENT_TREE_PX } from "./rowfields";
 // there for every Claude agent, fixed at the rail's 300px.
 // "app" is a pinned app's page (the nav rail's pin, railappsstore.ts railAppAtom), beside the agent's Chat: one app for
 // every agent's panel, there while it is pinned, closed by its x; a wide tab with a width of its own.
+// "page" is the agent's own localhost page (pagestore.ts), there while it has one open, closed by its x; a wide tab with
+// a width of its own (docs/superpowers/specs/2026-12-28-localhost-panel-design.md).
 export type RailTab =
     | "overview"
     | "tree"
@@ -42,7 +44,8 @@ export type RailTab =
     | "initiative"
     | "summary"
     | "study"
-    | "app";
+    | "app"
+    | "page";
 
 /** What the panel's owner has that a tab needs: whether it is an agent at all (Overview and Changes read an agent's work;
  *  a board's panel, railowner.ts, has neither), a worktree to list (and no subagent interior open), its own transcript,
@@ -59,6 +62,7 @@ export type RailHas = {
     decided: boolean;
     study: boolean;
     app: boolean;
+    page: boolean;
 };
 
 export const RAIL_HAS_NONE: RailHas = {
@@ -72,6 +76,7 @@ export const RAIL_HAS_NONE: RailHas = {
     decided: false,
     study: false,
     app: false,
+    page: false,
 };
 
 /** Whether the Study tab shows for an agent: every Claude agent (the harness unset means Claude, as everywhere in the
@@ -267,6 +272,9 @@ export function visibleTabs(p: PanelState, has: RailHas): RailTab[] {
     if (has.app) {
         tabs.push("app");
     }
+    if (has.page) {
+        tabs.push("page");
+    }
     return tabs;
 }
 
@@ -286,6 +294,7 @@ export function shownTab(p: PanelState, has: RailHas): RailTab {
         (p.tab === "decided" && !has.decided) ||
         (p.tab === "study" && !has.study) ||
         (p.tab === "app" && !has.app) ||
+        (p.tab === "page" && !has.page) ||
         (p.tab === "summary" && !p.summary)
         ? homeTab(has)
         : p.tab;
@@ -495,11 +504,11 @@ export function wideWidthMax(windowWidth: number, navWidth: number, treeWidth = 
 }
 
 // the panel tabs that take a dragged width: Files (a file beside the tree), Transcript (the conversation), Brainstorm
-// (the question being answered) and App (a pinned app's page), each its own remembered width in the store, though Transcript shares "wide" with
+// (the question being answered), App (a pinned app's page) and Page (the agent's own), each its own remembered width in the store, though Transcript shares "wide" with
 // Council, Ask, Summary and Changes (wideTabOf). "wide" is the width File had before it joined Files: its storage key
 // (agent.rail.wideWidth) stays, so a width the person dragged survives. Overview and the rest have Overview's fixed width
 // as their own, though the open panel holds a wider width across a tab switch (holdRailWidth)
-export type ResizableTab = "wide" | "files" | "transcript" | "brainstorm" | "app";
+export type ResizableTab = "wide" | "files" | "transcript" | "brainstorm" | "app" | "page";
 
 export const RAIL_WIDTHS: Record<ResizableTab, { min: number; def: number }> = {
     wide: { min: RAIL_WIDE_MIN_PX, def: RAIL_WIDE_DEFAULT_PX },
@@ -507,6 +516,7 @@ export const RAIL_WIDTHS: Record<ResizableTab, { min: number; def: number }> = {
     transcript: { min: RAIL_WIDE_MIN_PX, def: RAIL_WIDE_DEFAULT_PX },
     brainstorm: { min: RAIL_WIDE_MIN_PX, def: RAIL_BRAINSTORM_DEFAULT_PX },
     app: { min: RAIL_WIDE_MIN_PX, def: RAIL_APP_DEFAULT_PX },
+    page: { min: RAIL_WIDE_MIN_PX, def: RAIL_APP_DEFAULT_PX },
 };
 
 // the dragged width a shown tab takes, or null for one whose own width is Overview's fixed one (Initiative, Decided and
@@ -523,6 +533,8 @@ export function wideTabOf(tab: RailTab): ResizableTab | null {
             return "brainstorm";
         case "app":
             return "app";
+        case "page":
+            return "page";
         case "council":
         case "ask":
         case "summary":

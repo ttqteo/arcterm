@@ -43,7 +43,16 @@ import {
     useReducedMotion,
     type Variants,
 } from "motion/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ReactNode,
+    type RefObject,
+} from "react";
 import { cacheMissFromLines } from "../../../../claude/arc-mod/hooks/cache-core";
 import { goalFromLines } from "../../../../claude/arc-mod/hooks/goal-core";
 import { stageShownAtom } from "../boards/boardbubblesstore";
@@ -165,6 +174,8 @@ import { startTranscriptStream, stopTranscriptStream } from "./livetranscript";
 import { activityAtomFor } from "./livetranscriptatoms";
 import { PlainMarksContext } from "./markdownmessage";
 import { PromptImages, useNow } from "./narrationtimeline";
+import { PageLinkContext } from "./pagelinkcontext";
+import { openPage } from "./pagestore";
 import { AgentPathLinks } from "./pathlinkcontext";
 import { PermissionCard } from "./permissioncard";
 import { projectsAtom } from "./projectsstore";
@@ -1055,6 +1066,8 @@ export function ChatPane({ model, agent, barred }: { model: AgentsViewModel; age
     const projects = useAtomValue(projectsAtom);
     const project = projects[agent.project ?? ""]?.path ?? "";
     const refLinks = useMemo(() => ({ model, project, selfId: agent.id }), [model, project, agent.id]);
+    // a localhost link in the conversation opens in this agent's Page tab (markdownmessage.tsx MdLink)
+    const openLocalPage = useCallback((url: string) => openPage(model, agent.id, url), [model, agent.id]);
     // the board in the agent's split: the words of the conversation that point at its shapes light and show them
     const chatBoard = useChatBoard(agent.id);
     const boardId = chatBoard?.board.boardId ?? "";
@@ -1084,7 +1097,9 @@ export function ChatPane({ model, agent, barred }: { model: AgentsViewModel; age
         <ChatRefLinks value={refLinks}>
             <BoardPointerContext.Provider value={pointers}>
                 <PlainMarksContext.Provider value={inBubble}>
-                    <ChatPaneBody model={model} agent={agent} barred={barred} />
+                    <PageLinkContext.Provider value={openLocalPage}>
+                        <ChatPaneBody model={model} agent={agent} barred={barred} />
+                    </PageLinkContext.Provider>
                 </PlainMarksContext.Provider>
             </BoardPointerContext.Provider>
         </ChatRefLinks>

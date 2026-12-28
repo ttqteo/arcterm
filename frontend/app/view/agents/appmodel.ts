@@ -61,8 +61,8 @@ export function appFrameName(tabId: string): string {
     return `arc-app-${tabId}`;
 }
 
-// The terminal tab of the pinned app whose frame holds the focus, else null: a cross-origin frame that holds the
-// focus is the document's activeElement.
+// Whose frame holds the focus (its data-app-frame: a pinned app's terminal tab, or an agent page's pageFrameKey), else
+// null: a cross-origin frame that holds the focus is the document's activeElement.
 export function focusedAppTab(active: Pick<Element, "tagName" | "getAttribute"> | null): string | null {
     return active?.tagName === "IFRAME" ? active.getAttribute("data-app-frame") : null;
 }

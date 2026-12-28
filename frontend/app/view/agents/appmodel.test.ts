@@ -142,6 +142,12 @@ describe("the pages kept loaded out of sight", () => {
         expect(keptAppFrames(states, null, seen, now)).toEqual(["b"]);
         expect(keptAppFrames(states, "a", seen, now)).toEqual(["a", "b"]);
     });
+    it("keeps an agent's page under its own key by the same limit", () => {
+        const pages = { "page:a": open };
+        expect(keptAppFrames(pages, "page:a", {}, now)).toEqual(["page:a"]);
+        expect(keptAppFrames(pages, null, { "page:a": now - APP_FRAME_IDLE_MS }, now)).toEqual([]);
+        expect(focusedAppTab({ tagName: "IFRAME", getAttribute: () => "page:a" })).toBe("page:a");
+    });
     it("never keeps a page that is not open", () => {
         expect(keptAppFrames(states, "c", { c: now, d: now }, now)).toEqual([]);
     });

@@ -16,6 +16,7 @@ import {
     FolderTree,
     FoldVertical,
     GitBranch,
+    Globe,
     GraduationCap,
     LayoutList,
     LayoutTemplate,
@@ -53,6 +54,7 @@ import {
 } from "./agentrailtabs";
 import { navRailLabelsAtom } from "./navrailstore";
 import { navRailNarrow } from "./navrailwidth";
+import { closePage } from "./pagestore";
 import { closeRailApp } from "./railappsstore";
 import { railCouncilTab } from "./railcouncil";
 import { RailAppIcon } from "./railiconpicker";
@@ -133,6 +135,7 @@ export function RailTabStrip({
     decidedDot,
     studyDot,
     app = null,
+    pageHost = null,
     onNarrow,
 }: {
     owner: string;
@@ -141,6 +144,8 @@ export function RailTabStrip({
     changes?: number | null; // the files the Changes tab lists, beside its icon; null: not known
     // the pinned app the App tab shows (railappsstore.ts railAppAtom), none while no app is open in the rail
     app?: ServiceStatus | null;
+    // the host:port of the agent's page (pagestore.ts), none while it has no page open
+    pageHost?: string | null;
     council: Council | null; // the council the agent started: the Council tab's, none without one
     // the Ask tab's dot (ASK_DOT_RUNNING): working while a question of the side chat is queued or answering, so the
     // person on another tab can see it answer
@@ -330,6 +335,9 @@ export function RailTabStrip({
                 />
             ) : null}
             {has.app && app != null ? <RailAppTab s={app} on={current === "app"} tabProps={tabProps("app")} /> : null}
+            {has.page && pageHost != null ? (
+                <RailPageTab agentId={owner} host={pageHost} on={current === "page"} tabProps={tabProps("page")} />
+            ) : null}
         </div>
     );
 }
@@ -365,6 +373,54 @@ function RailAppTab({ s, on, tabProps }: { s: ServiceStatus; on: boolean; tabPro
                 aria-label={`Close ${s.name}`}
                 data-rail-app-close
                 onClick={closeRailApp}
+                className="mr-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted hover:bg-pill hover:text-primary"
+            >
+                <X size={12} strokeWidth={2} aria-hidden />
+            </button>
+        </motion.div>
+    );
+}
+
+// The Page tab: a globe, and an x that closes the agent's page, as a middle click does. It comes and goes as App's does.
+function RailPageTab({
+    agentId,
+    host,
+    on,
+    tabProps,
+}: {
+    agentId: string;
+    host: string;
+    on: boolean;
+    tabProps: TabProps;
+}) {
+    return (
+        <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
+            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+            onAuxClick={(e) => {
+                if (e.button === 1) {
+                    e.preventDefault();
+                    closePage(agentId);
+                }
+            }}
+            className={cn("flex h-[28px] shrink-0 items-center rounded-full", on ? TAB_ON : TAB_OFF)}
+        >
+            <button
+                type="button"
+                {...tabProps}
+                aria-label={`Page, ${host}`}
+                title={`Page, ${host}`}
+                className="flex cursor-pointer items-center border-0 bg-transparent py-0 pl-2 pr-1 text-inherit outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+            >
+                <Globe size={16} strokeWidth={1.8} aria-hidden />
+            </button>
+            <button
+                type="button"
+                aria-label="Close the page"
+                data-rail-page-close
+                onClick={() => closePage(agentId)}
                 className="mr-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted hover:bg-pill hover:text-primary"
             >
                 <X size={12} strokeWidth={2} aria-hidden />

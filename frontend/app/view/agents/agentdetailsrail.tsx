@@ -26,6 +26,7 @@ import {
     FolderTree,
     FoldVertical,
     GitBranch,
+    Globe,
     GraduationCap,
     LayoutList,
     LayoutTemplate,
@@ -132,6 +133,9 @@ import { capFiles, countChanges, statusColor } from "./gitstatus";
 import { KeyTip } from "./keytip";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { prettyModel } from "./modellabel";
+import { pageHost } from "./pagemodel";
+import { PagePane } from "./pagepane";
+import { pagesAtom } from "./pagestore";
 import { usePairOf, usePairView, useRelayPairs } from "./pairstore";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
 import { useProjectLabel } from "./projectsstore";
@@ -1031,6 +1035,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const services = useAtomValue(servicesAtom);
     const railApp = services == null ? null : appSurfaceService(railAppId, railPins, services);
     const appService = railApp != null && railApp.tabid !== agent.id ? railApp : null;
+    // the agent's own localhost page (pagestore.ts openPage), there while it has one open
+    const page = useAtomValue(pagesAtom)[agent.id];
     const has: RailHas = {
         agent: true,
         tree: hasTree,
@@ -1042,6 +1048,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         decided: shownPair != null,
         study: hasStudy,
         app: appService != null,
+        page: page != null,
     };
     // only a live pair opens the panel on Decided: an agent whose pair ended long ago keeps its own tab
     const contextHas: RailHas = { ...has, decided: inPair != null };
@@ -2107,6 +2114,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         decidedDot={decidedDotClass}
                         studyDot={studyDotClass}
                         app={appService}
+                        pageHost={page == null ? null : pageHost(page.url)}
                         onNarrow={narrowRail}
                     />
                     <RailStats
@@ -2201,6 +2209,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         place="rail"
                         active={surface === "agent" && railVisible}
                     />
+                ) : shown === "page" ? (
+                    <PagePane key={agent.id} agentId={agent.id} active={surface === "agent" && railVisible} />
                 ) : shown === "study" ? (
                     // the practice and the notebook are the person's, not this agent's: nothing here is keyed by agent
                     <StudyRail model={model} />
@@ -2366,6 +2376,19 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                               ariaLabel: appService.name,
                               onClick: () => {
                                   selectRailTab(agent.id, "app", has);
+                                  showRail();
+                              },
+                          },
+                      ]
+                    : []),
+                ...(page != null
+                    ? [
+                          {
+                              key: "page",
+                              icon: <Globe size={17} strokeWidth={1.8} aria-hidden />,
+                              ariaLabel: `Page, ${pageHost(page.url)}`,
+                              onClick: () => {
+                                  selectRailTab(agent.id, "page", has);
                                   showRail();
                               },
                           },

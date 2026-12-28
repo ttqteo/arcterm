@@ -67,6 +67,7 @@ const has = (o: Partial<RailHas> = {}): RailHas => ({
     decided: false,
     study: false,
     app: false,
+    page: false,
     ...o,
 });
 // the three booleans the older tests pass: a worktree, a transcript, a council
@@ -1179,5 +1180,35 @@ describe("the App tab (a pinned app's page)", () => {
         const max = wideWidthMax(1400, 78);
         expect(clampWideWidth(5000, max, "app")).toBe(max);
         expect(1400 - 78 - max).toBeGreaterThanOrEqual(CHAT_MIN_PX);
+    });
+});
+
+describe("the Page tab (the agent's localhost page)", () => {
+    const p = panelFor({}, "a", "overview");
+    it("comes last, after App, while the agent has a page open", () => {
+        expect(visibleTabs(p, has())).not.toContain("page");
+        expect(visibleTabs(p, has({ study: true, app: true, page: true }))).toEqual([
+            "overview",
+            "changes",
+            "study",
+            "app",
+            "page",
+        ]);
+    });
+    it("falls back to Overview once the page is gone, keeping the stored tab", () => {
+        const on = selectTab(p, "page", has({ page: true }));
+        expect(on).toMatchObject({ tab: "page", prevTab: "overview" });
+        expect(shownTab(on, has({ page: true }))).toBe("page");
+        expect(shownTab(on, has())).toBe("overview");
+        expect(selectTab(p, "page", has())).toBe(p);
+    });
+    it("is never an unseen agent's first tab", () => {
+        expect(panelFor({}, "a", "page").tab).toBe("overview");
+    });
+    it("keeps a dragged width of its own, with App's default and minimum", () => {
+        expect(wideTabOf("page")).toBe("page");
+        expect(RAIL_WIDTHS.page).toEqual(RAIL_WIDTHS.app);
+        expect(clampWideWidth(Number.NaN, 2000, "page")).toBe(RAIL_APP_DEFAULT_PX);
+        expect(clampWideWidth(100, 2000, "page")).toBe(RAIL_WIDE_MIN_PX);
     });
 });

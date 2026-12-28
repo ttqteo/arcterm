@@ -3,11 +3,12 @@
 //
 // The details rail's Servers section: the processes listening in the agent's project (pkg/devservers), one row each,
 // a failed read as one muted line above them. Polled by devserversstore.ts; labels and log matching are
-// devserversmodel.ts. A row opens a port in the browser and, for a server this agent started with a background
+// devserversmodel.ts. A row opens a port's page in the panel's Page tab (Ctrl+click, the browser) and, for a server this agent started with a background
 // command, that command's output, or, for one running in an arcterm terminal, that terminal with its search box
 // open (terminallog.ts); it also pins it as an app (Setup → Tools, filled from it), copies and stops the process.
 
 import { getApi } from "@/app/store/global";
+import { isMacOS } from "@/util/platformutil";
 import { fireAndForget } from "@/util/util";
 import { Copy, FileText, Pin, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -28,6 +29,8 @@ import {
     type TerminalLog,
 } from "./devserversmodel";
 import { forgetDevServer, stopDevServer } from "./devserversstore";
+import { pageClickTarget, pageClickTip } from "./pagemodel";
+import { openPage } from "./pagestore";
 import { openTerminalLog } from "./terminallog";
 import type { BackgroundTask } from "./transcriptprojection";
 
@@ -95,9 +98,10 @@ export function ServerStopButton({
     );
 }
 
-// One listening process: its ports (each opens in the browser), what it runs and for how long, then its PID and who
+// One listening process: its ports (each opens the Page tab), what it runs and for how long, then its PID and who
 // started it. Log, Copy and Stop appear on the second line while the row is hovered or focused; Stop asks twice.
 function DevServerItem({
+    onOpenPort,
     row,
     now,
     logTask,
@@ -106,6 +110,7 @@ function DevServerItem({
     onOpenTermLog,
     onPin,
 }: {
+    onOpenPort: (url: string, e: { ctrlKey: boolean; metaKey: boolean }) => void;
     row: DevServerRow;
     now: number;
     logTask: BackgroundTask | undefined;
@@ -144,8 +149,8 @@ function DevServerItem({
                             key={port}
                             type="button"
                             data-dev-server-port={port}
-                            title={`Open ${serverUrl(port)}`}
-                            onClick={() => getApi().openExternal(serverUrl(port))}
+                            title={pageClickTip(serverUrl(port), isMacOS())}
+                            onClick={(e) => onOpenPort(serverUrl(port), e)}
                             className="shrink-0 cursor-pointer rounded-[4px] text-[11.5px] tabular-nums font-semibold text-accent-soft hover:bg-surface-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
                             {portsLabel([port])}
@@ -246,6 +251,13 @@ export function ServersSection({
     // behind, may still write it), its tab named by the server's ports and command
     const openLog = (task: BackgroundTask, title: string) =>
         openFileInPanel(model, agentId, { abs: task.outputFile!, root: null, reread: Date.now(), live: true, title });
+    const openPort = (url: string, e: { ctrlKey: boolean; metaKey: boolean }) => {
+        if (pageClickTarget(e, isMacOS()) === "page") {
+            openPage(model, agentId, url);
+        } else {
+            getApi().openExternal(url);
+        }
+    };
     return (
         <div data-rail-servers className="flex flex-col gap-[7px]">
             {failed ? (
@@ -256,6 +268,7 @@ export function ServersSection({
             {servers.map((row) => (
                 <DevServerItem
                     key={`${row.pid}:${row.createms}`}
+                    onOpenPort={openPort}
                     row={row}
                     now={now}
                     logTask={matchLogTask(row, bgTasks)}

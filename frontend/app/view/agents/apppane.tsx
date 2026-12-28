@@ -8,11 +8,12 @@
 // The page is not drawn here but by AppFrames in the shell, over the slot AppPane leaves for it: a frame under
 // display:none (the Agent surface off screen, the terminal stack under History) loses its scroll, and one unmounted
 // loads afresh. So each open app's frame stays loaded where it was, invisible while out of sight, until its idle limit.
+// The agents' localhost pages (pagepane.tsx) are drawn by AppFrames the same way, after the apps'.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { appFrameName, appFrameRect, appShows, appWaitLine, keptAppFrames, type AppState } from "./appmodel";
 import {
     appLoadingAtom,
@@ -27,7 +28,14 @@ import {
     type AppRect,
     type AppSlot,
 } from "./appstore";
+import { frameLoad, hasFrame, pageFrameKey, pageFrameName, pageHost, type Page } from "./pagemodel";
+import { pagesAtom, trackPageAddress } from "./pagestore";
 import { toolsStatusAtom } from "./toolsstore";
+
+// how often a page out of sight is checked against the idle limit, so it goes about a minute after it left
+const IDLE_CHECK_MS = 5_000;
+// what a page's frame may do: no navigating the cockpit's own window (no allow-top-navigation)
+const PAGE_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads";
 
 function useNow(on: boolean, everyMs: number): number {
     const [now, setNow] = useState(() => Date.now());
@@ -109,10 +117,12 @@ export function AppPane({ tabId, state, active = true }: { tabId: string; state:
     );
 }
 
-// Every open app's page that is kept loaded (keptAppFrames): the one on screen over its slot, the rest invisible and off
-// the window at the size they last showed (appFrameRect), so each keeps its page and its scroll. In the shell, mounted once.
+// Every open app's and agent's page that is kept loaded (keptAppFrames): the one on screen over its slot, the rest
+// invisible and off the window at the size they last showed (appFrameRect), so each keeps its page and its scroll. In
+// the shell, mounted once.
 export function AppFrames() {
     const states = useAtomValue(appStatesAtom);
+    const pages = useAtomValue(pagesAtom);
     const slot = useAtomValue(appSlotAtom);
     const seen = useAtomValue(appSeenAtom);
     const loading = useAtomValue(appLoadingAtom);
@@ -120,68 +130,146 @@ export function AppFrames() {
     const shown = shownAppTab(slot);
     const [now, setNow] = useState(() => Date.now());
     const kept = keptAppFrames(states, shown, seen, now);
-    const outOfSight = kept.some((id) => id !== shown);
-    // the idle limit is checked each minute, and only while a page is out of sight
+    const pageStates = Object.fromEntries(
+        Object.entries(pages).map(([id, p]) => [
+            pageFrameKey(id),
+            { phase: hasFrame(p.port) ? ("open" as const) : ("starting" as const) },
+        ])
+    );
+    const keptPages = keptAppFrames(pageStates, shown, seen, now);
+    const outOfSight = [...kept, ...keptPages].some((id) => id !== shown);
+    // the idle limit is checked only while a page is out of sight
     useEffect(() => {
         if (!outOfSight) {
             return;
         }
-        const id = setInterval(() => setNow(Date.now()), 60_000);
+        const id = setInterval(() => setNow(Date.now()), IDLE_CHECK_MS);
         return () => clearInterval(id);
     }, [outOfSight]);
+    const rectOf = (key: string) => (key === shown ? slot!.rect! : lastAppRect(key));
     return (
         <>
             {kept.map((id) => {
                 const s = states[id];
-                const on = id === shown;
                 return (
                     <AppFrame
                         // Home bumps reloads: a new frame loads the app's own url afresh
                         key={`${id}:${s.reloads}`}
-                        tabId={id}
+                        frameKey={id}
+                        name={appFrameName(id)}
                         url={s.url}
                         title={tools?.find((t) => t.id === s.toolId)?.name ?? s.toolId}
-                        on={on}
-                        rect={on ? slot!.rect! : lastAppRect(id)}
+                        on={id === shown}
+                        rect={rectOf(id)}
                     />
                 );
             })}
+            {Object.entries(pages)
+                .filter(([id]) => keptPages.includes(pageFrameKey(id)))
+                .map(([id, page]) => (
+                    <PageFrame
+                        // another host or port is another frame
+                        key={`${pageFrameKey(id)}:${pageHost(page.url)}`}
+                        agentId={id}
+                        page={page}
+                        on={pageFrameKey(id) === shown}
+                        rect={rectOf(pageFrameKey(id))}
+                    />
+                ))}
             {/* after every frame, so a bar coming or going never moves a frame in the DOM, which would reload it */}
-            {shown != null && loading[shown] && kept.includes(shown) ? <AppLoadingBar rect={slot!.rect!} /> : null}
+            {shown != null && loading[shown] && (kept.includes(shown) || keptPages.includes(shown)) ? (
+                <AppLoadingBar rect={slot!.rect!} />
+            ) : null}
         </>
     );
 }
 
+// An agent's page. It loads the kept address when it mounts and again at each new `nav`; a tracked address changes
+// `page.url` alone and never touches the frame.
+function PageFrame({ agentId, page, on, rect }: { agentId: string; page: Page; on: boolean; rect: AppRect | null }) {
+    const key = pageFrameKey(agentId);
+    const frame = useRef<HTMLIFrameElement>(null);
+    const [mounted, setMounted] = useState(() => ({ src: page.url, gen: 0 }));
+    const loadedNav = useRef(page.nav);
+    // the address before this render's: what the frame holds when a new nav arrives
+    const held = useRef(page.url);
+    useLayoutEffect(() => {
+        if (page.nav === loadedNav.current) {
+            return;
+        }
+        loadedNav.current = page.nav;
+        const load = frameLoad(held.current, page.url);
+        if (load !== "anchor") {
+            setAppLoading(key, true);
+        }
+        if (load === "remount") {
+            setMounted((m) => ({ src: page.url, gen: m.gen + 1 }));
+        } else {
+            frame.current!.src = page.url;
+        }
+    }, [page.nav]);
+    useLayoutEffect(() => {
+        held.current = page.url;
+    }, [page.url]);
+    return (
+        <AppFrame
+            key={mounted.gen}
+            frameRef={frame}
+            frameKey={key}
+            name={pageFrameName(agentId)}
+            url={mounted.src}
+            title={`Page ${pageHost(page.url)}`}
+            sandbox={PAGE_SANDBOX}
+            on={on}
+            rect={rect}
+            onLoaded={() => void trackPageAddress(agentId)}
+        />
+    );
+}
+
 function AppFrame({
-    tabId,
+    frameRef,
+    frameKey,
+    name,
     url,
     title,
+    sandbox,
     on,
     rect,
+    onLoaded,
 }: {
-    tabId: string;
+    frameRef?: Ref<HTMLIFrameElement>;
+    frameKey: string;
+    name: string;
     url: string;
     title: string;
+    sandbox?: string;
     on: boolean;
     rect: AppRect | null;
+    onLoaded?: () => void;
 }) {
     // loading from the mount, before the frame can fire its load (a layout effect runs before any task does)
     useLayoutEffect(() => {
-        setAppLoading(tabId, true);
-        return () => setAppLoading(tabId, false);
-    }, [tabId]);
+        setAppLoading(frameKey, true);
+        return () => setAppLoading(frameKey, false);
+    }, [frameKey]);
     return (
         <iframe
-            data-app-frame={tabId}
+            ref={frameRef}
+            data-app-frame={frameKey}
             data-app-frame-shown={on ? "true" : undefined}
-            name={appFrameName(tabId)}
+            name={name}
+            sandbox={sandbox}
             src={url}
             title={title}
             allow="clipboard-read; clipboard-write"
             aria-hidden={on ? undefined : true}
             tabIndex={on ? undefined : -1}
             style={appFrameRect(rect, on) ?? undefined}
-            onLoad={() => setAppLoading(tabId, false)}
+            onLoad={() => {
+                setAppLoading(frameKey, false);
+                onLoaded?.();
+            }}
             // a page with no background of its own reads as it does in a browser: on white, not on the
             // cockpit's dark. Out of sight it is invisible, not display:none, which would lose its scroll.
             className={cn("fixed border-0 bg-page-canvas", !on && "invisible")}

@@ -20,6 +20,7 @@ import {
     type AppView,
     type PageChord,
 } from "./appmodel";
+import { pageAgentOf } from "./pagemodel";
 import { serviceByTabAtom } from "./servicesstore";
 
 // terminal tab id -> the view the person picked (page when none) and how often Home reloaded its page
@@ -79,6 +80,18 @@ export function setAppSlot(slot: AppSlot | null): void {
     globalStore.set(appSlotAtom, slot);
 }
 
+// Forgets a closed frame: its slot, when it was seen, its loading and where it sat
+export function dropAppFrame(key: string): void {
+    setAppLoading(key, false);
+    if (globalStore.get(appSlotAtom)?.tabId === key) {
+        globalStore.set(appSlotAtom, null);
+    }
+    const seen = { ...globalStore.get(appSeenAtom) };
+    delete seen[key];
+    globalStore.set(appSeenAtom, seen);
+    lastRects.delete(key);
+}
+
 // terminal tab id -> its page is loading: from the frame's mount (an open, Home) or a Reload to the frame's load event.
 // A link followed inside the page is not seen: a cross-origin frame tells the cockpit only that it loaded.
 export const appLoadingAtom = atom<Record<string, true>>({}) as PrimitiveAtom<Record<string, true>>;
@@ -112,11 +125,12 @@ export function homeApp(tabId: string): void {
     setAppView(tabId, "page");
 }
 
-// Runs reload, back, forward or open inside the app's frame, which the cockpit cannot reach into (a cross-origin frame):
-// the host does it (pagekeys.rs). False where it cannot (a Mac, the browser app) or no frame shows.
-function frameAction(tabId: string, action: "reload" | "back" | "forward" | "open"): Promise<boolean> {
-    return invoke<boolean>("app_frame_action", { name: appFrameName(tabId), action }).catch((e) => {
-        console.error(`the app's page: ${action} failed`, e);
+// Runs reload, back, forward or open inside an app's or a page's frame, by the frame's name, which the cockpit cannot
+// reach into (a cross-origin frame): the host does it (pagekeys.rs). False where it cannot (a Mac, the browser app) or
+// no frame shows.
+export function frameAction(name: string, action: "reload" | "back" | "forward" | "open"): Promise<boolean> {
+    return invoke<boolean>("app_frame_action", { name, action }).catch((e) => {
+        console.error(`the frame ${name}: ${action} failed`, e);
         return false;
     });
 }
@@ -124,7 +138,7 @@ function frameAction(tabId: string, action: "reload" | "back" | "forward" | "ope
 // Reload: the page where it is, as a browser's reload; where the host cannot, Home's start page stands in.
 export async function reloadAppPage(tabId: string): Promise<void> {
     setAppLoading(tabId, true);
-    if (!(await frameAction(tabId, "reload"))) {
+    if (!(await frameAction(appFrameName(tabId), "reload"))) {
         homeApp(tabId);
     }
 }
@@ -133,7 +147,7 @@ export async function reloadAppPage(tabId: string): Promise<void> {
 // the host sends to the default browser. The app's own url where the frame cannot be asked (no page showing, a Mac, the
 // browser app).
 export async function openAppInBrowser(tabId: string, onPage: boolean, url: string): Promise<void> {
-    if (onPage && (await frameAction(tabId, "open"))) {
+    if (onPage && (await frameAction(appFrameName(tabId), "open"))) {
         return;
     }
     getApi().openExternal(url);
@@ -142,14 +156,18 @@ export async function openAppInBrowser(tabId: string, onPage: boolean, url: stri
 // emitted by the host on Ctrl+R, Ctrl+Shift+R or F5 (pagekeys.rs), which no longer reload the whole cockpit
 export const PAGE_RELOAD_KEY_EVENT = "page-reload-key";
 
-// A pinned app's page is a cross-origin frame, so the keys pressed in it never reach the cockpit's keybindings: the
-// host hears them for it. With the app's frame holding the focus they reload its page; elsewhere the cockpit's own
-// binding answers them (agent:redraw), or the terminal does.
-export function setupPageReloadKey(): () => void {
+// A pinned app's page and an agent's page are cross-origin frames, so the keys pressed in one never reach the
+// cockpit's keybindings: the host hears them for it. With such a frame holding the focus they reload its page
+// (`reloadPage` for an agent's, pagestore.ts, which imports this module); elsewhere the cockpit's own binding answers
+// them (agent:redraw), or the terminal does.
+export function setupPageReloadKey(reloadPage: (agentId: string) => Promise<void>): () => void {
     const unlisten = listen(PAGE_RELOAD_KEY_EVENT, () => {
-        const tabId = focusedAppTab(document.activeElement);
-        if (tabId != null) {
-            void reloadAppPage(tabId);
+        const key = focusedAppTab(document.activeElement);
+        const agentId = pageAgentOf(key);
+        if (agentId != null) {
+            void reloadPage(agentId);
+        } else if (key != null) {
+            void reloadAppPage(key);
         }
     });
     return () => void unlisten.then((off) => off());
@@ -197,8 +215,12 @@ export function setupMouseHistoryButtons(): () => void {
 // Back and Forward walk the app frame's own pages, a single-page app's included, and do nothing with none to walk. The
 // window's history would step whichever frame moved last (another app's, a PDF's), so it is only the fallback where
 // the host cannot reach the frame (a Mac, the browser app).
-export async function appHistory(tabId: string, step: -1 | 1): Promise<void> {
-    if (await frameAction(tabId, step < 0 ? "back" : "forward")) {
+export function appHistory(tabId: string, step: -1 | 1): Promise<void> {
+    return historyStep(appFrameName(tabId), step);
+}
+
+export async function historyStep(name: string, step: -1 | 1): Promise<void> {
+    if (await frameAction(name, step < 0 ? "back" : "forward")) {
         return;
     }
     if (step < 0) {
