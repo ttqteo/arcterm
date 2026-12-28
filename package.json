@@ -6,7 +6,7 @@
     "productName": "arcterm",
     "description": "An agent cockpit for driving and supervising coding agents",
     "license": "Apache-2.0",
-    "version": "1.19.39",
+    "version": "1.19.40",
     "private": true,
     "type": "module",
     "browserslist": [

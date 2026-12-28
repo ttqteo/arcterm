@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.40 — 2026-12-28
+
 ### Added
 
 - A running dev server's page opens beside an agent's Chat: click its port in the agent's Servers, or a `localhost` link in its Chat, and it shows in a Page tab of that agent's panel. Ctrl+click (Cmd on a Mac) still opens the browser. <!-- big --> <!-- shot: 1.20.0-localhost-page.webp -->
