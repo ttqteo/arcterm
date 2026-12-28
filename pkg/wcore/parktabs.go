@@ -181,29 +181,38 @@ func UnparkTabs(ctx context.Context, runOid string) (int, error) {
 		if len(ws.ParkedTabIds) == 0 {
 			continue
 		}
-		var back, gone []string
-		still, _ := SplitParked(ws.ParkedTabIds, func(tabId string) bool {
+		// read before the write: there can be thousands of parked tabs, and the write holds the store
+		leaves := map[string]bool{} // the parked ids that go, and whether the tab comes back
+		for _, tabId := range ws.ParkedTabIds {
 			tab, _ := wstore.DBGet[*waveobj.Tab](ctx, tabId)
 			if tab == nil {
-				gone = append(gone, tabId)
-				return true
+				leaves[tabId] = false
+			} else if runOid == "" || runOidOfTab(tab) == runOid {
+				leaves[tabId] = true
 			}
-			if runOid != "" && runOidOfTab(tab) != runOid {
-				return false
-			}
-			back = append(back, tabId)
-			return true
-		})
-		if len(back) == 0 && len(gone) == 0 {
+		}
+		if len(leaves) == 0 {
 			continue
 		}
-		ws.ParkedTabIds = still
-		ws.TabIds = append(ws.TabIds, back...)
-		if err := wstore.DBUpdate(ctx, ws); err != nil {
-			return total, fmt.Errorf("unparking %d tabs of workspace %s: %w", len(back), ws.OID, err)
+		moved := 0
+		err := wstore.DBUpdateFn(ctx, ws.OID, func(ws *waveobj.Workspace) {
+			still, left := SplitParked(ws.ParkedTabIds, func(tabId string) bool {
+				_, ok := leaves[tabId]
+				return ok
+			})
+			ws.ParkedTabIds = still
+			for _, tabId := range left {
+				if leaves[tabId] {
+					ws.TabIds = append(ws.TabIds, tabId)
+					moved++
+				}
+			}
+		})
+		if err != nil {
+			return total, fmt.Errorf("unparking %d tabs of workspace %s: %w", len(leaves), ws.OID, err)
 		}
 		SendWaveObjUpdate(waveobj.ORef{OType: waveobj.OType_Workspace, OID: ws.OID})
-		total += len(back)
+		total += moved
 	}
 	return total, nil
 }

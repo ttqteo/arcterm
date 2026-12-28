@@ -50,29 +50,36 @@ func TestSettleSessionPins(t *testing.T) {
 		p, _ := meta[waveobj.MetaKey_SessionPins].(map[string]any)
 		return p
 	}
+	settle := func(meta waveobj.MetaMapType, closing string) bool {
+		drop := endedSessionPins(ctx, meta, closing)
+		if len(drop) > 0 {
+			dropSessionPins(meta, drop)
+		}
+		return len(drop) > 0
+	}
 
 	stubLiveSessions(t, nil, "closing", "kept")
 	meta := waveobj.MetaMapType{waveobj.MetaKey_SessionPins: map[string]any{"closing": 1.0, "kept": 2.0, "dormant": 3.0}}
-	if !settleSessionPins(ctx, meta, "closing") {
+	if !settle(meta, "closing") {
 		t.Fatal("want the closing and the dormant pins dropped")
 	}
 	if got := pinsOf(meta); !maps.Equal(got, map[string]any{"kept": 2.0}) {
 		t.Fatalf("pins = %v, want only kept's: a sleeping agent keeps its block, so its pin", got)
 	}
-	if settleSessionPins(ctx, meta, "not-pinned") {
+	if settle(meta, "not-pinned") {
 		t.Fatal("closing a session that is not pinned, with no dormant pin, changes nothing")
 	}
-	if !settleSessionPins(ctx, meta, "kept") || meta[waveobj.MetaKey_SessionPins] != nil {
+	if !settle(meta, "kept") || meta[waveobj.MetaKey_SessionPins] != nil {
 		t.Fatalf("the last pin dropped clears the key, as the app writes it: %v", meta)
 	}
-	if settleSessionPins(ctx, waveobj.MetaMapType{}, "a") {
+	if settle(waveobj.MetaMapType{}, "a") {
 		t.Fatal("no pins at all changes nothing")
 	}
 
 	// blocks that cannot be read: only the closing session's pin goes, never a pin that may still be live
 	stubLiveSessions(t, errors.New("db gone"))
 	meta = waveobj.MetaMapType{waveobj.MetaKey_SessionPins: map[string]any{"closing": 1.0, "maybe": 2.0}}
-	if !settleSessionPins(ctx, meta, "closing") || !maps.Equal(pinsOf(meta), map[string]any{"maybe": 2.0}) {
+	if !settle(meta, "closing") || !maps.Equal(pinsOf(meta), map[string]any{"maybe": 2.0}) {
 		t.Fatalf("pins = %v, want only maybe's", pinsOf(meta))
 	}
 }
