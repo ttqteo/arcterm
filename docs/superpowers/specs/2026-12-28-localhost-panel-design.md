@@ -72,7 +72,12 @@ and HTML files", removed with this work; the HTML half was built before (`htmlfr
   host already sends to the browser. It cannot be done by cancelling the frame's navigation: WebKit checks the CSP before
   it asks the navigation delegate, so on a Mac the host never hears a link `frame-src` blocks. It covers only a click,
   and only Page frames: a pinned app's frame stays as it is. (The last part: agent's call.)
-- A redirect or a script that goes outside by itself stays blocked, so a page cannot open browser tabs with no click.
+- A redirect or a script that goes outside by itself stays blocked.
+- A script in the page opens a browser tab only within a few seconds of your click or key in it, as under a browser's
+  popup blocker: with none, its `window.open`, and its own click on a `target="_blank"` link in the page, do nothing.
+  This stops a page that opens a tab when it loads, again at each reload arcterm makes. It is no wall against a page that
+  means to get past it: a link never put in the page, a form a script sends to a new tab, and a frame inside the page
+  still open one. The pages are your own dev servers, and a tab in your browser is all they gain. (Agent's call.)
 - The tab keeps the last localhost address the page was on. When the page tries to go outside and is blocked, the
   address box, Reload, and the load after a drop all use that address, so Reload is always the way back. (Agent's
   call, from the builder check.)
