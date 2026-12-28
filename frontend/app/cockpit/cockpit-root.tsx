@@ -27,6 +27,7 @@ import { LauncherModal } from "@/app/view/agents/launchermodal";
 import { MachineServersPanel } from "@/app/view/agents/machineserverspanel";
 import { NewProjectModal } from "@/app/view/agents/newprojectmodal";
 import { NowTicker } from "@/app/view/agents/nowticker";
+import { reloadPage } from "@/app/view/agents/pagestore";
 import { setupJudgeRequests } from "@/app/view/agents/pairlaunch";
 import { setPathLinkModel } from "@/app/view/agents/pathlinkroute";
 import { useSavedDesignsFeed } from "@/app/view/agents/saveddesignstore";
@@ -132,7 +133,7 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
     useEffect(() => setupFloatMode(model), [model]);
     // the day's English report is toasted once at 17:30, whatever surface is up
     useEffect(() => setupStudyReportToasts(model), [model]);
-    useEffect(() => setupPageReloadKey(), []);
+    useEffect(() => setupPageReloadKey(reloadPage), []);
     useEffect(() => setupMouseHistoryButtons(), []);
     useEffect(() => setupPageChordKeys(), []);
     // the Ctrl+Tab switcher orders its tabs by when each was last in view, from any route that chose it

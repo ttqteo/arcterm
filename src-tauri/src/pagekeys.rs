@@ -5,7 +5,8 @@
 // search; the frontend hears RELOAD_KEY_EVENT and reloads the app's page when its frame holds the focus (appstore.ts
 // setupPageReloadKey). The frame's own location.reload() runs here too, as the cockpit cannot reach into it, and so do
 // the header's Back, Forward and Open in the browser. The mouse's Back and Forward buttons are turned off in every page
-// (MOUSE_HISTORY_SCRIPT).
+// (MOUSE_HISTORY_SCRIPT). An agent's page frame is reached the same way, and its address is read here too
+// (app_frame_address).
 use crate::applog::log_line;
 
 #[cfg(windows)]
@@ -167,75 +168,215 @@ unsafe fn frame_name(frame: &webview2_com::Microsoft::Web::WebView2::Win32::ICor
 
 // What the header's Reload, Back, Forward and Open in the browser run inside the app's frame. Back and Forward walk the
 // frame's own entries (the Navigation API): the window's history.back() steps whichever frame moved last, a hidden one as
-// readily as the app. Open asks for the page the frame is on as a new window, which main.rs's on_new_window hands to the
+// readily as the app. They say whether there was one to go to, as the API lists only the entries of the page's own origin,
+// so none that a link to another port left behind. Open asks for the page the frame is on as a new window, which main.rs's on_new_window hands to the
 // default browser: only the frame knows where it is.
 #[cfg(any(windows, test))]
 fn frame_script(action: &str) -> Option<&'static str> {
     match action {
         "reload" => Some("location.reload()"),
         "back" => Some(
-            "void (window.navigation ? navigation.canGoBack && navigation.back() : history.back())",
+            "(() => { if (!window.navigation) { history.back(); return true; } if (!navigation.canGoBack) return false; navigation.back(); return true; })()",
         ),
         "forward" => Some(
-            "void (window.navigation ? navigation.canGoForward && navigation.forward() : history.forward())",
+            "(() => { if (!window.navigation) { history.forward(); return true; } if (!navigation.canGoForward) return false; navigation.forward(); return true; })()",
         ),
         "open" => Some("void window.open(location.href)"),
         _ => None,
     }
 }
 
-// Runs `action` (reload, back, forward, open) in the app frame named `name`, where it is. False when no live frame has that
-// name.
+// the actions whose script answers, and is waited for
+#[cfg(any(windows, test))]
+fn steps(action: &str) -> bool {
+    matches!(action, "back" | "forward")
+}
+
+// a step's result as JSON: false when the frame had no page of its own to go to
+#[cfg(any(windows, test))]
+fn did_step(result: &str) -> bool {
+    result != "false"
+}
+
+// All app_frame_address ever runs: the caller names a frame and gives no script.
+#[cfg(any(windows, test))]
+const ADDRESS_SCRIPT: &str = "location.href";
+
+// an agent's page frame is arc-page-<agentId>, a pinned app's arc-app-<tabId>; no other frame has its address read
+fn check_frame_name(name: &str) -> Result<(), String> {
+    if name.starts_with("arc-page-") || name.starts_with("arc-app-") {
+        Ok(())
+    } else {
+        Err(format!("not a page or app frame: {name:?}"))
+    }
+}
+
+// a script's result comes as JSON; "null" is what a script that threw gives
+#[cfg(any(windows, test))]
+fn decode_address(result: &str) -> Result<String, String> {
+    serde_json::from_str(result).map_err(|e| format!("reading the frame's address gave {result}: {e}"))
+}
+
+// The address the frame named `name` is on (location.href): only the frame knows it, as the page is cross-origin. None
+// when no live frame has that name.
 #[cfg(windows)]
 #[tauri::command]
-pub async fn app_frame_action(window: tauri::WebviewWindow, name: String, action: String) -> Result<bool, String> {
-    let script = frame_script(&action).ok_or_else(|| format!("no app frame action {action}"))?;
-    let (tx, rx) = tokio::sync::oneshot::channel::<Result<bool, String>>();
+pub async fn app_frame_address(window: tauri::WebviewWindow, name: String) -> Result<Option<String>, String> {
+    check_frame_name(&name)?;
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<Option<String>, String>>();
     window
-        .with_webview(move |_| unsafe {
-            let _ = tx.send(run_in_frame(&name, script));
-        })
+        .with_webview(move |_| unsafe { read_address(&name, tx) })
+        .map_err(|e| e.to_string())?;
+    rx.await.map_err(|_| "reading the frame's address was dropped".to_string())?
+}
+
+#[cfg(windows)]
+unsafe fn read_address(name: &str, tx: tokio::sync::oneshot::Sender<Result<Option<String>, String>>) {
+    use webview2_com::ExecuteScriptCompletedHandler;
+
+    let Some(frame) = find_frame(name) else {
+        let _ = tx.send(Ok(None));
+        return;
+    };
+    // one sender for the two ways this ends: the script's result, or its failing to start
+    let tx = std::rc::Rc::new(std::cell::Cell::new(Some(tx)));
+    let finished = tx.clone();
+    let done = ExecuteScriptCompletedHandler::create(Box::new(move |res, result| {
+        if let Some(tx) = finished.take() {
+            let address = res.map_err(|e| e.to_string()).and_then(|()| decode_address(&result));
+            let _ = tx.send(address.map(Some));
+        }
+        Ok(())
+    }));
+    if let Err(e) = execute(&frame, ADDRESS_SCRIPT, &done) {
+        if let Some(tx) = tx.take() {
+            let _ = tx.send(Err(e));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+pub async fn app_frame_address(_window: tauri::WebviewWindow, name: String) -> Result<Option<String>, String> {
+    check_frame_name(&name)?;
+    Ok(None)
+}
+
+// Runs `action` (reload, back, forward, open) in the app frame named `name`, where it is. None when no live frame has that
+// name; false when Back or Forward found no page of the frame's own to go to.
+#[cfg(windows)]
+#[tauri::command]
+pub async fn app_frame_action(
+    window: tauri::WebviewWindow,
+    name: String,
+    action: String,
+) -> Result<Option<bool>, String> {
+    let script = frame_script(&action).ok_or_else(|| format!("no app frame action {action}"))?;
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<Option<bool>, String>>();
+    window
+        .with_webview(move |_| unsafe { run_in_frame(&name, script, steps(&action), tx) })
         .map_err(|e| e.to_string())?;
     rx.await.map_err(|_| "the frame action was dropped".to_string())?
 }
 
 #[cfg(not(windows))]
 #[tauri::command]
-pub async fn app_frame_action(_window: tauri::WebviewWindow, _name: String, _action: String) -> Result<bool, String> {
-    Ok(false)
+pub async fn app_frame_action(
+    _window: tauri::WebviewWindow,
+    _name: String,
+    _action: String,
+) -> Result<Option<bool>, String> {
+    Ok(None)
 }
 
 #[cfg(windows)]
-unsafe fn run_in_frame(name: &str, script: &str) -> Result<bool, String> {
-    use webview2_com::ExecuteScriptCompletedHandler;
-    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Frame2;
-    use windows::core::{Interface, HSTRING};
-
-    let frame = FRAMES.with(|all| {
+unsafe fn find_frame(name: &str) -> Option<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Frame> {
+    FRAMES.with(|all| {
         all.borrow()
             .iter()
             .find(|f| !destroyed(f) && frame_name(f).as_deref() == Some(name))
             .cloned()
-    });
-    let Some(frame) = frame else {
-        return Ok(false);
+    })
+}
+
+#[cfg(windows)]
+unsafe fn execute(
+    frame: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Frame,
+    script: &str,
+    done: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2ExecuteScriptCompletedHandler,
+) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Frame2;
+    use windows::core::{Interface, HSTRING};
+
+    frame
+        .cast::<ICoreWebView2Frame2>()
+        .and_then(|f| f.ExecuteScript(&HSTRING::from(script), done))
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+unsafe fn run_in_frame(
+    name: &str,
+    script: &str,
+    answers: bool,
+    tx: tokio::sync::oneshot::Sender<Result<Option<bool>, String>>,
+) {
+    use webview2_com::ExecuteScriptCompletedHandler;
+
+    let Some(frame) = find_frame(name) else {
+        let _ = tx.send(Ok(None));
+        return;
     };
-    let done = ExecuteScriptCompletedHandler::create(Box::new(|res, _| {
-        if let Err(e) = res {
+    // one sender for the ways this ends: the script's answer, its start when it has none, or its failing to start
+    let tx = std::rc::Rc::new(std::cell::Cell::new(Some(tx)));
+    let finished = tx.clone();
+    let done = ExecuteScriptCompletedHandler::create(Box::new(move |res, result| {
+        if let Err(e) = &res {
             log_line(&format!("[tauri] running an action in an app's page failed: {e}"));
+        }
+        if let Some(tx) = finished.take() {
+            let _ = tx.send(res.map(|()| Some(did_step(&result))).map_err(|e| e.to_string()));
         }
         Ok(())
     }));
-    frame
-        .cast::<ICoreWebView2Frame2>()
-        .and_then(|f| f.ExecuteScript(&HSTRING::from(script), &done))
-        .map_err(|e| e.to_string())?;
-    Ok(true)
+    let started = execute(&frame, script, &done);
+    if !answers || started.is_err() {
+        if let Some(tx) = tx.take() {
+            let _ = tx.send(started.map(|()| Some(true)));
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{frame_script, is_chord_key, is_reload_key, MOUSE_HISTORY_SCRIPT};
+    use super::{
+        check_frame_name, decode_address, did_step, frame_script, is_chord_key, is_reload_key, steps,
+        ADDRESS_SCRIPT, MOUSE_HISTORY_SCRIPT,
+    };
+
+    #[test]
+    fn the_address_is_read_with_the_fixed_script() {
+        assert_eq!(ADDRESS_SCRIPT, "location.href");
+    }
+
+    #[test]
+    fn only_a_page_or_an_apps_frame_has_its_address_read() {
+        assert_eq!(check_frame_name("arc-page-a1"), Ok(()));
+        assert_eq!(check_frame_name("arc-app-t1"), Ok(()));
+        assert!(check_frame_name("preview").is_err());
+        assert!(check_frame_name("").is_err());
+        assert!(check_frame_name("x-arc-page-a1").is_err());
+    }
+
+    #[test]
+    fn a_script_result_decodes_to_the_address() {
+        assert_eq!(
+            decode_address(r#""http://localhost:5173/a?q=%22""#),
+            Ok("http://localhost:5173/a?q=%22".to_string())
+        );
+        // what WebView2 gives for a script that threw
+        assert!(decode_address("null").is_err());
+    }
 
     #[test]
     fn chord_keys_are_ctrl_or_alt_with_a_key_never_a_modifier_alone() {
@@ -267,6 +408,18 @@ mod tests {
         assert!(frame_script("forward").unwrap().contains("navigation.forward()"));
         assert_eq!(frame_script("open"), Some("void window.open(location.href)"));
         assert_eq!(frame_script("eval"), None);
+    }
+
+    #[test]
+    fn back_and_forward_say_whether_the_frame_had_a_page_to_go_to() {
+        for (action, can) in [("back", "canGoBack"), ("forward", "canGoForward")] {
+            assert!(steps(action));
+            assert!(frame_script(action).unwrap().contains(&format!("if (!navigation.{can}) return false;")));
+        }
+        assert!(!steps("reload"));
+        assert!(!steps("open"));
+        assert!(!did_step("false"));
+        assert!(did_step("true"));
     }
 
     #[test]

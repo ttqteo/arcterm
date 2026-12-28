@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A running dev server's page opens beside an agent's Chat: click its port in the agent's Servers, or a `localhost` link in its Chat, and it shows in a Page tab of that agent's panel. Ctrl+click (Cmd on a Mac) still opens the browser. <!-- big --> <!-- shot: 1.20.0-localhost-page.webp -->
+
 ### Fixed
 
 - A PowerPoint deck opens at the slide and zoom you left it at, in the File tab, a file window, Code and Code's side column. It used to go back to slide 1 each time you came back from another file, agent or surface.

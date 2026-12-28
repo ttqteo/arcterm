@@ -19,6 +19,11 @@ pub fn wanted(value: Option<&str>) -> bool {
     value.is_some_and(|v| !v.trim().is_empty() && v.trim() != "0")
 }
 
+/// Whether this is an off-screen verify run.
+pub fn active() -> bool {
+    wanted(std::env::var(ENV).ok().as_deref())
+}
+
 /// The outer origin, in physical pixels, that puts a window of `size` to the left of every screen (each screen as
 /// x, y, width, height), at the height of the topmost one. tao drops a start position that is on no screen, so this is
 /// set on the built window, before it is shown.
@@ -31,7 +36,7 @@ pub fn origin(screens: &[(i32, i32, u32, u32)], size: (u32, u32)) -> (i32, i32) 
 /// Moves the main window off screen and out of the taskbar when ENV asks for it; false when it does not, and the
 /// window is then the caller's to place.
 pub fn place(window: &tauri::WebviewWindow) -> bool {
-    if !wanted(std::env::var(ENV).ok().as_deref()) {
+    if !active() {
         return false;
     }
     let screens: Vec<(i32, i32, u32, u32)> = window

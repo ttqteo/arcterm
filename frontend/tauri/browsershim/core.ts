@@ -37,6 +37,8 @@ export const BROWSER_COMMANDS: readonly string[] = [
     "file_window_pin",
     "file_window_pids",
     "app_frame_action",
+    "app_frame_address",
+    "port_answers",
     "clipboard_text",
     "drag_pasteboard_paths",
     ...NO_OPS,
@@ -83,7 +85,15 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
             // no WebView2 to ask which process draws a file window: there is none, so none is named
             return [] as T;
         case "app_frame_action":
-            return false as T; // a page cannot reach into a cross-origin frame: Home and the window's history stand in
+            return null as T; // a page cannot reach into a cross-origin frame: Home and the window's history stand in
+        case "app_frame_address":
+            return null as T; // the same frame: the cockpit keeps the address it loaded
+        case "port_answers":
+            // an opaque answer is still an answer; a refused connection rejects
+            return (await fetch(`http://${args?.host}:${args?.port}/`, { mode: "no-cors" }).then(
+                () => true,
+                () => false
+            )) as T;
         case "clipboard_text":
             // a page reads the clipboard only behind a prompt, so nothing is ever copied; a scenario stands in for a copy
             // with window.__arcClipboardStub (translatestore.ts)

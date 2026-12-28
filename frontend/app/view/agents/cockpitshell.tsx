@@ -40,11 +40,12 @@ import { FilesSurface } from "./filessurface";
 import { floatModeAtom } from "./floatstore";
 import { initHarnessPreference, loadHarnesses } from "./harnessstore";
 import { HeldAskDialog } from "./heldaskdialog";
-import { setupRosterSeededLatch } from "./liveagents";
+import { rosterSeededAtom, setupRosterSeededLatch } from "./liveagents";
 import { NavRail } from "./navrail";
 import { NoteRailPanel } from "./notepanel";
 import { NotifySync } from "./notifysync";
 import { agentSurfaceModel } from "./offscreenmodel";
+import { prunePages } from "./pagestore";
 import { useRunOriginTracking } from "./runoriginlitstore";
 import { SettingsSurface } from "./settingssurface";
 import { SetupSurface } from "./setupsurface";
@@ -163,6 +164,21 @@ function usePruneAgentMemories(model: AgentsViewModel) {
     }, [ids]);
 }
 
+// Drops the localhost page (pagestore.ts) of every agent that left the roster, its tab closed or gone: only once the
+// roster has loaded, so none goes while it is still being read. The ended worker on screen is no roster agent, and keeps
+// its page while it is in focus.
+function usePrunePages(model: AgentsViewModel) {
+    const agents = useAtomValue(model.agentsAtom);
+    const seeded = useAtomValue(rosterSeededAtom);
+    const endedId = useAtomValue(model.endedWorkerAtom)?.agent.id;
+    const ids = agents.map((a) => a.id).join(",");
+    useEffect(() => {
+        if (seeded) {
+            prunePages(new Set([...agents.map((a) => a.id), ...(endedId != null ? [endedId] : [])]));
+        }
+    }, [seeded, ids, endedId]);
+}
+
 // The one owner of the transcript streams, git tracking and subagent / background-task tracking. The stream registry
 // is a per-id singleton (a second driver's unmount would stop the first's streams), and the shell is always mounted,
 // so the Agent surface keeps its rail's live entries, Subagents and Background tasks whichever surface was visited.
@@ -203,6 +219,7 @@ function ShellSync({ model }: { model: AgentsViewModel }) {
     useDocCompileSync(model);
     usePruneDocNotes(model);
     usePruneAgentMemories(model);
+    usePrunePages(model);
     useHarnessPreference();
     // prime the channel snapshot at boot so the nav-rail needs-you badge + Cockpit counters dedup
     // correctly even before the Channels surface is first opened.

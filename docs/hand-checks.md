@@ -29,6 +29,14 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2026-12-28
 
+- [ ] (arcterm) **A localhost page beside Chat, on a Mac (WKWebView).** Click a port in an agent's Servers: the
+  `localhost` page shows in the Page tab. Open another path from the address box, press Reload, and come back after more
+  than a minute on another surface: both load the last address you opened. Click a link to another site in the page: the
+  browser opens it and the page stays. Open a page that calls `window.open` when it loads: no browser tab opens. Set something in the page's storage, restart arcterm, open it again: it is still
+  there (`framestorage.rs` was written for `127.0.0.1`). No Mac build here ran it.
+- [ ] (arcterm) **A localhost page on an installed Windows build.** Final runs the dev app, where the dev server sends
+  the CSP. On an installed build open a `localhost` page from Servers: it shows under the release CSP (`frame-src`), and
+  what it keeps in its storage is there after a restart of arcterm.
 - [ ] (arcterm) **The peek card's Markdown Preview scrolls and looks right.** Ctrl+Shift+click a `.md` path in an agent's
   terminal: the text scrolls with the wheel to its end, with even space around it (`element/markdown.tsx` scrolls a plain
   element now, not OverlayScrollbars). The `code-peek` scenario could not show it: its card does not open on `main` either

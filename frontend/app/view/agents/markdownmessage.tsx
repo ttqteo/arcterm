@@ -5,6 +5,7 @@ import { CopyButton } from "@/app/element/copybutton";
 import { Mermaid } from "@/app/element/mermaid";
 import remarkMark from "@/app/element/remark-mark";
 import { openLink } from "@/app/store/global";
+import { isMacOS } from "@/util/platformutil";
 import { cn } from "@/util/util";
 import { Lightbulb } from "lucide-react";
 import {
@@ -44,6 +45,8 @@ import { isInlineCommand } from "./coderun";
 import { InlineCommand } from "./coderunaction";
 import { splitInsightBlocks } from "./insightblocks";
 import { guardDollars } from "./mathdollars";
+import { PageLinkContext } from "./pagelinkcontext";
+import { allowedPageUrl, pageClickTarget, pageClickTip } from "./pagemodel";
 import { JUDGE_LANG, PAIR_LANG } from "./pairblocks";
 import { PathLink } from "./pathlinkcontext";
 import { inlinePathOf } from "./pathlinks";
@@ -91,18 +94,25 @@ function DisplayMath({ tex }: { tex: string }) {
 // surface). The anchor sits in the link's hover group and the button's foot overlaps the link's top, so moving onto it
 // keeps it shown. Not selectable: a selection over the line neither paints nor copies it.
 function MdLink({ href, children }: { href?: string; children?: ReactNode }) {
+    const openPage = useContext(PageLinkContext);
     // a reply's link to shapes of the board beside the Chat (boards/boardphrase.tsx), never a page to open
     if (href?.startsWith(SHAPE_LINK)) {
         return <BoardShapeLink href={href}>{children}</BoardShapeLink>;
     }
     const url = copyableHref(href);
+    // a localhost link in Chat opens beside the agent, Ctrl+click (Cmd on a Mac) in the browser
+    const pageUrl = openPage != null ? allowedPageUrl(href) : null;
     const link = (
         <a
             href={href}
-            title={href}
+            title={pageUrl != null ? pageClickTip(href!, isMacOS()) : href}
             onClick={(e) => {
                 e.preventDefault();
-                openLink(href);
+                if (pageUrl != null && pageClickTarget(e, isMacOS()) === "page") {
+                    openPage!(pageUrl);
+                } else {
+                    openLink(href!);
+                }
             }}
             className="cursor-pointer text-accent hover:underline"
         >

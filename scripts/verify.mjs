@@ -135,6 +135,7 @@ export const SOURCE_SCANS = [
     { test: "frontend/app/view/agents/runlistcallers.test.ts", reads: /^frontend\/.*\.tsx?$/ },
     { test: "pkg/remotemode/web/projectors.test.js", reads: /^(frontend\/.*\.tsx?|Taskfile\.yml|scripts\/sync-remote-web.*|pkg\/remotemode\/web\/static\/projectors\.js)$/ },
     { test: "scripts/taskfile.test.mjs", reads: /^Taskfile\.yml$/ },
+    { test: "scripts/pagelinks.test.mjs", reads: /^src-tauri\/src\/pagelinks\.js$/ },
     { test: "frontend/app/cockpit/whatsnew.test.ts", reads: /^CHANGELOG\.md$/ },
     { test: "frontend/app/view/agents/themes.test.ts", reads: /^frontend\/tailwindsetup\.css$/ },
     { test: "frontend/app/view/jarvis/petsprite.test.ts", reads: /^frontend\/tailwindsetup\.css$/ },
