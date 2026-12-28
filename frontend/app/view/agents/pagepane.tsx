@@ -110,7 +110,11 @@ function PageHeader({ agentId, page }: { agentId: string; page: Page }) {
             >
                 <RotateCw size={14} aria-hidden />
             </button>
-            <label className="mx-[4px] flex h-[26px] min-w-0 flex-1 items-center gap-[7px] rounded-[7px] border border-border bg-background px-[10px] focus-within:border-accent">
+            {/* Escape here drops what is typed: without this the cockpit's Escape would take it first */}
+            <label
+                data-owns-keys
+                className="mx-[4px] flex h-[26px] min-w-0 flex-1 items-center gap-[7px] rounded-[7px] border border-border bg-background px-[10px] focus-within:border-accent"
+            >
                 <span
                     data-page-dot={dot}
                     title={portTip(page.port, pageHost(page.url))}

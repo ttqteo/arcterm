@@ -22,6 +22,7 @@ function frame({ name = "arc-page-a1", top = {}, parent = top } = {}) {
             if (i >= 0) listeners.splice(i, 1);
         },
         open: (url) => opened.push(url),
+        queueMicrotask,
     };
     win.window = win;
     win.top = top ?? win;
@@ -31,7 +32,7 @@ function frame({ name = "arc-page-a1", top = {}, parent = top } = {}) {
     const run = (event, capture) =>
         listeners.filter((l) => l.type === event.type && l.capture === capture).forEach((l) => l.fn(event));
 
-    function click(href, { onPage, ...init } = {}) {
+    async function click(href, { onPage, ...init } = {}) {
         const url = new URL(href);
         const link = { localName: "a", href, protocol: url.protocol, hostname: url.hostname };
         const event = {
@@ -46,12 +47,21 @@ function frame({ name = "arc-page-a1", top = {}, parent = top } = {}) {
             preventDefault() {
                 this.defaultPrevented = true;
             },
+            stopped: false,
+            stopPropagation() {
+                this.stopped = true;
+            },
+            stopImmediatePropagation() {
+                this.stopped = true;
+            },
             composedPath: () => [{ localName: "span" }, link, win],
             ...init,
         };
         run(event, true);
         onPage?.(event, win);
-        run(event, false);
+        // the microtasks run once the page's handler has returned
+        await new Promise((done) => setTimeout(done));
+        if (!event.stopped) run(event, false);
         return event;
     }
     return { win, opened, click };
@@ -60,9 +70,9 @@ function frame({ name = "arc-page-a1", top = {}, parent = top } = {}) {
 describe("pagelinks.js", () => {
     it.each(["https://example.com/docs", "http://example.com/", "http://192.168.1.4:3000/", "https://localhost:8443/"])(
         "opens and cancels a clicked outside link: %s",
-        (href) => {
+        async (href) => {
             const page = frame();
-            const event = page.click(href);
+            const event = await page.click(href);
             expect(page.opened).toEqual([href]);
             expect(event.defaultPrevented).toBe(true);
         }
@@ -70,9 +80,9 @@ describe("pagelinks.js", () => {
 
     it.each(["http://localhost:5173/about", "http://127.0.0.1:8000/", "mailto:dev@example.com"])(
         "leaves alone %s",
-        (href) => {
+        async (href) => {
             const page = frame();
-            expect(page.click(href).defaultPrevented).toBe(false);
+            expect((await page.click(href)).defaultPrevented).toBe(false);
             expect(page.opened).toEqual([]);
         }
     );
@@ -84,31 +94,64 @@ describe("pagelinks.js", () => {
         ["a Meta click", { metaKey: true }],
         ["a middle click", { button: 1 }],
         ["an untrusted click", { isTrusted: false }],
-    ])("leaves alone %s", (_, init) => {
+    ])("leaves alone %s", async (_, init) => {
         const page = frame();
-        expect(page.click("https://example.com/", init).defaultPrevented).toBe(false);
+        expect((await page.click("https://example.com/", init)).defaultPrevented).toBe(false);
         expect(page.opened).toEqual([]);
     });
 
-    it("leaves alone a click the page cancelled", () => {
+    it("leaves alone a click the page cancelled", async () => {
         const page = frame();
-        page.click("https://example.com/", { onPage: (e) => e.preventDefault() });
+        await page.click("https://example.com/", { onPage: (e) => e.preventDefault() });
         expect(page.opened).toEqual([]);
     });
 
-    it("leaves alone a click the page cancelled on window, listening after the script", () => {
+    it("leaves alone a click the page cancelled on window, listening after the script", async () => {
         const page = frame();
         page.win.addEventListener("click", (e) => e.preventDefault());
-        page.click("https://example.com/");
-        page.click("https://example.com/");
+        await page.click("https://example.com/");
+        await page.click("https://example.com/");
         expect(page.opened).toEqual([]);
     });
 
-    it("opens a link once per click", () => {
+    it("opens a link once per click", async () => {
         const page = frame();
-        page.click("https://example.com/a");
-        page.click("https://example.com/b");
+        await page.click("https://example.com/a");
+        await page.click("https://example.com/b");
         expect(page.opened).toEqual(["https://example.com/a", "https://example.com/b"]);
+    });
+
+    it.each(["stopPropagation", "stopImmediatePropagation"])(
+        "opens and cancels a link the page stopped with %s, once",
+        async (stop) => {
+            const page = frame();
+            const event = await page.click("https://example.com/", {
+                onPage: (e) => {
+                    e[stop]();
+                    e[stop]();
+                },
+            });
+            expect(page.opened).toEqual(["https://example.com/"]);
+            expect(event.defaultPrevented).toBe(true);
+        }
+    );
+
+    it("leaves alone a click the page stopped and cancelled", async () => {
+        const page = frame();
+        await page.click("https://example.com/", {
+            onPage: (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+            },
+        });
+        expect(page.opened).toEqual([]);
+    });
+
+    it("leaves alone a stopped click on a localhost link", async () => {
+        const page = frame();
+        const event = await page.click("http://localhost:5173/about", { onPage: (e) => e.stopPropagation() });
+        expect(event.defaultPrevented).toBe(false);
+        expect(page.opened).toEqual([]);
     });
 
     it.each([
@@ -116,9 +159,9 @@ describe("pagelinks.js", () => {
         ["a frame with another name", { name: "preview" }],
         ["the cockpit's own page", { name: "", top: null }],
         ["a frame nested in a page", { parent: {} }],
-    ])("does nothing in %s", (_, opts) => {
+    ])("does nothing in %s", async (_, opts) => {
         const page = frame(opts);
-        expect(page.click("https://example.com/").defaultPrevented).toBe(false);
+        expect((await page.click("https://example.com/")).defaultPrevented).toBe(false);
         expect(page.opened).toEqual([]);
     });
 });

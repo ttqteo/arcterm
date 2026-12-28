@@ -42683,6 +42683,7 @@ const railServers = {
                 return true;
             })()`)
         );
+        await step("clear the viewport", () => h.cdp("Emulation.clearDeviceMetricsOverride"));
         await teardownFixtureRun(h, ctx, "rail-servers", {
             what: "restore the rail preferences and remove the directories",
             fn: async () => {

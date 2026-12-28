@@ -12,8 +12,11 @@
 // with [data-page-address], [data-page-dot], [data-page-back|forward|reload|browser], [data-page-card], [data-page-retry];
 // the frame iframe[data-app-frame="page:<agent>"], named arc-page-<agent>, over [data-app-slot]; [data-app-loading].
 //
-// Teardown ends the servers, closes the pages, puts back openExternal, the roster and the panel's keys, and removes the
-// temp directory.
+// The steps from `folded` to `redirect` each open the page they need (onPage, or the pages closed), so one failure does not
+// take the rest with it. A click waits for its target to stand still and uncovered.
+//
+// Teardown ends the servers, closes the pages and the subagent's interior, puts back openExternal, the roster and the
+// panel's keys, and removes the temp directory.
 
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -42,6 +45,9 @@ const MB = 1024 * 1024;
 // node server.js <host> <port> <outside origin>: prints `port <n>` once it listens, then `req <path>` per request
 const SERVER = `const [host, port, outside] = process.argv.slice(2);
 const link = (id, top, href, text) => '<a id="' + id + '" href="' + href + '" style="top:' + top + 'px">' + text + '</a>';
+const about = '<div style="position:absolute;left:260px;top:12px;width:220px"><h2>Bluebird docs</h2>'
+    + '<p style="position:static">A small site served from this machine, read beside the chat that built it.</p>'
+    + '<p style="position:static">Follow a link, go back, or reload it while the agent keeps working.</p></div>';
 require("node:http").createServer((req, res) => {
     console.log("req " + req.url);
     if (req.url === "/redirect") {
@@ -54,7 +60,8 @@ require("node:http").createServer((req, res) => {
             + 'a,button{position:absolute;left:20px;width:200px;height:40px;line-height:40px;font:inherit}p{position:absolute;left:20px;top:260px}</style>'
             + link("in", 20, "/docs", "Docs") + link("out", 80, outside + "/out", "Outside") + link("redir", 140, "/redirect", "Redirect")
             + '<button id="push" style="top:200px" onclick="history.pushState({},\\'\\',\\'/pushed\\')">Push</button>'
-            + '<p>' + req.url.replace(/[<&]/g, "") + '</p>');
+            + '<div onclick="event.stopPropagation()">' + link("card", 320, outside + "/card", "Card") + '</div>'
+            + '<p>' + req.url.replace(/[<&]/g, "") + '</p>' + about);
     };
     if (req.url === "/slow") setTimeout(send, 2500);
     else send();
@@ -188,35 +195,66 @@ async function clickAt(h, x, y, { button = "left", modifiers = 0 } = {}) {
     }
 }
 
-// the real mouse on the middle of what `expr` finds; false when it finds nothing
+// where to press the element `expr` finds: `point` inside it, or its middle. `cover` is what would take the press instead
+const lookJs = (expr, point = null) => `(() => {
+    const el = ${expr};
+    if (!el) return null;
+    el.scrollIntoView({ block: "nearest" });
+    const r = el.getBoundingClientRect();
+    const point = ${JSON.stringify(point)};
+    const x = r.left + (point ? point.x : r.width / 2);
+    const y = r.top + (point ? point.y : r.height / 2);
+    const hit = document.elementFromPoint(x, y);
+    return { x, y, cover: el.contains(hit) ? null : (hit?.outerHTML.slice(0, 160) ?? "nothing, being off screen") };
+})()`;
+
+// the point `look` gives, once it is the same in two looks in a row and uncovered: a panel that slides takes its buttons
+// with it
+async function settled(what, look) {
+    let last = null;
+    let problem = "not there";
+    const at = await until(async () => {
+        let got = null;
+        try {
+            got = await look();
+            problem = "not there";
+        } catch (e) {
+            // a frame between two documents: look again, and say so if it never comes
+            problem = `not there (${e.message})`;
+        }
+        if (got != null) {
+            const still = last != null && got.x === last.x && got.y === last.y;
+            problem = !still ? "still moving" : got.cover != null ? `covered by ${got.cover}` : null;
+        }
+        last = got;
+        return problem == null ? got : null;
+    });
+    if (!at) throw new Error(`could not click ${what}: ${problem}`);
+    return at;
+}
+
+// the real mouse on the middle of what `expr` finds
 async function click(h, expr, opts) {
-    const at = await h.ev(`(() => {
-        const el = ${expr};
-        if (!el) return null;
-        el.scrollIntoView({ block: "nearest" });
-        const r = el.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })()`);
-    if (at == null) return false;
+    const at = await settled(expr, () => h.ev(lookJs(expr)));
     await clickAt(h, at.x, at.y, opts);
     return true;
 }
 
 // the real mouse on a place in the agent's page: the middle of `selector` there, or a point of its own
 async function clickInFrame(h, id, target) {
-    const inner =
-        typeof target === "string"
-            ? await inFrame(
-                  h,
-                  id,
-                  `(() => { const r = document.querySelector(${JSON.stringify(target)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`
-              )
-            : target;
-    const outer = await h.ev(
-        `(() => { const r = document.querySelector('iframe[data-app-frame="page:${id}"]')?.getBoundingClientRect(); return r ? { x: r.left, y: r.top } : null; })()`
-    );
-    if (inner == null || outer == null) throw new Error(`nothing to click in the page of ${id}: ${JSON.stringify(target)}`);
-    await clickAt(h, outer.x + inner.x, outer.y + inner.y);
+    const frame = `document.querySelector('iframe[data-app-frame="page:${id}"]')`;
+    const at = await settled(`${JSON.stringify(target)} in the page of ${id}`, async () => {
+        const inner =
+            typeof target === "string"
+                ? await inFrame(
+                      h,
+                      id,
+                      `(() => { const r = document.querySelector(${JSON.stringify(target)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`
+                  )
+                : target;
+        return inner == null ? null : h.ev(lookJs(frame, inner));
+    });
+    await clickAt(h, at.x, at.y);
 }
 
 async function key(h, name, vk) {
@@ -253,6 +291,20 @@ const setRail = (h, visible) =>
         `const { railVisibleAtom } = await mod("app/view/agents/railstore.ts");
         globalStore.set(railVisibleAtom, ${visible});
         return true;`
+    );
+
+const setSubagent = (h, sub) =>
+    AC.agentPage(
+        h,
+        `const S = await mod("app/view/agents/subagentsstore.ts");
+        globalStore.set(S.focusSubagentAtom, ${JSON.stringify(sub)});
+        return true;`
+    );
+const keptPageUrl = (h, id) =>
+    AC.agentPage(
+        h,
+        `const pages = await mod("app/view/agents/pagestore.ts");
+        return globalStore.get(pages.pagesAtom)[${JSON.stringify(id)}]?.url ?? null;`
     );
 
 // waits for the port's row in the focused agent's Servers; a row that never comes says what was read
@@ -319,6 +371,10 @@ export default function (kit) {
     async function seed(ctx) {
         ctx.script = join(ctx.base, "server.js");
         writeFileSync(ctx.script, SERVER);
+        ctx.childTranscript = AC.writeTranscript(join(ctx.base, "child"), "agent-vlp-sub", [
+            AC.userText("look at the page"),
+            AC.assistantText("Looking at it."),
+        ]);
         const outside = await startServer(ctx, { host: "127.0.0.2", cwd: ctx.base });
         ctx.outside = outside;
         ctx.outsideUrl = `http://127.0.0.2:${outside.port}`;
@@ -407,12 +463,23 @@ export default function (kit) {
                     steps.push({ step: name, ok: c.ok, detail: JSON.stringify(detail), checks: c.list });
                 };
                 const a = ctx.a;
-                const at = (path, port = a.port) => `localhost:${port}${path}`;
-                const url = (path, port = a.port) => `http://${at(path, port)}`;
-                const chatLink = `document.querySelector('[data-agent-chat="${A}"] a[href="${url("/docs")}"]')`;
                 // the server of the page agent A is on: `a` until the card step moves it to a port of its own
                 let current = a;
+                const at = (path, port = current.port) => `localhost:${port}${path}`;
+                const url = (path, port = current.port) => `http://${at(path, port)}`;
+                const chatLink = `document.querySelector('[data-agent-chat="${A}"] a[href="${url("/docs")}"]')`;
                 const up = (s) => s.frameShown && s.dot === "up" && !s.loading;
+                // agent A's page at `path`, loaded and in front: how a step starts by itself
+                const onPage = async (path) => {
+                    const want = url(path);
+                    await openPage(h, A, want);
+                    let s;
+                    const there = await until(
+                        async () => up((s = await state(h, A))) && s.address === at(path) && (await frameHref(h, A)) === want
+                    );
+                    if (!there) throw new Error(`the page never came up at ${want}: ${JSON.stringify(s)}`);
+                    return s;
+                };
 
                 await step("port-click", async (c) => {
                     c.is("the port is clicked", await click(h, portButton(a.port)));
@@ -445,7 +512,13 @@ export default function (kit) {
                     c.eq("Back, Forward, Reload and Open in browser", parts.buttons, ["back", "forward", "reload", "browser"]);
                     c.is("Chat is beside it", parts.chatBeside, parts);
                     try {
-                        await h.whatsnewShot(NAME);
+                        // from the Chat's corner to the panel's edge: the app bar, the agent tree and toasts stay out
+                        const size = await h.ev(`(() => {
+                            const chat = document.querySelector('[data-agent-chat="${A}"]').getBoundingClientRect();
+                            const width = ${ASIDE}.getBoundingClientRect().right - chat.left;
+                            return { width, height: width / 2 };
+                        })()`);
+                        await h.whatsnewShot(NAME, { selector: `[data-agent-chat="${A}"]`, pad: 0, size });
                     } catch (e) {
                         console.log(`whatsnew shot ${NAME}: ${e.message}`);
                     }
@@ -453,6 +526,7 @@ export default function (kit) {
                 });
 
                 await step("folded", async (c) => {
+                    await onPage("/folded");
                     c.is("the panel is folded", await click(h, railButton('button[aria-label="Collapse panel"]')));
                     const icon = railButton(`button[aria-label="Page, localhost:${a.port}"]`);
                     c.is("the folded panel has the Page icon", await until(() => h.ev(`!!${icon}`)));
@@ -464,6 +538,7 @@ export default function (kit) {
 
                 await step("browser-click", async (c) => {
                     await closePages(h);
+                    await setRail(h, true);
                     await toOverview(h);
                     await resetOpened(h);
                     await until(() => h.ev(`!!${portButton(a.port)}`), ROW_MS);
@@ -491,25 +566,37 @@ export default function (kit) {
                 });
 
                 await step("address", async (c) => {
+                    await onPage("/moved");
+                    const hits = hitsOf(current, "/typed");
                     await typeAddress(h, A, "/typed");
-                    c.is("Enter loads the typed path", await until(() => hitsOf(a, "/typed") === 1), a.hits);
+                    c.is("Enter loads the typed path", await until(() => hitsOf(current, "/typed") === hits + 1), current.hits);
                     let s = await stateWhen(h, A, (x) => up(x) && x.address === at("/typed"));
                     c.eq("and the box shows it", s.address, at("/typed"));
+
+                    const header = () => h.ev(`!!document.querySelector("[data-subagent-header]")`);
+                    await setSubagent(h, { parentId: A, agentId: "vlp-sub", transcriptPath: ctx.childTranscript, label: "vlp-sub" });
+                    c.is("a subagent's interior is open", await until(header));
                     await typeAddress(h, A, "half typed", false);
+                    await inFrame(h, A, `history.replaceState(null, "", "/tracked")`);
+                    c.is("the page's address moves", await until(async () => (await keptPageUrl(h, A)) === url("/tracked")), await keptPageUrl(h, A));
                     c.eq("what is typed stays while typing", (await state(h, A)).address, "half typed");
                     await key(h, "Escape", 27);
-                    s = await stateWhen(h, A, (x) => x.address === at("/typed"), 3000);
-                    c.eq("Escape puts the real address back", s.address, at("/typed"));
+                    s = await stateWhen(h, A, (x) => x.address === at("/tracked"), 3000);
+                    c.eq("Escape puts the real address back", s.address, at("/tracked"));
+                    c.is("and the interior stays open", await header());
+                    await setSubagent(h, null);
+
                     await click(h, `document.querySelector('[data-page-back]')`);
                     s = await stateWhen(h, A, (x) => x.address === at("/moved"));
                     c.eq("Back returns", [s.address, await frameHref(h, A)], [at("/moved"), url("/moved")]);
                     await click(h, `document.querySelector('[data-page-forward]')`);
-                    s = await stateWhen(h, A, (x) => x.address === at("/typed"));
-                    c.eq("Forward goes there again", [s.address, await frameHref(h, A)], [at("/typed"), url("/typed")]);
+                    s = await stateWhen(h, A, (x) => x.address === at("/tracked"));
+                    c.eq("Forward goes there again", [s.address, await frameHref(h, A)], [at("/tracked"), url("/tracked")]);
                     return s;
                 });
 
                 await step("inside", async (c) => {
+                    await onPage("/inside");
                     await clickInFrame(h, A, "#in");
                     let s = await stateWhen(h, A, (x) => up(x) && x.address === at("/docs"));
                     c.eq("a clicked link moves the address", s.address, at("/docs"));
@@ -520,26 +607,27 @@ export default function (kit) {
                 });
 
                 await step("reload-key", async (c) => {
+                    await onPage("/reload");
                     await clickInFrame(h, A, { x: 300, y: 400 });
                     const focused = await h.ev(`document.activeElement?.getAttribute("data-app-frame") ?? null`);
                     c.eq("the page's frame holds the focus", focused, `page:${A}`);
                     await h.ev(`(window.__vlpMark = 1, true)`);
-                    const before = hitsOf(a, "/pushed");
+                    const before = hitsOf(current, "/reload");
                     await h.ev(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "page-reload-key", payload: null }).then(() => true)`);
-                    await until(() => hitsOf(a, "/pushed") > before);
+                    await until(() => hitsOf(current, "/reload") > before);
                     await sleep(1000);
-                    c.eq("the key makes one more request for the page it is on", hitsOf(a, "/pushed"), before + 1);
+                    c.eq("the key makes one more request for the page it is on", hitsOf(current, "/reload"), before + 1);
                     c.eq("the cockpit is not reloaded", await h.ev(`window.__vlpMark ?? null`), 1);
                     await stateWhen(h, A, up);
                     await click(h, `document.querySelector('[data-page-reload]')`);
-                    await until(() => hitsOf(a, "/pushed") > before + 1);
+                    await until(() => hitsOf(current, "/reload") > before + 1);
                     await sleep(1000);
-                    c.eq("Reload makes one more", hitsOf(a, "/pushed"), before + 2);
-                    return a.hits;
+                    c.eq("Reload makes one more", hitsOf(current, "/reload"), before + 2);
+                    return current.hits;
                 });
 
                 await step("loading", async (c) => {
-                    await stateWhen(h, A, up);
+                    await onPage("/before-slow");
                     await typeAddress(h, A, "/slow");
                     const during = await stateWhen(h, A, (x) => x.loading, 2000);
                     c.is("a slow page shows the loading line", during.loading, during);
@@ -555,7 +643,8 @@ export default function (kit) {
                 });
 
                 await step("other-agent", async (c) => {
-                    const before = hitsOf(a, "/slow");
+                    await onPage("/other");
+                    const before = hitsOf(current, "/other");
                     await AC.focusAgent(h, B);
                     await AC.agentPage(h, `window.__arcChatMode.set(${JSON.stringify(B)}, "chat"); return true;`);
                     let s = await stateWhen(h, B, (x) => x.tab == null && !x.pane, 3000);
@@ -566,27 +655,29 @@ export default function (kit) {
                     c.eq("then its own page", [s.address, s.overSlot], [at("", ctx.b.port), true]);
                     await AC.focusAgent(h, A);
                     s = await stateWhen(h, A, up);
-                    c.eq("the first agent's page is back", [s.address, s.overSlot], [at("/slow"), true]);
+                    c.eq("the first agent's page is back", [s.address, s.overSlot], [at("/other"), true]);
                     await sleep(1000);
-                    c.eq("not loaded again", hitsOf(a, "/slow"), before);
+                    c.eq("not loaded again", hitsOf(current, "/other"), before);
                     return s;
                 });
 
                 await step("server-stops", async (c) => {
-                    await stopServer(a);
+                    await onPage("/stops");
+                    const { port, cwd } = current;
+                    await stopServer(current);
                     let s = await stateWhen(h, A, (x) => x.dot === "down");
-                    c.eq("the dot turns grey with its tip", [s.dot, s.tip], ["down", `Nothing answers on localhost:${a.port}`]);
+                    c.eq("the dot turns grey with its tip", [s.dot, s.tip], ["down", `Nothing answers on localhost:${port}`]);
                     c.is("and the page stays", s.frameShown && !s.card, s);
-                    const again = await startServer(ctx, { host: "::1", port: a.port, cwd: a.cwd });
-                    ctx.a = again;
+                    const again = await startServer(ctx, { host: "::1", port, cwd });
                     current = again;
-                    c.is("started again, the page loads by itself at that address", await until(() => hitsOf(again, "/slow") >= 1), again.hits);
+                    c.is("started again, the page loads by itself at that address", await until(() => hitsOf(again, "/stops") >= 1), again.hits);
                     s = await stateWhen(h, A, up);
-                    c.eq("with a green dot", [s.dot, s.address], ["up", at("/slow")]);
+                    c.eq("with a green dot", [s.dot, s.address], ["up", at("/stops")]);
                     return s;
                 });
 
                 await step("card", async (c) => {
+                    await onPage("/before-card");
                     const port = await freePort();
                     await typeAddress(h, A, `localhost:${port}/x`);
                     let s = await stateWhen(h, A, (x) => x.card);
@@ -604,7 +695,7 @@ export default function (kit) {
                 });
 
                 await step("outside-typed", async (c) => {
-                    const before = (await state(h, A)).address;
+                    const before = (await onPage("/typed-outside")).address;
                     const hits = current.hits.length;
                     await resetOpened(h);
                     await typeAddress(h, A, `${ctx.outsideUrl}/typed`);
@@ -626,30 +717,37 @@ export default function (kit) {
                     });
                 } else {
                     await step("outside-link", async (c) => {
-                        const before = (await state(h, A)).address;
+                        const before = (await onPage("/links")).address;
                         const href = await frameHref(h, A);
-                        const line = `[open-external] not opened (off-screen run): ${ctx.outsideUrl}/out`;
-                        await clickInFrame(h, A, "#out");
-                        const logged = await until(() => readFileSync(join(dir, "data", "waveapp.log"), "utf8").includes(line));
-                        c.is("the host was asked to open it in the browser", logged, line);
-                        await sleep(1000);
-                        const s = await state(h, A);
-                        c.eq("the page stays where it was", [s.address, await frameHref(h, A)], [before, href]);
-                        c.eq("nothing was loaded from outside", ctx.outside.hits, []);
+                        const outsideHits = ctx.outside.hits.length;
+                        let s;
+                        // #card sits in an element that stops the click, so it never gets back to the page's window
+                        for (const path of ["/out", "/card"]) {
+                            const line = `[open-external] not opened (off-screen run): ${ctx.outsideUrl}${path}`;
+                            await clickInFrame(h, A, path === "/out" ? "#out" : "#card");
+                            const logged = await until(() => readFileSync(join(dir, "data", "waveapp.log"), "utf8").includes(line));
+                            c.is(`${path}: the host was asked to open it in the browser`, logged, line);
+                            await sleep(1000);
+                            s = await state(h, A);
+                            c.eq(`${path}: the page stays where it was`, [s.address, await frameHref(h, A)], [before, href]);
+                            c.eq(`${path}: nothing was loaded from outside`, ctx.outside.hits.length, outsideHits);
+                        }
                         return s;
                     });
                 }
 
                 await step("redirect", async (c) => {
-                    const before = (await state(h, A)).address;
+                    const before = (await onPage("/before-redirect")).address;
                     const href = await frameHref(h, A);
                     const path = new URL(href).pathname;
+                    const outsideHits = ctx.outside.hits.length;
+                    const redirects = hitsOf(current, "/redirect");
                     await clickInFrame(h, A, "#redir");
-                    c.is("the link that redirects outside was followed", await until(() => hitsOf(current, "/redirect") === 1), current.hits);
+                    c.is("the link that redirects outside was followed", await until(() => hitsOf(current, "/redirect") === redirects + 1), current.hits);
                     await sleep(2500);
                     const s = await state(h, A);
                     c.eq("the address keeps the last localhost one", s.address, before);
-                    c.eq("the outside address was not loaded", ctx.outside.hits, []);
+                    c.eq("the outside address was not loaded", ctx.outside.hits.length, outsideHits);
                     const hits = hitsOf(current, path);
                     await click(h, `document.querySelector('[data-page-reload]')`);
                     c.is("Reload asks for the kept address", await until(() => hitsOf(current, path) === hits + 1), current.hits);
@@ -748,6 +846,7 @@ export default function (kit) {
                         console.error(`${NAME} teardown: ${what} failed: ${e?.message ?? e}`);
                     }
                 };
+                await step("close the subagent's interior", () => setSubagent(h, null));
                 await step("close the pages", () => closePages(h));
                 await step("put openExternal back", () => h.ev(UNSPY));
                 await step("end the servers", () => Promise.all(ctx.servers.map(stopServer)));
