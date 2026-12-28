@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- An agent you open while another one is closing, such as a run's worker that just finished, no longer goes missing from the sidebar: it kept running with no row, and a message card to it said "not found in arcterm".
+
 ## 1.19.37 — 2026-12-26
 
 ### Changed

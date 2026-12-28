@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -238,20 +239,28 @@ func CreateTab(ctx context.Context, workspaceId string, tabName string, activate
 	return tab.OID, nil
 }
 
+// A write to a stored workspace reads it and writes it back in one transaction (wstore.DBUpdateFn), with any slow work
+// done before. The row is written whole, so a copy read earlier would undo what changed since: on 2026-12-28 a closing
+// tab wrote back the roster it had read before another agent's tab was opened, and that agent ran on with no row.
+
 func createTabObj(ctx context.Context, workspaceId string, name string, meta waveobj.MetaMapType) (*waveobj.Tab, error) {
-	ws, err := GetWorkspace(ctx, workspaceId)
-	if err != nil {
-		return nil, fmt.Errorf("workspace %s not found: %w", workspaceId, err)
-	}
 	tab := &waveobj.Tab{
 		OID:      uuid.NewString(),
 		Name:     name,
 		BlockIds: []string{},
 		Meta:     meta,
 	}
-	ws.TabIds = append(ws.TabIds, tab.OID)
-	wstore.DBInsert(ctx, tab)
-	wstore.DBUpdate(ctx, ws)
+	err := wstore.WithTx(ctx, func(tx *wstore.TxWrap) error {
+		if err := wstore.DBInsert(tx.Context(), tab); err != nil {
+			return err
+		}
+		return wstore.DBUpdateFn(tx.Context(), workspaceId, func(ws *waveobj.Workspace) {
+			ws.TabIds = append(ws.TabIds, tab.OID)
+		})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("adding a tab to workspace %s: %w", workspaceId, err)
+	}
 	return tab, nil
 }
 
@@ -285,8 +294,7 @@ func DeleteTab(ctx context.Context, workspaceId string, tabId string, recursive 
 	}
 
 	// ensure tab is in workspace: on its roster, or parked (parktabs.go)
-	tabIdx, found := takeTabId(ws, tabId)
-	if !found {
+	if !slices.Contains(ws.TabIds, tabId) && !slices.Contains(ws.ParkedTabIds, tabId) {
 		return "", fmt.Errorf("tab %s not found in workspace %s", tabId, workspaceId)
 	}
 
@@ -303,8 +311,6 @@ func DeleteTab(ctx context.Context, workspaceId string, tabId string, recursive 
 		if AgentTabCloseHook != nil {
 			AgentTabCloseHook(ctx, tabId)
 		}
-		// ws is written back whole below: its copy must lose the closed agents' pins too (sessionpins.go)
-		unpinClosingTab(ctx, ws, tab)
 		for _, blockId := range tab.BlockIds {
 			err := DeleteBlock(ctx, blockId, false)
 			if err != nil {
@@ -313,19 +319,28 @@ func DeleteTab(ctx context.Context, workspaceId string, tabId string, recursive 
 		}
 	}
 
-	// if the tab is active, determine new active tab
-	newActiveTabId := ws.ActiveTabId
-	if ws.ActiveTabId == tabId {
-		if len(ws.TabIds) > 0 {
-			newActiveTabId = ws.TabIds[max(0, min(tabIdx-1, len(ws.TabIds)-1))]
-		} else {
-			newActiveTabId = ""
+	// the workspace as it is now, not the ws read above: the hooks and the block deletes take a while
+	newActiveTabId := ""
+	err := wstore.WithTx(ctx, func(tx *wstore.TxWrap) error {
+		err := wstore.DBUpdateFn(tx.Context(), workspaceId, func(ws *waveobj.Workspace) {
+			tabIdx, _ := takeTabId(ws, tabId)
+			// if the tab is active, determine new active tab
+			if ws.ActiveTabId == tabId {
+				ws.ActiveTabId = ""
+				if len(ws.TabIds) > 0 {
+					ws.ActiveTabId = ws.TabIds[max(0, min(tabIdx-1, len(ws.TabIds)-1))]
+				}
+			}
+			newActiveTabId = ws.ActiveTabId
+		})
+		if err != nil {
+			return err
 		}
+		return wstore.DBDelete(tx.Context(), waveobj.OType_Tab, tabId)
+	})
+	if err != nil {
+		return "", fmt.Errorf("taking tab %s off workspace %s: %w", tabId, workspaceId, err)
 	}
-	ws.ActiveTabId = newActiveTabId
-
-	wstore.DBUpdate(ctx, ws)
-	wstore.DBDelete(ctx, waveobj.OType_Tab, tabId)
 
 	// if no tabs remaining, close window
 	if recursive && newActiveTabId == "" {
@@ -344,27 +359,33 @@ func DeleteTab(ctx context.Context, workspaceId string, tabId string, recursive 
 
 func SetActiveTab(ctx context.Context, workspaceId string, tabId string) error {
 	if tabId != "" && workspaceId != "" {
-		workspace, err := GetWorkspace(ctx, workspaceId)
-		if err != nil {
-			return fmt.Errorf("workspace %s not found: %w", workspaceId, err)
-		}
 		tab, _ := wstore.DBGet[*waveobj.Tab](ctx, tabId)
 		if tab == nil {
 			return fmt.Errorf("tab not found: %q", tabId)
 		}
-		workspace.ActiveTabId = tabId
-		wstore.DBUpdate(ctx, workspace)
+		err := wstore.DBUpdateFn(ctx, workspaceId, func(ws *waveobj.Workspace) { ws.ActiveTabId = tabId })
+		if err != nil {
+			return fmt.Errorf("activating tab %s in workspace %s: %w", tabId, workspaceId, err)
+		}
 	}
 	return nil
 }
 
+// UpdateWorkspaceTabIds puts the workspace's tabs in the order of tabIds. The app sends the whole list it last saw, so
+// this only reorders: a tab opened since keeps its row, at the end, and one closed since does not come back.
 func UpdateWorkspaceTabIds(ctx context.Context, workspaceId string, tabIds []string) error {
-	ws, _ := wstore.DBGet[*waveobj.Workspace](ctx, workspaceId)
-	if ws == nil {
-		return fmt.Errorf("workspace not found: %q", workspaceId)
+	err := wstore.DBUpdateFn(ctx, workspaceId, func(ws *waveobj.Workspace) {
+		next := make([]string, 0, len(ws.TabIds))
+		for _, id := range append(slices.Clone(tabIds), ws.TabIds...) {
+			if slices.Contains(ws.TabIds, id) && !slices.Contains(next, id) {
+				next = append(next, id)
+			}
+		}
+		ws.TabIds = next
+	})
+	if err != nil {
+		return fmt.Errorf("reordering the tabs of workspace %s: %w", workspaceId, err)
 	}
-	ws.TabIds = tabIds
-	wstore.DBUpdate(ctx, ws)
 	return nil
 }
 

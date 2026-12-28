@@ -16,7 +16,7 @@ import (
 // Closing an agent unpins its session. The pins live on the workspace (`session:pins`, session id -> when it was
 // pinned; frontend/app/view/agents/pinmodel.ts), keyed by the session's id, so without this a closed agent's pin stayed
 // behind and came back on a resume the person had long forgotten pinning. Sleeping keeps the pin: a sleeping agent keeps
-// its block. Both ways an agent block goes call here: DeleteBlock (its × or the last block of a tab) and DeleteTab.
+// its block. Every way an agent block goes calls here through DeleteBlock, which DeleteTab runs on each of its blocks.
 // The same write also drops every pin no stored block runs any more (one left by a close before this rule), so the
 // pins settle to the live ones.
 
@@ -38,19 +38,17 @@ func blockSessionId(block *waveobj.Block) string {
 	return sessionIdOfTranscript(block.Meta.GetString(waveobj.MetaKey_AgentTranscriptPath, ""))
 }
 
-// settleSessionPins drops from a workspace's meta, in place, the pins of the closing sessions and every pin whose
-// session no stored block runs, and reports whether it changed anything. When the blocks cannot be read, only the
-// closing sessions' pins go. The pins are written whole by the app, so they decode as a JSON object.
-func settleSessionPins(ctx context.Context, meta waveobj.MetaMapType, closing ...string) bool {
-	pins, ok := meta[waveobj.MetaKey_SessionPins].(map[string]any)
-	if !ok || len(pins) == 0 {
-		return false
-	}
+// endedSessionPins is which of a workspace's pins go as the closing session does: its own, and every pin whose session
+// no stored block runs. When the blocks cannot be read, only the closing session's pin goes. The pins are written whole
+// by the app, so they decode as a JSON object. It reads every stored block: call it outside the write's transaction.
+func endedSessionPins(ctx context.Context, meta waveobj.MetaMapType, closing string) map[string]bool {
 	drop := map[string]bool{}
-	for _, id := range closing {
-		if id != "" {
-			drop[id] = true
-		}
+	pins, _ := meta[waveobj.MetaKey_SessionPins].(map[string]any)
+	if len(pins) == 0 {
+		return drop
+	}
+	if _, pinned := pins[closing]; pinned {
+		drop[closing] = true
 	}
 	if paths, err := liveTranscriptPaths(ctx); err != nil {
 		log.Printf("reading the sessions blocks run, to settle the pins: %v", err)
@@ -65,21 +63,23 @@ func settleSessionPins(ctx context.Context, meta waveobj.MetaMapType, closing ..
 			}
 		}
 	}
+	return drop
+}
+
+// dropSessionPins takes the pins in drop off a workspace's meta, in place.
+func dropSessionPins(meta waveobj.MetaMapType, drop map[string]bool) {
+	pins, _ := meta[waveobj.MetaKey_SessionPins].(map[string]any)
 	next := make(map[string]any, len(pins))
 	for k, v := range pins {
 		if !drop[k] {
 			next[k] = v
 		}
 	}
-	if len(next) == len(pins) {
-		return false
-	}
 	if len(next) == 0 {
 		delete(meta, waveobj.MetaKey_SessionPins)
 	} else {
 		meta[waveobj.MetaKey_SessionPins] = next
 	}
-	return true
 }
 
 // unpinClosedBlock settles the pins of the workspace of the tab block sits in, as the block closes: its own session's
@@ -98,26 +98,12 @@ func unpinClosedBlock(ctx context.Context, block *waveobj.Block) error {
 	if err != nil || ws == nil {
 		return err
 	}
-	if !settleSessionPins(ctx, ws.Meta, sessionId) {
+	drop := endedSessionPins(ctx, ws.Meta, sessionId)
+	if len(drop) == 0 {
 		return nil
 	}
-	if err := wstore.DBUpdate(ctx, ws); err != nil {
+	if err := wstore.DBUpdateFn(ctx, wsId, func(ws *waveobj.Workspace) { dropSessionPins(ws.Meta, drop) }); err != nil {
 		return fmt.Errorf("unpinning session %s: %w", sessionId, err)
 	}
 	return nil
-}
-
-// unpinClosingTab settles, in ws (in memory), the pins as tab's blocks close. DeleteTab writes ws back whole after
-// its blocks are deleted, so the pins must leave its copy too, not only the store's.
-func unpinClosingTab(ctx context.Context, ws *waveobj.Workspace, tab *waveobj.Tab) {
-	var ids []string
-	for _, blockId := range tab.BlockIds {
-		block, _ := wstore.DBGet[*waveobj.Block](ctx, blockId)
-		if id := blockSessionId(block); id != "" {
-			ids = append(ids, id)
-		}
-	}
-	if len(ids) > 0 {
-		settleSessionPins(ctx, ws.Meta, ids...)
-	}
 }
