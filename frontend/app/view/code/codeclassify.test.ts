@@ -34,6 +34,36 @@ describe("classifyFile", () => {
         expect(classifyFile(1000, "application/javascript")).toBe("text");
     });
 
+    it("reads as text the source files the backend's MIME table calls application/* (.sql, .php, .rb, .graphql…)", () => {
+        for (const m of [
+            "application/sql",
+            "application/x-php",
+            "application/x-ruby",
+            "application/graphql",
+            "application/liquid",
+            "application/xml-dtd",
+            "application/x-pem-file",
+            "application/x-freemind", // the table's answer for .mm, which is Objective-C++ here
+        ]) {
+            expect(classifyFile(1000, m), m).toBe("text");
+        }
+    });
+
+    it("reads any +json or +xml type as text, except an image the webview draws", () => {
+        expect(classifyFile(1000, "application/geo+json")).toBe("text");
+        expect(classifyFile(1000, "application/manifest+json")).toBe("text");
+        expect(classifyFile(1000, "application/xslt+xml")).toBe("text");
+        expect(classifyFile(1000, "image/svg+xml")).toBe("image");
+        expect(classifyFile(MAX_VIEW_BYTES + 1, "application/geo+json")).toBe("toolarge");
+    });
+
+    it("keeps an Office file and a SQLite database binary", () => {
+        const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        expect(classifyFile(1000, docx)).toBe("binary");
+        expect(classifyFile(1000, "application/vnd.sqlite3")).toBe("binary");
+        expect(classifyFile(1000, "application/geopackage+sqlite3")).toBe("binary");
+    });
+
     it("ignores a charset parameter on the mimetype", () => {
         expect(classifyFile(1000, "text/plain; charset=utf-8")).toBe("text");
     });

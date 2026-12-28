@@ -42,6 +42,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   under the release CSP). Click a web link in a slide: it opens in the browser and the slides stay. Open the deck to the
   side and type in Source: the slides follow and keep their place. On a Mac: the slides are drawn at the right size
   (Marp's own script patches WebKit's SVG scaling) and the frame's background is the app's.
+- [ ] (arcterm) **A `.sql` file opens as text** (`TEXTISH_MIME` in `codeclassify.ts`; only unit tests saw it). In the Agent
+  panel's file tree open `supabase/seed_java_core.sql` (228 KB): its SQL shows, coloured, not "Binary file". Open in Code
+  shows the same.
 
 ## 2026-12-25
 - [ ] (arcterm) **A pair's judge leaves the list with its agent** (`closesWith` in `closetab.ts`; `agent-close-smooth` step 5
