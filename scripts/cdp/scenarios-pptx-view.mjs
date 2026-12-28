@@ -11,7 +11,7 @@
 // changed, shorter, broken-on-screen, broken-at-open, reasons (the file changing or failing on disk); code, code-failed,
 // code-side, code-side-failed (Code); memory (a 44-slide deck in a file window).
 //
-// DOM contract (the plan's header): root [data-deck] with [data-deck-state="loading|shown|failed"], beside it on the same
+// DOM contract: root [data-deck] with [data-deck-state="loading|shown|failed"], beside it on the same
 // element the caller's hook [data-file-pptx] (File tab, file window), [data-code-pptx] or [data-code-side-pptx]; bar
 // [data-deck-bar] with [data-deck-count] ("5 / 44"), [data-deck-zoom-out], [data-deck-zoom] (the percent),
 // [data-deck-zoom-in], [data-file-os-open], [data-deck-stale]; scroller [data-deck-scroll]; a box per slide
