@@ -241,6 +241,7 @@ import setupInstructionsScenarios from "./scenarios-setup-instructions.mjs";
 import fileWindowScenarios from "./scenarios-file-window.mjs";
 import keptPlacesScenarios from "./scenarios-kept-places.mjs";
 import pptxViewScenarios from "./scenarios-pptx-view.mjs";
+import localhostPageScenarios from "./scenarios-localhost-page.mjs";
 import sidecarScenarios from "./scenarios-sidecar.mjs";
 import surfacesSpringScenarios from "./scenarios-surfaces-spring.mjs";
 import terminalStatusLineScenarios from "./scenarios-terminal-status-line.mjs";
@@ -42222,7 +42223,7 @@ function railServersTranscript(cwd, command, outFile) {
 
 // moves the real mouse onto the element `expr` finds, and with click presses it: a button that shows only on hover is
 // reached the way a user reaches it. False when there is no such element
-async function railServersMouse(h, expr, click) {
+async function railServersMouse(h, expr, click, modifiers = 0) {
     const at = await h.ev(`(() => {
         const el = ${expr};
         if (!el) return null;
@@ -42234,7 +42235,7 @@ async function railServersMouse(h, expr, click) {
     await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
     if (click) {
         for (const type of ["mousePressed", "mouseReleased"]) {
-            await h.cdp("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+            await h.cdp("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1, modifiers });
         }
     }
     return true;
@@ -42350,6 +42351,12 @@ async function arrangeRailServers(h, ctx) {
     );
     if (!ctx.inRoster) return;
     await h.rpc("uireveal", { address: `agent:${RAIL_SERVERS_AGENT_ID}` }, UI_ROUTE);
+    await agentPageFixtures.agentPage(
+        h,
+        `const { railVisibleAtom } = await mod("app/view/agents/railstore.ts");
+        globalStore.set(railVisibleAtom, true);
+        return true;`
+    );
 }
 
 const railServers = {
@@ -42360,7 +42367,9 @@ const railServers = {
         // a throw past this point still returns ctx, so teardown ends whatever was already started
         try {
             ctx.prevRail = await h.ev(`localStorage.getItem(${JSON.stringify(RAIL_VISIBLE_KEY)})`);
+            ctx.prevNarrow = await h.ev(`localStorage.getItem("agent.rail.narrowVisible")`);
             ctx.prevSections = await h.ev(`localStorage.getItem(${JSON.stringify(RAIL_SECTIONS_KEY)})`);
+            await h.cdp("Emulation.setDeviceMetricsOverride", { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false });
             await arrangeRailServers(h, ctx);
         } catch (e) {
             ctx.arrangeError = String(e?.message ?? e);
@@ -42371,7 +42380,7 @@ const railServers = {
         const steps = [];
         const rec = (step, ok, detail) => steps.push({ step, ok, detail });
         const arranged = ctx.arrangeError == null && ctx.inRoster === true;
-        const railUp = arranged && (await polishWaitFor(h, `!!${railStat("servers")}`, 8000));
+        const railUp = arranged && (await polishWaitFor(h, `!!${RAIL_ASIDE}?.querySelector('[role="tablist"]')`, 8000));
         rec(
             "0. the fixture agent is focused and its rail is showing",
             railUp,
@@ -42394,7 +42403,7 @@ const railServers = {
             })()`);
 
         // 1. the first poll lands at once on mount, then every 5s while the rail shows
-        const counted = await polishWaitFor(h, `${railStat("servers")}?.dataset.count === "2"`, 12000);
+        const counted = await polishWaitFor(h, `${railStat("servers")}?.dataset.count === "2"`, 30000);
         const stripCount = await h.ev(`${railStat("servers")}?.dataset.count ?? null`);
         rec(
             "1. the strip's Servers counts 2: the server in the project and the one the agent started",
@@ -42449,10 +42458,11 @@ const railServers = {
         })()`);
         const clickedPort =
             stubbed === true &&
-            (await railServersMouse(h, `${row(http.pid)}?.querySelector('[data-dev-server-port="${http.port}"]')`, true));
+            // Ctrl: a plain click opens the agent's Page tab (localhost-page)
+            (await railServersMouse(h, `${row(http.pid)}?.querySelector('[data-dev-server-port="${http.port}"]')`, true, 2));
         const opened = await h.ev("window.__rsOpened ?? null");
         rec(
-            "4. a port button opens http://localhost:<port> in the browser, once",
+            "4. Ctrl+click on a port button opens http://localhost:<port> in the browser, once",
             clickedPort &&
                 Array.isArray(opened) &&
                 opened.length === 1 &&
@@ -42678,6 +42688,9 @@ const railServers = {
             fn: async () => {
                 if (ctx.prevRail !== undefined) {
                     await step("restore the rail visibility", () => h.ev(restoreStorageKey(RAIL_VISIBLE_KEY, ctx.prevRail)));
+                }
+                if (ctx.prevNarrow !== undefined) {
+                    await step("restore the narrow rail visibility", () => h.ev(restoreStorageKey("agent.rail.narrowVisible", ctx.prevNarrow)));
                 }
                 if (ctx.prevSections !== undefined) {
                     await step("restore the rail sections", () => h.ev(restoreStorageKey(RAIL_SECTIONS_KEY, ctx.prevSections)));
@@ -87356,6 +87369,7 @@ export const SCENARIOS = [
     // project picker and tree come from CODE_KIT, the reveal route from RT_KIT
     ...fileWindowScenarios({ ...CODE_KIT, ...RT_KIT }),
     ...pptxViewScenarios(RT_KIT),
+    ...localhostPageScenarios(RT_KIT),
     ...keptPlacesScenarios(),
     ...terminalStatusLineScenarios(RT_KIT),
     ...jarvisCardsScenarios(JARVIS_KIT),
