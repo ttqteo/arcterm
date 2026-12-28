@@ -41,6 +41,9 @@ and a picture given to a line that is not big.
 
 - An agent you open while another one is closing, such as a run's worker that just finished, no longer goes missing from the sidebar: it kept running with no row, and a message card to it said "not found in arcterm".
 - A markdown file with a comment line (`# …`) in its frontmatter shows the frontmatter as the card again; the whole block came out as large headings at the top of the document.
+### Fixed
+
+- A `.sql` file opens as text instead of saying "Binary file", in the Agent panel, Code and the terminal's peek. So do `.php`, `.rb`, `.erb`, `.graphql`, `.liquid`, `.mm`, `.pem`, `.crt`, `.geojson`, `.webmanifest`, `.xsl` and other files built on JSON or XML.
 
 ## 1.19.37 — 2026-12-26
 
