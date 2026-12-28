@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.38 — 2026-12-28
+
 ### Added
 
 - A `.pptx` or `.ppsx` shows its slides in the File tab, the file window, Code and Code's side column, with zoom, links and selectable text. <!-- big --> <!-- shot: 1.20.0-pptx-view.webp -->
