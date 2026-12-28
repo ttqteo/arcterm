@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A Marp deck (a markdown file with `marp: true`) previews as its slides, in the deck's own theme and with its images and math, in Code, an agent's Files tab and a file window. What you type shows on the slides before you save. It used to preview as one long document. <!-- big --> <!-- shot: 1.20.0-marp-slides.webp -->
+
 ### Fixed
 
 - A markdown file with a comment line (`# …`) in its frontmatter shows the frontmatter as the card again; the whole block came out as large headings at the top of the document.

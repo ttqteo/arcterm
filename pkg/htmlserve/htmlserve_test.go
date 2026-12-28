@@ -301,6 +301,85 @@ func TestBridgeGivesThePageTheAppsScrollbars(t *testing.T) {
 	}
 }
 
+// a folder with a Marp deck and the image it shows
+func deckDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range map[string]string{"slide.md": "---\nmarp: true\n---\n![](a.png)", "a.png": "png"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestRegisterServesADeckPageForAMarkdownFile(t *testing.T) {
+	dir := deckDir(t)
+	p, err := Register(filepath.Join(dir, "slide.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(p, PathPrefix) || !strings.HasSuffix(p, "/"+deckPage) {
+		t.Fatalf("Register returned %q", p)
+	}
+	res := get(t, http.MethodGet, p)
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("GET deck page: status %d type %q", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	// the app draws the slides, so the page holds none of the file's text, only what takes them
+	if strings.Contains(string(body), "marp: true") || !strings.Contains(string(body), "arc-deck") {
+		t.Errorf("GET deck page: body %q", body)
+	}
+	b := p[:strings.LastIndex(p, "/")]
+	if res := get(t, http.MethodGet, b+"/a.png"); res.StatusCode != http.StatusOK {
+		t.Errorf("GET the deck's image: status %d", res.StatusCode)
+	}
+	if res := get(t, http.MethodPost, p); res.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST deck page: status %d", res.StatusCode)
+	}
+	if res := get(t, http.MethodGet, PathPrefix+"0123456789abcdef0123456789abcdef/"+deckPage); res.StatusCode != http.StatusNotFound {
+		t.Errorf("GET a deck page of no folder: status %d", res.StatusCode)
+	}
+}
+
+// A deck is markdown with HTML in it, from any repo, and its preview opens by itself: only the page's own scripts run,
+// each carrying the nonce of its one response, and nothing in a slide can.
+func TestDeckPageRunsOnlyItsOwnScripts(t *testing.T) {
+	p, err := Register(filepath.Join(deckDir(t), "slide.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonces := map[string]bool{}
+	for range 2 {
+		res := get(t, http.MethodGet, p)
+		body, _ := io.ReadAll(res.Body)
+		policy := parseCSP(res.Header.Get("Content-Security-Policy"))
+		src := policy["script-src"]
+		if len(src) != 1 || !strings.HasPrefix(src[0], "'nonce-") {
+			t.Fatalf("script-src %v, want one nonce", src)
+		}
+		nonce := strings.TrimSuffix(strings.TrimPrefix(src[0], "'nonce-"), "'")
+		nonces[nonce] = true
+		if n, own := strings.Count(string(body), "<script"), strings.Count(string(body), `<script nonce="`+nonce+`">`); n == 0 || n != own {
+			t.Errorf("%d of %d scripts carry the nonce", own, n)
+		}
+		for _, d := range []string{"default-src", "connect-src", "object-src", "base-uri", "form-action"} {
+			if !slices.Equal(policy[d], []string{"'none'"}) {
+				t.Errorf("%s %v, want 'none'", d, policy[d])
+			}
+		}
+		for d, want := range map[string]string{"img-src": "'self'", "style-src": "https://fonts.googleapis.com", "font-src": "https://fonts.gstatic.com"} {
+			if !has(policy[d], want) {
+				t.Errorf("%s %v lacks %s", d, policy[d], want)
+			}
+		}
+	}
+	if len(nonces) != 2 {
+		t.Errorf("two loads shared a nonce: %v", nonces)
+	}
+}
+
 func TestWithSuffixReadsTheFileThenTheSuffix(t *testing.T) {
 	s := withSuffix{f: strings.NewReader("abcdef"), size: 6, suffix: []byte("XYZ")}
 	for _, tc := range []struct {
