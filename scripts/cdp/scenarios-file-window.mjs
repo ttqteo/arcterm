@@ -4,6 +4,7 @@
 //
 // The fixture is a temp git repo, registered as a Code project. Its first commit holds guide.md (frontmatter, a heading,
 // a task box, a mermaid fence, a long line, links to every other file), app.ts, notes.ts, pic.png, doc.pdf, page.html,
+// deck.pptx (scripts/cdp/fixtures/pptx),
 // blob.bin (NUL bytes) and bad.txt (invalid UTF-8); the second changes notes.ts, so its Diff, unchanged since, reads
 // "Committed in". On disk, uncommitted: guide.md and app.ts edited, bad.txt rewritten as plain text; and untracked,
 // empty.txt (0 bytes) and big.txt (over the 2 MB the viewers read).
@@ -52,7 +53,7 @@ const STATE_WAIT_MS = 9_000; // the window polls the file every 1.5 s; a state c
 
 // ---- the fixture ------------------------------------------------------------------------------------------------------
 
-const LINKS = ["app.ts", "notes.ts", "pic.png", "doc.pdf", "page.html", "blob.bin", "bad.txt", "empty.txt", "big.txt"];
+const LINKS = ["app.ts", "notes.ts", "pic.png", "doc.pdf", "page.html", "blob.bin", "bad.txt", "empty.txt", "big.txt", "deck.pptx"];
 const WORD = "zebra";
 // the paragraph and the last line, as committed and as edited on disk. The word shows twice in Preview and Source, once
 // in the Diff's removed line and twice in its added one
@@ -171,6 +172,7 @@ function seed(base) {
     put("pic.png", PNG);
     put("doc.pdf", minimalPdf());
     put("page.html", PAGE_HTML);
+    put("deck.pptx", readFileSync(new URL("./fixtures/pptx/deck.pptx", import.meta.url)));
     put("blob.bin", BLOB_BYTES);
     put("bad.txt", BAD_BYTES);
     git("add", ".");
@@ -540,7 +542,7 @@ export default function (kit) {
                     diagram: "4. diagram: the mermaid fence draws, its toolbar's Expand opens the viewer, and Escape closes it",
                     find: `5. find: Ctrl+F opens the find bar, and "${WORD}" counts 2 in Preview, 2 in Source and 3 in Diff`,
                     link: "6. link: the app.ts link opens it in the same page at Source (no new page target), Back returns, Forward again",
-                    media: "7. media: the links to pic.png, doc.pdf and page.html show the image, PDF and HTML frames in turn, Back between them",
+                    media: "7. media: the links to pic.png, doc.pdf and page.html show the image, PDF and HTML frames in turn, Back between them; deck.pptx shows its slides with no Preview / Source / Diff switch",
                     source: "8. source: Source has numbered rows with token colours, and a window opened at a line marks that row",
                     wrap: "9. wrap: the ⋯ menu's Wrap turns the Source's wrap off and on, and the long line's row height follows",
                     top: "10. top: scrolled down, Back to the top brings the scroller to 0",
@@ -753,7 +755,16 @@ export default function (kit) {
                         const back = await backToGuide(win);
                         frames.push({ link, opened, shown, ...read, back });
                     }
-                    rec(S.media, frames.every((f) => f.opened && f.shown && f.back), frames);
+                    // a deck in a git repo, where other files get Source and Diff: it gets neither
+                    const deckOpened = await visit(win, "deck.pptx");
+                    const deckShown = deckOpened && (await wait(win, `!!document.querySelector('[data-file-pptx][data-deck-state="shown"]')`, 30_000));
+                    const noSwitch = await win.ev(`!document.querySelector("[data-file-view]")`);
+                    await shotOf(win, "media-pptx");
+                    const deckBack = await backToGuide(win);
+                    rec(S.media, frames.every((f) => f.opened && f.shown && f.back) && deckShown && noSwitch && deckBack, {
+                        frames,
+                        deck: { opened: deckOpened, shown: deckShown, noSwitch, back: deckBack },
+                    });
                 });
 
                 // ---- 8. source: a window opened at a line (the host command the menu row calls, with a line)

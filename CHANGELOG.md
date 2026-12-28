@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A `.pptx` or `.ppsx` shows its slides in the File tab, the file window, Code and Code's side column, with zoom, links and selectable text. <!-- big --> <!-- shot: none -->
+
 ### Fixed
 
 - An agent you open while another one is closing, such as a run's worker that just finished, no longer goes missing from the sidebar: it kept running with no row, and a message card to it said "not found in arcterm".
