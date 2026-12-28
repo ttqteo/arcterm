@@ -179,6 +179,7 @@ import pendingActionScenarios from "./scenarios-pending-actions.mjs";
 import askingJumpScenarios from "./scenarios-asking-jump.mjs";
 import codeBlameDraftScenarios from "./scenarios-code-blame-draft.mjs";
 import codeFixesSessionScenarios from "./scenarios-code-fixes-session.mjs";
+import codeDeckScenarios from "./scenarios-code-deck.mjs";
 import codeFixesViewScenarios from "./scenarios-code-fixes-view.mjs";
 import codeImageZoomScenarios from "./scenarios-code-imagezoom.mjs";
 import codeOutlineScenarios from "./scenarios-code-outline.mjs";
@@ -43726,7 +43727,8 @@ const MDC_GUIDE = [
     "The notes close the guide.",
     "",
 ].join("\n");
-const MDC_OTHER = "# Other\n\nThe other doc's only paragraph.\n";
+const MDC_OTHER = "# Other\n\nThe other doc's only paragraph.\n\n[the deck](slide.md)\n";
+const MDC_DECK = "---\nmarp: true\n# a comment line\npaginate: true\n---\n\n# Slide one\n\n![](images/shot.png)\n\n---\n\n# Slide two\n";
 // a 64x32 grey PNG. Not 1x1: MdDoc reads the hovered block 2 px right of the text column (so its gutter + stays
 // reachable), and a 1 px image there is never under that probe, so step 5's hover would only find the paragraph
 const MDC_PNG = (() => {
@@ -43779,6 +43781,7 @@ function mdcFixture(base) {
     mkdirSync(join(repo, "docs", "images"), { recursive: true });
     writeFileSync(join(repo, "docs", "guide.md"), MDC_GUIDE);
     writeFileSync(join(repo, "docs", "other.md"), MDC_OTHER);
+    writeFileSync(join(repo, "docs", "slide.md"), MDC_DECK);
     writeFileSync(join(repo, "docs", "images", "shot.png"), MDC_PNG);
     const transcript = join(base, "agent.jsonl");
     const rec = (o) => JSON.stringify({ cwd: repo, ...o }) + "\n";
@@ -44075,6 +44078,14 @@ const mdComments = {
         await polishWaitFor(h, `${mdcSel} !== null`, 5000);
         await railTabsKey(h, "c", "KeyC", 67);
         await mdcNote(h, "Say more here.");
+        // a Marp deck opens as its slides in a frame, with nothing to comment on; Back leaves it for other.md
+        await h.ev(`[...${MDC_DOC}.querySelectorAll("a")].find((a) => a.textContent === "the deck").click()`);
+        const deck = await polishWaitFor(h, `!!${MDC_ASIDE}?.querySelector("[data-rail-file] iframe[data-deck]") && !${MDC_DOC}`, 15000);
+        await railTabsNap(1500);
+        await h.shot("cdp-shots/md-comments-deck.png");
+        await h.ev(`${MDC_ASIDE}?.querySelector('[data-rail-file] button[aria-label="Back"]')?.click()`);
+        const offDeck = await polishWaitFor(h, `(${MDC_DOC}?.innerText ?? "").includes("The other doc's only paragraph.")`, 8000);
+        rec("5b. a link to slide.md, a Marp deck, shows its slides in the panel, and Back returns to the document", deck && offDeck, JSON.stringify({ deck, offDeck }));
         await h.ev(`${MDC_ASIDE}?.querySelector('[data-rail-file] button[aria-label="Back"]')?.click()`);
         const back = await polishWaitFor(h, `${MDC_DOC}?.querySelectorAll("[data-md-card]").length === 3`, 8000);
         const tray6 = await h.ev(mdcTray);
@@ -87541,6 +87552,7 @@ export const SCENARIOS = [
     ...codeReviewScenarios(KAEL_KITS),
     ...codePeekScenarios(KAEL_KITS),
     ...codeFixesViewScenarios(KAEL_KITS),
+    ...codeDeckScenarios(CODE_KIT),
     ...codeFixesSessionScenarios(KAEL_KITS),
     ...diffCommentsScenarios(KAEL_KITS),
     ...diffScopeScenarios(KAEL_KITS),

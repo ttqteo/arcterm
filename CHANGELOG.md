@@ -36,10 +36,12 @@ and a picture given to a line that is not big.
 ### Added
 
 - A `.pptx` or `.ppsx` shows its slides in the File tab, the file window, Code and Code's side column, with zoom, links and selectable text. <!-- big --> <!-- shot: none -->
+- A Marp deck (a markdown file with `marp: true`) previews as its slides, in the deck's own theme and with its images and math, in Code, an agent's Files tab and a file window. What you type shows on the slides before you save. It used to preview as one long document. <!-- big --> <!-- shot: 1.20.0-marp-slides.webp -->
 
 ### Fixed
 
 - An agent you open while another one is closing, such as a run's worker that just finished, no longer goes missing from the sidebar: it kept running with no row, and a message card to it said "not found in arcterm".
+- A markdown file with a comment line (`# …`) in its frontmatter shows the frontmatter as the card again; the whole block came out as large headings at the top of the document.
 
 ## 1.19.37 — 2026-12-26
 

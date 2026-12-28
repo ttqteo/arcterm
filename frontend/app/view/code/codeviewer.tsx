@@ -15,6 +15,7 @@ import { Markdown } from "@/app/element/markdown";
 import { openLink } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
+import { DeckFrame } from "@/app/view/agents/deckframe";
 import { HtmlFrame } from "@/app/view/agents/htmlframe";
 import { ImageFrame } from "@/app/view/agents/imageframe";
 import { PdfFrame } from "@/app/view/agents/pdfframe";
@@ -87,6 +88,7 @@ import {
 import { wordAt } from "./codesymbolquery";
 import { useWrap } from "./codewrap";
 import { FrontmatterCard } from "./frontmattercard";
+import { isMarpDoc } from "./marpdeck";
 import { texPdfMeta } from "./texpdf";
 import { TexPreview } from "./texpreview";
 
@@ -681,7 +683,12 @@ export function CodeViewer({ model }: { model: AgentsViewModel }) {
             return;
         }
         // a markdown document lands on the heading of the line's section; consumed once it holds
-        if (file.kind === "text" && mode === "preview" && isMarkdownPath(file.path)) {
+        if (
+            file.kind === "text" &&
+            mode === "preview" &&
+            isMarkdownPath(file.path) &&
+            !isMarpDoc(file.path, file.text)
+        ) {
             return revealPendingInPreview();
         }
         // any other rendered document or a PDF has no line to reveal; a jump meant for it is consumed so a
@@ -859,6 +866,19 @@ export function CodeViewer({ model }: { model: AgentsViewModel }) {
                 return (
                     <div className="flex h-full min-h-0 flex-col">
                         <HtmlFrame data-code-html={file.path} path={abs} version={file.modtime} title={file.path} />
+                    </div>
+                );
+            }
+            // a Marp deck shows as its slides, from the draft when there is one
+            if (mode === "preview" && isMarpDoc(file.path, draft?.text ?? file.text)) {
+                return (
+                    <div className="flex h-full min-h-0 flex-col">
+                        <DeckFrame
+                            data-code-html={file.path}
+                            path={abs}
+                            text={draft?.text ?? file.text}
+                            title={file.path}
+                        />
                     </div>
                 );
             }
