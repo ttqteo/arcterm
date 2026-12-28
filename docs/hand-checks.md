@@ -27,6 +27,15 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-28
+
+- [ ] (arcterm) **A Marp deck previews as its slides** (`deckframe.tsx`, `pkg/htmlserve/deck.go`; the `code-deck`
+  scenario, step 5b of `md-comments` and step 7 of `file-window` ran on the dev app on Windows; no installed build and
+  no Mac). On an installed build open a deck with math and an image beside it: the slides draw (Marp's package loads
+  under the release CSP). Click a web link in a slide: it opens in the browser and the slides stay. Open the deck to the
+  side and type in Source: the slides follow and keep their place. On a Mac: the slides are drawn at the right size
+  (Marp's own script patches WebKit's SVG scaling) and the frame's background is the app's.
+
 ## 2026-12-25
 - [ ] (arcterm) **A pair's judge leaves the list with its agent** (`closesWith` in `closetab.ts`; `agent-close-smooth` step 5
   sees it for a brainstorm's builder check and judge, a launched judge of a pair only has unit tests). Press ⚖ under a reply
