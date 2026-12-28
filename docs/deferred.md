@@ -344,31 +344,6 @@ Nothing was built for these, so there is nothing to recover from git.
   (`1dce9cf9-1464-456b-831c-7c5d13a12fc9`) holds the v1 and v2 live checks (chunks 1 and 4, due 2026-10-14) and the
   week-later review with `wsh tokengate review` (chunk 3, due 2026-10-19), which decides the next of these.
 
-## (arcterm) Preview pane: localhost dev servers and HTML files (deferred 2026-10-08)
-
-- **Deferred:** an in-app preview limited to two things: a dev server on `http://localhost:<port>`, and an `.html`
-  file on disk (with its relative CSS, JS and images). Not a general browser.
-- **Why deferred:** the user's call ("chắc làm sau"); nothing is blocked on it.
-- **Why not a full browser:** a native child webview (Tauri multiwebview, still `unstable`) is an OS window layered
-  over the React UI, so the palette, popovers and toasts cannot draw over it and its bounds must be synced by hand.
-  Most real sites refuse an `<iframe>` (`X-Frame-Options`/CSP). WKWebView answers no CDP, so an agent-driven embedded
-  browser would be Windows-only. Agents already have claude-in-chrome and Playwright MCP.
-- **Settled in discussion, for when it is picked up:**
-  - Both are an `<iframe>`, so one approach covers Windows and macOS.
-  - **Localhost:** add `http://localhost:*` to `frame-src` in `src-tauri/tauri.conf.json` (today only
-    `http://127.0.0.1:*`). wavesrv finds the ports the selected agent's process (or its worktree's Setup) listens on,
-    and the pane follows the selected agent. Keep an "Open in browser" button: OAuth redirects and `SameSite` cookies
-    may break inside a frame.
-  - **HTML files:** do not reuse `/wave/stream-file` (`pdfframe.tsx` `streamFileUrl`). Its `?path=` query breaks
-    relative asset URLs, and the URL carries the wavesrv `authkey` on wavesrv's own origin, so the page's JS could read
-    `location.search` and drive wavesrv's RPC. Add a read-only `/preview/<token>/<relpath>` route whose token is scoped
-    to the file's folder (no `..` escape, not the authkey), and frame it with `sandbox="allow-scripts"` and no
-    `allow-same-origin`.
-  - HTML is a Preview mode of `.html` in the File tab, as `.md` and `.tex` have; no new surface. It also opens
-    `design-local` `.dc.html` canvases and agent-made HTML reports in the app. Build it first (small, used at once),
-    then the localhost pane with port detection.
-- **Revive when** opening a dev server or a `.dc.html` canvas in an outside browser becomes a regular step.
-
 ## (arcterm) agy as a run lead (2026-10-08)
 
 - **Deferred:** Antigravity (`agy`) leading an orchestrator run, or acting as a reviewer or stage session. agy is a

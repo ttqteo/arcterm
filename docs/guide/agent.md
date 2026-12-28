@@ -337,7 +337,7 @@ Bấm tên một thư mục project trong cây (hoặc chuột phải → **Open
 
 ## Rail chi tiết bên phải
 
-Rail có các tab theo thứ tự: **Overview**, **Files** (file đang mở cạnh cây thư mục làm việc của agent; có khi agent có thư mục hoặc đang mở một file; kéo file hay thư mục từ Explorer/Finder thả vào cây để copy vào thư mục dưới con trỏ), **Changes** (số file đã đổi nằm cạnh biểu tượng; mọi file đã đổi với công tắc Session / Branch, các commit trên đồ thị, commit file đã tick ngay tại đó), **Transcript** (cả cuộc trò chuyện vẽ lại cạnh terminal, tải thêm khi cuộn lên; nút **Compactions** đi ngược qua từng lần compact; agent đang ngủ thì không có tab này vì hội thoại đã nằm chỗ terminal), **Council** (chỉ khi agent đã mở một council: cuộc trò chuyện của council đó), **Brainstorm** và **Initiative** (chỉ khi agent có brainstorm gắn vào / đã gắn initiative; xem [Initiative và brainstorm của agent](#initiative-và-brainstorm-của-agent)) và **Summary** (bản tóm tắt lần compact gần nhất giữ lại, mở từ dòng Compacted của Overview, đóng bằng nút ×). Thanh tab có thêm sáu biểu tượng đếm — **Subagents**, **Files changed**, **Artifacts**, **Uploads**, **Servers**, **Background tasks** — luôn theo đúng thứ tự đó để rail không đổi hình dạng giữa các agent; bấm một biểu tượng có số thì mở và cuộn tới mục đó. Phần thân chỉ liệt kê mục nào đang có nội dung.
+Rail có các tab theo thứ tự: **Overview**, **Files** (file đang mở cạnh cây thư mục làm việc của agent; có khi agent có thư mục hoặc đang mở một file; kéo file hay thư mục từ Explorer/Finder thả vào cây để copy vào thư mục dưới con trỏ), **Changes** (số file đã đổi nằm cạnh biểu tượng; mọi file đã đổi với công tắc Session / Branch, các commit trên đồ thị, commit file đã tick ngay tại đó), **Transcript** (cả cuộc trò chuyện vẽ lại cạnh terminal, tải thêm khi cuộn lên; nút **Compactions** đi ngược qua từng lần compact; agent đang ngủ thì không có tab này vì hội thoại đã nằm chỗ terminal), **Council** (chỉ khi agent đã mở một council: cuộc trò chuyện của council đó), **Brainstorm** và **Initiative** (chỉ khi agent có brainstorm gắn vào / đã gắn initiative; xem [Initiative và brainstorm của agent](#initiative-và-brainstorm-của-agent)) và **Summary** (bản tóm tắt lần compact gần nhất giữ lại, mở từ dòng Compacted của Overview, đóng bằng nút ×) và cuối cùng là **Page** (biểu tượng quả địa cầu; chỉ khi agent đang mở một trang localhost; xem [Tab Page](#tab-page)). Thanh tab có thêm sáu biểu tượng đếm — **Subagents**, **Files changed**, **Artifacts**, **Uploads**, **Servers**, **Background tasks** — luôn theo đúng thứ tự đó để rail không đổi hình dạng giữa các agent; bấm một biểu tượng có số thì mở và cuộn tới mục đó. Phần thân chỉ liệt kê mục nào đang có nội dung.
 
 Nhấn `d` (hoặc bấm mũi tên ở rail) để thu rail thành một dải 44 px hiện huy hiệu số câu hỏi đang chờ và thanh context. **Settings → General → Show details rail by default** đặt trạng thái ban đầu. Khi cửa sổ hẹp tới mức Chat còn dưới khoảng 700 px, rail tự thu lại; mở nó ở cỡ đó thì nó giữ nguyên, còn cửa sổ rộng có lựa chọn riêng. Terminal thường không có rail.
 
@@ -351,7 +351,7 @@ Nhấn `d` (hoặc bấm mũi tên ở rail) để thu rail thành một dải 4
 | **Files changed** | File đã đổi trong phiên (`M`/`A`/… cùng `+N −M`). Bấm một file để mở ở tab Files dưới dạng diff so với lúc phiên bắt đầu; **View diff** mở cả surface [Diff](diff.md). Khi agent ở một branch tách từ branch mặc định, công tắc **Session / Branch vs main** chuyển sang mọi thay đổi của cả branch so với chỗ nó tách khỏi `main` (đã commit hay chưa); lúc đó **View diff** mở Diff ở chế độ so sánh `main`…branch |
 | **Artifacts** | Các board canvas của agent; bấm một dòng để mở canvas ở board đó |
 | **Uploads** | Ảnh dán và file thả hoặc đính kèm cho agent. **Attach** chọn file và đưa đường dẫn vào prompt (khi chưa có file nào, biểu tượng kẹp giấy trên rail chỉ hiện ở Terminal; ở Chat thì dùng nút **+** của ô chat). Ảnh dán hiện là `Image #N` như số Claude Code ghi trong prompt; bấm để phóng to |
-| **Servers** | Các tiến trình đang lắng nghe trong project của agent: cổng (bấm để mở trình duyệt), lệnh, tuổi, PID, ai khởi động (server chạy trong một terminal của arcterm hiện `terminal · <tên>`). Rê chuột để hiện **Log**, **Copy**, **Stop** (hỏi hai lần); Log của server chạy trong terminal mở terminal đó với ô tìm kiếm. Tương tự popover **Servers** của command palette nhưng chỉ cho project này ([Cockpit](cockpit.md#popover-servers)) |
+| **Servers** | Các tiến trình đang lắng nghe trong project của agent: cổng (bấm để mở trang ở [tab Page](#tab-page) cạnh Chat; `Ctrl`+bấm, trên Mac là `Cmd`+bấm, để mở trình duyệt), lệnh, tuổi, PID, ai khởi động (server chạy trong một terminal của arcterm hiện `terminal · <tên>`). Rê chuột để hiện **Log**, **Copy**, **Stop** (hỏi hai lần); Log của server chạy trong terminal mở terminal đó với ô tìm kiếm. Tương tự popover **Servers** của command palette nhưng chỉ cho project này ([Cockpit](cockpit.md#popover-servers)) |
 | **Background tasks** | Lệnh chạy nền của agent kèm trạng thái (`running`, `completed`, `failed`, `stopped`). Bấm một dòng để mở output ở tab Files, theo dõi trực tiếp |
 | **Run** / **Task** | Chỉ khi agent thuộc một run: tình hình run (lead) hoặc task của worker; xem [Orchestrator](orchestrator.md) |
 
@@ -383,6 +383,26 @@ Cây mở tới đâu và vùng chọn được giữ riêng cho từng agent kh
 Header của file trải hết chiều ngang rail và kết thúc bằng nút **Hide file tree**, ẩn hoặc hiện cây (`Ctrl`+`Shift`+`Y`, trên Mac cũng là `Ctrl`). Đó là một lựa chọn chung cho mọi agent và board, được nhớ qua các lần khởi động. Khi rail hẹp tới mức file còn dưới 360 px thì cây tự ẩn và nút bị tắt.
 
 Tab Files có độ rộng riêng (mặc định 780 px); kéo mép của rail (**Resize panel**) để đổi, độ rộng đó được nhớ riêng, không ảnh hưởng các tab khác. `Esc` đóng file đang xem (hoặc hủy comment đang viết). Phím `←`/`→`/`Home`/`End` chuyển giữa các file khi hàng tab file đang focus.
+
+### Tab Page
+
+Trang của một dev server đang chạy, mở ngay cạnh Chat, để bạn xem nó trong lúc agent sửa. Mỗi agent có một trang riêng; đổi agent thì trang đổi theo.
+
+**Mở trang.**
+
+- Bấm một cổng trong mục **Servers** trên rail, hoặc bấm một link `http://localhost:<cổng>` hay `http://127.0.0.1:<cổng>` trong **Chat** của agent (đường dẫn trong link được giữ nguyên). Rail tự mở nếu đang gập, và tab **Page** lên trước. Bấm cổng hay link khác thì trang đó thay trang cũ.
+- `Ctrl`+bấm (trên Mac là `Cmd`+bấm) vào cổng hoặc link thì mở trình duyệt, không mở tab. Rê chuột lên cổng hay link thấy cả hai cách.
+- Các nơi khác vẫn mở trình duyệt như cũ: link trong terminal, cổng trong [popover Servers ở footer](cockpit.md#popover-servers), và link trong markdown không phải Chat của agent.
+
+**Đầu tab** có ô địa chỉ, **Back**, **Forward**, **Reload** và **Open in browser**. `Ctrl+R` khi con trỏ đang ở trong trang chỉ tải lại trang.
+
+- Sửa địa chỉ rồi nhấn `Enter` để tới đó; `Esc` trả địa chỉ thật về. Gõ `/docs` thì giữ nguyên cổng, gõ `localhost:4321/docs` không cần `http://`.
+- Chỉ trang http trên `localhost` hoặc `127.0.0.1` hiện được trong tab. Địa chỉ khác bạn gõ, hay link ra ngoài bạn bấm trong trang, mở ở trình duyệt và trang trong tab đứng yên. Trang tự chuyển ra ngoài (redirect hoặc script) thì bị chặn; **Reload** đưa bạn về địa chỉ localhost cuối cùng.
+- Trên Windows ô địa chỉ đi theo trang khi bạn bấm link trong đó. Trên Mac nó hiện địa chỉ bạn mở lần cuối, và **Reload** tải lại địa chỉ đó.
+
+**Chấm trước địa chỉ** xanh khi server trả lời, xám khi không (rê chuột lên để đọc bằng chữ). Server dừng thì trang vẫn ở đó; server chạy lại thì trang tự tải lại đúng địa chỉ. Nếu mở một trang mà chưa có gì trả lời, tab hiện một thẻ với **Try again** và **Open in browser**, và trang tự mở khi cổng trả lời. Trang từ chối bị nhúng khung (`X-Frame-Options`, `frame-ancestors`) sẽ hiện trắng và arcterm không biết được; dùng **Open in browser**.
+
+**Trang được giữ bao lâu.** Trang khuất khỏi màn hình được giữ một phút rồi bị bỏ; khi bạn quay lại nó tải lại (trên Windows ở địa chỉ đang xem, trên Mac ở địa chỉ mở lần cuối). Đóng tab bằng nút × hoặc chuột giữa, hay đóng agent, thì trang bị bỏ ngay. Khởi động lại arcterm thì các trang đều đóng. Tab có độ rộng riêng, như tab App.
 
 ## Initiative và brainstorm của agent
 

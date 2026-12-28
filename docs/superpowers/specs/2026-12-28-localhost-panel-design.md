@@ -6,8 +6,8 @@ Date: 2026-12-28. Status: design, from the brainstorm `.superpowers/brainstorm/l
 ## Intent
 
 See your page while the agent edits it. A running dev server's page opens in the agent's panel, beside its Chat, with one
-click and no setup. This is the localhost half of `docs/deferred.md`, "Preview pane: localhost dev servers and HTML
-files"; the HTML half is built (`htmlframe.tsx`).
+click and no setup. This is the localhost half of the old `docs/deferred.md` entry "Preview pane: localhost dev servers
+and HTML files", removed with this work; the HTML half was built before (`htmlframe.tsx`).
 
 ## What exists
 
@@ -66,9 +66,12 @@ files"; the HTML half is built (`htmlframe.tsx`).
 - Beside it: Back, Forward, Reload and Open in browser, as in the App tab. Ctrl+R in the page reloads only the page.
 - A typed address without `http://` is read as one: `localhost:4321/docs`, and `/docs` keeps the port. (Agent's call.)
 - A typed address that is not http on `localhost` or `127.0.0.1` opens in the browser, and the tab stays where it was.
-- A link you click in the page that goes to another site opens in the browser, and the page stays where it was. The host
-  does this on Windows and on a Mac, by cancelling the frame's navigation. It covers only a click, and only Page
-  frames: a pinned app's frame stays as it is. (The last part: agent's call.)
+- A link you click in the page that goes to another site opens in the browser, and the page stays where it was, on
+  Windows and on a Mac. A fixed host script in the page does it (`pagelinks.js`, added to every frame at document start):
+  in a frame named `arc-page-…` it cancels a trusted plain left click on such a link and calls `window.open`, which the
+  host already sends to the browser. It cannot be done by cancelling the frame's navigation: WebKit checks the CSP before
+  it asks the navigation delegate, so on a Mac the host never hears a link `frame-src` blocks. It covers only a click,
+  and only Page frames: a pinned app's frame stays as it is. (The last part: agent's call.)
 - A redirect or a script that goes outside by itself stays blocked, so a page cannot open browser tabs with no click.
 - The tab keeps the last localhost address the page was on. When the page tries to go outside and is blocked, the
   address box, Reload, and the load after a drop all use that address, so Reload is always the way back. (Agent's
@@ -88,6 +91,8 @@ files"; the HTML half is built (`htmlframe.tsx`).
 
 ### When the server stops
 
+- The host checks the port by a TCP connect every 2 s while the tab is on screen, so it writes no request into the dev
+  server's log. The address is read at each load and every second while on screen.
 - The page stays on screen. The dot turns grey, and its tip says "Nothing answers on localhost:4321".
 - When the port answers again, the page loads again by itself at the same address.
 - When you open a page and nothing answers, a card says so in place of the page, with **Try again** and **Open in
@@ -111,8 +116,10 @@ browser for other sites, DevTools in the panel, and more than one page per agent
 - Unit tests for the pure parts: which address may show, how a typed address is read, which links and clicks open the tab,
   the tab's place in the strip and what it falls back to, the address to load after a drop or a blocked address, and the dot and card from the
   port's answers.
-- Rust tests: the new frame script is one of the fixed ones, and an unknown action is refused; which navigations of a
-  Page frame are cancelled and sent to the browser (clicked and outside), and which are left alone.
+- Rust tests: the new frame script is one of the fixed ones, an unknown action is refused, and the port check answers for
+  `localhost` and `127.0.0.1` alone.
+- A vitest test runs the click script against a stand-in window: which clicks are cancelled and sent to the browser
+  (clicked and outside), and which are left alone.
 - A CDP scenario (Windows, `host: true`) with a small server of its own on `localhost` only, and one step for the board
   `PageTab.dc.html`: a click on a port opens the tab with the page; a Chat link opens its path; Ctrl+click opens the
   browser and not the tab; a typed path goes there; a link inside the page moves the address; another agent shows its own
@@ -127,4 +134,4 @@ browser for other sites, DevTools in the panel, and more than one page per agent
 ## Left to the builder
 
 File and component names; how `AppFrames` is keyed so that it draws both a pinned app and a running server; how the Chat
-passes its agent to a link; how often the port is checked; and the exact words of the tips and the card.
+passes its agent to a link; and the exact words of the tips and the card.

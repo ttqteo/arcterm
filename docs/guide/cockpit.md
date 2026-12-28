@@ -412,7 +412,7 @@ Mở bằng command palette (**Servers**), bằng chip **Servers** ở footer (c
 
 Popover liệt kê mọi tiến trình đang lắng nghe trên máy, nhóm theo repo (nhóm có server *no owner* lên đầu), các tiến trình ngoài repo gấp trong dòng **Other (N)**. Popover đọc mỗi 3 giây khi mở và 15 giây khi đóng.
 
-Mỗi dòng gồm: các cổng (bấm để mở `http://localhost:<cổng>` trong trình duyệt), lệnh đang chạy, tuổi, `PID`, và nhãn *ai giữ nó*:
+Mỗi dòng gồm: các cổng (bấm để mở `http://localhost:<cổng>` trong trình duyệt; khác với mục **Servers** trên rail của một agent, ở đó bấm cổng mở [tab Page](agent.md#tab-page) cạnh Chat), lệnh đang chạy, tuổi, `PID`, và nhãn *ai giữ nó*:
 
 | Nhãn | Nghĩa |
 |---|---|
