@@ -29,6 +29,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2026-12-28
 
+- [ ] (arcterm) **The peek card's Markdown Preview scrolls and looks right.** Ctrl+Shift+click a `.md` path in an agent's
+  terminal: the text scrolls with the wheel to its end, with even space around it (`element/markdown.tsx` scrolls a plain
+  element now, not OverlayScrollbars). The `code-peek` scenario could not show it: its card does not open on `main` either
+  (open-issues). The same view in Code's two columns was checked live by `kept-places`.
 - [ ] (arcterm) On a Mac (WKWebView), open a `.pptx` with a chart and a web link in the Agent panel's File tab: the slides
   draw, the chart draws, Cmd + wheel zooms with the slide kept in place, and the link opens in the browser without
   moving the app. `frontend/app/view/agents/pptxframe.tsx` (not tried on a Mac; `scripts/cdp/fixtures/pptx/deck.pptx` has both).
