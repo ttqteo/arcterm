@@ -48,6 +48,17 @@ const link = (id, top, href, text) => '<a id="' + id + '" href="' + href + '" st
 const about = '<div style="position:absolute;left:260px;top:12px;width:220px"><h2>Bluebird docs</h2>'
     + '<p style="position:static">A small site served from this machine, read beside the chat that built it.</p>'
     + '<p style="position:static">Follow a link, go back, or reload it while the agent keeps working.</p></div>';
+// /popup: three ways a page asks for a tab with no click (at load, a timer, its own click on a new-tab link), and a
+// button that asks in a click
+const popup = '<button id="pop" style="top:380px" onclick="window.open(this.dataset.to)" data-to="' + outside + '/in-click">Pop</button>'
+    + '<a id="own" target="_blank" href="' + outside + '/own-click" style="top:440px">Own</a>';
+function popups(outside) {
+    addEventListener("load", () => {
+        window.open(outside + "/at-load");
+        setTimeout(() => window.open(outside + "/timer"), 200);
+        setTimeout(() => document.getElementById("own").click(), 400);
+    });
+}
 require("node:http").createServer((req, res) => {
     console.log("req " + req.url);
     if (req.url === "/redirect") {
@@ -61,7 +72,8 @@ require("node:http").createServer((req, res) => {
             + link("in", 20, "/docs", "Docs") + link("out", 80, outside + "/out", "Outside") + link("redir", 140, "/redirect", "Redirect")
             + '<button id="push" style="top:200px" onclick="history.pushState({},\\'\\',\\'/pushed\\')">Push</button>'
             + '<div onclick="event.stopPropagation()">' + link("card", 320, outside + "/card", "Card") + '</div>'
-            + '<p>' + req.url.replace(/[<&]/g, "") + '</p>' + about);
+            + '<p>' + req.url.replace(/[<&]/g, "") + '</p>' + about
+            + (req.url === "/popup" ? popup + '<script>(' + popups + ')(' + JSON.stringify(outside) + ')</script>' : ""));
     };
     if (req.url === "/slow") setTimeout(send, 2500);
     else send();
@@ -356,11 +368,12 @@ async function rendererPids() {
     }
 }
 
+const totalMB = (sizes) => Math.round(sizes.reduce((a, b) => a + b, 0) / MB);
+
 async function measure() {
     await sleep(3000);
     const pids = await rendererPids();
-    const sizes = [...privateWorkingSets(pids).values()];
-    return { renderers: pids.length, privateMB: sizes.length > 0 ? Math.round(sizes.reduce((a, b) => a + b, 0) / MB) : null };
+    return { pids, sets: privateWorkingSets(pids) };
 }
 
 // ---- the scenario -----------------------------------------------------------------------------------------------------
@@ -597,8 +610,21 @@ export default function (kit) {
 
                 await step("inside", async (c) => {
                     await onPage("/inside");
+                    // a link to another local port: the frame follows it and keeps its history
+                    const port = ctx.b.port;
+                    const hits = hitsOf(ctx.b, "/from-a");
+                    await inFrame(h, A, `void (document.getElementById("in").href = "http://localhost:${port}/from-a")`);
                     await clickInFrame(h, A, "#in");
-                    let s = await stateWhen(h, A, (x) => up(x) && x.address === at("/docs"));
+                    let s = await stateWhen(h, A, (x) => up(x) && x.address === at("/from-a", port));
+                    c.eq("a link to another port moves the address", [s.address, s.dot], [at("/from-a", port), "up"]);
+                    await sleep(1500);
+                    c.eq("and is loaded once", hitsOf(ctx.b, "/from-a"), hits + 1);
+                    await click(h, `document.querySelector('[data-page-back]')`);
+                    s = await stateWhen(h, A, (x) => up(x) && x.address === at("/inside"));
+                    await until(async () => (await frameHref(h, A)) === url("/inside"));
+                    c.eq("Back returns to it", [s.address, await frameHref(h, A)], [at("/inside"), url("/inside")]);
+                    await clickInFrame(h, A, "#in");
+                    s = await stateWhen(h, A, (x) => up(x) && x.address === at("/docs"));
                     c.eq("a clicked link moves the address", s.address, at("/docs"));
                     await clickInFrame(h, A, "#push");
                     s = await stateWhen(h, A, (x) => x.address === at("/pushed"));
@@ -717,16 +743,26 @@ export default function (kit) {
                     });
                 } else {
                     await step("outside-link", async (c) => {
+                        const lineOf = (path) => `[open-external] not opened (off-screen run): ${ctx.outsideUrl}${path}`;
+                        const isLogged = (path) => readFileSync(join(dir, "data", "waveapp.log"), "utf8").includes(lineOf(path));
+                        const unasked = ctx.outside.hits.length;
+                        await onPage("/popup");
+                        await sleep(1500);
+                        for (const path of ["/at-load", "/timer", "/own-click"]) {
+                            c.is(`${path}: no tab without a click`, !isLogged(path), lineOf(path));
+                        }
+                        await clickInFrame(h, A, "#pop");
+                        c.is("/in-click: a click opens one", await until(() => isLogged("/in-click")), lineOf("/in-click"));
+                        c.eq("nothing was loaded from outside", ctx.outside.hits.length, unasked);
+
                         const before = (await onPage("/links")).address;
                         const href = await frameHref(h, A);
                         const outsideHits = ctx.outside.hits.length;
                         let s;
                         // #card sits in an element that stops the click, so it never gets back to the page's window
                         for (const path of ["/out", "/card"]) {
-                            const line = `[open-external] not opened (off-screen run): ${ctx.outsideUrl}${path}`;
                             await clickInFrame(h, A, path === "/out" ? "#out" : "#card");
-                            const logged = await until(() => readFileSync(join(dir, "data", "waveapp.log"), "utf8").includes(line));
-                            c.is(`${path}: the host was asked to open it in the browser`, logged, line);
+                            c.is(`${path}: the host was asked to open it in the browser`, await until(() => isLogged(path)), lineOf(path));
                             await sleep(1000);
                             s = await state(h, A);
                             c.eq(`${path}: the page stays where it was`, [s.address, await frameHref(h, A)], [before, href]);
@@ -759,9 +795,20 @@ export default function (kit) {
                 // the memory reading's pages, on 127.0.0.1, which `kept` then leaves out of sight: one minute for both
                 const readings = {};
                 let memoryError = null;
+                let noPagePids = null;
+                // the seconds the pages' renderers took to go, or that they did not
+                let renderersGone = null;
                 const reading = async (name) => {
                     try {
-                        readings[name] = await measure();
+                        const { pids, sets } = await measure();
+                        if (name === "noPage") noPagePids = pids;
+                        // pagesMB: the renderers that were not there with no page, apart from the cockpit's own growth
+                        const pages = [...sets].filter(([pid]) => noPagePids != null && !noPagePids.includes(pid));
+                        readings[name] = {
+                            renderers: pids.length,
+                            privateMB: sets.size > 0 ? totalMB([...sets.values()]) : null,
+                            pagesMB: noPagePids != null ? totalMB(pages.map(([, size]) => size)) : null,
+                        };
                     } catch (e) {
                         memoryError ??= String(e?.message ?? e);
                     }
@@ -797,6 +844,13 @@ export default function (kit) {
                     const goneAfter = Math.round((Date.now() - left) / 1000);
                     c.is("not before a minute", goneAfter >= 55, goneAfter);
                     await until(async () => !(await framed(B)), IDLE_MS);
+                    try {
+                        const start = Date.now();
+                        const gone = await until(async () => (await rendererPids()).length <= noPagePids?.length, 20_000);
+                        renderersGone = gone ? Math.round((Date.now() - start) / 1000) : "not in 20s";
+                    } catch (e) {
+                        memoryError ??= String(e?.message ?? e);
+                    }
                     await reading("afterAMinute");
                     await h.goto("agent");
                     s = await stateWhen(h, A, up);
@@ -833,8 +887,9 @@ export default function (kit) {
                         memoryError == null && Object.values(readings).every((r) => r.privateMB != null),
                         memoryError ?? readings
                     );
-                    console.log(`${NAME} memory (renderers' private working set): ${JSON.stringify(readings)}`);
-                    return readings;
+                    const got = { ...readings, renderersGone };
+                    console.log(`${NAME} memory (renderers' private working set): ${JSON.stringify(got)}`);
+                    return got;
                 });
                 return steps;
             },

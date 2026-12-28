@@ -138,7 +138,8 @@ whose memory has a change to review.
   by the same `AppFrames` after the pinned apps' frames (slot, one-minute limit and loading line shared; the frame is
   named `arc-page-<agentId>` and keyed `page:<agentId>`, and only a Page frame is sandboxed). `frame-src` allows
   `http://127.0.0.1:*` and `http://localhost:*`. A clicked outside link is caught by `src-tauri/src/pagelinks.js`, a
-  host script added to every frame that acts only in a frame named `arc-page-…` and calls `window.open`.
+  host script added to every frame that acts only in a frame named `arc-page-…` and calls `window.open`. The script also
+  keeps the page from opening a window with no click or key in it.
 
 Frontend structure:
 

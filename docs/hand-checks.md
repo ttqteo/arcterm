@@ -32,7 +32,7 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 - [ ] (arcterm) **A localhost page beside Chat, on a Mac (WKWebView).** Click a port in an agent's Servers: the
   `localhost` page shows in the Page tab. Open another path from the address box, press Reload, and come back after more
   than a minute on another surface: both load the last address you opened. Click a link to another site in the page: the
-  browser opens it and the page stays. Set something in the page's storage, restart arcterm, open it again: it is still
+  browser opens it and the page stays. Open a page that calls `window.open` when it loads: no browser tab opens. Set something in the page's storage, restart arcterm, open it again: it is still
   there (`framestorage.rs` was written for `127.0.0.1`). No Mac build here ran it.
 - [ ] (arcterm) **A localhost page on an installed Windows build.** Final runs the dev app, where the dev server sends
   the CSP. On an installed build open a `localhost` page from Servers: it shows under the release CSP (`frame-src`), and

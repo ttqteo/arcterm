@@ -168,8 +168,9 @@ export function AppFrames() {
                 .filter(([id]) => keptPages.includes(pageFrameKey(id)))
                 .map(([id, page]) => (
                     <PageFrame
-                        // another host or port is another frame
-                        key={`${pageFrameKey(id)}:${pageHost(page.url)}`}
+                        // another host or port opened by us is another frame. Not keyed by the host: a link followed in
+                        // the frame changes page.url's host too, and a new frame would load it twice and lose Back
+                        key={`${pageFrameKey(id)}:${page.frame}`}
                         agentId={id}
                         page={page}
                         on={pageFrameKey(id) === shown}

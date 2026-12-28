@@ -62,6 +62,14 @@ describe("a typed address", () => {
         expect(readTypedAddress("example.com/a", HERE)).toEqual({ to: "browser", url: "http://example.com/a" });
         expect(readTypedAddress("//example.com/a", HERE)).toEqual({ to: "browser", url: "http://example.com/a" });
     });
+    it("takes a scheme only at the start, so an address with another in it is read", () => {
+        const local = "localhost:4321/login?next=http://localhost:4321/home";
+        expect(readTypedAddress(local, HERE)).toEqual({ to: "page", url: `http://${local}` });
+        expect(readTypedAddress("example.com/share?u=https://a.b/c", HERE)).toEqual({
+            to: "browser",
+            url: "http://example.com/share?u=https://a.b/c",
+        });
+    });
     it("does nothing with nonsense or another scheme", () => {
         expect(readTypedAddress("", HERE)).toBeNull();
         expect(readTypedAddress("hello world", HERE)).toBeNull();
@@ -145,13 +153,14 @@ describe("the port's answers", () => {
 describe("one page per agent", () => {
     const first = openedPages({}, "a", HERE);
     it("starts one unasked", () => {
-        expect(first.a).toEqual({ url: HERE, nav: 0, port: "checking" });
+        expect(first.a).toEqual({ url: HERE, nav: 0, frame: 0, port: "checking" });
     });
     it("keeps the frame and goes to the address on the same host and port", () => {
         const up = { a: { ...first.a, port: "up" as const } };
         expect(openedPages(up, "a", "http://localhost:4321/x").a).toEqual({
             url: "http://localhost:4321/x",
             nav: 1,
+            frame: 0,
             port: "up",
         });
     });
@@ -160,9 +169,12 @@ describe("one page per agent", () => {
         expect(openedPages(up, "a", "http://127.0.0.1:4321/").a).toEqual({
             url: "http://127.0.0.1:4321/",
             nav: 0,
+            frame: 1,
             port: "checking",
         });
-        expect(openedPages(up, "a", "http://localhost:4322/").a.port).toBe("checking");
+        const other = openedPages(up, "a", "http://localhost:4322/");
+        expect(other.a).toMatchObject({ frame: 1, port: "checking" });
+        expect(openedPages(other, "a", "http://localhost:4321/").a.frame).toBe(2);
     });
     it("drops the pages of agents that left, and keeps the rest as they were", () => {
         const two = openedPages(first, "b", HERE);

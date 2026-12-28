@@ -10,6 +10,8 @@ export interface Page {
     url: string;
     // bumped for each address the frame is to load (typed, Reload's fallback, the server back)
     nav: number;
+    // bumped for each page that starts afresh, which is another iframe
+    frame: number;
     port: PortState;
 }
 
@@ -54,14 +56,14 @@ export function allowedPageUrl(raw: string | null | undefined): string | null {
     return u != null && isAllowed(u) ? u.href : null;
 }
 
-// A typed address: "/docs" keeps the port, and one with no "://" is read as http ("localhost:4321/x" is no URL of the
+// A typed address: "/docs" keeps the port, and one that starts with no "scheme://" is read as http ("localhost:4321/x" is no URL of the
 // scheme "localhost:"). Null for what is no web address: the box then goes back to the page's own.
 export function readTypedAddress(raw: string, current: string): { to: "page" | "browser"; url: string } | null {
     const text = raw.trim();
     if (text === "") {
         return null;
     }
-    const u = text.startsWith("/") ? parse(text, current) : parse(text.includes("://") ? text : `http://${text}`);
+    const u = text.startsWith("/") ? parse(text, current) : parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
     if (u == null || (u.protocol !== "http:" && u.protocol !== "https:")) {
         return null;
     }
@@ -145,7 +147,7 @@ export function openedPages(pages: Record<string, Page>, agentId: string, url: s
     const page: Page =
         was != null && pageHost(was.url) === pageHost(url)
             ? { ...was, url, nav: was.nav + 1 }
-            : { url, nav: 0, port: "checking" };
+            : { url, nav: 0, frame: was == null ? 0 : was.frame + 1, port: "checking" };
     return { ...pages, [agentId]: page };
 }
 

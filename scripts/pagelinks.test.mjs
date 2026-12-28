@@ -7,7 +7,7 @@ const source = readFileSync("src-tauri/src/pagelinks.js", "utf8");
 
 // A window that dispatches a click as a browser does at the window: the capture listeners, then the page's own handler
 // on the link, then the bubble listeners, each pass over the list as it stands when the pass starts.
-function frame({ name = "arc-page-a1", top = {}, parent = top } = {}) {
+function frame({ name = "arc-page-a1", top = {}, parent = top, activation = { isActive: true } } = {}) {
     const listeners = [];
     const opened = [];
     const win = {
@@ -21,10 +21,15 @@ function frame({ name = "arc-page-a1", top = {}, parent = top } = {}) {
             const i = listeners.findIndex((l) => l.type === type && l.fn === fn && l.capture === capture);
             if (i >= 0) listeners.splice(i, 1);
         },
-        open: (url) => opened.push(url),
+        open: (...args) => {
+            opened.push(args[0]);
+            return args;
+        },
+        navigator: { userActivation: activation },
         queueMicrotask,
     };
     win.window = win;
+    const original = win.open;
     win.top = top ?? win;
     win.parent = parent ?? win;
     vm.runInNewContext(source, win);
@@ -32,9 +37,9 @@ function frame({ name = "arc-page-a1", top = {}, parent = top } = {}) {
     const run = (event, capture) =>
         listeners.filter((l) => l.type === event.type && l.capture === capture).forEach((l) => l.fn(event));
 
-    async function click(href, { onPage, ...init } = {}) {
+    async function click(href, { onPage, target = "", ...init } = {}) {
         const url = new URL(href);
-        const link = { localName: "a", href, protocol: url.protocol, hostname: url.hostname };
+        const link = { localName: "a", href, target, protocol: url.protocol, hostname: url.hostname };
         const event = {
             type: "click",
             isTrusted: true,
@@ -64,7 +69,7 @@ function frame({ name = "arc-page-a1", top = {}, parent = top } = {}) {
         if (!event.stopped) run(event, false);
         return event;
     }
-    return { win, opened, click };
+    return { win, opened, click, original };
 }
 
 describe("pagelinks.js", () => {
@@ -163,5 +168,50 @@ describe("pagelinks.js", () => {
         const page = frame(opts);
         expect((await page.click("https://example.com/")).defaultPrevented).toBe(false);
         expect(page.opened).toEqual([]);
+    });
+
+    it("lets window.open through only with a click or key behind it", () => {
+        const none = frame({ activation: { isActive: false } });
+        expect(none.win.open("https://example.com/")).toBeNull();
+        expect(none.opened).toEqual([]);
+        const active = frame();
+        expect(active.win.open("https://example.com/", "_blank", "noopener")).toEqual([
+            "https://example.com/",
+            "_blank",
+            "noopener",
+        ]);
+        expect(active.opened).toEqual(["https://example.com/"]);
+    });
+
+    it.each(["_self", "_parent", "_TOP"])("lets window.open(url, %s) through with no click", (target) => {
+        const page = frame({ activation: { isActive: false } });
+        page.win.open("https://example.com/", target);
+        expect(page.opened).toEqual(["https://example.com/"]);
+    });
+
+    it("leaves window.open as it is where the WebKit cannot say", () => {
+        const page = frame({ activation: null });
+        page.win.open("https://example.com/");
+        expect(page.opened).toEqual(["https://example.com/"]);
+    });
+
+    it("cancels a script's click on a _blank link without a click behind it", async () => {
+        const none = frame({ activation: { isActive: false } });
+        const init = { target: "_blank", isTrusted: false };
+        expect((await none.click("https://example.com/", init)).defaultPrevented).toBe(true);
+        const active = frame();
+        expect((await active.click("https://example.com/", init)).defaultPrevented).toBe(false);
+        expect(none.opened).toEqual([]);
+    });
+
+    it("opens a clicked outside link even when the page has used up its click", async () => {
+        const page = frame({ activation: { isActive: false } });
+        await page.click("https://example.com/");
+        expect(page.opened).toEqual(["https://example.com/"]);
+    });
+
+    it("keeps window.open as it was in a frame of another name", () => {
+        const page = frame({ name: "preview", activation: { isActive: false } });
+        expect(page.win.open).toBe(page.original);
     });
 });

@@ -101,6 +101,20 @@ describe("the tracked address", () => {
         expect(page().url).toBe("http://localhost:4321/next");
         expect(invoke).toHaveBeenCalledWith("app_frame_address", { name: "arc-page-a" });
     });
+    it("changes only the url on another port, so the frame stays", async () => {
+        openPage(model, "a", HERE);
+        const before = page();
+        address = "http://localhost:4322/from-a";
+        await trackPageAddress("a");
+        expect(page()).toEqual({ ...before, url: address });
+    });
+    it("drops a read that a newer navigation overtook", async () => {
+        openPage(model, "a", HERE);
+        const tracked = trackPageAddress("a");
+        submitPageAddress("a", "/typed");
+        await tracked;
+        expect(page().url).toBe("http://localhost:4321/typed");
+    });
     it("is not read while the page loads", async () => {
         openPage(model, "a", HERE);
         setAppLoading("page:a", true);
