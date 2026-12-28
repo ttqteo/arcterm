@@ -8,13 +8,12 @@
 // is walked by frontend/tauri/filewindowimports.test.ts: keep out of it anything that reaches the agents view.
 
 import { ContextMenuHost } from "@/app/element/contextmenuhost";
-import { SkeletonLine } from "@/app/element/skeleton";
 import { fileLabel, fileRel, type FileRef } from "@/app/view/agents/agentrailtabs";
 import { DeckFrame } from "@/app/view/agents/deckframe";
 import { DocFindBar } from "@/app/view/agents/docfindbar";
 import { OUTLINE_SELECTOR, OutlineRail } from "@/app/view/agents/docoutlineview";
 import { openKey } from "@/app/view/agents/filescroll";
-import { FileStateMessage } from "@/app/view/agents/filestatemessage";
+import { FileSkeleton, FileStateMessage } from "@/app/view/agents/filestatemessage";
 import { inGitTree } from "@/app/view/agents/filetabdiffload";
 import { afterReread, readPanelFile, type PanelFile } from "@/app/view/agents/filetabload";
 import { frameToTop, HtmlFrame } from "@/app/view/agents/htmlframe";
@@ -22,6 +21,7 @@ import { ImageFrame } from "@/app/view/agents/imageframe";
 import { panelLink } from "@/app/view/agents/mdcomments";
 import { MdDocCore } from "@/app/view/agents/mddoccore";
 import { PdfFrame } from "@/app/view/agents/pdfframe";
+import { PptxFrame } from "@/app/view/agents/pptxframe";
 import { useApplyCockpitTheme } from "@/app/view/agents/themestore";
 import { isHtmlPath, isMarkdownPath } from "@/app/view/code/codeclassify";
 import {
@@ -200,16 +200,6 @@ function useWrap(abs: string): [boolean, () => void] {
     return [wraps[abs] ?? true, toggle];
 }
 
-function Skeleton() {
-    return (
-        <div aria-hidden="true" className="flex flex-col gap-2.5 px-3.5 py-3">
-            {["w-[46%]", "w-[80%]", "w-[64%]", "w-[72%]", "w-[58%]"].map((w, i) => (
-                <SkeletonLine key={i} className={cn("h-[10px]", w)} />
-            ))}
-        </div>
-    );
-}
-
 export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarget; pinned: boolean; mac: boolean }) {
     useApplyCockpitTheme();
     const [history, setHistory] = useState(() => startHistory(entryOfTarget(target)));
@@ -226,7 +216,8 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
         abs,
         diff != null ? "yes" : needsGitProbe(entry) && gitTree == null ? "pending" : "no"
     );
-    const views = windowViews(abs, diff != null);
+    // a deck has its slides and no other view
+    const views = state.kind === "pptx" ? [] : windowViews(abs, diff != null);
     const [wrap, toggleWrap] = useWrap(abs);
     const bodyRef = useRef<HTMLDivElement>(null);
     const docFrameRef = useRef<HTMLDivElement>(null);
@@ -308,7 +299,7 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
 
     let body;
     if (state.kind === "loading" || (view === "diff" && diff == null)) {
-        body = <Skeleton />;
+        body = <FileSkeleton />;
     } else if (diffShown && diff != null) {
         body = (
             <DiffView
@@ -325,6 +316,8 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
         );
     } else if (state.kind === "pdf") {
         body = <PdfFrame data-file-pdf={abs} path={abs} version={state.modtime} title={name} />;
+    } else if (state.kind === "pptx") {
+        body = <PptxFrame data-file-pptx={abs} path={abs} version={state.modtime} size={state.size} title={name} />;
     } else if (state.kind === "image") {
         body = <ImageFrame data-file-image={abs} path={abs} version={state.modtime} size={state.size} title={name} />;
     } else if (html && view === "preview" && (state.kind === "text" || state.kind === "toolarge")) {

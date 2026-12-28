@@ -49,6 +49,7 @@
         "vitest": "^3.0.9"
     },
     "dependencies": {
+        "@aiden0z/pptx-renderer": "1.4.0",
         "@excalidraw/excalidraw": "0.18.1",
         "@floating-ui/react": "^0.27.16",
         "@lexical/react": "0.53.0",

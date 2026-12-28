@@ -14,6 +14,7 @@ export type PanelFile =
     | { kind: "text"; text: string; stamp: string } // stamp: size and modtime, what tells a re-read nothing changed
     | { kind: "pdf"; size: number; modtime: number } // streamed into a viewer, never read here
     | { kind: "image"; size: number; modtime: number } // streamed into an <img>, never read here
+    | { kind: "pptx"; size: number; modtime: number } // fetched and drawn by PptxFrame, never read here
     | { kind: "binary"; size: number }
     | { kind: "toolarge"; size: number }
     | { kind: "missing" }
@@ -32,7 +33,7 @@ export async function readPanelFile(abs: string, since?: string): Promise<PanelF
             return null;
         }
         const klass = classifyFile(size, info.mimetype ?? "");
-        if (klass === "pdf" || klass === "image") {
+        if (klass === "pdf" || klass === "image" || klass === "pptx") {
             return { kind: klass, size, modtime: info.modtime ?? 0 };
         }
         if (klass !== "text") {
@@ -61,6 +62,7 @@ function panelKey(f: PanelFile): string {
             return `text:${f.stamp}`;
         case "pdf":
         case "image":
+        case "pptx":
             return `${f.kind}:${f.size}:${f.modtime}`;
         case "binary":
         case "toolarge":

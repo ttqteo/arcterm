@@ -58,8 +58,8 @@ describe("classifyFile", () => {
     });
 
     it("keeps an Office file and a SQLite database binary", () => {
-        const pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-        expect(classifyFile(1000, pptx)).toBe("binary");
+        const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        expect(classifyFile(1000, docx)).toBe("binary");
         expect(classifyFile(1000, "application/vnd.sqlite3")).toBe("binary");
         expect(classifyFile(1000, "application/geopackage+sqlite3")).toBe("binary");
     });
@@ -170,6 +170,21 @@ describe("classifyFile and PDFs", () => {
     it("reads .latex and .tex mimetypes as text", () => {
         expect(classifyFile(1000, "application/x-latex")).toBe("text");
         expect(classifyFile(1000, "text/x-tex")).toBe("text");
+    });
+});
+
+describe("classifyFile and decks", () => {
+    const pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    const ppsx = "application/vnd.openxmlformats-officedocument.presentationml.slideshow";
+
+    it("calls a .pptx or .ppsx pptx at any size: the view checks its own limit", () => {
+        expect(classifyFile(1000, pptx)).toBe("pptx");
+        expect(classifyFile(1000, ppsx)).toBe("pptx");
+        expect(classifyFile(500 * 1024 * 1024, pptx)).toBe("pptx");
+    });
+
+    it("keeps the old .ppt binary", () => {
+        expect(classifyFile(1000, "application/vnd.ms-powerpoint")).toBe("binary");
     });
 });
 

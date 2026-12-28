@@ -15,6 +15,7 @@ import { formatSize, readPanelFile, type PanelFile } from "@/app/view/agents/fil
 import { HtmlFrame } from "@/app/view/agents/htmlframe";
 import { ImageFrame } from "@/app/view/agents/imageframe";
 import { PdfFrame } from "@/app/view/agents/pdfframe";
+import { PptxFrame } from "@/app/view/agents/pptxframe";
 import { SurfaceEmptyState } from "@/app/view/agents/surfacescaffold";
 import { formatChordString } from "@/util/keysym";
 import { joinRepoPath } from "@/util/paths";
@@ -54,7 +55,7 @@ function stampOf(f: PanelFile): string | undefined {
     if (f.kind === "text") {
         return f.stamp;
     }
-    return f.kind === "pdf" || f.kind === "image" ? `${f.size}:${f.modtime}` : undefined;
+    return f.kind === "pdf" || f.kind === "image" || f.kind === "pptx" ? `${f.size}:${f.modtime}` : undefined;
 }
 
 // the file on disk, re-read each second; readPanelFile answers null while its size and modtime hold
@@ -130,7 +131,10 @@ export function CodeSidePane({ project, side }: { project: CodeProject; side: Co
     // a file still loading counts as previewable, so the column does not settle on Source before the text arrives
     const previewable = file.kind === "text" ? isPreviewable(side.rel, text) : true;
     const mode = effectiveSideMode(side.rel, side.mode, pdf != null, previewable);
-    const modes = file.kind === "pdf" || file.kind === "image" ? [] : sideModesFor(side.rel, pdf != null, previewable);
+    const modes =
+        file.kind === "pdf" || file.kind === "image" || file.kind === "pptx"
+            ? []
+            : sideModesFor(side.rel, pdf != null, previewable);
     const wrap = useWrap(abs);
     const options = useMemo(() => ({ ...OPTIONS, wordWrap: wrap ? ("on" as const) : ("off" as const) }), [wrap]);
     const name = side.rel.split("/").pop() ?? side.rel;
@@ -162,6 +166,17 @@ export function CodeSidePane({ project, side }: { project: CodeProject; side: Co
             break;
         case "pdf":
             body = <PdfFrame data-code-side-pdf={side.rel} path={abs} version={file.modtime} title={name} />;
+            break;
+        case "pptx":
+            body = (
+                <PptxFrame
+                    data-code-side-pptx={side.rel}
+                    path={abs}
+                    version={file.modtime}
+                    size={file.size}
+                    title={name}
+                />
+            );
             break;
         case "image":
             body = (

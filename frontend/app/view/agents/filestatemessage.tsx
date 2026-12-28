@@ -6,16 +6,43 @@
 // both draw it, so it takes what it needs as props and imports nothing of the agents view (agents.tsx, agentsviewmodel.ts,
 // agentrailstore.ts): the window's page must not reach them.
 
+import { SkeletonLine } from "@/app/element/skeleton";
 import { getApi } from "@/app/store/global";
 import { PLATFORM, PlatformMacOS } from "@/util/platformutil";
+import { cn } from "@/util/util";
 import { canOpenInOsApp, formatSize, type PanelFile } from "./filetabload";
 
 // the button the File tab and its state block share (the tab's Live toggle too)
 export const FILE_BTN =
     "flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[6px] border border-edge-mid bg-transparent px-2 text-[11.5px] font-medium text-secondary hover:border-edge-strong";
 
-/** The `PanelFile` states this block draws: everything a panel cannot show as text, a PDF or an image. */
-export type FileState = Exclude<PanelFile, { kind: "loading" | "text" | "pdf" | "image" }>;
+/** The `PanelFile` states this block draws: everything a panel cannot show as text, a PDF, an image or a deck. */
+export type FileState = Exclude<PanelFile, { kind: "loading" | "text" | "pdf" | "image" | "pptx" }>;
+
+// what a file view shows while its file is read
+export function FileSkeleton() {
+    return (
+        <div aria-hidden="true" className="flex flex-col gap-2.5 px-3.5 py-3">
+            {["w-[46%]", "w-[80%]", "w-[64%]", "w-[72%]", "w-[58%]"].map((w, i) => (
+                <SkeletonLine key={i} className={cn("h-[10px]", w)} />
+            ))}
+        </div>
+    );
+}
+
+// Open (the OS's default app) and Show in Explorer, for a file arcterm cannot show
+export function OsAppButtons({ abs }: { abs: string }) {
+    return (
+        <>
+            <button type="button" data-file-os-open={abs} onClick={() => getApi().openPath(abs)} className={FILE_BTN}>
+                Open
+            </button>
+            <button type="button" onClick={() => getApi().revealPath(abs)} className={FILE_BTN}>
+                {PLATFORM === PlatformMacOS ? "Show in Finder" : "Show in Explorer"}
+            </button>
+        </>
+    );
+}
 
 // `abs`, `dir`, `name`: the file, and its path as the header names it ("a/b/" and "c.ts").
 // `close`: the button reads Close and calls `onClose` instead of Open in Code (`onOpenInCode`), as for a Live log, which
@@ -54,19 +81,7 @@ export function FileStateMessage(p: {
             <div className="text-[12px] leading-[1.5] text-ink-mid">{msg.body}</div>
             <div className="mt-1.5 flex gap-2">
                 {osOpen ? (
-                    <>
-                        <button
-                            type="button"
-                            data-file-os-open={abs}
-                            onClick={() => getApi().openPath(abs)}
-                            className={FILE_BTN}
-                        >
-                            Open
-                        </button>
-                        <button type="button" onClick={() => getApi().revealPath(abs)} className={FILE_BTN}>
-                            {PLATFORM === PlatformMacOS ? "Show in Finder" : "Show in Explorer"}
-                        </button>
-                    </>
+                    <OsAppButtons abs={abs} />
                 ) : (
                     <button type="button" onClick={msg.close ? onClose : onOpenInCode} className={FILE_BTN}>
                         {msg.close ? "Close" : "Open in Code"}

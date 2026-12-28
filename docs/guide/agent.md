@@ -375,6 +375,7 @@ Cây mở tới đâu và vùng chọn được giữ riêng cho từng agent kh
 
 - File HTML: **Preview** (chính trang đó, kèm ảnh và CSS cạnh nó) / **Source**.
 - Deck Marp (file markdown có `marp: true` trong front matter): **Preview** hiện các slide xếp dọc / **Source**. Preview này không có comment và **Find**.
+- File PowerPoint (`.pptx`, `.ppsx`, tới 100 MB): các slide xếp dọc, chỉ để xem, nên không có **Preview** / **Source** / **Diff**. Phía trên có số slide đang xem, nút thu phóng (hoặc `Ctrl` + lăn chuột, trên Mac là `Cmd`; bấm vào số phần trăm để về vừa khung) và **Open** để mở bằng ứng dụng mặc định của máy. Link và chọn chữ dùng được. Slide nào có phần arcterm không vẽ được thì dưới slide đó có một dòng báo.
 - File markdown: **Preview** / **Source**. Bôi chọn chữ rồi nhấn `c` (hoặc bấm `+` cạnh một khối) để viết comment; khay comment gửi tất cả cho agent trong một tin nhắn (`Ctrl+Enter`) hoặc sao chép.
 - File mở từ **Files changed**: thêm **Diff**, và nút **Open in Diff**.
 - **Live** (output của task nền: bám theo đuôi khi nó dài ra), và các nút icon: **Outline** (mục lục của file markdown), **Wrap** (bật/tắt xuống dòng), **Pin** (ghim file vào mục **Pinned** của cây và của Code; chỉ có khi file nằm trong thư mục của agent; ghim rồi thì icon tô đặc màu accent), **Open in Code**.

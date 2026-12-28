@@ -239,6 +239,7 @@ import sessionSearchHistoryScenarios from "./scenarios-session-search-history.mj
 import sessionSearchLauncherScenarios from "./scenarios-session-search-launcher.mjs";
 import setupInstructionsScenarios from "./scenarios-setup-instructions.mjs";
 import fileWindowScenarios from "./scenarios-file-window.mjs";
+import pptxViewScenarios from "./scenarios-pptx-view.mjs";
 import sidecarScenarios from "./scenarios-sidecar.mjs";
 import surfacesSpringScenarios from "./scenarios-surfaces-spring.mjs";
 import terminalStatusLineScenarios from "./scenarios-terminal-status-line.mjs";
@@ -87353,6 +87354,7 @@ export const SCENARIOS = [
     // a file in a window of its own: Code's ⋯ menu to the Tauri host, the window driven over its own socket. The Code
     // project picker and tree come from CODE_KIT, the reveal route from RT_KIT
     ...fileWindowScenarios({ ...CODE_KIT, ...RT_KIT }),
+    ...pptxViewScenarios(RT_KIT),
     ...terminalStatusLineScenarios(RT_KIT),
     ...jarvisCardsScenarios(JARVIS_KIT),
     ...jarvisInitiativeGroupsScenarios(JARVIS_KIT),
