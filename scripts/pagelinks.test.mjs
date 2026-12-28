@@ -37,9 +37,16 @@ function frame({ name = "arc-page-a1", top = {}, parent = top, activation = { is
     const run = (event, capture) =>
         listeners.filter((l) => l.type === event.type && l.capture === capture).forEach((l) => l.fn(event));
 
-    async function click(href, { onPage, target = "", ...init } = {}) {
+    async function click(href, { onPage, target = "", svg = false, ...init } = {}) {
         const url = new URL(href);
-        const link = { localName: "a", href, target, protocol: url.protocol, hostname: url.hostname };
+        // an SVG link's properties are SVGAnimatedStrings, and it has no protocol or hostname
+        const link = {
+            localName: "a",
+            getAttribute: (name) => ({ href, target })[name] ?? null,
+            ...(svg
+                ? { href: { baseVal: href }, target: { baseVal: target } }
+                : { href, target, protocol: url.protocol, hostname: url.hostname }),
+        };
         const event = {
             type: "click",
             isTrusted: true,
@@ -199,6 +206,7 @@ describe("pagelinks.js", () => {
         const none = frame({ activation: { isActive: false } });
         const init = { target: "_blank", isTrusted: false };
         expect((await none.click("https://example.com/", init)).defaultPrevented).toBe(true);
+        expect((await none.click("https://example.com/", { ...init, svg: true })).defaultPrevented).toBe(true);
         const active = frame();
         expect((await active.click("https://example.com/", init)).defaultPrevented).toBe(false);
         expect(none.opened).toEqual([]);

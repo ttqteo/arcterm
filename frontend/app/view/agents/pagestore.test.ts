@@ -22,6 +22,7 @@ import {
     closePage,
     openPage,
     openPageInBrowser,
+    pageHistory,
     pagesAtom,
     prunePages,
     reloadPage,
@@ -39,19 +40,20 @@ const model = {
 // what the host answers, per command
 let address: string | null = HERE;
 let answers = true;
-let reloads = true;
+// true: it ran; false: Back or Forward had no page of the frame's own to go to; null: the host cannot
+let acted: boolean | null = true;
 
 beforeEach(() => {
     address = HERE;
     answers = true;
-    reloads = true;
+    acted = true;
     openExternal.mockReset();
     invoke.mockReset();
     invoke.mockImplementation((cmd: string) => {
         const by: Record<string, unknown> = {
             app_frame_address: address,
             port_answers: answers,
-            app_frame_action: reloads,
+            app_frame_action: acted,
         };
         return Promise.resolve(by[cmd]);
     });
@@ -101,12 +103,12 @@ describe("the tracked address", () => {
         expect(page().url).toBe("http://localhost:4321/next");
         expect(invoke).toHaveBeenCalledWith("app_frame_address", { name: "arc-page-a" });
     });
-    it("changes only the url on another port, so the frame stays", async () => {
+    it("on another port loads nothing, so the frame stays, and keeps the address left for Back", async () => {
         openPage(model, "a", HERE);
         const before = page();
         address = "http://localhost:4322/from-a";
         await trackPageAddress("a");
-        expect(page()).toEqual({ ...before, url: address });
+        expect(page()).toEqual({ ...before, url: address, behind: [HERE] });
     });
     it("drops a read that a newer navigation overtook", async () => {
         openPage(model, "a", HERE);
@@ -146,9 +148,47 @@ describe("Reload", () => {
         await reloadPage("a");
         expect(page().nav).toBe(1);
         address = HERE;
-        reloads = false;
+        acted = null;
         await reloadPage("a");
         expect(page().nav).toBe(2);
+    });
+});
+
+describe("Back and Forward", () => {
+    const OTHER = "http://localhost:4322/from-a";
+    const steps = () => invoke.mock.calls.filter((c) => c[0] === "app_frame_action").map((c) => c[1].action);
+
+    it("step the frame's own pages, and load nothing", async () => {
+        openPage(model, "a", HERE);
+        await pageHistory("a", -1);
+        await pageHistory("a", 1);
+        expect(steps()).toEqual(["back", "forward"]);
+        expect(page()).toMatchObject({ url: HERE, nav: 0 });
+    });
+    it("go to the page left on another port and back again, in the same frame", async () => {
+        openPage(model, "a", HERE);
+        address = OTHER;
+        await trackPageAddress("a");
+        acted = false;
+        await pageHistory("a", -1);
+        expect(page()).toMatchObject({ url: HERE, nav: 1, frame: 0 });
+        address = HERE;
+        await pageHistory("a", 1);
+        expect(page()).toMatchObject({ url: OTHER, nav: 2, frame: 0 });
+    });
+    it("Back pressed before the new address was read still goes to the page left", async () => {
+        openPage(model, "a", HERE);
+        address = OTHER;
+        acted = false;
+        await pageHistory("a", -1);
+        expect(page()).toMatchObject({ url: HERE, nav: 1 });
+    });
+    it("stay where they are with no page to go to", async () => {
+        openPage(model, "a", HERE);
+        acted = false;
+        await pageHistory("a", -1);
+        await pageHistory("a", 1);
+        expect(page()).toMatchObject({ url: HERE, nav: 0 });
     });
 });
 

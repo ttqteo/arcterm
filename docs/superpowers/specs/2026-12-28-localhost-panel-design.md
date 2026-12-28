@@ -64,6 +64,9 @@ and HTML files", removed with this work; the HTML half was built before (`htmlfr
 - An address you can edit. Type another path and press Enter to go there. Escape puts the real address back. (The second
   half: agent's call.)
 - Beside it: Back, Forward, Reload and Open in browser, as in the App tab. Ctrl+R in the page reloads only the page.
+- Back and Forward walk the pages the frame has on its own port. The browser shows a page no other port's entries, so when a
+  link goes to another local port the tab keeps the address it left, and Back loads that page again in the same frame.
+  Pages before it on that port are not reached. (Agent's call, after the run's last final.)
 - A typed address without `http://` is read as one: `localhost:4321/docs`, and `/docs` keeps the port. (Agent's call.)
 - A typed address that is not http on `localhost` or `127.0.0.1` opens in the browser, and the tab stays where it was.
 - A link you click in the page that goes to another site opens in the browser, and the page stays where it was, on

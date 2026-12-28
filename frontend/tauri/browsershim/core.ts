@@ -85,7 +85,7 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
             // no WebView2 to ask which process draws a file window: there is none, so none is named
             return [] as T;
         case "app_frame_action":
-            return false as T; // a page cannot reach into a cross-origin frame: Home and the window's history stand in
+            return null as T; // a page cannot reach into a cross-origin frame: Home and the window's history stand in
         case "app_frame_address":
             return null as T; // the same frame: the cockpit keeps the address it loaded
         case "port_answers":

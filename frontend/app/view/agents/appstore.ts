@@ -126,13 +126,18 @@ export function homeApp(tabId: string): void {
 }
 
 // Runs reload, back, forward or open inside an app's or a page's frame, by the frame's name, which the cockpit cannot
-// reach into (a cross-origin frame): the host does it (pagekeys.rs). False where it cannot (a Mac, the browser app) or
-// no frame shows.
-export function frameAction(name: string, action: "reload" | "back" | "forward" | "open"): Promise<boolean> {
-    return invoke<boolean>("app_frame_action", { name, action }).catch((e) => {
+// reach into (a cross-origin frame): the host does it (pagekeys.rs). Null where it cannot (a Mac, the browser app) or
+// no frame shows; false when Back or Forward found no page of the frame's own to go to.
+function runInFrame(name: string, action: "reload" | "back" | "forward" | "open"): Promise<boolean | null> {
+    return invoke<boolean | null>("app_frame_action", { name, action }).catch((e) => {
         console.error(`the frame ${name}: ${action} failed`, e);
-        return false;
+        return null;
     });
+}
+
+/** Whether the host ran it. */
+export async function frameAction(name: string, action: "reload" | "open"): Promise<boolean> {
+    return (await runInFrame(name, action)) != null;
 }
 
 // Reload: the page where it is, as a browser's reload; where the host cannot, Home's start page stands in.
@@ -215,17 +220,20 @@ export function setupMouseHistoryButtons(): () => void {
 // Back and Forward walk the app frame's own pages, a single-page app's included, and do nothing with none to walk. The
 // window's history would step whichever frame moved last (another app's, a PDF's), so it is only the fallback where
 // the host cannot reach the frame (a Mac, the browser app).
-export function appHistory(tabId: string, step: -1 | 1): Promise<void> {
-    return historyStep(appFrameName(tabId), step);
+export async function appHistory(tabId: string, step: -1 | 1): Promise<void> {
+    await historyStep(appFrameName(tabId), step);
 }
 
-export async function historyStep(name: string, step: -1 | 1): Promise<void> {
-    if (await frameAction(name, step < 0 ? "back" : "forward")) {
-        return;
+/** False when the frame has no page of its own that way. */
+export async function historyStep(name: string, step: -1 | 1): Promise<boolean> {
+    const stepped = await runInFrame(name, step < 0 ? "back" : "forward");
+    if (stepped != null) {
+        return stepped;
     }
     if (step < 0) {
         window.history.back();
     } else {
         window.history.forward();
     }
+    return true;
 }

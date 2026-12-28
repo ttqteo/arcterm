@@ -8,6 +8,7 @@ import {
     frameLoad,
     hasFrame,
     keptAddress,
+    movedPage,
     nextPortState,
     openedPages,
     pageAgentOf,
@@ -21,6 +22,7 @@ import {
     prunedPages,
     readTypedAddress,
     reloadsInPlace,
+    steppedAcross,
     type PortState,
 } from "./pagemodel";
 
@@ -150,27 +152,59 @@ describe("the port's answers", () => {
     });
 });
 
+const OTHER = "http://localhost:4322/other";
+
+describe("a page that moves by itself", () => {
+    const at = (url: string, behind: string[] = [], ahead: string[] = []) => ({
+        ...openedPages({}, "a", url).a,
+        behind,
+        ahead,
+    });
+
+    it("keeps the address it left on another port, and nothing on its own", () => {
+        expect(movedPage(at(HERE), OTHER)).toEqual(at(OTHER, [HERE]));
+        expect(movedPage(at(HERE), "http://localhost:4321/x")).toEqual(at("http://localhost:4321/x"));
+    });
+    it("has nothing ahead any more", () => {
+        expect(movedPage(at(HERE, [], [OTHER]), "http://localhost:4321/x").ahead).toEqual([]);
+    });
+    it("goes back over each port it left, and forward again", () => {
+        const third = "http://127.0.0.1:4322/third";
+        const far = movedPage(movedPage(at(HERE), OTHER), third);
+        const back = steppedAcross(far, -1)!;
+        expect(back).toEqual({ ...at(OTHER, [HERE], [third]), nav: 1 });
+        const first = steppedAcross(back, -1)!;
+        expect(first).toEqual({ ...at(HERE, [], [third, OTHER]), nav: 2 });
+        expect(steppedAcross(first, -1)).toBeNull();
+        expect(steppedAcross(steppedAcross(first, 1)!, 1)).toEqual({ ...far, nav: 4 });
+    });
+});
+
 describe("one page per agent", () => {
     const first = openedPages({}, "a", HERE);
     it("starts one unasked", () => {
-        expect(first.a).toEqual({ url: HERE, nav: 0, frame: 0, port: "checking" });
+        expect(first.a).toEqual({ url: HERE, nav: 0, frame: 0, port: "checking", behind: [], ahead: [] });
     });
     it("keeps the frame and goes to the address on the same host and port", () => {
-        const up = { a: { ...first.a, port: "up" as const } };
+        const up = { a: { ...first.a, port: "up" as const, behind: [OTHER], ahead: [OTHER] } };
         expect(openedPages(up, "a", "http://localhost:4321/x").a).toEqual({
             url: "http://localhost:4321/x",
             nav: 1,
             frame: 0,
             port: "up",
+            behind: [OTHER],
+            ahead: [],
         });
     });
     it("starts afresh on another host or port", () => {
-        const up = { a: { ...first.a, nav: 3, port: "up" as const } };
+        const up = { a: { ...first.a, nav: 3, port: "up" as const, behind: [OTHER], ahead: [OTHER] } };
         expect(openedPages(up, "a", "http://127.0.0.1:4321/").a).toEqual({
             url: "http://127.0.0.1:4321/",
             nav: 0,
             frame: 1,
             port: "checking",
+            behind: [],
+            ahead: [],
         });
         const other = openedPages(up, "a", "http://localhost:4322/");
         expect(other.a).toMatchObject({ frame: 1, port: "checking" });

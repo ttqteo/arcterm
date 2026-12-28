@@ -14,6 +14,7 @@ import { appLoadingAtom, dropAppFrame, frameAction, historyStep, setAppLoading }
 import { jumpToAgent } from "./channelsprimitives";
 import {
     keptAddress,
+    movedPage,
     nextPortState,
     openedPages,
     pageFrameKey,
@@ -23,6 +24,7 @@ import {
     prunedPages,
     readTypedAddress,
     reloadsInPlace,
+    steppedAcross,
     type Page,
 } from "./pagemodel";
 
@@ -99,7 +101,7 @@ export async function trackPageAddress(agentId: string): Promise<void> {
     }
     const url = keptAddress(page.url, read);
     if (url !== page.url) {
-        setPage(agentId, { ...page, url });
+        setPage(agentId, movedPage(page, url));
     }
 }
 
@@ -138,8 +140,18 @@ export async function reloadPage(agentId: string): Promise<void> {
     loadAgain(agentId);
 }
 
-export function pageHistory(agentId: string, step: -1 | 1): Promise<void> {
-    return historyStep(pageFrameName(agentId), step);
+// Back and Forward: the frame's own pages first, then the page left on another port
+export async function pageHistory(agentId: string, step: -1 | 1): Promise<void> {
+    // a link followed just now may not have been read yet
+    await trackPageAddress(agentId);
+    if (await historyStep(pageFrameName(agentId), step)) {
+        return;
+    }
+    const page = globalStore.get(pagesAtom)[agentId];
+    const across = page == null ? null : steppedAcross(page, step);
+    if (across != null) {
+        setPage(agentId, across);
+    }
 }
 
 // Enter in the address box

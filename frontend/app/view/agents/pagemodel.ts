@@ -13,6 +13,10 @@ export interface Page {
     // bumped for each page that starts afresh, which is another iframe
     frame: number;
     port: PortState;
+    // the addresses left on another host or port, the last one nearest: what Back and Forward load once the frame has no
+    // page of its own that way (steppedAcross)
+    behind: string[];
+    ahead: string[];
 }
 
 // "checking": not asked yet. "never": nothing has answered since the page opened. "up" and "down": it answered once
@@ -56,14 +60,16 @@ export function allowedPageUrl(raw: string | null | undefined): string | null {
     return u != null && isAllowed(u) ? u.href : null;
 }
 
-// A typed address: "/docs" keeps the port, and one that starts with no "scheme://" is read as http ("localhost:4321/x" is no URL of the
-// scheme "localhost:"). Null for what is no web address: the box then goes back to the page's own.
+// A typed address: "/docs" keeps the port, and one that starts with no "scheme://" is read as http ("localhost:4321/x"
+// is no URL of the scheme "localhost:"). Null for what is no web address: the box then goes back to the page's own.
 export function readTypedAddress(raw: string, current: string): { to: "page" | "browser"; url: string } | null {
     const text = raw.trim();
     if (text === "") {
         return null;
     }
-    const u = text.startsWith("/") ? parse(text, current) : parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+    const u = text.startsWith("/")
+        ? parse(text, current)
+        : parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
     if (u == null || (u.protocol !== "http:" && u.protocol !== "https:")) {
         return null;
     }
@@ -146,9 +152,31 @@ export function openedPages(pages: Record<string, Page>, agentId: string, url: s
     const was = pages[agentId];
     const page: Page =
         was != null && pageHost(was.url) === pageHost(url)
-            ? { ...was, url, nav: was.nav + 1 }
-            : { url, nav: 0, frame: was == null ? 0 : was.frame + 1, port: "checking" };
+            ? { ...was, url, nav: was.nav + 1, ahead: [] }
+            : { url, nav: 0, frame: was == null ? 0 : was.frame + 1, port: "checking", behind: [], ahead: [] };
     return { ...pages, [agentId]: page };
+}
+
+// The page after the frame moved by itself. The browser gives a page only the frame's entries of its own origin, and
+// another port is another origin, so the address left there is kept for Back. A move leaves nothing ahead.
+export function movedPage(page: Page, url: string): Page {
+    const left = pageHost(url) === pageHost(page.url) ? [] : [page.url];
+    return { ...page, url, behind: [...page.behind, ...left], ahead: [] };
+}
+
+// Back (-1) or Forward (1) over a change of port: the address kept there, loaded again in the same frame. Null with none.
+export function steppedAcross(page: Page, step: -1 | 1): Page | null {
+    const url = (step < 0 ? page.behind : page.ahead).at(-1);
+    if (url == null) {
+        return null;
+    }
+    return {
+        ...page,
+        url,
+        nav: page.nav + 1,
+        behind: step < 0 ? page.behind.slice(0, -1) : [...page.behind, page.url],
+        ahead: step < 0 ? [...page.ahead, page.url] : page.ahead.slice(0, -1),
+    };
 }
 
 // the same object when every page's agent is still there

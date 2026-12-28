@@ -144,8 +144,9 @@ describe("core stand-in", () => {
         expect(await invoke("file_window_pids")).toEqual([]);
     });
 
-    it("reads no frame's address, and takes any answer on a port for one", async () => {
+    it("reaches into no frame, and takes any answer on a port for one", async () => {
         const { invoke } = await import("./core");
+        expect(await invoke("app_frame_action", { name: "arc-page-a", action: "back" })).toBeNull();
         expect(await invoke("app_frame_address", { name: "arc-page-a" })).toBeNull();
         const fetch = vi.fn().mockResolvedValue({ type: "opaque" });
         vi.stubGlobal("fetch", fetch);

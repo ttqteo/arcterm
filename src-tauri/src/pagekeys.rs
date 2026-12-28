@@ -168,21 +168,34 @@ unsafe fn frame_name(frame: &webview2_com::Microsoft::Web::WebView2::Win32::ICor
 
 // What the header's Reload, Back, Forward and Open in the browser run inside the app's frame. Back and Forward walk the
 // frame's own entries (the Navigation API): the window's history.back() steps whichever frame moved last, a hidden one as
-// readily as the app. Open asks for the page the frame is on as a new window, which main.rs's on_new_window hands to the
+// readily as the app. They say whether there was one to go to, as the API lists only the entries of the page's own origin,
+// so none that a link to another port left behind. Open asks for the page the frame is on as a new window, which main.rs's on_new_window hands to the
 // default browser: only the frame knows where it is.
 #[cfg(any(windows, test))]
 fn frame_script(action: &str) -> Option<&'static str> {
     match action {
         "reload" => Some("location.reload()"),
         "back" => Some(
-            "void (window.navigation ? navigation.canGoBack && navigation.back() : history.back())",
+            "(() => { if (!window.navigation) { history.back(); return true; } if (!navigation.canGoBack) return false; navigation.back(); return true; })()",
         ),
         "forward" => Some(
-            "void (window.navigation ? navigation.canGoForward && navigation.forward() : history.forward())",
+            "(() => { if (!window.navigation) { history.forward(); return true; } if (!navigation.canGoForward) return false; navigation.forward(); return true; })()",
         ),
         "open" => Some("void window.open(location.href)"),
         _ => None,
     }
+}
+
+// the actions whose script answers, and is waited for
+#[cfg(any(windows, test))]
+fn steps(action: &str) -> bool {
+    matches!(action, "back" | "forward")
+}
+
+// a step's result as JSON: false when the frame had no page of its own to go to
+#[cfg(any(windows, test))]
+fn did_step(result: &str) -> bool {
+    result != "false"
 }
 
 // All app_frame_address ever runs: the caller names a frame and gives no script.
@@ -249,25 +262,31 @@ pub async fn app_frame_address(_window: tauri::WebviewWindow, name: String) -> R
     Ok(None)
 }
 
-// Runs `action` (reload, back, forward, open) in the app frame named `name`, where it is. False when no live frame has that
-// name.
+// Runs `action` (reload, back, forward, open) in the app frame named `name`, where it is. None when no live frame has that
+// name; false when Back or Forward found no page of the frame's own to go to.
 #[cfg(windows)]
 #[tauri::command]
-pub async fn app_frame_action(window: tauri::WebviewWindow, name: String, action: String) -> Result<bool, String> {
+pub async fn app_frame_action(
+    window: tauri::WebviewWindow,
+    name: String,
+    action: String,
+) -> Result<Option<bool>, String> {
     let script = frame_script(&action).ok_or_else(|| format!("no app frame action {action}"))?;
-    let (tx, rx) = tokio::sync::oneshot::channel::<Result<bool, String>>();
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<Option<bool>, String>>();
     window
-        .with_webview(move |_| unsafe {
-            let _ = tx.send(run_in_frame(&name, script));
-        })
+        .with_webview(move |_| unsafe { run_in_frame(&name, script, steps(&action), tx) })
         .map_err(|e| e.to_string())?;
     rx.await.map_err(|_| "the frame action was dropped".to_string())?
 }
 
 #[cfg(not(windows))]
 #[tauri::command]
-pub async fn app_frame_action(_window: tauri::WebviewWindow, _name: String, _action: String) -> Result<bool, String> {
-    Ok(false)
+pub async fn app_frame_action(
+    _window: tauri::WebviewWindow,
+    _name: String,
+    _action: String,
+) -> Result<Option<bool>, String> {
+    Ok(None)
 }
 
 #[cfg(windows)]
@@ -296,27 +315,43 @@ unsafe fn execute(
 }
 
 #[cfg(windows)]
-unsafe fn run_in_frame(name: &str, script: &str) -> Result<bool, String> {
+unsafe fn run_in_frame(
+    name: &str,
+    script: &str,
+    answers: bool,
+    tx: tokio::sync::oneshot::Sender<Result<Option<bool>, String>>,
+) {
     use webview2_com::ExecuteScriptCompletedHandler;
 
     let Some(frame) = find_frame(name) else {
-        return Ok(false);
+        let _ = tx.send(Ok(None));
+        return;
     };
-    let done = ExecuteScriptCompletedHandler::create(Box::new(|res, _| {
-        if let Err(e) = res {
+    // one sender for the ways this ends: the script's answer, its start when it has none, or its failing to start
+    let tx = std::rc::Rc::new(std::cell::Cell::new(Some(tx)));
+    let finished = tx.clone();
+    let done = ExecuteScriptCompletedHandler::create(Box::new(move |res, result| {
+        if let Err(e) = &res {
             log_line(&format!("[tauri] running an action in an app's page failed: {e}"));
+        }
+        if let Some(tx) = finished.take() {
+            let _ = tx.send(res.map(|()| Some(did_step(&result))).map_err(|e| e.to_string()));
         }
         Ok(())
     }));
-    execute(&frame, script, &done)?;
-    Ok(true)
+    let started = execute(&frame, script, &done);
+    if !answers || started.is_err() {
+        if let Some(tx) = tx.take() {
+            let _ = tx.send(started.map(|()| Some(true)));
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        check_frame_name, decode_address, frame_script, is_chord_key, is_reload_key, ADDRESS_SCRIPT,
-        MOUSE_HISTORY_SCRIPT,
+        check_frame_name, decode_address, did_step, frame_script, is_chord_key, is_reload_key, steps,
+        ADDRESS_SCRIPT, MOUSE_HISTORY_SCRIPT,
     };
 
     #[test]
@@ -373,6 +408,18 @@ mod tests {
         assert!(frame_script("forward").unwrap().contains("navigation.forward()"));
         assert_eq!(frame_script("open"), Some("void window.open(location.href)"));
         assert_eq!(frame_script("eval"), None);
+    }
+
+    #[test]
+    fn back_and_forward_say_whether_the_frame_had_a_page_to_go_to() {
+        for (action, can) in [("back", "canGoBack"), ("forward", "canGoForward")] {
+            assert!(steps(action));
+            assert!(frame_script(action).unwrap().contains(&format!("if (!navigation.{can}) return false;")));
+        }
+        assert!(!steps("reload"));
+        assert!(!steps("open"));
+        assert!(!did_step("false"));
+        assert!(did_step("true"));
     }
 
     #[test]

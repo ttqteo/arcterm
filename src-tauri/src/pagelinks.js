@@ -32,7 +32,8 @@
         "click",
         (event) => {
             // a script's own click on a new-tab link opens a window as window.open does
-            if (!event.isTrusted && noClick() && linkOf(event)?.target?.toLowerCase() === "_blank") {
+            // (the attribute: an SVG link's own target is no string)
+            if (!event.isTrusted && noClick() && linkOf(event)?.getAttribute("target")?.toLowerCase() === "_blank") {
                 event.preventDefault();
             }
             removeEventListener("click", open);
