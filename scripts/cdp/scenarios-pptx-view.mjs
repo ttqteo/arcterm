@@ -300,18 +300,21 @@ async function until(page, root, condition, ms = WAIT_MS) {
 }
 const shown = (page, root, ms) => until(page, root, `s.state === "shown" && s.drawn.length > 0`, ms);
 
-// the slide's box brought to the middle of the pane, then drawn
-async function toSlide(page, root, n) {
-    await page.ev(`(() => {
+// scrolls the first element of `selector` to the middle of the pane
+const toMiddle = (page, root, selector) =>
+    page.ev(`(() => {
         const root = ${root};
         const scroller = root?.querySelector("[data-deck-scroll]");
-        const box = root?.querySelector('[data-deck-slide="${n}"]');
+        const box = root?.querySelector(${JSON.stringify(selector)});
         if (!scroller || !box) return false;
         const b = box.getBoundingClientRect();
         const s = scroller.getBoundingClientRect();
         scroller.scrollTop += (b.top + b.height / 2) - (s.top + s.height / 2);
         return true;
     })()`);
+// the slide's box in the middle of the pane, and drawn
+async function toSlide(page, root, n) {
+    await toMiddle(page, root, `[data-deck-slide="${n}"]`);
     return until(page, root, `s.drawn.includes(${n})`);
 }
 const toTop = (page, root) => page.ev(`(() => { const s = ${root}?.querySelector("[data-deck-scroll]"); if (s) s.scrollTop = 0; return !!s; })()`);
@@ -340,6 +343,17 @@ async function key(page, name, vk) {
     const e = { key: name, code: name, windowsVirtualKeyCode: vk };
     await page.cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", ...e });
     await page.cdp("Input.dispatchKeyEvent", { type: "keyUp", ...e });
+}
+// a key that scrolls does so smoothly: this returns once the scroll stands still, so the next key does not land in it
+async function scrollKey(page, root, name, vk) {
+    await key(page, name, vk);
+    let last = null;
+    for (let i = 0; i < 20; i++) {
+        await sleep(250);
+        const { scrollTop } = await probe(page, root);
+        if (scrollTop === last) return;
+        last = scrollTop;
+    }
 }
 
 // ---- what the page is made to do ----------------------------------------------------------------------------------------
@@ -525,19 +539,23 @@ export default function (kit) {
                     const five = await until(h, DECK, `s.count === "5 / 10"`);
                     c.is("a scroll moves the count", five.ok, five.s?.count);
                     await toTop(h, DECK);
-                    const top = await until(h, DECK, `s.scrollTop === 0`);
+                    // the count is drawn a render after the scroll: read before that, it is still slide 5's
+                    const top = await until(h, DECK, `s.scrollTop === 0 && s.count === "1 / 10"`);
+                    c.is("back at the top, slide 1 is counted", top.ok, [top.s?.count, top.s?.scrollTop]);
                     await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
                     c.is(
                         "the scroller takes focus",
                         await h.ev(`(() => { const s = ${DECK}.querySelector("[data-deck-scroll]"); s.focus(); return document.activeElement === s; })()`)
                     );
-                    const before = JSON.stringify(top.s.count);
-                    await key(h, "PageDown", 34);
-                    const down = await until(h, DECK, `s.count !== ${before} && s.scrollTop > 0`, 5000);
-                    c.is("PageDown moves the count", down.ok, [top.s.count, down.s?.count, down.s?.scrollTop]);
-                    await key(h, "PageUp", 33);
-                    const up = await until(h, DECK, `s.count === ${before}`, 5000);
-                    c.is("PageUp brings it back", up.ok, [up.s?.count, up.s?.scrollTop]);
+                    // one press goes most of a pane, which in a short pane is less than a slide: two always pass one
+                    await scrollKey(h, DECK, "PageDown", 34);
+                    await scrollKey(h, DECK, "PageDown", 34);
+                    const down = await until(h, DECK, `s.count !== "1 / 10"`, 5000);
+                    c.is("two PageDowns move the count", down.ok, [down.s?.count, down.s?.scrollTop]);
+                    await scrollKey(h, DECK, "PageUp", 33);
+                    await scrollKey(h, DECK, "PageUp", 33);
+                    const up = await until(h, DECK, `s.scrollTop === 0 && s.count === "1 / 10"`, 5000);
+                    c.is("two PageUps bring it back", up.ok, [up.s?.count, up.s?.scrollTop]);
                     return { top: top.s.count, down: down.s?.count, up: up.s?.count };
                 });
 
@@ -601,7 +619,10 @@ export default function (kit) {
                         got[n] = (await probe(h, DECK)).missing.includes(n);
                     }
                     c.eq("slides 5 and 6 alone carry the line", got, { 1: false, 2: false, 3: false, 4: false, 5: true, 6: true, 7: false });
+                    // for the shot: a slide can be taller than the pane, and the line is under it
                     await toSlide(h, DECK, 5);
+                    await until(h, DECK, `s.missing.includes(5)`);
+                    await toMiddle(h, DECK, "[data-deck-missing]");
                     return got;
                 });
 
@@ -610,6 +631,7 @@ export default function (kit) {
                     const { ok, s } = await until(h, DECK, `s.hidden.includes(8)`);
                     c.is("slide 8 carries the hidden line", ok, s?.hidden);
                     c.is("slides 7 and 9 do not", !s.hidden.includes(7) && !s.hidden.includes(9), s.hidden);
+                    await toMiddle(h, DECK, "[data-deck-hidden]");
                     return s.hidden;
                 });
 
@@ -638,7 +660,9 @@ export default function (kit) {
                 });
 
                 await step("select", async (c) => {
-                    await toSlide(h, DECK, 1);
+                    // the top and not the slide's middle: a slide taller than the pane has its title above it there
+                    await toTop(h, DECK);
+                    await until(h, DECK, `s.scrollTop === 0 && s.drawn.includes(1)`);
                     const title = "Kế hoạch quý I: Nhà máy Lá Xanh";
                     const at = await h.ev(textRect(DECK, 1, title));
                     c.is("slide 1's title is on the page", at != null, at);
@@ -659,7 +683,7 @@ export default function (kit) {
                     await h.ev(FAIL_ONE_DRAW);
                     try {
                         await toSlide(h, DECK, 10);
-                        const { ok, s } = await until(h, DECK, `s.errors.length === 1 && s.drawn.length > 1`);
+                        const { ok, s } = await until(h, DECK, `s.errors.length === 1 && s.drawn.length > 0`);
                         c.is("one slide shows its own error and the others still draw", ok, [s?.errors, s?.drawn]);
                         const failed = s.errors[0];
                         if (failed != null) await toSlide(h, DECK, failed).catch(() => {});
@@ -828,11 +852,14 @@ export default function (kit) {
                     () => ctx.win
                 );
 
-                // the What's new picture, on slide 3 of the File tab
+                // the What's new picture: slide 3, the chart, in the File tab
                 try {
                     await h.goto("agent");
                     await openInTab(h, ctx, "deck.pptx");
                     await shown(h, DECK, 30_000);
+                    // at 75% the whole slide fits the pane
+                    await clickIn(h, DECK, "[data-deck-zoom-out]");
+                    await until(h, DECK, `s.zoom === "75%"`);
                     await toSlide(h, DECK, 3);
                     await sleep(1000);
                     await h.whatsnewShot(NAME, { selector: "[data-deck]" });

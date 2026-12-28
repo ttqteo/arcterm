@@ -61,9 +61,14 @@ const IMAGE_MIME = new Set([
 // an image streams too, but the webview decodes it whole into memory: past this it shows as too large
 export const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
-// pdf and image are their own classes: the viewer streams them from /wave/stream-file, so they never meet the
-// text size gate.
-export type FileClass = "text" | "binary" | "toolarge" | "pdf" | "image";
+const DECK_MIME = new Set([
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+]);
+
+// pdf, image and pptx are their own classes: their viewers stream them from /wave/stream-file, so they never meet the
+// text size gate. A deck has no size gate here: its view checks its own limit (pptxdeck.ts).
+export type FileClass = "text" | "binary" | "toolarge" | "pdf" | "image" | "pptx";
 
 // an empty mimetype means the backend did not recognize the extension — Go, Rust and most config
 // files land there, so empty must be viewable or the surface would call this repo binary.
@@ -73,6 +78,9 @@ export function classifyFile(size: number, mimeType: string): FileClass {
     const m = (mimeType ?? "").split(";")[0].trim().toLowerCase();
     if (m === "application/pdf") {
         return "pdf";
+    }
+    if (DECK_MIME.has(m)) {
+        return "pptx";
     }
     if (IMAGE_MIME.has(m)) {
         return size > MAX_IMAGE_BYTES ? "toolarge" : "image";

@@ -48,6 +48,13 @@ describe("afterReread", () => {
         expect(afterReread(prev, { kind: "image", size: 10, modtime: 6 })).not.toBe(prev);
     });
 
+    it("shows a deck again when its size or modtime moves, and only then", () => {
+        const prev: PanelFile = { kind: "pptx", size: 10, modtime: 5 };
+        expect(afterReread(prev, { kind: "pptx", size: 10, modtime: 5 })).toBe(prev);
+        expect(afterReread(prev, { kind: "pptx", size: 10, modtime: 6 })).not.toBe(prev);
+        expect(afterReread(prev, { kind: "pptx", size: 11, modtime: 5 })).not.toBe(prev);
+    });
+
     it("keeps a file on screen over a failed read, but shows the failure of a first read", () => {
         const prev = text("a", "1:1");
         expect(afterReread(prev, { kind: "error", message: "rpc closed" })).toBe(prev);

@@ -143,6 +143,21 @@ describe("classifyFile and PDFs", () => {
     });
 });
 
+describe("classifyFile and decks", () => {
+    const pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    const ppsx = "application/vnd.openxmlformats-officedocument.presentationml.slideshow";
+
+    it("calls a .pptx or .ppsx pptx at any size: the view checks its own limit", () => {
+        expect(classifyFile(1000, pptx)).toBe("pptx");
+        expect(classifyFile(1000, ppsx)).toBe("pptx");
+        expect(classifyFile(500 * 1024 * 1024, pptx)).toBe("pptx");
+    });
+
+    it("keeps the old .ppt binary", () => {
+        expect(classifyFile(1000, "application/vnd.ms-powerpoint")).toBe("binary");
+    });
+});
+
 describe("languageForPath", () => {
     it("names latex for the LaTeX family, .cls included (the backend calls it Apex)", () => {
         for (const p of ["main.tex", "acmart.cls", "x.sty", "a.ltx", "b.latex", "PAPER/Main.TEX"]) {

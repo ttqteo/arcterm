@@ -18,6 +18,7 @@ import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { HtmlFrame } from "@/app/view/agents/htmlframe";
 import { ImageFrame } from "@/app/view/agents/imageframe";
 import { PdfFrame } from "@/app/view/agents/pdfframe";
+import { PptxFrame } from "@/app/view/agents/pptxframe";
 import { SurfaceEmptyState } from "@/app/view/agents/surfacescaffold";
 import { CodeEditor } from "@/app/view/codeeditor/codeeditor";
 import { formatChordString } from "@/util/keysym";
@@ -744,6 +745,18 @@ export function CodeViewer({ model }: { model: AgentsViewModel }) {
                         data-code-pdf={file.path}
                         path={project != null ? joinRepoPath(project.path, file.path) : file.path}
                         version={file.modtime}
+                        title={file.path}
+                    />
+                </div>
+            );
+        case "pptx":
+            return (
+                <div className="flex h-full min-h-0 flex-col">
+                    <PptxFrame
+                        data-code-pptx={file.path}
+                        path={project != null ? joinRepoPath(project.path, file.path) : file.path}
+                        version={file.modtime}
+                        size={file.size}
                         title={file.path}
                     />
                 </div>

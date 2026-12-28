@@ -9,7 +9,6 @@
 // A board's panel (railowner.ts) has no agent: its file tab is read-only toward agents, with no quote, no comments and no
 // way to an agent's Diff.
 
-import { SkeletonLine } from "@/app/element/skeleton";
 import { globalStore } from "@/app/store/jotaiStore";
 import { isHtmlPath, isMarkdownPath, languageForPath } from "@/app/view/code/codeclassify";
 import { isPinned } from "@/app/view/code/codepins";
@@ -56,7 +55,7 @@ import { hasChatBox } from "./chatinsert";
 import { quoteFileInChat } from "./chatquote";
 import { DocFindBar } from "./docfindbar";
 import { openKey, saveScroll, saveTopLine, startPlace } from "./filescroll";
-import { FILE_BTN, FileStateMessage } from "./filestatemessage";
+import { FILE_BTN, FileSkeleton, FileStateMessage } from "./filestatemessage";
 import { FileTabDiff } from "./filetabdiff";
 import { afterReread, readPanelFile, type PanelFile } from "./filetabload";
 import { frameToTop, HtmlFrame } from "./htmlframe";
@@ -67,6 +66,7 @@ import { cancelBox, mdCommentAtom } from "./mdcommentstore";
 import { MdCommentTray } from "./mdcommenttray";
 import { MdDoc } from "./mddoc";
 import { PdfFrame } from "./pdfframe";
+import { PptxFrame } from "./pptxframe";
 
 const MonacoCodeEditor = lazy(() => import("@/app/monaco/monaco-react").then((m) => ({ default: m.MonacoCodeEditor })));
 
@@ -244,7 +244,8 @@ export function FileTab({
     const html = isHtmlPath(ref.abs);
     const diff = ref.diff;
     // a web page has a Preview too, and shares markdown's choice between Preview and Source
-    const views = fileViews(markdown || html, diff != null);
+    // a deck has its slides and no other view
+    const views = state.kind === "pptx" ? [] : fileViews(markdown || html, diff != null);
     const view = currentFileView(markdown || html, diff != null, mdMode, diffOn);
     const preview = view === "preview";
     // a file deleted since the base still has a diff: everything removed
@@ -388,13 +389,7 @@ export function FileTab({
 
     let body: ReactNode;
     if (state.kind === "loading") {
-        body = (
-            <div aria-hidden="true" className="flex flex-col gap-2.5 px-3.5 py-3">
-                {["w-[46%]", "w-[80%]", "w-[64%]", "w-[72%]", "w-[58%]"].map((w, i) => (
-                    <SkeletonLine key={i} className={cn("h-[10px]", w)} />
-                ))}
-            </div>
-        );
+        body = <FileSkeleton />;
     } else if (diffable && diff != null && (diff.cwd ?? ref.root) != null) {
         body = (
             <FileTabDiff
@@ -412,6 +407,10 @@ export function FileTab({
         );
     } else if (state.kind === "pdf") {
         body = <PdfFrame data-file-pdf={ref.abs} path={ref.abs} version={state.modtime} title={name} />;
+    } else if (state.kind === "pptx") {
+        body = (
+            <PptxFrame data-file-pptx={ref.abs} path={ref.abs} version={state.modtime} size={state.size} title={name} />
+        );
     } else if (state.kind === "image") {
         body = (
             <ImageFrame
