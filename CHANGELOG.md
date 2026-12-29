@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.3 — 2026-12-29
+
 ### Fixed
 
 - On a Mac, a Marp deck's slides fill their frames in Preview at any zoom. They used to be drawn smaller, with an empty
