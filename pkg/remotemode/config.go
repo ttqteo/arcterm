@@ -185,6 +185,22 @@ func FindTailscale() (string, error) {
 	return "", fmt.Errorf("tailscale not found: install it from https://tailscale.com/download and log in")
 }
 
+// TailscaleCLIEnv makes the macOS app's binary, which is its GUI and its CLI in one, the CLI. It otherwise guesses from the
+// environment: under an arcterm that no terminal started (the Dock, macOS reopening it after a crash) it took itself for
+// the GUI, printed "The Tailscale GUI failed to start" and exited 0. Every run of FindTailscale's path sets it.
+const TailscaleCLIEnv = "TAILSCALE_BE_CLI=1"
+
+// TailscaleStatus runs `tailscale status --json`.
+func TailscaleStatus(ctx context.Context, path string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, path, "status", "--json")
+	cmd.Env = append(os.Environ(), TailscaleCLIEnv)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("tailscale status: %w", err)
+	}
+	return out, nil
+}
+
 // TailscaleSelf is what `tailscale status --json` says about this machine: its tailnet DNS name and
 // the login of the user it belongs to.
 type TailscaleSelf struct {
@@ -207,9 +223,9 @@ type tailscaleStatusJSON struct {
 func ReadTailscaleSelf(path string) (TailscaleSelf, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), tailscaleStatusTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "status", "--json").Output()
+	out, err := TailscaleStatus(ctx, path)
 	if err != nil {
-		return TailscaleSelf{}, fmt.Errorf("tailscale status: %w", err)
+		return TailscaleSelf{}, err
 	}
 	return parseTailscaleSelf(out)
 }

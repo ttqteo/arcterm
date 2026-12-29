@@ -36,6 +36,8 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - On a Mac, an error inside macOS while the pointer moves (the Writing Tools button over text) no longer closes arcterm.
+- Other machines answer again when arcterm was opened from the Dock or by macOS after a crash: it could not run Tailscale
+  then, and said the other machine was asleep. When the trouble is on this machine, the block now says what it is.
 
 ## 1.20.6 — 2026-12-30
 
