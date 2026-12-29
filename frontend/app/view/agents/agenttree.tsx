@@ -2543,11 +2543,11 @@ function ParentRow({
                                 )}
                             </PickSlot>
                         </DigitHint>
-                        {/* the name's own box holds a sleeping agent's ×, so the × covers the name's end and never the
-                            marks after it (pane tag, pin, unread count) */}
+                        {/* the name's own box holds a sleeping agent's ×, so the × takes its room from the name and never
+                            moves the marks after it (pane tag, pin, unread count) */}
                         <span
                             data-agent-name-box
-                            className={cn("relative flex min-w-0 flex-1", sleepCollapsed && SLEEP_NAME_PULL)}
+                            className={cn("flex min-w-0 flex-1", sleepCollapsed && SLEEP_NAME_PULL)}
                         >
                             <span
                                 className={cn(
@@ -2563,16 +2563,10 @@ function ParentRow({
                                 <RunCloseButton
                                     model={model}
                                     run={lead.run}
-                                    selected={selected}
-                                    className={laterAt != null ? "right-[4px]" : "right-0"}
+                                    className={laterAt != null ? CLOSE_OFF_RIBBON : undefined}
                                 />
                             ) : agent.sleeping ? (
-                                <SleepingCloseButton
-                                    model={model}
-                                    agent={agent}
-                                    selected={selected}
-                                    marked={laterAt != null}
-                                />
+                                <SleepingCloseButton model={model} agent={agent} marked={laterAt != null} />
                             ) : null}
                         </span>
                         <PaneTag model={model} id={agent.id} />
@@ -2950,9 +2944,9 @@ function RunRow({
                     aria-hidden
                     className={cn("flex-none", LEAD_MARK_CLASS[mark.tone], mark.pulse && PULSE)}
                 />
-                <span data-agent-name-box className="relative flex min-w-0 flex-1">
+                <span data-agent-name-box className="flex min-w-0 flex-1">
                     <span className="min-w-0 flex-1 truncate text-[13px] text-secondary">{run.title}</span>
-                    <RunCloseButton model={model} run={run} selected={false} />
+                    <RunCloseButton model={model} run={run} />
                 </span>
                 {project != null ? <RowProject project={project} /> : null}
                 {/* landed, with sessions still open under it: the ✓ a committed agent's row offers, closing them all */}
@@ -3562,28 +3556,17 @@ function pinMenuItem(model: AgentsViewModel, transcriptPath: string | undefined,
 }
 
 // A sleeping agent's ×, at the end of its name line while the row is hovered or the button has the keyboard: a parked
-// agent offers no Done chip (it is not finished), and closing one took the row menu. It sits on the row's own fill inside
-// the name's box, so it covers the name's end rather than pushing it, and never the marks after the name (an unread
-// count, the pane tag, the pin); it asks first as every Close does (confirmCloseSession). On a row marked for later
-// (`marked`) it keeps 4px off the box's end, which the ribbon's press area (LaterMark) reaches when the name ends the line.
-function SleepingCloseButton({
-    model,
-    agent,
-    selected,
-    marked,
-}: {
-    model: AgentsViewModel;
-    agent: AgentVM;
-    selected: boolean;
-    marked: boolean;
-}) {
+// agent offers no Done chip (it is not finished), and closing one took the row menu. It takes its room from the name's box,
+// so the name shortens and the marks after it (an unread count, the pane tag, the pin) stay where they are; it asks first
+// as every Close does (confirmCloseSession). On a row marked for later (`marked`) it keeps 4px off the box's end, which
+// the ribbon's press area (LaterMark) reaches when the name ends the line.
+function SleepingCloseButton({ model, agent, marked }: { model: AgentsViewModel; agent: AgentVM; marked: boolean }) {
     return (
         <RowCloseButton
             data-agent-sleep-close={agent.id}
             title="Close this sleeping agent"
             name={agent.name}
-            selected={selected}
-            className={marked ? "right-[4px]" : "right-0"}
+            className={marked ? CLOSE_OFF_RIBBON : undefined}
             onClose={() => confirmCloseSession(agent, model, "tree sleeping ×")}
         />
     );
@@ -3591,17 +3574,7 @@ function SleepingCloseButton({
 
 // A run's ×, on its lead's row or its leadless run row while hovered: the row menu's Close run, which asks first and
 // closes every tab the run still holds (its lead, workers, reviewers). None once the run holds no tab.
-function RunCloseButton({
-    model,
-    run,
-    selected,
-    className = "right-0",
-}: {
-    model: AgentsViewModel;
-    run: RunInfo;
-    selected: boolean;
-    className?: string;
-}) {
+function RunCloseButton({ model, run, className }: { model: AgentsViewModel; run: RunInfo; className?: string }) {
     const tabIds = useRunTabIds(model, run.runId);
     if (tabIds.length === 0) {
         return null;
@@ -3612,24 +3585,25 @@ function RunCloseButton({
             data-run-close={run.runId}
             title="Close this run and its open sessions"
             name={title}
-            selected={selected}
             className={className}
             onClose={() => confirmCloseRun(title, tabIds)}
         />
     );
 }
 
-// The × itself, a sleeping agent's, a run's, a plain terminal's and a board's: it needs a `relative` box to sit at the end
-// of and a row that is `group/agentrow`.
+// a hovered × kept 4px off the end of its box, clear of the later ribbon's press area
+const CLOSE_OFF_RIBBON = "focus-visible:mr-[4px] group-hover/agentrow:mr-[4px]";
+
+// The × itself, a sleeping agent's, a run's, a plain terminal's and a board's: the last item of the flex box that holds
+// the name, in a row that is `group/agentrow`. It has no width until the row is hovered or it has the keyboard, then the
+// name gives it the room and ends in its own "…" before it. It never lies over the name, which would cut a letter in half.
 function RowCloseButton({
     name,
-    selected,
     onClose,
     className,
     ...rest
 }: {
     name: string;
-    selected: boolean;
     onClose: () => void;
     className?: string;
     title: string;
@@ -3649,12 +3623,11 @@ function RowCloseButton({
             onDoubleClick={(e) => e.stopPropagation()}
             aria-label={`Close ${name}`}
             className={cn(
-                "pointer-events-none absolute top-1/2 flex h-[18px] -translate-y-1/2 w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:opacity-100 motion-reduce:transition-none",
-                selected ? "bg-surface-selected" : "bg-surface-hover",
+                "pointer-events-none -my-[2px] flex h-[18px] w-0 flex-none cursor-pointer items-center justify-center self-center overflow-hidden rounded-[4px] text-ink-faint opacity-0 outline-none transition-opacity duration-100 hover:text-primary focus-visible:pointer-events-auto focus-visible:w-[18px] focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-accent group-hover/agentrow:pointer-events-auto group-hover/agentrow:w-[18px] group-hover/agentrow:opacity-100 motion-reduce:transition-none",
                 className
             )}
         >
-            <X size={12} strokeWidth={2} aria-hidden />
+            <X size={12} strokeWidth={2} aria-hidden className="flex-none" />
         </button>
     );
 }
@@ -4086,9 +4059,9 @@ function TerminalRow({
                 </span>
                 <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-[9px]">
-                        {/* the name and its branch chip share the box that holds the ×, so the × covers their end and
-                            never the marks after them (the dot, the ports, where it shows) */}
-                        <span className="relative flex min-w-0 flex-1 items-center gap-[9px]">
+                        {/* the name and its branch chip share the box that holds the ×, so the × takes its room from
+                            them and never moves the marks after them (the dot, the ports, where it shows) */}
+                        <span className="flex min-w-0 flex-1 items-center gap-[9px]">
                             {renaming ? (
                                 <RenameBox tabId={terminal.id} shown={name} />
                             ) : (
@@ -4120,8 +4093,8 @@ function TerminalRow({
                                     data-terminal-close={terminal.id}
                                     title="Close terminal"
                                     name={name}
-                                    selected={selected}
-                                    className="right-0"
+                                    // the box's gap, which a × of no width would still leave at the name's end
+                                    className="-ml-[9px]"
                                     onClose={() => confirmCloseSession(terminal, undefined, "tree terminal ×")}
                                 />
                             )}
@@ -4992,7 +4965,7 @@ function BoardRow({ model, row }: { model: AgentsViewModel; row: Extract<Project
                         }}
                     />
                 ) : (
-                    <span className="relative flex min-w-0 flex-1">
+                    <span className="flex min-w-0 flex-1">
                         <span
                             data-tree-board-name
                             className={cn(
@@ -5007,8 +4980,6 @@ function BoardRow({ model, row }: { model: AgentsViewModel; row: Extract<Project
                             data-tree-board-close={row.boardId}
                             title="Close: the board stays in Library → Boards"
                             name={row.name}
-                            selected={open}
-                            className="right-0"
                             onClose={close}
                         />
                     </span>

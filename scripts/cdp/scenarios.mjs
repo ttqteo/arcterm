@@ -49587,7 +49587,7 @@ const consumersClosePicked = {
 };
 
 // --- agent-sleep: an idle agent put to sleep (docs/superpowers/specs/2026-10-09-agent-sleep-design.md). The roster is a
-// fixture of two idle claude agents, one awake and one asleep (the fixture's `sleeping` is what the block's agent:sleeping
+// fixture of three idle claude agents, one awake and two asleep (the fixture's `sleeping` is what the block's agent:sleeping
 // meta becomes in the app), so nothing real is slept or woken. getconsumers answers the Consumers mock's reading; a
 // second layer above it answers agentssleep, agentswake and controllerinput, each call recorded in `calls`, by the mode a
 // step sets. Wake: "ok" resolves, "hold" keeps the call pending until the step releases it, "fail" rejects with the
@@ -49599,6 +49599,10 @@ const AS_AWAKE_ID = "fx-as-awake";
 const AS_SLEEPING_ID = "fx-as-sleeping";
 const AS_AWAKE_NAME = "sleep awake";
 const AS_SLEEPING_NAME = "sleep sleeper";
+// a second sleeper, for its row only (step 1e): marked for later, with a name longer than the sidebar is wide
+const AS_MARKED_ID = "fx-as-marked";
+const AS_MARKED_NAME = "marked sleeper with a name far longer than the sidebar has room to show on one line";
+const AS_MARKED_SESSION = "fx-as-marked-session";
 const AS_AWAKE_BLOCK = "fx-blk-as-awake";
 const AS_SLEEPING_BLOCK = "fx-blk-as-sleeping";
 const AS_WAKE_FAIL = "it exited (code 1) before it came back; its output is in the terminal";
@@ -49633,8 +49637,27 @@ function agentSleepRoster(now) {
             committed: true,
             sleeping: { since: now - AS_SLEPT_FOR_MS, freedBytes: AS_FREED },
         },
+        {
+            ...base,
+            id: AS_MARKED_ID,
+            name: AS_MARKED_NAME,
+            idleSince: now - AS_SLEPT_FOR_MS,
+            blockId: "fx-blk-as-marked",
+            transcriptPath: `C:/fixture/${AS_MARKED_SESSION}.jsonl`,
+            sleeping: { since: now - AS_SLEPT_FOR_MS, freedBytes: AS_FREED },
+        },
     ];
 }
+
+// the workspace's oid and its later marks, as the page holds them
+const asLaterMarks = (h) =>
+    agentPageFixtures.agentPage(
+        h,
+        `const { atoms } = await mod("app/store/global-atoms.ts");
+        const ws = globalStore.get(atoms.workspace);
+        return { oid: ws?.oid ?? null, marks: ws?.meta?.["session:later"] ?? null };`
+    );
+const asWriteLater = (h, oid, marks) => h.rpc("setmeta", { oref: `workspace:${oid}`, meta: { "session:later": marks } });
 
 // a second mock layer over the Consumers one: whatever it does not answer goes down to the layer under it
 async function installAgentSleepMock(h) {
@@ -49743,6 +49766,10 @@ const agentSleep = {
             // roster for the steps after it
             ctx.close = await installClosePickedMock(h);
             if (ctx.close !== "installed") throw new Error(`CloseTab mock: ${ctx.close}`);
+            const later = await asLaterMarks(h);
+            if (later.oid == null) throw new Error("the page has no workspace to mark a session in");
+            await asWriteLater(h, later.oid, { ...later.marks, [AS_MARKED_SESSION]: Date.now() - 3_600_000 });
+            ctx.later = later;
         } catch (e) {
             ctx.arrangeError = String(e?.message ?? e);
         }
@@ -49792,6 +49819,45 @@ const agentSleep = {
             JSON.stringify({ close: row.close, awakeClose: row.awakeClose })
         );
 
+        // 1e. a name longer than its row, on a row marked for later: at rest the × takes no room; hovered, the name gives
+        // it the room and ends before it, nothing of the name shows past it, and it stays clear of the ribbon. Read before
+        // 1c, whose close takes the other sleeper's row away and moves this one up
+        const AS_MARKED_CLOSE = `document.querySelector('[data-agent-sleep-close="${AS_MARKED_ID}"]')`;
+        const markedFit = () =>
+            h.ev(`(() => {
+                const row = ${asRow(AS_MARKED_ID)};
+                const b = ${AS_MARKED_CLOSE};
+                const box = b?.closest("[data-agent-name-box]");
+                const ribbon = row?.querySelector("[data-agent-later]");
+                const name = box?.firstElementChild;
+                if (!row || !b || !box || !ribbon || !name) return null;
+                const x = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left * 10) / 10, Math.round(r.right * 10) / 10]; };
+                return { opacity: getComputedStyle(b).opacity, name: x(name), close: x(b), box: x(box), ribbon: x(ribbon), cut: name.scrollWidth > name.clientWidth, rowH: row.getBoundingClientRect().height };
+            })()`);
+        const ribbonUp = await polishWaitFor(h, `!!${asRow(AS_MARKED_ID)}?.querySelector("[data-agent-later]")`, 5000);
+        const markedRest = await markedFit();
+        const markedAt = await h.ev(`(() => {
+            const r = ${asRow(AS_MARKED_ID)}?.getBoundingClientRect();
+            return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
+        })()`);
+        let markedHover = null;
+        if (markedAt != null) {
+            await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...markedAt });
+            await polishWaitFor(h, `${AS_MARKED_CLOSE} != null && getComputedStyle(${AS_MARKED_CLOSE}).opacity === "1"`, 3000);
+            markedHover = await markedFit();
+            await h.shot("cdp-shots/agent-sleep-row-marked-hover.png");
+            await parkPointer(h);
+        }
+        rec(
+            "1e. hovered, a long name on a row marked for later ends before the ×, which stays clear of the ribbon; at rest the × takes no room",
+            ribbonUp &&
+                markedRest != null && markedRest.cut && markedRest.close[1] - markedRest.close[0] === 0 && markedRest.name[1] === markedRest.box[1] &&
+                markedHover != null && markedHover.opacity === "1" && markedHover.cut && markedHover.close[1] - markedHover.close[0] === 18 &&
+                markedHover.name[1] <= markedHover.close[0] && markedHover.close[1] <= markedHover.ribbon[0] &&
+                markedHover.rowH === markedRest.rowH,
+            JSON.stringify({ ribbonUp, markedRest, markedHover })
+        );
+
         // 1c. hovered, the row shows its ×; a click closes the sleeping agent at once, with no dialog and a `Closed "<name>"`
         // toast (an idle agent that is not a terminal asks nothing: closeAsks, sessiondelete.ts), and the tab that goes to
         // CloseTab is the sleeping agent's
@@ -49825,6 +49891,13 @@ const agentSleep = {
             closeAsked = await h.ev(dialogUp);
             closeCalls = await closed();
             await parkPointer(h);
+            // a pressed close takes the row away at once (closingstore.ts), and the mocked CloseTab leaves the agent in the
+            // roster: it is put back for the steps after this one
+            await agentPageFixtures.agentPage(
+                h,
+                `const C = await mod("app/view/agents/closingstore.ts"); C.showAgain([${JSON.stringify(AS_SLEEPING_ID)}]); return true;`
+            );
+            await polishWaitFor(h, `!!${asRow(AS_SLEEPING_ID)}`, 3000);
         }
         rec(
             "1c. hovered, the × shows; its click closes the sleeping agent at once, with no Close agent dialog and a Closed toast, and CloseTab gets its tab",
@@ -50315,6 +50388,7 @@ const agentSleep = {
         return steps;
     },
     async teardown(h, ctx) {
+        if (ctx.later != null) await asWriteLater(h, ctx.later.oid, ctx.later.marks);
         await removeClosePickedMock(h);
         await removeAgentSleepMock(h);
         await removeConsumersMock(h);

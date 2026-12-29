@@ -29,6 +29,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2026-12-29
 
+- [ ] (arcterm) **The sidebar's × takes its room from the name, on the rows no scenario looked at** (`RowCloseButton` in
+  `agenttree.tsx`; `agent-sleep` 1e saw a sleeping agent's). Point at a run, a terminal with a branch chip and a board,
+  each with a long name: the name or the chip ends in "…" before the ×, nothing shows behind it, and at rest the name
+  reaches as far as it did before.
+
 - [ ] (arcterm) **A Chat turn stays open while its background command runs** (`bgactivity.ts` `holdsTurnOpen`,
   `chatfold.ts` `heldOpen`). Ask a Claude agent to edit a file and run a slow test in the background, then end its turn:
   its steps and short updates stay in view with the changed files under them. When the test ends and the agent goes on,

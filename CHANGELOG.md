@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- Pointing at a sleeping agent, a run, a terminal or a board in the sidebar shortens its name to make room for the ×. The × used to lie over the name and cut its last letters in half.
+
 ## 1.19.41 — 2026-12-29
 
 ### Changed
