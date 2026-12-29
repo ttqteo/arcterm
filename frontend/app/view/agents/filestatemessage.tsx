@@ -16,8 +16,9 @@ import { canOpenInOsApp, formatSize, type PanelFile } from "./filetabload";
 export const FILE_BTN =
     "flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[6px] border border-edge-mid bg-transparent px-2 text-[11.5px] font-medium text-secondary hover:border-edge-strong";
 
-/** The `PanelFile` states this block draws: everything a panel cannot show as text, a PDF, an image or a deck. */
-export type FileState = Exclude<PanelFile, { kind: "loading" | "text" | "pdf" | "image" | "pptx" }>;
+/** The `PanelFile` states this block draws: everything a panel cannot show as text, a PDF, an image or an Office
+ *  file it draws. */
+export type FileState = Exclude<PanelFile, { kind: "loading" | "text" | "pdf" | "image" | "pptx" | "docx" }>;
 
 // what a file view shows while its file is read
 export function FileSkeleton() {
@@ -68,7 +69,7 @@ export function FileStateMessage(p: {
               : {
                     title: `${state.kind === "binary" ? "Binary file" : "Large file"}, ${formatSize(state.size)}`,
                     body: osOpen
-                        ? "The panel shows text files up to 2 MB, PDFs and images. Open it in its own app."
+                        ? "The panel shows text files up to 2 MB, PDFs, images, Word and PowerPoint files. Open it in its own app."
                         : "The panel shows text files up to 2 MB.",
                     close,
                 };

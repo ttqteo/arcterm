@@ -61,6 +61,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 - [ ] (arcterm) On a Mac (WKWebView), open a `.pptx` with a chart and a web link in the Agent panel's File tab: the slides
   draw, the chart draws, Cmd + wheel zooms with the slide kept in place, and the link opens in the browser without
   moving the app. `frontend/app/view/agents/pptxframe.tsx` (not tried on a Mac; `scripts/cdp/fixtures/pptx/deck.pptx` has both).
+- [ ] (arcterm) On a Mac (WKWebView), open a `.docx` with a numbered list and a web link in the Agent panel's File tab:
+  the pages draw with the right list numbers, a drag selects text and Cmd+C copies it (the pages are in a shadow root),
+  Cmd + wheel zooms with the place kept, and the link opens in the browser. `frontend/app/view/agents/docxframe.tsx`
+  (not tried on a Mac; `scripts/cdp/fixtures/docx/doc.docx` has both).
 - [ ] **(arcterm) An agent opened while another closes keeps its row.** Close an agent (or let a run's workers close) and,
   within a second or two, open a new agent: its row is in the sidebar and stays. Drag a row to reorder its project's
   agents right after: every row is still there, in the new order. Backend only, tested in `pkg/wcore`

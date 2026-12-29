@@ -12,6 +12,7 @@ import { openLink } from "@/app/store/global";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { DeckFrame } from "@/app/view/agents/deckframe";
+import { DocxFrame } from "@/app/view/agents/docxframe";
 import { formatSize, readPanelFile, type PanelFile } from "@/app/view/agents/filetabload";
 import { HtmlFrame } from "@/app/view/agents/htmlframe";
 import { ImageFrame } from "@/app/view/agents/imageframe";
@@ -54,11 +55,16 @@ const OPTIONS: MonacoTypes.editor.IEditorOptions = {
     scrollbar: { useShadows: false, verticalScrollbarSize: 5, horizontalScrollbarSize: 5 },
 };
 
+// streamed or fetched by a viewer of its own: it has no text here, and no Preview or Source to choose from
+function hasOwnViewer(f: PanelFile): f is Extract<PanelFile, { modtime: number }> {
+    return f.kind === "pdf" || f.kind === "image" || f.kind === "pptx" || f.kind === "docx";
+}
+
 function stampOf(f: PanelFile): string | undefined {
     if (f.kind === "text") {
         return f.stamp;
     }
-    return f.kind === "pdf" || f.kind === "image" || f.kind === "pptx" ? `${f.size}:${f.modtime}` : undefined;
+    return hasOwnViewer(f) ? `${f.size}:${f.modtime}` : undefined;
 }
 
 // the file on disk, re-read each second; readPanelFile answers null while its size and modtime hold
@@ -134,10 +140,7 @@ export function CodeSidePane({ project, side }: { project: CodeProject; side: Co
     // a file still loading counts as previewable, so the column does not settle on Source before the text arrives
     const previewable = file.kind === "text" ? isPreviewable(side.rel, text) : true;
     const mode = effectiveSideMode(side.rel, side.mode, pdf != null, previewable);
-    const modes =
-        file.kind === "pdf" || file.kind === "image" || file.kind === "pptx"
-            ? []
-            : sideModesFor(side.rel, pdf != null, previewable);
+    const modes = hasOwnViewer(file) ? [] : sideModesFor(side.rel, pdf != null, previewable);
     const wrap = useWrap(abs);
     const options = useMemo(() => ({ ...OPTIONS, wordWrap: wrap ? ("on" as const) : ("off" as const) }), [wrap]);
     const name = side.rel.split("/").pop() ?? side.rel;
@@ -169,6 +172,17 @@ export function CodeSidePane({ project, side }: { project: CodeProject; side: Co
             break;
         case "pdf":
             body = <PdfFrame data-code-side-pdf={side.rel} path={abs} version={file.modtime} title={name} />;
+            break;
+        case "docx":
+            body = (
+                <DocxFrame
+                    data-code-side-docx={side.rel}
+                    path={abs}
+                    version={file.modtime}
+                    size={file.size}
+                    title={name}
+                />
+            );
             break;
         case "pptx":
             body = (

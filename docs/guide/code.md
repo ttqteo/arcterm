@@ -99,6 +99,7 @@ Thanh đường dẫn phía trên trình soạn thảo cho biết file đang m�
 | Mọi file văn bản khác | source, diff | source |
 | `.pdf` | một trình xem PDF | |
 | PowerPoint (`.pptx`, `.ppsx`), tới 100 MB | các slide xếp dọc, chỉ để xem: thu phóng, bấm link và chọn chữ được; **Open** mở file bằng ứng dụng mặc định của máy | |
+| Word (`.docx`), tới 100 MB | các trang xếp dọc, chỉ để xem: thu phóng, bấm link và chọn chữ được; **Open** mở file bằng ứng dụng mặc định của máy | |
 | Ảnh (`.png`, `.jpg`, `.gif`, `.webp`, `.avif`, `.bmp`, `.svg`, `.ico`) | ảnh vừa khung, bấm để xem đúng cỡ; chân khung ghi kích thước và dung lượng | |
 
 Chế độ bạn chọn áp dụng cho mọi file; file nào không có chế độ đó thì rơi về preview, rồi source.

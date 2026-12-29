@@ -10,6 +10,19 @@ where it would plug in, and how to pick it back up. Append new entries at the to
 > Pruned 2026-10-05: 27 entries whose work shipped, was retired with its subsystem, or was superseded were
 > removed. Recover any of them with `git show c99f2041:docs/deferred.md`.
 
+## (arcterm) What the Word view leaves out (2026-12-29)
+
+A `.docx` opens as its pages (`frontend/app/view/agents/docxframe.tsx`), drawn by `docx-preview`. Not in this version:
+
+- **Charts, SmartArt, embedded objects and EMF/WMF pictures.** The library draws none of them. The bar says that
+  something is missing; Open shows it in Word.
+- **Page numbers.** The pages break near Word's places, not on them, so the header's and footer's number is left empty
+  instead of wrong.
+- **Fonts embedded in the file.** The CSP has no `font-src`, so the text falls back to an installed font.
+- **Find (Ctrl+F).** `docfindbar.tsx` reads the page's own DOM, and the pages are in a shadow root.
+- **Comments and tracked changes.** The text shows as if every change were accepted.
+- **Revive when** a document the person reads needs one of them; Find is the likely first.
+
 ## (arcterm) Remove the Cockpit Office and the Sprout fold (agreed, deferred 2026-12-16)
 
 Spec: `docs/superpowers/specs/2026-12-16-office-and-fold-removal-design.md`. The person agreed to all of it and asked to

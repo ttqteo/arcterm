@@ -6,32 +6,23 @@
 // positions, zoom and retries are pptxmodel.ts; where the reader left each deck is pptxplace.ts.
 
 import { getApi } from "@/app/store/global";
-import { HEAD_ICON_BTN, HEAD_ROW } from "@/app/view/code/fileheader";
-import { cn } from "@/util/util";
-import { ZoomIn, ZoomOut } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FILE_BTN, FileSkeleton, OsAppButtons } from "./filestatemessage";
+import { FileSkeleton } from "./filestatemessage";
 import { formatSize } from "./filetabload";
+import { OfficeBar, OfficeFailure, useOfficeFile, useWheelZoom, type OfficeReader } from "./officeview";
 import { DeckError, failureLine, loadDeck, type Deck, type DeckFailure, type DrawnSlide } from "./pptxdeck";
 import {
     deckLayout,
-    deckReducer,
     placeAfterRedraw,
     placeOf,
     scrollFor,
     slideAt,
     slidesNear,
-    stepZoom,
-    wheelZoom,
-    type DeckEvent,
     type DeckLayout,
-    type DeckView,
     type Place,
 } from "./pptxmodel";
 import { keepDeckPlace, keptDeckPlace } from "./pptxplace";
 
-const RETRY_MS = 1000;
-const STALE_LINE = "The file on disk cannot be read. This is the version before it.";
 const MISSING_LINE = "Something on this slide is missing here. Press Open for the full slide.";
 
 type PptxFrameProps = {
@@ -48,59 +39,15 @@ export function PptxFrame(props: PptxFrameProps) {
     return <DeckFile key={props.path} {...props} />;
 }
 
-// Loads the deck, and again when it changes on disk. The deck on screen stays until the next one has parsed.
-function useDeck(path: string, version: number, size: number): DeckView<Deck, DeckFailure> {
-    const [view, setView] = useState<DeckView<Deck, DeckFailure>>({
-        deck: null,
-        failure: null,
-        stale: false,
-        triesLeft: 0,
-    });
-    // the latest state, for the load below to read what its own failure left
-    const viewRef = useRef(view);
-    useEffect(() => {
-        const abort = new AbortController();
-        let timer: number | undefined;
-        const send = (e: DeckEvent<Deck, DeckFailure>) => {
-            viewRef.current = deckReducer(viewRef.current, e);
-            setView(viewRef.current);
-        };
-        const load = async () => {
-            try {
-                const deck = await loadDeck({ path, version, size, signal: abort.signal });
-                if (abort.signal.aborted) {
-                    deck.close();
-                    return;
-                }
-                send({ type: "parsed", deck });
-            } catch (err) {
-                if (abort.signal.aborted) {
-                    return;
-                }
-                const failure = err instanceof DeckError ? err.failure : "unreadable";
-                console.warn(`pptx: loading ${path} failed`, err instanceof DeckError ? (err.cause ?? err) : err);
-                // the same size would fail the same way: only the next change can bring this one up
-                send({ type: "failed", failure, retry: failure !== "toolarge" });
-                if (viewRef.current.triesLeft > 0) {
-                    timer = window.setTimeout(load, RETRY_MS);
-                }
-            }
-        };
-        send({ type: "changed" });
-        void load();
-        return () => {
-            abort.abort();
-            window.clearTimeout(timer);
-        };
-    }, [path, version, size]);
-    // a deck that is replaced, or whose view goes, drops its slides
-    const deck = view.deck;
-    useEffect(() => () => deck?.close(), [deck]);
-    return view;
-}
+const DECK_READER: OfficeReader<Deck, DeckFailure> = {
+    kind: "pptx",
+    load: loadDeck,
+    failureOf: (err) => (err instanceof DeckError ? err.failure : "unreadable"),
+    retries: (failure) => failure !== "toolarge",
+};
 
 function DeckFile({ path, version, size, title, ...data }: PptxFrameProps) {
-    const { deck, failure, stale } = useDeck(path, version, size);
+    const { deck, failure, stale } = useOfficeFile(DECK_READER, path, version, size);
     return (
         <div
             {...data}
@@ -111,17 +58,13 @@ function DeckFile({ path, version, size, title, ...data }: PptxFrameProps) {
             {deck != null ? (
                 <DeckPages deck={deck} path={path} title={title} stale={stale} />
             ) : failure != null ? (
-                <div
-                    data-file-state="deck"
-                    data-deck-reason={failure}
-                    className="flex h-full flex-col items-center justify-center gap-2 px-10 text-center"
-                >
-                    <div className="text-[13px] font-semibold text-ink-hi">PowerPoint deck, {formatSize(size)}</div>
-                    <div className="text-[12px] leading-[1.5] text-ink-mid">{failureLine(failure, size)}</div>
-                    <div className="mt-1.5 flex gap-2">
-                        <OsAppButtons abs={path} />
-                    </div>
-                </div>
+                <OfficeFailure
+                    hook="deck"
+                    title={`PowerPoint deck, ${formatSize(size)}`}
+                    reason={failure}
+                    line={failureLine(failure, size)}
+                    path={path}
+                />
             ) : (
                 <FileSkeleton />
             )}
@@ -193,18 +136,7 @@ function DeckPages({ deck, path, title, stale }: { deck: Deck; path: string; tit
     // a zoom at the top of the deck scrolls nothing
     useEffect(() => keepDeckPlace(path, { place: placeRef.current, zoom }), [path, zoom]);
 
-    useEffect(() => {
-        const el = scrollRef.current!;
-        // not React's onWheel, which is passive and cannot stop the webview's own zoom
-        const onWheel = (e: WheelEvent) => {
-            if (e.ctrlKey || e.metaKey) {
-                e.preventDefault();
-                setZoom((z) => wheelZoom(z, e.deltaY));
-            }
-        };
-        el.addEventListener("wheel", onWheel, { passive: false });
-        return () => el.removeEventListener("wheel", onWheel);
-    }, []);
+    useWheelZoom(scrollRef, setZoom);
 
     // a drawn slide holds these for its life, so they stay one object and read the latest layout through the ref
     const jumpRef = useRef<(index: number) => void>(() => {});
@@ -224,55 +156,11 @@ function DeckPages({ deck, path, title, stale }: { deck: Deck; path: string; tit
 
     return (
         <>
-            <div data-deck-bar className={HEAD_ROW}>
+            <OfficeBar hook="deck" path={path} zoom={zoom} setZoom={setZoom} resetTitle="Fit the width" stale={stale}>
                 <span data-deck-count className="shrink-0 text-[11.5px] tabular-nums text-secondary">
                     {slideAt(layout, top, pane.height) + 1} / {deck.count}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[11px] text-warning-soft">
-                    {stale ? (
-                        <span data-deck-stale title={STALE_LINE}>
-                            {STALE_LINE}
-                        </span>
-                    ) : null}
-                </span>
-                <button
-                    type="button"
-                    data-deck-zoom-out
-                    aria-label="Zoom out"
-                    title="Zoom out"
-                    onClick={() => setZoom((z) => stepZoom(z, -1))}
-                    className={HEAD_ICON_BTN}
-                >
-                    <ZoomOut size={14} aria-hidden />
-                </button>
-                <button
-                    type="button"
-                    data-deck-zoom
-                    title="Fit the width"
-                    onClick={() => setZoom(100)}
-                    className={cn(HEAD_ICON_BTN, "w-11 text-[11.5px] tabular-nums")}
-                >
-                    {Math.round(zoom)}%
-                </button>
-                <button
-                    type="button"
-                    data-deck-zoom-in
-                    aria-label="Zoom in"
-                    title="Zoom in"
-                    onClick={() => setZoom((z) => stepZoom(z, 1))}
-                    className={HEAD_ICON_BTN}
-                >
-                    <ZoomIn size={14} aria-hidden />
-                </button>
-                <button
-                    type="button"
-                    data-file-os-open={path}
-                    onClick={() => getApi().openPath(path)}
-                    className={FILE_BTN}
-                >
-                    Open
-                </button>
-            </div>
+            </OfficeBar>
             {/* the gutter is always there, so a scrollbar coming and going does not move the fit */}
             <div
                 ref={scrollRef}

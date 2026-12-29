@@ -57,9 +57,9 @@ describe("classifyFile", () => {
         expect(classifyFile(MAX_VIEW_BYTES + 1, "application/geo+json")).toBe("toolarge");
     });
 
-    it("keeps an Office file and a SQLite database binary", () => {
-        const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-        expect(classifyFile(1000, docx)).toBe("binary");
+    it("keeps an Excel sheet and a SQLite database binary", () => {
+        const xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        expect(classifyFile(1000, xlsx)).toBe("binary");
         expect(classifyFile(1000, "application/vnd.sqlite3")).toBe("binary");
         expect(classifyFile(1000, "application/geopackage+sqlite3")).toBe("binary");
     });
@@ -185,6 +185,19 @@ describe("classifyFile and decks", () => {
 
     it("keeps the old .ppt binary", () => {
         expect(classifyFile(1000, "application/vnd.ms-powerpoint")).toBe("binary");
+    });
+});
+
+describe("classifyFile and Word documents", () => {
+    it("calls a .docx docx at any size: the view checks its own limit", () => {
+        const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        expect(classifyFile(1000, docx)).toBe("docx");
+        expect(classifyFile(500 * 1024 * 1024, docx)).toBe("docx");
+    });
+
+    it("keeps the old .doc and a file with macros binary", () => {
+        expect(classifyFile(1000, "application/msword")).toBe("binary");
+        expect(classifyFile(1000, "application/vnd.ms-word.document.macroEnabled.12")).toBe("binary");
     });
 });
 

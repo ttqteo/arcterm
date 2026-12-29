@@ -80,9 +80,11 @@ const DECK_MIME = new Set([
     "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
 ]);
 
-// pdf, image and pptx are their own classes: their viewers stream them from /wave/stream-file, so they never meet the
-// text size gate. A deck has no size gate here: its view checks its own limit (pptxdeck.ts).
-export type FileClass = "text" | "binary" | "toolarge" | "pdf" | "image" | "pptx";
+const WORD_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+// pdf, image, pptx and docx are their own classes: their viewers stream them from /wave/stream-file, so they never meet
+// the text size gate. An Office file has no size gate here: its view checks its own limit (officefile.ts).
+export type FileClass = "text" | "binary" | "toolarge" | "pdf" | "image" | "pptx" | "docx";
 
 // an empty mimetype means the backend did not recognize the extension — Go, Rust and most config
 // files land there, so empty must be viewable or the surface would call this repo binary.
@@ -95,6 +97,9 @@ export function classifyFile(size: number, mimeType: string): FileClass {
     }
     if (DECK_MIME.has(m)) {
         return "pptx";
+    }
+    if (m === WORD_MIME) {
+        return "docx";
     }
     if (IMAGE_MIME.has(m)) {
         return size > MAX_IMAGE_BYTES ? "toolarge" : "image";

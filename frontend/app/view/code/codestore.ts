@@ -99,6 +99,7 @@ export type CodeFile =
     | { kind: "pdf"; path: string; size: number; modtime: number } // streamed into a viewer, never read here
     | { kind: "image"; path: string; size: number; modtime: number } // streamed into an <img>, never read here
     | { kind: "pptx"; path: string; size: number; modtime: number } // fetched and drawn by PptxFrame, never read here
+    | { kind: "docx"; path: string; size: number; modtime: number } // fetched and drawn by DocxFrame, never read here
     | { kind: "binary"; path: string; size: number }
     | { kind: "toolarge"; path: string; size: number }
     | { kind: "missing"; path: string }
@@ -1204,7 +1205,7 @@ export async function openPath(rel: string, opts?: { pushHistory?: boolean; line
         }
         const size = info?.size ?? 0;
         const klass = classifyFile(size, info?.mimetype ?? "");
-        if (klass === "pdf" || klass === "image" || klass === "pptx") {
+        if (klass === "pdf" || klass === "image" || klass === "pptx" || klass === "docx") {
             globalStore.set(codeFileAtom, { kind: klass, path: rel, size, modtime: info?.modtime ?? 0 });
             return;
         }

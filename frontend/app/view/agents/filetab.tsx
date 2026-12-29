@@ -56,6 +56,7 @@ import { hasChatBox } from "./chatinsert";
 import { quoteFileInChat } from "./chatquote";
 import { DeckFrame } from "./deckframe";
 import { DocFindBar } from "./docfindbar";
+import { DocxFrame } from "./docxframe";
 import { openKey, saveScroll, saveTopLine, startPlace } from "./filescroll";
 import { FILE_BTN, FileSkeleton, FileStateMessage } from "./filestatemessage";
 import { FileTabDiff } from "./filetabdiff";
@@ -246,8 +247,8 @@ export function FileTab({
     const html = isHtmlPath(ref.abs);
     const diff = ref.diff;
     // a web page has a Preview too, and shares markdown's choice between Preview and Source
-    // a deck has its slides and no other view
-    const views = state.kind === "pptx" ? [] : fileViews(markdown || html, diff != null);
+    // a deck has its slides, a Word document its pages, and neither another view
+    const views = state.kind === "pptx" || state.kind === "docx" ? [] : fileViews(markdown || html, diff != null);
     const view = currentFileView(markdown || html, diff != null, mdMode, diffOn);
     const preview = view === "preview";
     // a Marp deck's Preview is its slides, in a frame: no document to find in or comment on
@@ -411,6 +412,10 @@ export function FileTab({
         );
     } else if (state.kind === "pdf") {
         body = <PdfFrame data-file-pdf={ref.abs} path={ref.abs} version={state.modtime} title={name} />;
+    } else if (state.kind === "docx") {
+        body = (
+            <DocxFrame data-file-docx={ref.abs} path={ref.abs} version={state.modtime} size={state.size} title={name} />
+        );
     } else if (state.kind === "pptx") {
         body = (
             <PptxFrame data-file-pptx={ref.abs} path={ref.abs} version={state.modtime} size={state.size} title={name} />

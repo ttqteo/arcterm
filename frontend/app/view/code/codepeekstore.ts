@@ -113,7 +113,7 @@ async function loadFile(abs: string, current: () => boolean): Promise<PeekFile |
     if (klass === "toolarge") {
         return { kind: "toolarge", size };
     }
-    // an image, a PDF and a deck are for Code to draw: the peek shows them as binary
+    // an image, a PDF, a deck and a Word document are for Code to draw: the peek shows them as binary
     if (klass !== "text") {
         return { kind: "binary", size };
     }

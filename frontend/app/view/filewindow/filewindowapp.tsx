@@ -12,6 +12,7 @@ import { fileLabel, fileRel, type FileRef } from "@/app/view/agents/agentrailtab
 import { DeckFrame } from "@/app/view/agents/deckframe";
 import { DocFindBar } from "@/app/view/agents/docfindbar";
 import { OUTLINE_SELECTOR, OutlineRail } from "@/app/view/agents/docoutlineview";
+import { DocxFrame } from "@/app/view/agents/docxframe";
 import { openKey } from "@/app/view/agents/filescroll";
 import { FileSkeleton, FileStateMessage } from "@/app/view/agents/filestatemessage";
 import { inGitTree } from "@/app/view/agents/filetabdiffload";
@@ -216,8 +217,8 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
         abs,
         diff != null ? "yes" : needsGitProbe(entry) && gitTree == null ? "pending" : "no"
     );
-    // a deck has its slides and no other view
-    const views = state.kind === "pptx" ? [] : windowViews(abs, diff != null);
+    // a deck has its slides, a Word document its pages, and neither another view
+    const views = state.kind === "pptx" || state.kind === "docx" ? [] : windowViews(abs, diff != null);
     const [wrap, toggleWrap] = useWrap(abs);
     const bodyRef = useRef<HTMLDivElement>(null);
     const docFrameRef = useRef<HTMLDivElement>(null);
@@ -317,6 +318,8 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
         );
     } else if (state.kind === "pdf") {
         body = <PdfFrame data-file-pdf={abs} path={abs} version={state.modtime} title={name} />;
+    } else if (state.kind === "docx") {
+        body = <DocxFrame data-file-docx={abs} path={abs} version={state.modtime} size={state.size} title={name} />;
     } else if (state.kind === "pptx") {
         body = <PptxFrame data-file-pptx={abs} path={abs} version={state.modtime} size={state.size} title={name} />;
     } else if (state.kind === "image") {

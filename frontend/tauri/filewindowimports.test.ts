@@ -20,8 +20,17 @@ const FORBIDDEN_FILES = [
 ];
 
 // a repo folder or a package it must never load, by prefix
-// the deck library and what it pulls in load when the first deck opens (pptxdeck.ts), never with the page
-const FORBIDDEN_PREFIXES = ["frontend/app/monaco/", "@xterm/", "monaco-editor", "@aiden0z/", "echarts", "jszip"];
+// the deck and Word libraries and what they pull in load when the first such file opens (pptxdeck.ts, docxfile.ts), never
+// with the page
+const FORBIDDEN_PREFIXES = [
+    "frontend/app/monaco/",
+    "@xterm/",
+    "monaco-editor",
+    "@aiden0z/",
+    "echarts",
+    "docx-preview",
+    "jszip",
+];
 
 describe("the file window's page", () => {
     it("starts at its own entry and reaches the app it draws, the viewer's pieces and the wsh client", () => {
@@ -32,6 +41,7 @@ describe("the file window's page", () => {
         expect(graph.has("frontend/app/view/filewindow/sourceview.tsx")).toBe(true);
         expect(graph.has("frontend/app/view/filewindow/diffview.tsx")).toBe(true);
         expect(graph.has("frontend/app/view/agents/pptxframe.tsx")).toBe(true);
+        expect(graph.has("frontend/app/view/agents/docxframe.tsx")).toBe(true);
         expect(graph.has("frontend/app/store/wshrpcutil.ts")).toBe(true);
     });
 
@@ -39,7 +49,7 @@ describe("the file window's page", () => {
         expect(graph.has(file)).toBe(false);
     });
 
-    it("does not reach Monaco, its wrappers, xterm or the deck library", () => {
+    it("does not reach Monaco, its wrappers, xterm or an Office library", () => {
         const reached = [...graph].filter((m) => FORBIDDEN_PREFIXES.some((p) => m.startsWith(p)));
         expect(reached).toEqual([]);
     });

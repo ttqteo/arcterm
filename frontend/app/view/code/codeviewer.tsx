@@ -16,6 +16,7 @@ import { openLink } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { DeckFrame } from "@/app/view/agents/deckframe";
+import { DocxFrame } from "@/app/view/agents/docxframe";
 import { HtmlFrame } from "@/app/view/agents/htmlframe";
 import { ImageFrame } from "@/app/view/agents/imageframe";
 import { PdfFrame } from "@/app/view/agents/pdfframe";
@@ -695,6 +696,18 @@ export function CodeViewer({ model }: { model: AgentsViewModel }) {
                         data-code-pdf={file.path}
                         path={project != null ? joinRepoPath(project.path, file.path) : file.path}
                         version={file.modtime}
+                        title={file.path}
+                    />
+                </div>
+            );
+        case "docx":
+            return (
+                <div className="flex h-full min-h-0 flex-col">
+                    <DocxFrame
+                        data-code-docx={file.path}
+                        path={project != null ? joinRepoPath(project.path, file.path) : file.path}
+                        version={file.modtime}
+                        size={file.size}
                         title={file.path}
                     />
                 </div>

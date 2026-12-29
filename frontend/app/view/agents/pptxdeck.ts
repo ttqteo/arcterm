@@ -4,15 +4,14 @@
 // A .pptx read through wavesrv and drawn slide by slide with @aiden0z/pptx-renderer
 // (docs/superpowers/specs/2026-12-28-pptx-view-design.md). The library is imported when the first deck opens.
 
-import { fetch } from "@/util/fetchutil";
 import type { PresentationData, SlideData } from "@aiden0z/pptx-renderer";
 import type { EChartsType } from "echarts/core";
 import { formatSize } from "./filetabload";
-import { streamFileUrl } from "./pdfframe";
+import { fetchOfficeFile, isEncrypted, MAX_OFFICE_BYTES } from "./officefile";
 
 type Library = typeof import("@aiden0z/pptx-renderer");
 
-export const MAX_DECK_BYTES = 100 * 1024 * 1024;
+export const MAX_DECK_BYTES = MAX_OFFICE_BYTES;
 
 export type DeckFailure = "toolarge" | "password" | "limits" | "damaged" | "empty" | "unreadable";
 
@@ -72,22 +71,6 @@ function resetPictures(): void {
         style.textContent = "[data-pptx-slide] img, [data-pptx-slide] video { max-width: none; }";
         document.head.appendChild(style);
     }
-}
-
-// a password-protected deck is no ZIP but an OLE file that names an EncryptedPackage stream
-const OLE_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-const ENCRYPTED_STREAM = Array.from("EncryptedPackage", (c) => [c.charCodeAt(0), 0]).flat();
-
-function isEncrypted(bytes: Uint8Array): boolean {
-    if (!OLE_MAGIC.every((b, i) => bytes[i] === b)) {
-        return false;
-    }
-    for (let at = bytes.indexOf(ENCRYPTED_STREAM[0]); at >= 0; at = bytes.indexOf(ENCRYPTED_STREAM[0], at + 1)) {
-        if (ENCRYPTED_STREAM.every((b, i) => bytes[at + i] === b)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 function parseFailure(bytes: Uint8Array, err: unknown): DeckFailure {
@@ -269,16 +252,6 @@ function makeDeck(lib: Library, presentation: PresentationData): Deck {
     };
 }
 
-async function fetchDeck(path: string, version: number, signal: AbortSignal): Promise<ArrayBuffer> {
-    // The signal ends the read below and is not given to fetch: Tauri's http plugin keeps listening to it after the
-    // body is read, and an abort then cancels a request the host has dropped, which rejects with nobody to catch it.
-    const resp = await fetch(streamFileUrl(path, version), { cache: "no-store" });
-    if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
-    }
-    return new Response(resp.body.pipeThrough(new TransformStream(), { signal })).arrayBuffer();
-}
-
 /** Rejects with a DeckError, or with the abort when `signal` ends the load. */
 export async function loadDeck(p: { path: string; version: number; size: number; signal: AbortSignal }): Promise<Deck> {
     const { path, version, size, signal } = p;
@@ -289,9 +262,10 @@ export async function loadDeck(p: { path: string; version: number; size: number;
         signal.throwIfAborted();
         throw new DeckError(failure, cause);
     };
-    const [lib, buffer] = await Promise.all([import("@aiden0z/pptx-renderer"), fetchDeck(path, version, signal)]).catch(
-        (err) => fail("unreadable", err)
-    );
+    const [lib, buffer] = await Promise.all([
+        import("@aiden0z/pptx-renderer"),
+        fetchOfficeFile(path, version, signal),
+    ]).catch((err) => fail("unreadable", err));
     let presentation: PresentationData;
     try {
         const files = await lib.parseZipLazyMedia(buffer, lib.RECOMMENDED_ZIP_LIMITS);
