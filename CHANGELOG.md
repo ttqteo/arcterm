@@ -33,6 +33,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- On a Mac, an error inside macOS while the pointer moves (the Writing Tools button over text) no longer closes arcterm.
+
 ## 1.20.6 — 2026-12-30
 
 ### Added
