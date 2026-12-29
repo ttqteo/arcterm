@@ -51544,7 +51544,7 @@ const agentChat = {
             const stopped = await polishWaitFor(h, `window.${AC_MOCK_KEY}.calls.some((c) => c.command === "controllerinput" && c.data.input === "\\x1b")`, 3000);
             const afterStop = (await acInputs(h, blockA)).slice(stopsBefore);
             rec(
-                "4. with the agent working, the working line reads Working and names neither its activity (Reading chatpane.tsx) nor a running call; the turn under way is not folded and shows no card of its files (only the first turn's one-file card is drawn, and only its fold line: the one turn that finished); Stop sends Esc",
+                "4. with the agent working, the working line reads Working and names neither its activity (Reading chatpane.tsx) nor a running call; the turn under way shows no card of its files (only the first turn's one-file card is drawn); Stop sends Esc",
                 working && workingLine4?.words === "Working" && !workingLine4.text.includes(AC_ACTIVITY) &&
                     /^Working ?(?:\(.*\))?$/.test(workingLine4.text) && JSON.stringify(workingLine4.cards) === JSON.stringify(["1"]) &&
                     stopped && JSON.stringify(afterStop) === JSON.stringify(["\x1b"]),
