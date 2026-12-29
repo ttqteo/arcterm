@@ -81,7 +81,7 @@ type Deps struct {
 	// Projects reads what the New agent sheet lists: the projects, the models and the quota line. A nil dep is
 	// a computer that cannot start an agent: its route answers 501.
 	Projects func(ctx context.Context) (NewAgentOptions, error)
-	// NewAgent starts an agent in a listed project and takes it to the phone when it can; a request the phone
+	// NewAgent starts an agent in a listed project and waits until the phone can open it; a request the phone
 	// got wrong wraps ErrNewAgentInput, and any other error is a failed create. A nil dep answers 501.
 	NewAgent func(ctx context.Context, req NewAgentRequest) (NewAgentResult, error)
 }

@@ -767,7 +767,7 @@ func vapidPublic() (string, error) {
 }
 
 // mainBased is the fixtures that are main: some with a change to the New agent sheet, one with agents that own
-// its questions. They share main's hand-overs, runs and held runs.
+// its questions. They share main's agents, runs and held runs.
 func mainBased(name string) bool {
 	switch name {
 	case fixtureMain, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined:
@@ -1066,7 +1066,7 @@ func burnQuestion(now time.Time) baseds.AgentAskQuestion {
 }
 
 // chatFixture is the waiting list of the chat fixture: one Token burn question for each of its two asking
-// hand-overs, each on the block its agent is in.
+// agents, each on the block its agent is in.
 func chatFixture(now time.Time) remotemode.WaitingList {
 	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
 	ask := func(tab, name, askID string, d time.Duration) remotemode.WaitingQuestion {

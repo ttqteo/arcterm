@@ -461,7 +461,8 @@ export function openChat(root, tab, ui) {
             return;
         }
         if (res?.ok) {
-            st.answer = "sent";
+            // the agent may have worked on before this answer came back: its card is gone, and Sent would hold the box
+            st.answer = st.agent?.state === "asking" ? "sent" : "";
             if (text) {
                 clearBox();
             }

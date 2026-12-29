@@ -1,10 +1,10 @@
 # Answer Arc from your phone
 
 Remote mode puts what waits on you (an agent's question, a lead's approval, a held or blocked run)
-on an installed iPhone web app, and lets you answer agent questions from it. The page lists the live
-agents by project, with a question in the row of the agent asking it. Agents you hand over can also be
-driven from it (see Hand an agent to the phone below). It runs only while you turn it on: off
-means the tunnel and the phone listener are both stopped. Designs:
+on an installed iPhone web app, and lets you answer agent questions from it. The page lists the agents
+by project, the sleeping ones too, with a question in the row of the agent asking it. A tap opens any
+claude or pi agent, to read and to write to, and **History** has the past conversations. It runs only while you turn it
+on: off means the tunnel and the phone listener are both stopped. Designs:
 `docs/superpowers/specs/2026-10-27-answer-arc-from-phone-design.md` and
 `docs/superpowers/specs/2026-11-03-arc-pwa-more-design.md` and
 `docs/superpowers/specs/2026-11-29-phone-remote-more-design.md` (New agent, the chat) and
@@ -105,17 +105,18 @@ nothing is bypassed to make the login work.
 ## The project list
 
 Under what waits on you, the phone page lists the agents that are alive in the cockpit, grouped by project: one group
-per project, headed by its name, holding that project's agents. An agent you handed over is a row in its project too,
-marked **On phone**. A session that exited back to its shell is not listed, and a run's workers are not listed one by
-one: they are grouped under **Runs** (below). The list is both a glance at what is running and the way to take an agent
-to the phone. It comes from the same `/api/waiting` call as the rest of the page: its `projects` are the groups and its
-`orphans` the questions no agent owns, which `BuildList` (`pkg/remotemode/list.go`) joins and orders from the questions,
-the hand-overs and the roster (`BuildAgentList`, `pkg/remotemode/agents.go`). A roster that cannot be read leaves the
-agents at the desk out (the hand-overs still show) rather than failing the page.
+per project, headed by its name, holding that project's agents, with the sleeping ones folded at its end. A session that
+exited back to its shell is not listed, and a run's workers are not listed one by one: they are grouped under **Runs**
+(below). The list is both a glance at what is running and the way into an agent's chat. It comes from the same
+`/api/waiting` call as the rest of the page: its `projects` are the groups and its `orphans` the questions no agent
+owns, which `BuildList` (`pkg/remotemode/list.go`) joins and orders from the questions and the roster (`BuildAgentList`,
+`pkg/remotemode/agents.go`). A roster that cannot be read leaves the agents out rather than failing the page, and every
+question is then a card under **Questions**.
 
-From the top: **Questions** (only the ones no listed agent owns: a run worker's ask, or an ask whose tab is not listed;
-each a card that opens the answer page), the project groups, **Waiting at the desk** (**Held runs** when everything
-under it is a held run), **Runs**, **New agent**, **Computer**, then **Turn off remote mode**.
+From the top: **History** (in the header), **Questions** (only the ones no listed agent owns: a run worker's ask, or an
+ask whose tab is not listed; each a card that opens the answer page), the project groups, **Waiting at the desk**
+(**Held runs** when everything under it is a held run), **Runs**, **New agent**, **Computer**, then **Turn off remote
+mode**.
 
 Each row has the agent's name (and its project, only when that differs from the name), a dot coloured by what the agent
 is doing, the state chip, and a second line: a working agent shows what it is doing, one asking you shows its question,
@@ -125,53 +126,66 @@ needs approval, needs input, working, idle, the longest wait first within a stat
 first row in that order, then by project name, so the top of the list is what has waited longest on you. An agent's
 group is its own project, whatever project the question it asks names.
 
+- **Opening an agent.** Tap a row to open its chat, and read and write at once (see The chat below). The agent stays at
+  the desk as it was, and both places can write to it. A row the phone cannot open (a codex, agy or opencode session, an
+  agent with no terminal) is dimmed, has no ⋯ and does nothing.
+- **Sleeping agents.** A project's sleeping agents are one line under its rows, "3 asleep": tap it to list them, the last
+  to fall asleep first, each with how long it has slept, and tap it again to fold them. Their chats open like any other,
+  and a message wakes the agent, then is delivered. One that fell asleep with its question still open is an ordinary
+  row, so the question is not hidden. A project with only sleeping agents is listed too, after the others.
 - **A question in its agent's row.** An agent that is asking draws its question under its line, joined to the row by
   the agent's block. With one question, single-select, with options, each option is a button: a tap answers
   (`POST /api/answer`, as the chat does), the row's options rest while the answer is out, and the row loses the question
   once arcterm has it. If the question was already answered or withdrawn, the row says so and the list refreshes. Any
   other question (several, multi-select, free text only) shows **Answer**, which opens the full-screen answer page. A
-  press on an option or **Answer** never takes or opens the agent.
-- **A permission prompt in its row.** An agent waiting for approval shows what it wants to run. A handed-over agent's row
-  also draws **Approve** and **Deny** (`POST /api/agents/<tab>/approve` or `deny` with the prompt's `permid`); when the
-  agent has moved past that prompt, the row shows why it was refused, and the list refreshes. A row you can take shows
-  no buttons: take it first, and its chat has them.
+  press on an option or **Answer** never opens the agent.
+- **A permission prompt in its row.** An agent waiting for approval shows what it wants to run, with **Approve** and
+  **Deny** (`POST /api/agents/<tab>/approve` or `deny` with the prompt's `permid`). When the agent has moved past that
+  prompt, the row shows why the press was refused, and the list refreshes.
 - **Your place.** A refresh (every 10 seconds, and after an answer) keeps the page's scroll offset, and the line a
   refused press left stays on its row until that row's next press or until the row leaves the list.
 - **Escalated questions.** A question passed up to you (an escalation) is answered from the phone like any other, and
   the phone buzzes once for it: its push id is the ask's, as before it escalated.
-- **Taking an agent.** Tap a row to take it: the phone asks arcterm to hand the agent over and opens its chat, the same
-  one a hand-over from the desk gets (see below), and at the desk its header reads **On phone · Take back**. A row the
-  phone cannot take (a codex, agy or opencode session, an agent with no terminal) is dimmed and does nothing. When
-  arcterm refuses a take (the session exited since the page last refreshed, say), the row shows "Not taken: <why>"
-  under its line and stays listed; the reason stays until the next take of that row. A handed-over agent's row opens
-  its chat when tapped.
-- **Leaving without acting gives it back.** If you leave the chat (Back) without sending, stopping, approving or
-  denying anything, the agent returns to the desk by itself and is listed again. Once you have done one of those, the
-  take stays until **Take back**, the agent exits or remote mode turns off, like a hand-over from the desk, which
-  leaving never releases. A phone that closes or locks mid-chat gives nothing back: take it back at the desk.
 - **Runs.** A run with a live worker is one row under **Runs**: its name, the workers' states counted ("2 working · 1
   needs approval"), and **Needs you at the desk** when a worker is asking or waits for approval or input (such a run
   sorts first; the phone cannot answer a worker, it says to go to the desk). Tap it to open one line per worker (its
   task, "Review: " and the task for a reviewer, "Plan reviewer", "Verifier" or "Land resolver" for a stage session,
-  then what it is doing); tap again to close it. Workers are read-only, since they cannot be taken, and an open run
+  then what it is doing); tap again to close it. Workers are read-only: they are their run's to manage. An open run
   stays open through the 10-second refresh, not a reload. A run's orchestrator lead and a Quick run's agent are not
   workers: they are ordinary rows.
-- **Older messages.** A chat opens on the latest messages (the stream's last 200 transcript lines). Scroll up to
-  about one screen from the top and the page before them loads by itself (`GET /api/agents/<tab>/transcript?before=<byte
-  offset>`, 200 lines a page, until a screenful of new messages or the session's start), inserted above while the
-  message you were reading stays in place; while your finger is down it waits for the lift. Only the running session
-  loads: an earlier one (after `/clear`) does not. A new streamed line redraws only the messages that changed, and the
-  chat follows the end only when you are at the end and not touching the screen. When the connection
-  drops, the stream resumes at the byte after the last line the page has (the SSE `Last-Event-ID`), so the live
-  messages continue with no gap and no repeat, and what you scrolled back through stays.
-- **Answering in the chat.** While a taken agent asks one question with options (a Token burn card included), the
-  chat shows the question with its options, answered as on the main list (`POST /api/answer`); it reads **Sent** once
-  arcterm has it, and if the question was already answered elsewhere it says so. Any other ask keeps the **Back to the
-  list** link. An answer sent from the chat counts as acting on the take, so leaving the chat afterwards keeps it.
 - **The header's count.** It reads "N need you", or "Nothing waits on you", and counts each thing once: the open
-  questions, the held, blocked and other items under Held runs, and every agent (handed over, listed or a run's
-  worker) waiting for approval or input. An agent that is asking counts through its question, not again as an agent,
-  and a working or idle agent never counts. The line under it counts what the page lists.
+  questions, the held, blocked and other items under Held runs, and every agent (listed, or a run's worker) waiting for
+  approval or input. An agent that is asking counts through its question, not again as an agent, and a working, idle or
+  sleeping agent never counts. The line under it counts what the page lists.
+
+### An agent's menu
+
+The **⋯** on an agent's row, and in its chat's header, opens a sheet with what the agent's row at the desk can do
+(`pkg/remotemode/manage.go`, `pkg/wshrpc/wshserver/wshserver_remotemanage.go`):
+
+- **Rename** changes the name at the desk too. An empty name goes back to the agent's own.
+- **Sleep** ends the agent's process and frees its memory. When work still runs in the background, the sheet lists it
+  and asks first (**Sleep anyway** ends it). An agent that writes a summary before it sleeps says so.
+- **Wake**, in Sleep's place on a sleeping agent, resumes its session where it stopped, with no message.
+- **Close** asks first, then closes the agent's tab at the desk. The conversation stays in **History**. An agent that
+  works for a run that is not over is refused: close it at the desk, where the whole run can be closed.
+
+Each is `POST /api/agents/<tab>/rename`, `sleep`, `wake` or `close`. A refusal shows its reason in the sheet.
+
+### History
+
+**History**, in the page's header, lists this computer's past Claude Code conversations, newest first, under Today,
+Yesterday, This week and Earlier (`GET /api/sessions`). The ones a run's workers and reviewers had are left out. The box
+at the top searches the titles, and **Load more** reads the next page.
+
+- **Reading.** Tap a conversation to read it (`#session/<id>`). It is drawn as a chat is, older messages loading as you
+  scroll up (`GET /api/sessions/<id>/transcript`). One an agent has open reads "open now", and a tap opens that agent.
+- **Continuing.** A message sent from it opens the conversation in a new agent tab, in its project's folder, and is
+  delivered there (`POST /api/sessions/<id>/resume`); the page then shows that agent's chat. If an agent opened it
+  meanwhile, that agent gets the message: two processes never write one conversation. When the agent opened but the
+  message did not go, its chat has the message back in the box, with the reason.
+- A conversation Claude Code cannot open again has its box off and says it can only be read. One whose folder is gone
+  is refused with that reason when you send.
 
 ### New agent
 
@@ -189,11 +203,10 @@ dialog does, and opens its chat on the phone (`pkg/remotemode/newagent.go`,
 - When the 5-hour window is at 70% or more, one line says how much is used and when it resets. It never blocks.
 
 **Start agent** sends `POST /api/agents/new` (`{path, goal, model}`). arcterm opens the agent as a new tab in its
-first window, registering the project if it has no channel yet, then takes it to the phone for up to a minute while its
-session starts, marked as acted on so leaving the chat does not give it back. At the desk it is an ordinary agent tab
-reading **On phone · Take back**; it is not a run. If the start fails (with no arcterm window open on the PC, say), the
-sheet keeps the goal and shows why. If the agent started but could not be taken in time, the sheet offers **Open this
-agent**, which takes it, and never starts a second one.
+first window, registering the project if it has no channel yet, then waits up to a minute for its session to start, and
+the page opens its chat. At the desk it is an ordinary agent tab; it is not a run. If the start fails (with no arcterm
+window open on the PC, say), the sheet keeps the goal and shows why. If the agent started but could not be opened in
+time, the sheet offers **Open this agent**, whose chat waits for it, and never starts a second one.
 
 ### Computer
 
@@ -212,12 +225,13 @@ stops no agent. A refusal or a failure shows its reason under the buttons until 
 
 The page shows no volume level: neither platform's media keys can read it.
 
-## Hand an agent to the phone
+## The chat
 
-A handed-over claude or pi agent shows on the phone page in its project's group, marked **On phone**. Tap its row to
-read its transcript, send the next prompt, stop a turn, and approve or deny a Claude Code permission prompt (a handed
-agent waiting for approval also has **Approve** and **Deny** in its row). What you type reaches the session as your own
-input.
+The phone opens a claude or pi agent in a terminal that no run started, live or asleep: read its transcript, send the
+next prompt, stop a turn, and approve or deny a Claude Code permission prompt. What you send is delivered as the desk's
+Chat delivers it, as your own prompt, and a `/` or `!` command is typed into the agent's terminal, the only place one
+runs. A message leaves the box at once and stays under the chat as "Sending…", or "Waking it, then sending…", until the
+transcript has it. One that did not go returns to the box with the reason.
 
 The chat reads like the desk's Chat, because the phone builds it with the desk's own code. Your prompts are bubbles; a
 slash command or a skill is a chip with its arguments, and a `!` command is a card you tap to open its output. A message
@@ -226,33 +240,46 @@ the desk's summary ("Edited 3 files, ran a command, read 6 files") and its time;
 agent is working in is open, and its last step shows as running with its elapsed time. Edits, reads and searches stay
 one line each, with no diff and no file contents. A command (Bash or PowerShell) is the one step that opens, to its
 output; a subagent step names the subagent and what it was asked. A compaction, an interrupt and a finished subagent
-task are one-line dividers and rows. What you open stays open while new lines arrive, and opening or closing a fold
-above where you are reading does not move what you read.
+task are one-line dividers and rows. Code in a reply is coloured as at the desk (`highlight.js`, bundled from
+`frontend/app/view/agents/remotehighlight.ts`). What you open stays open while new lines arrive, and opening or closing
+a fold above where you are reading does not move what you read.
 
-- **From the cockpit:** **Hand to phone** in the agent header's More (⋯) menu, or `p` with the agent
-  focused. Handing an agent over turns remote mode on if it is off. While it is on the phone the header
-  shows **On phone · Take back**, which (or `p` again) returns it.
+- **Older messages.** A chat opens on the latest messages (the stream's last 200 transcript lines). Scroll up to
+  about one screen from the top and the page before them loads by itself (`GET /api/agents/<tab>/transcript?before=<byte
+  offset>`, 200 lines a page, until a screenful of new messages or the session's start), inserted above while the
+  message you were reading stays in place; while your finger is down it waits for the lift. Only the running session
+  loads: an earlier one (after `/clear`) does not, and is in **History**. A new streamed line redraws only the messages
+  that changed, and the chat follows the end only when you are at the end and not touching the screen. When the
+  connection drops, the stream resumes at the byte after the last line the page has (the SSE `Last-Event-ID`), so the
+  live messages continue with no gap and no repeat, and what you scrolled back through stays.
+- **Answering in the chat.** While an agent asks one question (a Token burn card included), the chat shows it, with its
+  options as buttons when it takes one pick, and words typed in the box answer it too (`POST /api/answer`, as on the main
+  list). It reads **Sent** once arcterm has it, and if the question was already answered elsewhere it says so. An ask of
+  several questions keeps the **Back to the list** link.
+- **Leaving.** Back closes the chat and changes nothing at the desk.
+- **When the agent goes.** Once its session exits or its tab closes, the chat says "This agent is gone". This lands about
+  15 seconds later: an agent that drops out for less (seen once on a live claude session) keeps its chat, and the
+  phone's sends and presses are refused until it is back.
+
+## Hand to phone, at the desk
+
+The desk can still mark a live claude or pi agent as handed to the phone. The phone page does not need it and shows
+nothing for it: every agent above opens without it. What it does is turn remote mode on if it is off, and show
+**On phone · Take back** in the agent's header at the desk.
+
+- **From the cockpit:** **Hand to phone** in the agent header's More (⋯) menu, or `p` with the agent focused; `p` again,
+  or the header's button, takes it back.
 - **From a terminal:** `wsh remote hand [tab]` and `wsh remote take-back [tab]`. The tab is an id or a
   unique prefix. With no tab, `wsh` acts on the agent in the terminal it runs in, so an agent can hand
   itself over.
-- **From the phone:** tap the agent's row in its project (above), or start a new one with **New agent**. A take you
-  leave without acting on goes back by itself.
 
-Only a live claude or pi session in a terminal can be handed over: a run's task worker, reviewer,
-stage session or lead-started child cannot, nor can a codex session, a closed tab, or a session that
-has exited back to its shell. A refused hand-over says why and does not turn remote mode on.
+A run's task worker, reviewer, stage session or lead-started child cannot be handed over, nor can a codex session, a
+sleeping agent, a closed tab, or a session that has exited back to its shell. A refused hand-over says why and does not
+turn remote mode on.
 
-A hand-over ends when:
-
-- you take the agent back (`taken`);
-- its session exits, or its tab closes (`exited`): the phone shows "Back at the desk". This lands about
-  15 seconds later: an agent that drops out for less (seen once on a live claude session) keeps its
-  hand-over, and the phone's sends and presses are refused until it is back. wavesrv logs each drop-out
-  with its reason (`remote mode: hand-over of tab ...` in `waveapp.log`);
-- remote mode turns off (`off`): the phone page goes offline, and every hand-over is cleared.
-
-Hand-overs live in memory only. An Arc restart ends them all, even when remote mode itself comes back
-on at start. Re-running `wsh remote setup` restarts the listener but keeps them.
+The mark goes when you take the agent back, about 15 seconds after its session exits or its tab closes (wavesrv logs it
+as `remote mode: hand-over of tab ...` in `waveapp.log`), and when remote mode turns off. It lives in memory only, so an
+Arc restart clears it, even when remote mode itself comes back on at start. Re-running `wsh remote setup` keeps it.
 
 ## After an update
 

@@ -81,10 +81,6 @@ input {
     font-size: 12px;
     white-space: nowrap;
 }
-.chip-on {
-    background: var(--color-pill);
-    color: var(--color-secondary);
-}
 .chip-off {
     border: 1px solid var(--color-edge-strong);
     color: var(--color-ink-mid);
@@ -93,9 +89,6 @@ input {
     width: 7px;
     height: 7px;
     border-radius: 9999px;
-}
-.chip-on .chip-dot {
-    background: var(--color-success);
 }
 .chip-off .chip-dot {
     border: 1.5px solid var(--color-muted);

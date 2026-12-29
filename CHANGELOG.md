@@ -46,6 +46,10 @@ and a picture given to a line that is not big.
   gives nothing back.
 - Messages on the phone page look like the desk's Chat, with code in colour.
 
+### Fixed
+
+- On the phone page, Send no longer stays off after you answer a question the agent had already gone on from.
+
 ## 1.20.8 — 2026-12-30
 
 ### Changed

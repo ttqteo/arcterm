@@ -464,6 +464,7 @@ const PHONE_READ = `(() => {
             rows: [...s.querySelectorAll(".row")].map(rowOf),
         })),
         chip: text(document.querySelector(".chip")),
+        history: text(document.querySelector("[data-open-history]")),
         title: text(document.querySelector(".head h1")),
         sub: text(document.querySelector(".head-sub")),
         sections: [...document.querySelectorAll("section h2")].map(text),
@@ -539,10 +540,7 @@ const PHONE_CHAT_READ = `(() => {
         actions: [...document.querySelectorAll("[data-chat-action]")].map((a) => ({
             mark: a.dataset.mark,
             verb: text(a.querySelector(".act-verb")),
-            markBox: (() => {
-                const r = a.querySelector(".act-mark")?.getBoundingClientRect();
-                return r ? { left: r.left, width: r.width } : null;
-            })(),
+            spin: a.querySelector(".spin") != null,
             target: text(a.querySelector(".act-target")),
             tail: text(a.querySelector(".act-tail")),
             live: a.classList.contains("live"),
@@ -583,7 +581,7 @@ const PHONE_CHAT_READ = `(() => {
         approve: q("[data-chat-approve]") != null,
         deny: q("[data-chat-deny]") != null,
         error: text(q(".send-error")),
-        ended: q("[data-chat-ended]")?.dataset.chatEnded ?? "",
+        ended: q("[data-chat-ended]") != null,
         endedTitle: text(q("[data-chat-ended] .blank-title")),
         endedText: text(q("[data-chat-ended] .blank-text")),
     };
@@ -766,7 +764,7 @@ const remotePhone = {
         // (the group whose first row leads: siem asks approval, waveterm works, then lab-report and arc_vault idle)
         rec(
             "1. Main: the h1 counting what needs you, Questions, the project groups in the server's order with each awake agent once in its own project, the two sleeping ones folded, Held runs, Runs, Computer, the counts line, the off footer and Turn on notifications",
-            main.chip === "Remote on" &&
+            main.history === "History" &&
                 main.title === "7 need you" &&
                 main.sub === "3 questions to answer · 2 need approval · 2 runs held" &&
                 JSON.stringify(main.sections) ===
@@ -848,7 +846,7 @@ const remotePhone = {
             "1c. Open: tapping lab-notes opens its chat ready to type in, Back lists it as before, and nothing was asked of the computer",
             labHash === "#agent/fx-lab-notes" &&
                 labChat.name === "lab-notes" &&
-                labChat.state.startsWith("idle") &&
+                labChat.state.startsWith("lab-report · idle") &&
                 labChat.users.length > 0 &&
                 labChat.boxDisabled === false &&
                 listedAgain.agents.find((a) => a.tab === "fx-lab-notes")?.state === "idle" &&
@@ -894,7 +892,7 @@ const remotePhone = {
                 waking.includes("Waking it, then sending") &&
                 woke &&
                 same(records("input")[inputs1e].data, { tab: "fx-push-notes", action: "send", text: "send them again" }) &&
-                wokenChat.state.startsWith("working"),
+                wokenChat.state.startsWith("waveterm · working"),
             JSON.stringify({ asleepRows, asleepItems, wakeError, placeholder: asleepChat.placeholder, waking, state: wokenChat.state })
         );
         await page.ev(phoneClick('[aria-label="Back to the list"]'));
@@ -1139,10 +1137,10 @@ const remotePhone = {
         await shot("5-empty");
         const empty = await read();
         rec(
-            "5. the empty fixture: Empty with the h1 Nothing waits on you, still on, the Computer section and the off button",
+            "5. the empty fixture: Empty with the h1 Nothing waits on you, History in the header, the Computer section and the off button",
             empty.blank === "Nothing is waiting on you." &&
                 empty.title === "Nothing waits on you" &&
-                empty.chip === "Remote on" &&
+                empty.history === "History" &&
                 empty.sub === "Nothing waiting" &&
                 empty.computer?.heading === "Computer" &&
                 empty.computer.state === "Unlocked" &&
@@ -1173,7 +1171,7 @@ const remotePhone = {
         // 7. turn off from the phone
         await phoneStartPreview(ctx, "main");
         await phoneLoad(page, ctx.url);
-        await polishWaitFor(page, `document.querySelector(".chip-on") != null && document.querySelectorAll(".card").length > 0`, PHONE_WAIT_MS);
+        await polishWaitFor(page, `document.querySelector("[data-open-history]") != null && document.querySelectorAll(".card").length > 0`, PHONE_WAIT_MS);
         await page.ev(phoneClickButton("Turn off remote mode"));
         await polishNap(200);
         await shot("7-confirm-off");
@@ -1237,7 +1235,7 @@ const remotePhone = {
         rec(
             "8. Chat (vault-sync, idle): the user bubble, its two stretches of calls as folded rows (no step row drawn) that a tap opens to their step lines (Searched, Read, then the two commands with git push last), the marks of the four lines settled, settled, ok, ok (pi gives a read and a grep no outcome, and a finished chat has nothing running: no · left), the reply's markdown (bold, italic, inline code, list, link, highlight; no raw marks) and its mono code block, Message vault-sync; Send is recorded",
             chat.name === "vault-sync" &&
-                chat.state.startsWith("idle") &&
+                chat.state.startsWith("arc_vault · idle") &&
                 JSON.stringify(chat.users) === JSON.stringify(["archive the inbox notes marked stale and push"]) &&
                 JSON.stringify(folded8.folds.map((f) => [f.summary, f.open])) ===
                     JSON.stringify([["Read 2026-09-02 cdp ports.md and searched", false], ["Ran 2 commands", false]]) &&
@@ -1249,14 +1247,8 @@ const remotePhone = {
                 chat.actions[3]?.target === "git push" &&
                 // pi sets an outcome only on a command: its finished read and grep are settled (an empty mark), the commands ok
                 JSON.stringify(chat.actions.map((a) => a.mark)) === JSON.stringify(["settled", "settled", "ok", "ok"]) &&
-                // the empty mark keeps its column: a settled row's mark box is as wide as an ok row's, at the same x
-                chat.actions.every(
-                    (a) =>
-                        a.markBox != null &&
-                        a.markBox.width > 0 &&
-                        Math.abs(a.markBox.width - chat.actions[3].markBox.width) < 0.5 &&
-                        Math.abs(a.markBox.left - chat.actions[3].markBox.left) < 0.5
-                ) &&
+                // only a call still running turns its ring
+                chat.actions.every((a) => !a.spin) &&
                 chat.replies.length === 2 &&
                 chat.replies[1] === "Moved the 3 stale notes to archive/ and pushed. Anything else?" &&
                 chat.code.length === 1 &&
@@ -1285,7 +1277,7 @@ const remotePhone = {
         const live = working.actions.at(-1);
         rec(
             "9. ChatWorking (phone-chat): working, the finished stretch folded and the live one open with its Running fold row and the command's line with its elapsed, Add to this turn and Stop in the header; Stop is recorded",
-            working.state.startsWith("working") &&
+            working.state.startsWith("waveterm · working") &&
                 JSON.stringify(working.folds.map((f) => [f.summary, f.open])) ===
                     JSON.stringify([
                         ["Edited handler.go, ran a command, read handler.go and searched", false],
@@ -1293,6 +1285,7 @@ const remotePhone = {
                     ]) &&
                 working.actions.length === 3 &&
                 live?.live === true &&
+                JSON.stringify(working.actions.map((a) => a.spin)) === JSON.stringify([false, false, true]) &&
                 live.mark === "pending" &&
                 live.target === "node scripts/cdp/verify.mjs remote-phone" &&
                 /^\d+[hms]/.test(live.tail) &&
@@ -1316,7 +1309,11 @@ const remotePhone = {
         const perm = await chatRead();
         await page.ev(phoneClick("[data-chat-approve]"));
         const approved = await recorded("input", inputs8 + 3);
-        await polishWaitFor(page, `document.querySelector("[data-chat-approve]")?.disabled === false`, PHONE_WAIT_MS);
+        // the approved agent works on and its card goes, so the deny is of a fresh one
+        const worksOn = await polishWaitFor(page, `document.querySelector("[data-chat-permission]") == null && document.querySelector("[data-chat-state]")?.dataset.state === "working"`, PHONE_WAIT_MS);
+        await restartOn("main");
+        await page.ev(`(location.hash = "#agent/fx-siem-deploy", true)`);
+        await polishWaitFor(page, `document.querySelector("[data-chat-permission]") != null`, PHONE_WAIT_MS);
         const reason = "restart it after 18:00, the night shift is still ingesting";
         await page.ev(phoneType(reason));
         await page.ev(phoneClick("[data-chat-send]"));
@@ -1325,7 +1322,7 @@ const remotePhone = {
         await shot("10-chat-denied");
         const restartCmd = "ssh deploy@siem-236 'sudo systemctl restart ingest'";
         rec(
-            "10. ChatPermission (siem-deploy): the card with Bash, the whole command, Approve and Deny, the deny box, and no step line with that command in the stretch opened above it; Approve then a typed deny are recorded",
+            "10. ChatPermission (siem-deploy): the card with Bash, the whole command, Approve and Deny, the deny box, and no step line with that command in the stretch opened above it; Approve is recorded and the agent works on, and a typed deny of a fresh card is recorded",
             perm.permission?.tool === "Bash" &&
                 perm.permission.ask === "Wants to run a command" &&
                 perm.permission.target === restartCmd &&
@@ -1340,6 +1337,7 @@ const remotePhone = {
                 perm.placeholder === "Deny and say what to do instead" &&
                 perm.label === "Deny and tell siem-deploy why" &&
                 approved &&
+                worksOn &&
                 denied &&
                 JSON.stringify(inputs().slice(2)) ===
                     JSON.stringify([
@@ -1374,7 +1372,7 @@ const remotePhone = {
         const exited = await chatRead();
         rec(
             "12b. ChatEnded: #agent/fx-exited says the agent is gone and where its conversation is",
-            exited.ended !== "" && exited.endedTitle === "This agent is gone" && exited.endedText === PHONE_EXITED_TEXT,
+            exited.ended && exited.endedTitle === "This agent is gone" && exited.endedText === PHONE_EXITED_TEXT,
             JSON.stringify(exited)
         );
 
@@ -2283,7 +2281,7 @@ const remotePhoneNew = {
 // fx-asking-gone are agents in state asking a Token burn question; the second's answer always reports gone.
 // A delivered answer is consumed, so step 8 restarts the preview to have fx-asking's question again.
 const PHONE_ASK_GONE_TEXT = "That question was already answered or withdrawn, so nothing was sent.";
-const PHONE_ASK_NOTE = "Asking you · pick an answer above";
+const PHONE_ASK_BOX = "Or answer in your own words";
 const PHONE_ASK_OPTIONS = ["Allow", "Allow this turn", "Allow this session", "Don't spawn"];
 const PHONE_STREAM_HELD = 12;
 const PHONE_STREAM_TAB = "fx-stream";
@@ -2293,6 +2291,20 @@ const PHONE_CHAT_ITEMS = `document.querySelectorAll("[data-chat-body] > [data-ch
 const PHONE_CHAT_BODY = `document.querySelector("[data-chat-body]")`;
 // how far the body's end lies below the reader
 const PHONE_CHAT_GAP = `(() => { const b = ${PHONE_CHAT_BODY}; return b.scrollHeight - b.scrollTop - b.clientHeight; })()`;
+
+// Notes in the page that the ask card read Sent (PHONE_ASK_READ's sentSeen): the preview's agent works on within 300 ms of
+// its answer, which takes the card away, sooner than a poll from here would look.
+const PHONE_WATCH_SENT = `(() => {
+    window.__askSent = "";
+    window.__askWatch?.disconnect();
+    window.__askWatch = new MutationObserver(() => {
+        const sent = document.querySelector("[data-chat-ask-sent]");
+        if (sent) window.__askSent = sent.textContent.trim();
+    });
+    window.__askWatch.observe(document.body, { childList: true, subtree: true });
+})()`;
+// the answered agent works on: its card is gone and the box takes a message again
+const PHONE_ASK_DONE = `document.querySelector("[data-chat-ask]") == null && document.querySelector("[data-chat-state]")?.dataset.state === "working"`;
 
 const PHONE_ASK_READ = `(() => {
     const text = (el) => (el?.textContent || "").trim();
@@ -2309,7 +2321,8 @@ const PHONE_ASK_READ = `(() => {
         })),
         sent: text(card?.querySelector("[data-chat-ask-sent]")),
         note: note && !note.hidden ? text(note) : "",
-        noteButtons: note?.querySelectorAll("button").length ?? 0,
+        box: q("#chat-msg")?.disabled ? "" : (q("#chat-msg")?.placeholder ?? ""),
+        sentSeen: window.__askSent ?? "",
         notice: text(q("[data-chat-body] .notice")),
         error: err && !err.hidden ? text(err) : "",
         state: text(q("[data-chat-state]")),
@@ -2492,37 +2505,40 @@ const remotePhoneStream = {
         await shot("5-ask-card");
         const ask5 = await askRead();
         rec(
-            "5. fx-asking: the card with the Token burn header and its four options, and the composer note Asking you · pick an answer above with no button in it",
+            "5. fx-asking: the card with the Token burn header and its four options, and the box taking an answer in your own words, with no note",
             ask5.card &&
                 ask5.header === "Token burn" &&
                 same(ask5.options.map((o) => o.label), PHONE_ASK_OPTIONS) &&
                 ask5.options.every((o) => !o.disabled) &&
                 ask5.sent === "" &&
-                ask5.note === PHONE_ASK_NOTE &&
-                ask5.noteButtons === 0 &&
-                ask5.state.startsWith("asking"),
+                ask5.note === "" &&
+                ask5.box === PHONE_ASK_BOX &&
+                ask5.state.startsWith("waveterm · asking you"),
             JSON.stringify(ask5)
         );
 
         // 6. Allow
         const answers0 = records("answer").length;
+        await page.ev(PHONE_WATCH_SENT);
         await page.ev(phoneClick('[data-chat-ask-option="0"]'));
         const answered6 = await recorded("answer", answers0 + 1);
-        await polishWaitFor(page, `document.querySelector("[data-chat-ask-sent]") != null`, PHONE_WAIT_MS);
+        await polishWaitFor(page, PHONE_ASK_DONE, PHONE_WAIT_MS);
         await polishNap(300);
-        await shot("6-ask-sent");
+        await shot("6-ask-answered");
         const ask6 = await askRead();
         const sent6 = records("answer")[answers0]?.data;
         rec(
-            "6. Allow: one answer record with index 0 for block:fx-asking, and the card reads Sent with the options gone",
+            "6. Allow: one answer record with index 0 for block:fx-asking, the card read Sent, and it is gone once the agent works on, with the box ready for a message",
             answered6 &&
                 records("answer").length === answers0 + 1 &&
                 sent6?.oref === "block:fx-asking" &&
                 sent6.askid === "fx-ask-burn" &&
                 JSON.stringify(sent6.answers) === JSON.stringify([{ selectedindexes: [0] }]) &&
-                ask6.sent === "Sent" &&
-                ask6.options.length === 0,
-            JSON.stringify({ record: sent6, sent: ask6.sent, options: ask6.options.length })
+                ask6.sentSeen === "Sent" &&
+                !ask6.card &&
+                ask6.box === "Add to this turn" &&
+                ask6.state.startsWith("waveterm · working"),
+            JSON.stringify({ record: sent6, ask6 })
         );
 
         // 7. fx-asking-gone: answered at the desk meanwhile
@@ -2561,12 +2577,13 @@ const remotePhoneStream = {
             await phoneOffline(page, false);
         }
         // back online, the same tap goes through
+        await page.ev(PHONE_WATCH_SENT);
         await page.ev(phoneClick('[data-chat-ask-option="0"]'));
         const answered8 = await recorded("answer", answers8 + 1);
-        await polishWaitFor(page, `document.querySelector("[data-chat-ask-sent]") != null`, PHONE_WAIT_MS);
+        await polishWaitFor(page, PHONE_ASK_DONE, PHONE_WAIT_MS);
         ask8Back = await askRead();
         rec(
-            "8. fx-asking again with the page offline, Allow: the send-error line shows and the options come back; back online the same tap is recorded and the card reads Sent",
+            "8. fx-asking again with the page offline, Allow: the send-error line shows and the options come back; back online the same tap is recorded and the card read Sent",
             ask8.error === "Not sent: arcterm is not reachable. Try again." &&
                 ask8.card &&
                 ask8.options.length === 4 &&
@@ -2575,9 +2592,9 @@ const remotePhoneStream = {
                 answered8 &&
                 records("answer").length === answers8 + 1 &&
                 records("answer")[answers8].data?.oref === "block:fx-asking" &&
-                ask8Back.sent === "Sent" &&
+                ask8Back.sentSeen === "Sent" &&
                 ask8Back.error === "",
-            JSON.stringify({ offline: { error: ask8.error, options: ask8.options.length }, back: { sent: ask8Back.sent, error: ask8Back.error }, answers: records("answer").slice(answers8) })
+            JSON.stringify({ offline: { error: ask8.error, options: ask8.options.length }, back: { sent: ask8Back.sentSeen, error: ask8Back.error }, answers: records("answer").slice(answers8) })
         );
         return steps;
     },
@@ -3092,7 +3109,7 @@ const remoteChatSteps = {
                 before,
                 after: card.querySelector("button.cmd-head").getBoundingClientRect().top - ${edge},
                 expanded: card.querySelector("button.cmd-head").getAttribute("aria-expanded"),
-                output: (card.querySelector("[data-chat-bang-output] .cmd-output")?.textContent || "").split("\n").map((l) => l.trim()),
+                output: (card.querySelector("[data-chat-bang-output] .cmd-output")?.textContent || "").split("\\n").map((l) => l.trim()),
             };
         })()`);
         await polishNap(200);
