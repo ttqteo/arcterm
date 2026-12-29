@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.7 — 2026-12-30
+
 ### Fixed
 
 - A brainstorm whose agent asked you something instead of starting the builder check shows the decisions to confirm, where
