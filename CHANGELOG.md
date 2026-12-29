@@ -37,6 +37,7 @@ and a picture given to a line that is not big.
 
 - A file named in Chat by its browser address (`@file:///D:/…/page.html`) opens when you click it. It said "File not
   found" for a file that was there.
+- A notification that names a long path wraps it inside its card. The path ran out over the edge.
 
 ## 1.20.3 — 2026-12-29
 

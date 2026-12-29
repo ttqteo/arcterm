@@ -68,8 +68,10 @@ function AgentToastBody({ t, eyebrow }: { t: ToastNotification; eyebrow: ToastEy
                         </span>
                     ) : null}
                 </div>
-                <div className="line-clamp-2 text-sm font-medium">{t.title}</div>
-                {t.message ? <div className="mt-0.5 line-clamp-2 text-xs text-secondary">{t.message}</div> : null}
+                <div className="line-clamp-2 break-words text-sm font-medium">{t.title}</div>
+                {t.message ? (
+                    <div className="mt-0.5 line-clamp-2 break-words text-xs text-secondary">{t.message}</div>
+                ) : null}
             </div>
         </div>
     );
@@ -108,9 +110,10 @@ function ToastBody({ t, tight = false }: { t: ToastNotification; tight?: boolean
                         {t.check ? (
                             <Check size={13} strokeWidth={2} aria-hidden className="shrink-0 text-success" />
                         ) : null}
-                        {t.title}
+                        {/* a long path has no space to wrap at */}
+                        <span className="min-w-0 break-words">{t.title}</span>
                     </div>
-                    {t.message ? <div className="text-xs text-secondary">{t.message}</div> : null}
+                    {t.message ? <div className="break-words text-xs text-secondary">{t.message}</div> : null}
                 </>
             )}
         </button>

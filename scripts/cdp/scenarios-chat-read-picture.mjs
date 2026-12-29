@@ -4,7 +4,7 @@
 // stretch stays in view over the answer, and its folded line ends with the picture's
 // thumbnail; opened, the Read row of the picture ends with it too, and a click on that row opens the picture under it.
 // The message names a page by its file URL (`@file:///…`, as pasted from a browser), and its pill opens that page.
-// Nothing runs and nothing is written into ~/.claude/projects.
+// Last, a toast naming a long path keeps it inside its card. Nothing runs and nothing is written into ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -193,6 +193,25 @@ export default function (kit) {
                         label != null && label.endsWith(PAGE) && s.file && s.tabs.some((t) => t.includes(PAGE)) && s.notFound.length === 0,
                         { label, ...s }
                     );
+                });
+                await run("5. long path toast", async (name) => {
+                    const title = `File not found: ${ctx.pageUrl.replace("page%20notes", "a-folder-with-a-long-name/another-folder-with-a-long-name/page-with-a-long-name")}`;
+                    await AC.agentPage(h, `const N = await mod("app/cockpit/notificationstore.ts"); N.pushToast({ title: ${JSON.stringify(title)}, message: "", level: "warn" }); return true;`);
+                    // the words' own box against the card's: a word that does not wrap runs out of it
+                    const read = `(() => {
+                        const card = [...document.querySelectorAll("[data-notification-item]")].find((t) => t.textContent.includes("page-with-a-long-name"));
+                        const body = card?.querySelector("[data-notification-toast]");
+                        if (!body) return null;
+                        const words = document.createRange();
+                        words.selectNodeContents(body);
+                        const close = card.querySelector("[data-notification-close]").getBoundingClientRect();
+                        return { right: Math.max(...[...words.getClientRects()].map((r) => r.right)), edge: close.left, card: card.getBoundingClientRect().right, text: body.textContent.trim() };
+                    })()`;
+                    await polishWaitFor(h, `!!${read}`, WAIT_MS);
+                    await polishNap(700);
+                    const s = await h.ev(read);
+                    await h.shot("cdp-shots/chat-read-picture-5-long-toast.png");
+                    rec(`${name}: a toast with a long path wraps it inside the card, clear of the close button`, s != null && s.right <= s.edge && s.edge < s.card, s);
                 });
                 return steps;
             },
