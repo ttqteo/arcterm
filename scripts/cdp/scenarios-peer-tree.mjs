@@ -5,7 +5,7 @@
 // 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
 // and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
-// the block and its page opens; 5d a page opens where it was left; 5e a working agent's turn shows as it goes; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
+// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
@@ -272,6 +272,22 @@ export default function (kit) {
                     const c5d = checks();
                     c5d.is("the message read last is where it was", Math.abs(back - left) <= 2, { left, back });
                     rec("5d. A page opens where it was left", c5d, { left, back });
+
+                    const PIN = `document.querySelector("[data-peer-scroll] [data-pinned-prompt]")`;
+                    await h.ev(`document.querySelector('[data-peer-msg-key="113:assistant"]').scrollIntoView({ block: "start" })`);
+                    const pinUp = await until(`${PIN}?.textContent.includes("Message 12.") === true`, 3000);
+                    await polishNap(500);
+                    const pinText = await h.ev(`${PIN}?.textContent.trim() ?? ""`);
+                    await shot("5d2-pinned");
+                    await click(h, "[data-peer-scroll] [data-pinned-prompt] button");
+                    const wentBack = await until(`(() => { const s = document.querySelector("[data-peer-scroll]"); const m = document.querySelector('[data-peer-msg-key="112:user"]'); return Math.abs(m.getBoundingClientRect().top - s.getBoundingClientRect().top) < 60; })()`, 3000);
+                    await h.ev(`(() => { const s = document.querySelector("[data-peer-scroll]"); s.scrollTop = s.scrollHeight; })()`);
+                    await polishNap(300);
+                    const c5d2 = checks();
+                    c5d2.is("the prompt being answered is pinned", pinUp, pinText.slice(0, 40));
+                    c5d2.is("it has no counter", !/\d+\/\d+/.test(pinText), pinText.slice(-20));
+                    c5d2.is("a click goes back to the prompt", wentBack, wentBack);
+                    rec("5d2. The prompt being answered stays pinned", c5d2, {});
 
                     await h.ev(`window.__peerTurn = { messages: [{ role: "user", text: "Message 38. go on", ts: 138 }, { role: "assistant", text: "Checking the tests first.", ts: 200 }], live: "The first one fails bec", tool: "Bash", toolarg: "npm test" }; true`);
                     const LAST = `[...document.querySelectorAll('[data-peer-msg]')].slice(-2).map((m) => m.textContent.trim())`;

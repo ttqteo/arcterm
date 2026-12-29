@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The page of an agent on another machine keeps the prompt you are reading the answer to pinned at the top, as Chat does.
+  A click on it scrolls back to that prompt.
+
 ### Fixed
 
 - A prompt sent to an agent on another machine says one thing while it works, not both "waiting for its answer" and

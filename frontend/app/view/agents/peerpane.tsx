@@ -49,6 +49,8 @@ import { PeerRail } from "./peerrail";
 import { peerPlaceAt, peerPlaceTop, savedPeerPlace, savePeerPlace, type MessageBox } from "./peerscrollplace";
 import { isSentPrompt, peerDoing, withPeerTurn, withPromptsAsWritten } from "./peerturn";
 import { followPeerTurn, peerTurnAtom } from "./peerturnstore";
+import { pinnedLabel } from "./pinnedlabel";
+import { PinnedPromptBar, usePinnedPrompt } from "./pinnedpromptbar";
 
 export function PeerPane({ model }: { model: AgentsViewModel }) {
     const shown = useAtomValue(model.surfaceAtom) === "agent";
@@ -187,6 +189,12 @@ function PeerBody({
     const loadOlder = () => void readPeerOlder(machine, agent.tabid);
     const placeId = `${machine}:${agent.tabid}`;
     usePeerScroll(scrollRef, placeId, shown, answer, convo);
+    // the prompt of the turn being read stays pinned to the top, as in Chat. `pins` is the text of each data-user-prompt
+    // bubble, in document order; the bar gets no list of them, so it draws no counter: only the last messages are read
+    const columnRef = useRef<HTMLDivElement>(null);
+    const pinned = usePinnedPrompt(columnRef, "always");
+    const labels = convo.map((m) => (m.role === "user" ? pinnedLabel(m.text) : null));
+    const pins = labels.filter((l) => l != null);
 
     return (
         <div data-peer-pane={`${machine}:${agent.tabid}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -239,7 +247,15 @@ function PeerBody({
                 }}
                 className="min-h-0 flex-1 overflow-y-auto px-[22px] [overflow-anchor:none]"
             >
-                <div className="mx-auto flex w-full max-w-read flex-col gap-[14px] pt-[24px] pb-4">
+                <div ref={columnRef} className="mx-auto flex w-full max-w-read flex-col gap-[14px] pt-[24px] pb-4">
+                    {/* -mb cancels the gap the zero-height sticky row would add to the column */}
+                    <PinnedPromptBar
+                        rootRef={columnRef}
+                        index={pinned}
+                        text={pins[pinned]}
+                        bg="bg-background"
+                        className="-mb-[14px]"
+                    />
                     {reading && !(answer?.answer ?? "") && convo.length === 0 ? (
                         <div className="flex flex-col gap-[10px]">
                             <div role="status" className="text-[12px] text-muted">
@@ -284,6 +300,7 @@ function PeerBody({
                                                 <div
                                                     key={`${m.ts}:${i}`}
                                                     data-peer-msg="user"
+                                                    data-user-prompt={labels[i] != null ? "" : undefined}
                                                     data-peer-msg-key={`${m.ts}:${m.role}`}
                                                     className={cn(youBubbleBox(), "self-end whitespace-pre-wrap")}
                                                 >
