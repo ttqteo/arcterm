@@ -44,6 +44,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The rail of an agent on another machine shows its changes and files: it only said "command not implemented".
 - The page of an agent on another machine opens where you left it, not at the end every time.
 
 ## 1.20.5 — 2026-12-30

@@ -51,6 +51,10 @@ func (ws *WshServer) PeerAgentsListCommand(ctx context.Context, data wshrpc.Comm
 	return &wshrpc.CommandPeerAgentsListRtnData{Peers: peer.ListAllFn(ctx)}, nil
 }
 
+// the dispatcher finds a command by name through reflection (pkg/wshutil/wshadapter.go), so one with no method here would
+// only answer "command not implemented" at run time: this makes it a build error
+var _ wshrpc.PeerCommands = (*WshServer)(nil)
+
 func (ws *WshServer) PeerAgentsReadCommand(ctx context.Context, data wshrpc.CommandPeerAgentsReadData) (*wshrpc.CommandAgentsReadRtnData, error) {
 	return peer.ReadFn(ctx, data.Machine, data.Tab, data.Messages)
 }

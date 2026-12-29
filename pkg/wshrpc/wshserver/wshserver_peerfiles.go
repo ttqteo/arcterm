@@ -109,3 +109,7 @@ func peerFile(ctx context.Context, cwd, path string) (*wshrpc.CommandGitFileAtRe
 	return &wshrpc.CommandGitFileAtRefRtnData{Content: fc.Content, Binary: fc.Binary, Missing: fc.Missing,
 		TooLarge: fc.TooLarge, Size: fc.Size, IsRepo: true}, nil
 }
+
+func (ws *WshServer) PeerAgentsFilesCommand(ctx context.Context, data wshrpc.CommandPeerAgentsFilesData) (*wshrpc.CommandPeerAgentsFilesRtnData, error) {
+	return peer.FilesFn(ctx, data.Machine, peer.FilesRequest{Tab: data.Tab, What: data.What, Path: data.Path})
+}
