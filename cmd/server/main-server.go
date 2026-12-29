@@ -721,6 +721,9 @@ func main() {
 	peer.ReceiveHook = wshserver.PeerReceive
 	peer.AnswerHook = wshserver.PeerAnswer
 	peer.FilesHook = wshserver.PeerFiles
+	peer.PermitHook = wshserver.PeerPermit
+	peer.StartOptionsHook = wshserver.PeerStartOptions
+	peer.StartHook = wshserver.PeerStart
 	peer.LiveHook = func(p wshrpc.PeerAgents) {
 		wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_PeerAgents, Data: p})
 	}

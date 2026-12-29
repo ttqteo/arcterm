@@ -404,8 +404,8 @@ func (d Deps) handleNewAgent(w http.ResponseWriter, r *http.Request) {
 	case req.Goal == "":
 		handlerBadRequest(w, "goal is required")
 		return
-	case len(req.Goal) > newAgentMaxGoalBytes:
-		handlerBadRequest(w, fmt.Sprintf("goal is too long: %d bytes, at most %d", len(req.Goal), newAgentMaxGoalBytes))
+	case len(req.Goal) > NewAgentMaxGoalBytes:
+		handlerBadRequest(w, fmt.Sprintf("goal is too long: %d bytes, at most %d", len(req.Goal), NewAgentMaxGoalBytes))
 		return
 	}
 	res, err := d.NewAgent(r.Context(), req)

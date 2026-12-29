@@ -24,6 +24,8 @@ const (
 	PathLive   = "/peer/v1/live"   // GET: a ListResponse per line, one now and one after each change (live.go)
 	PathAnswer = "/peer/v1/answer" // POST AnswerRequest: {}
 	PathFiles  = "/peer/v1/files"  // POST FilesRequest: wshrpc.CommandPeerAgentsFilesRtnData
+	PathPermit = "/peer/v1/permit" // POST PermitRequest: {}
+	PathStart  = "/peer/v1/start"  // GET: wshrpc.PeerStartOptions; POST StartRequest: wshrpc.CommandPeerAgentsStartRtnData
 )
 
 // Sender is the agent a send came from: its machine's name, its tab, and its display name.
@@ -53,6 +55,21 @@ type AnswerRequest struct {
 	Answers []baseds.AgentAnswerItem `json:"answers"`
 }
 
+// PermitRequest allows once, or denies, the permission request Id that the terminal of the agent in Tab shows.
+type PermitRequest struct {
+	Tab   string `json:"tab"`
+	Id    string `json:"id"`
+	Allow bool   `json:"allow"`
+}
+
+// StartRequest starts an agent in one of the projects PathStart's GET listed, with Goal as its first prompt. Model is a
+// listed model's id, "" for the project's default.
+type StartRequest struct {
+	Path  string `json:"path"`
+	Goal  string `json:"goal"`
+	Model string `json:"model,omitempty"`
+}
+
 // FilesRequest reads the folder the agent in Tab works in. It names no folder: the agent's machine knows it, and Path is
 // inside it.
 type FilesRequest struct {
@@ -79,6 +96,11 @@ var (
 	AnswerHook func(ctx context.Context, req AnswerRequest) error
 	// FilesHook reads the changes, the file list or one file of a live agent's folder.
 	FilesHook func(ctx context.Context, req FilesRequest) (*wshrpc.CommandPeerAgentsFilesRtnData, error)
+	// PermitHook answers the permission prompt a live agent shows.
+	PermitHook func(ctx context.Context, req PermitRequest) error
+	// StartOptionsHook lists what a new agent here can be started with, and StartHook starts one.
+	StartOptionsHook func(ctx context.Context) (*wshrpc.PeerStartOptions, error)
+	StartHook        func(ctx context.Context, req StartRequest) (*wshrpc.CommandPeerAgentsStartRtnData, error)
 	// LiveHook hears each change of a followed machine's agents. While it is nil no machine is followed.
 	LiveHook func(p wshrpc.PeerAgents)
 )
@@ -93,6 +115,9 @@ var (
 	SendFn        = Send
 	AnswerFn      = Answer
 	FilesFn       = Files
+	PermitFn      = Permit
+	StartFn       = Start
+	StartListFn   = StartOptions
 	SelfMachineFn = SelfMachine
 	ListAllFn     = ListAll
 )

@@ -4,6 +4,7 @@
 package peer
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -27,6 +28,8 @@ func Handler(owner, machine string) http.Handler {
 	mux.HandleFunc(PathSend, serveSend)
 	mux.HandleFunc(PathAnswer, serveAnswer)
 	mux.HandleFunc(PathFiles, serveFiles)
+	mux.HandleFunc(PathPermit, servePermit)
+	mux.HandleFunc(PathStart, serveStart)
 	mux.HandleFunc(PathLive, func(w http.ResponseWriter, r *http.Request) { serveLive(w, r, machine) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := verify(r); err != nil {
@@ -174,6 +177,58 @@ func serveFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := FilesHook(r.Context(), req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func servePermit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		wrongMethod(w, http.MethodPost)
+		return
+	}
+	var req PermitRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.Tab == "" || req.Id == "" {
+		writeJSON(w, http.StatusBadRequest, errBody("no tab or request named"))
+		return
+	}
+	if PermitHook == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errBody("this machine's agent roster is not ready"))
+		return
+	}
+	if err := PermitHook(r.Context(), req); err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+func serveStart(w http.ResponseWriter, r *http.Request) {
+	if StartOptionsHook == nil || StartHook == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errBody("this machine cannot start an agent yet"))
+		return
+	}
+	var out any
+	var err error
+	switch r.Method {
+	case http.MethodGet:
+		out, err = StartOptionsHook(r.Context())
+	case http.MethodPost:
+		var req StartRequest
+		if !decodeBody(w, r, &req) {
+			return
+		}
+		// a caller that gives up must not leave a half-made tab
+		out, err = StartHook(context.WithoutCancel(r.Context()), req)
+	default:
+		wrongMethod(w, "GET, POST")
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
 		return

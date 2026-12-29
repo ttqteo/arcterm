@@ -20,6 +20,9 @@ type PeerCommands interface {
 	PeerAgentsSendCommand(ctx context.Context, data CommandPeerAgentsSendData) (*CommandAgentsSendRtnData, error)        // hand a prompt to an agent on another machine
 	PeerAgentsAnswerCommand(ctx context.Context, data CommandPeerAgentsAnswerData) error                                 // answer the question an agent on another machine is asking
 	PeerAgentsFilesCommand(ctx context.Context, data CommandPeerAgentsFilesData) (*CommandPeerAgentsFilesRtnData, error) // read the folder an agent on another machine works in
+	PeerAgentsPermitCommand(ctx context.Context, data CommandPeerAgentsPermitData) error                                 // allow once or deny what an agent on another machine asks permission for
+	PeerStartOptionsCommand(ctx context.Context, machine string) (*PeerStartOptions, error)                              // the projects and models another machine starts an agent with
+	PeerAgentsStartCommand(ctx context.Context, data CommandPeerAgentsStartData) (*CommandPeerAgentsStartRtnData, error) // start a Claude agent on another machine
 	PeerLiveCommand(ctx context.Context) ([]PeerAgents, error)                                                           // the machines this one follows live, as last heard; peer:agents events carry each change after it
 }
 
@@ -55,6 +58,47 @@ type CommandPeerAgentsAnswerData struct {
 	Tab     string                   `json:"tab"`
 	AskId   string                   `json:"askid"`
 	Answers []baseds.AgentAnswerItem `json:"answers"`
+}
+
+// CommandPeerAgentsPermitData answers the permission request Id of the agent in Tab: one that is no longer the prompt its
+// terminal shows takes nothing.
+type CommandPeerAgentsPermitData struct {
+	Machine string `json:"machine"`
+	Tab     string `json:"tab"`
+	Id      string `json:"id"`
+	Allow   bool   `json:"allow"`
+}
+
+// PeerStartProject is a project a machine starts an agent in. Model is the id of the model it starts with, "" for
+// claude's own default.
+type PeerStartProject struct {
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	Model string `json:"model,omitempty"`
+}
+
+type PeerStartModel struct {
+	Id    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// PeerStartOptions is what the New agent form for a machine offers; Quota is its usage note, "" when there is none.
+type PeerStartOptions struct {
+	Projects []PeerStartProject `json:"projects"`
+	Models   []PeerStartModel   `json:"models"`
+	Quota    string             `json:"quota,omitempty"`
+}
+
+// CommandPeerAgentsStartData: Path is a listed project's, Model a listed model's id or "" for the project's default.
+type CommandPeerAgentsStartData struct {
+	Machine string `json:"machine"`
+	Path    string `json:"path"`
+	Goal    string `json:"goal"`
+	Model   string `json:"model,omitempty"`
+}
+
+type CommandPeerAgentsStartRtnData struct {
+	Tab string `json:"tab"`
 }
 
 const (

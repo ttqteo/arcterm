@@ -184,7 +184,7 @@ func TestServerAnswer(t *testing.T) {
 	if w.Code != http.StatusOK || got.Tab != "t1" || got.AskId != "a1" || len(got.Answers) != 1 || got.Answers[0].SelectedIndexes[0] != 1 {
 		t.Errorf("answer: %d %+v", w.Code, got)
 	}
-	for _, path := range []string{PathAnswer, PathLive, PathFiles} {
+	for _, path := range []string{PathAnswer, PathLive, PathFiles, PathPermit, PathStart} {
 		if w := serverRequest(h, http.MethodPost, path, "other@example.com", `{"tab":"t1","askid":"a1"}`); w.Code != http.StatusForbidden {
 			t.Errorf("%s as another login: %d", path, w.Code)
 		}
@@ -210,5 +210,34 @@ func TestServerFiles(t *testing.T) {
 	}
 	if w := serverRequest(h, http.MethodPost, PathFiles, testOwner, `{"what":"list"}`); w.Code != http.StatusBadRequest {
 		t.Errorf("a read that names no agent: %d", w.Code)
+	}
+}
+
+func TestServerPermitAndStart(t *testing.T) {
+	serverTestHooks(t)
+	prevPermit, prevList, prevStart := PermitHook, StartOptionsHook, StartHook
+	t.Cleanup(func() { PermitHook, StartOptionsHook, StartHook = prevPermit, prevList, prevStart })
+	var permit PermitRequest
+	var start StartRequest
+	PermitHook = func(_ context.Context, req PermitRequest) error { permit = req; return nil }
+	StartOptionsHook = func(context.Context) (*wshrpc.PeerStartOptions, error) {
+		return &wshrpc.PeerStartOptions{Projects: []wshrpc.PeerStartProject{{Name: "arcterm", Path: "/a"}}}, nil
+	}
+	StartHook = func(_ context.Context, req StartRequest) (*wshrpc.CommandPeerAgentsStartRtnData, error) {
+		start = req
+		return &wshrpc.CommandPeerAgentsStartRtnData{Tab: "new"}, nil
+	}
+	h := Handler(testOwner, "mac")
+	if w := serverRequest(h, http.MethodPost, PathPermit, testOwner, `{"tab":"t1","id":"p1","allow":true}`); w.Code != http.StatusOK || permit != (PermitRequest{Tab: "t1", Id: "p1", Allow: true}) {
+		t.Errorf("permit: %d %+v", w.Code, permit)
+	}
+	if w := serverRequest(h, http.MethodPost, PathPermit, testOwner, `{"tab":"t1","allow":true}`); w.Code != http.StatusBadRequest {
+		t.Errorf("an Allow that names no prompt: %d", w.Code)
+	}
+	if w := serverRequest(h, http.MethodGet, PathStart, testOwner, ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"arcterm"`) || start.Path != "" {
+		t.Errorf("options: %d %s", w.Code, w.Body)
+	}
+	if w := serverRequest(h, http.MethodPost, PathStart, testOwner, `{"path":"/a","goal":"x"}`); w.Code != http.StatusOK || start != (StartRequest{Path: "/a", Goal: "x"}) || !strings.Contains(w.Body.String(), `"new"`) {
+		t.Errorf("start: %d %+v %s", w.Code, start, w.Body)
 	}
 }

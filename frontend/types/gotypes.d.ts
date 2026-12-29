@@ -119,6 +119,7 @@ declare global {
         quiet?: boolean;
         woken?: boolean;
         ask?: AgentAskData;
+        perm?: AgentPermissionRequest;
     };
 
     // wshrpc.AgentLiveReplyUpdate
@@ -3233,6 +3234,14 @@ declare global {
         peers: PeerAgents[];
     };
 
+    // wshrpc.CommandPeerAgentsPermitData
+    type CommandPeerAgentsPermitData = {
+        machine: string;
+        tab: string;
+        id: string;
+        allow: boolean;
+    };
+
     // wshrpc.CommandPeerAgentsReadData
     type CommandPeerAgentsReadData = {
         machine: string;
@@ -3246,6 +3255,19 @@ declare global {
         tab: string;
         text: string;
         fromoref: string;
+    };
+
+    // wshrpc.CommandPeerAgentsStartData
+    type CommandPeerAgentsStartData = {
+        machine: string;
+        path: string;
+        goal: string;
+        model?: string;
+    };
+
+    // wshrpc.CommandPeerAgentsStartRtnData
+    type CommandPeerAgentsStartRtnData = {
+        tab: string;
     };
 
     // wshrpc.CommandPostChannelMessageData
@@ -6111,6 +6133,26 @@ declare global {
         agents: AgentInfo[];
         err?: string;
         live?: boolean;
+    };
+
+    // wshrpc.PeerStartModel
+    type PeerStartModel = {
+        id: string;
+        label: string;
+    };
+
+    // wshrpc.PeerStartOptions
+    type PeerStartOptions = {
+        projects: PeerStartProject[];
+        models: PeerStartModel[];
+        quota?: string;
+    };
+
+    // wshrpc.PeerStartProject
+    type PeerStartProject = {
+        name: string;
+        path: string;
+        model?: string;
     };
 
     // wshrpc.PeerStatusData

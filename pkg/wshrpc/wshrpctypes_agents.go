@@ -97,6 +97,8 @@ type AgentInfo struct {
 	Quiet bool                 `json:"quiet,omitempty"` // its finished turns are not the person's to read: a run's worker, a lead whose plan runs, a turn Arc's notice started
 	Woken bool                 `json:"woken,omitempty"` // idle: a background task started its last turn (baseds.AgentStatusData.Woken)
 	Ask   *baseds.AgentAskData `json:"ask,omitempty"`   // the question it waits on the person to answer, nil when none (or its lead owns it)
+	// Perm is the permission prompt its terminal shows
+	Perm *baseds.AgentPermissionRequest `json:"perm,omitempty"`
 }
 
 type CommandAgentsListRtnData struct {

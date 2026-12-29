@@ -256,3 +256,40 @@ func Files(ctx context.Context, machine string, req FilesRequest) (*wshrpc.Comma
 	}
 	return &out, nil
 }
+
+// Permit answers the permission prompt of an agent on machine. The target's own refusal (the prompt was answered or
+// replaced meanwhile) comes back as its error text.
+func Permit(ctx context.Context, machine string, req PermitRequest) error {
+	p, err := target(machine)
+	if err != nil {
+		return err
+	}
+	var out struct{}
+	return unanswered(call(ctx, p, readTimeout, http.MethodPost, PathPermit, req, &out))
+}
+
+// StartOptions lists the projects and models machine starts an agent with.
+func StartOptions(ctx context.Context, machine string) (*wshrpc.PeerStartOptions, error) {
+	p, err := target(machine)
+	if err != nil {
+		return nil, err
+	}
+	var out wshrpc.PeerStartOptions
+	if err := call(ctx, p, readTimeout, http.MethodGet, PathStart, nil, &out); err != nil {
+		return nil, unanswered(err)
+	}
+	return &out, nil
+}
+
+// Start starts an agent on machine.
+func Start(ctx context.Context, machine string, req StartRequest) (*wshrpc.CommandPeerAgentsStartRtnData, error) {
+	p, err := target(machine)
+	if err != nil {
+		return nil, err
+	}
+	var out wshrpc.CommandPeerAgentsStartRtnData
+	if err := call(ctx, p, sendTimeout, http.MethodPost, PathStart, req, &out); err != nil {
+		return nil, unanswered(err)
+	}
+	return &out, nil
+}

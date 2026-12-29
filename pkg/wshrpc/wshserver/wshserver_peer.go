@@ -230,6 +230,10 @@ func PeerAgents(ctx context.Context) ([]wshrpc.AgentInfo, error) {
 		info.Quiet = row.status.Notice || isRunWorker(run) || (run != nil && run.DagORef != "")
 		info.Woken = row.status.Woken
 		info.Ask = peerAsk(row.blockId)
+		if row.State == wshrpc.AgentsState_Working || row.State == wshrpc.AgentsState_Asking {
+			// an idle or asleep agent's queue is one its process left behind (permissionmodel.ts cardShown)
+			info.Perm = peerPerm(row.blockId)
+		}
 		agents = append(agents, info)
 	}
 	return agents, nil
@@ -314,7 +318,7 @@ func (ws *WshServer) PeerLiveCommand(ctx context.Context) ([]wshrpc.PeerAgents, 
 // of. It runs inside every publish, so it only looks at the event's kind.
 func NotePeerChange(ev wps.WaveEvent) {
 	switch ev.Event {
-	case wps.Event_AgentStatus, wps.Event_AgentAsk, wps.Event_ControllerStatus:
+	case wps.Event_AgentStatus, wps.Event_AgentAsk, wps.Event_AgentPermission, wps.Event_ControllerStatus:
 		peer.Changed()
 	case wps.Event_WaveObjUpdate:
 		if len(ev.Scopes) == 1 {

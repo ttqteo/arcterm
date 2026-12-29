@@ -1927,6 +1927,12 @@ func PeerAgentsListCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsListD
 	return resp, err
 }
 
+// command "peeragentspermit", wshserver.PeerAgentsPermitCommand
+func PeerAgentsPermitCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsPermitData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "peeragentspermit", data, opts)
+	return err
+}
+
 // command "peeragentsread", wshserver.PeerAgentsReadCommand
 func PeerAgentsReadCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsReadData, opts *wshrpc.RpcOpts) (*wshrpc.CommandAgentsReadRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAgentsReadRtnData](w, "peeragentsread", data, opts)
@@ -1936,6 +1942,12 @@ func PeerAgentsReadCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsReadD
 // command "peeragentssend", wshserver.PeerAgentsSendCommand
 func PeerAgentsSendCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsSendData, opts *wshrpc.RpcOpts) (*wshrpc.CommandAgentsSendRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAgentsSendRtnData](w, "peeragentssend", data, opts)
+	return resp, err
+}
+
+// command "peeragentsstart", wshserver.PeerAgentsStartCommand
+func PeerAgentsStartCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsStartData, opts *wshrpc.RpcOpts) (*wshrpc.CommandPeerAgentsStartRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPeerAgentsStartRtnData](w, "peeragentsstart", data, opts)
 	return resp, err
 }
 
@@ -1954,6 +1966,12 @@ func PeerOffCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.PeerStatus
 // command "peeron", wshserver.PeerOnCommand
 func PeerOnCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.PeerStatusData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.PeerStatusData](w, "peeron", nil, opts)
+	return resp, err
+}
+
+// command "peerstartoptions", wshserver.PeerStartOptionsCommand
+func PeerStartOptionsCommand(w *wshutil.WshRpc, data string, opts *wshrpc.RpcOpts) (*wshrpc.PeerStartOptions, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.PeerStartOptions](w, "peerstartoptions", data, opts)
 	return resp, err
 }
 

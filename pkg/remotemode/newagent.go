@@ -68,9 +68,9 @@ var (
 	NewAgentHook func(ctx context.Context, req NewAgentRequest, projectName string) (tab string, err error)
 )
 
-// newAgentMaxGoalBytes is the longest goal a create takes: the goal goes on claude's command line, whose Windows
+// NewAgentMaxGoalBytes is the longest goal a create takes: the goal goes on claude's command line, whose Windows
 // limit pkg/jarvis's maxInlinePromptBytes (the same 16 KiB) keeps room under, and claude titles the session from it.
-const newAgentMaxGoalBytes = 16 * 1024
+const NewAgentMaxGoalBytes = 16 * 1024
 
 // the wait for a new agent's tab to be takeable: claude's control stream opens a few seconds after its tab does,
 // and the take is tried every poll until then. Vars so tests shorten them.

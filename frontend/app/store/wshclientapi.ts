@@ -1932,6 +1932,12 @@ export class RpcApiType {
         return client.wshRpcCall("peeragentslist", data, opts);
     }
 
+    // command "peeragentspermit" [call]
+    PeerAgentsPermitCommand(client: WshClient, data: CommandPeerAgentsPermitData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentspermit", data, opts);
+        return client.wshRpcCall("peeragentspermit", data, opts);
+    }
+
     // command "peeragentsread" [call]
     PeerAgentsReadCommand(client: WshClient, data: CommandPeerAgentsReadData, opts?: RpcOpts): Promise<CommandAgentsReadRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentsread", data, opts);
@@ -1942,6 +1948,12 @@ export class RpcApiType {
     PeerAgentsSendCommand(client: WshClient, data: CommandPeerAgentsSendData, opts?: RpcOpts): Promise<CommandAgentsSendRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentssend", data, opts);
         return client.wshRpcCall("peeragentssend", data, opts);
+    }
+
+    // command "peeragentsstart" [call]
+    PeerAgentsStartCommand(client: WshClient, data: CommandPeerAgentsStartData, opts?: RpcOpts): Promise<CommandPeerAgentsStartRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentsstart", data, opts);
+        return client.wshRpcCall("peeragentsstart", data, opts);
     }
 
     // command "peerlive" [call]
@@ -1960,6 +1972,12 @@ export class RpcApiType {
     PeerOnCommand(client: WshClient, opts?: RpcOpts): Promise<PeerStatusData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeron", null, opts);
         return client.wshRpcCall("peeron", null, opts);
+    }
+
+    // command "peerstartoptions" [call]
+    PeerStartOptionsCommand(client: WshClient, data: string, opts?: RpcOpts): Promise<PeerStartOptions> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peerstartoptions", data, opts);
+        return client.wshRpcCall("peerstartoptions", data, opts);
     }
 
     // command "peerstatus" [call]
