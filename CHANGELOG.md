@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.6 — 2026-12-30
+
 ### Added
 
 - An agent on another machine that asks for permission is answered on its page: the command or the file it asks for, with
