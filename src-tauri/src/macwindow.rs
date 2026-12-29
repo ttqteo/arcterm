@@ -84,7 +84,7 @@ mod imp {
     use block2::RcBlock;
     use dispatch2::{DispatchQueue, DispatchTime};
     use objc2::rc::{Retained, Weak};
-    use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, Sel};
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, NSObject, NSObjectProtocol, Sel};
     use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly, Message};
     use objc2_app_kit::{
         NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
@@ -603,6 +603,36 @@ mod imp {
         let _ = PREV_PREPROCESSOR.set(prev);
     }
 
+    type SendEvent = unsafe extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject);
+    static APPKIT_SEND_EVENT: OnceLock<SendEvent> = OnceLock::new();
+
+    // AppKit's own event loop catches an exception thrown while it handles an event, and the app lives on. tao's sendEvent:
+    // override sits between the two and is extern "C", so here the same exception aborted the app and every agent with it
+    // (macOS 27's Writing Tools button, hovered once the selection was gone, 2026-12-30). This stands under tao's
+    // override, in NSApplication itself, and catches it there; log_exception has already logged it.
+    unsafe extern "C-unwind" fn send_event_caught(this: &AnyObject, sel: Sel, event: *mut AnyObject) {
+        let Some(send) = APPKIT_SEND_EVENT.get() else {
+            return;
+        };
+        let sent = objc2::exception::catch(std::panic::AssertUnwindSafe(|| unsafe { send(this, sel, event) }));
+        if sent.is_err() {
+            applog::write_now(&["[tauri] objc exception caught: that event was dropped, arcterm goes on".to_string()]);
+        }
+    }
+
+    pub fn catch_event_exceptions() {
+        if APPKIT_SEND_EVENT.get().is_some() {
+            return;
+        }
+        let Some(method) = objc2::class!(NSApplication).instance_method(objc2::sel!(sendEvent:)) else {
+            return;
+        };
+        unsafe {
+            let _ = APPKIT_SEND_EVENT.set(std::mem::transmute::<Imp, SendEvent>(method.implementation()));
+            method.set_implementation(std::mem::transmute::<SendEvent, Imp>(send_event_caught));
+        }
+    }
+
     /// Colours the first character of the status item's title (trayicon::MAC_ALERT) red, keeping the button's own
     /// font, so the red dot shows beside the count at critical memory pressure. Call it after set_title(title).
     pub fn tint_tray_alert(tray: &tauri::tray::TrayIcon, title: String) {
@@ -943,6 +973,9 @@ mod imp {
             assert!(!folded.intersects(B::MoveToActiveSpace | B::FullScreenPrimary | B::Transient));
         }
 
+        // EXCEPTIONS_LOGGED is one count for the process: the tests that throw take turns
+        static THROWS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
         #[test]
         fn a_thrown_exception_passes_through_the_log_and_on_to_its_catcher() {
             use objc2::rc::Retained;
@@ -951,6 +984,7 @@ mod imp {
             use objc2_foundation::ns_string;
             use std::sync::atomic::Ordering;
 
+            let _turn = THROWS.lock().unwrap_or_else(|p| p.into_inner());
             super::log_objc_exceptions();
             let before = super::EXCEPTIONS_LOGGED.load(Ordering::Relaxed);
             let caught = objc2::exception::catch(|| unsafe {
@@ -963,6 +997,27 @@ mod imp {
             assert_eq!(name.map(|n| n.to_string()).as_deref(), Some("ArcProbe"));
             assert_eq!(super::EXCEPTIONS_LOGGED.load(Ordering::Relaxed), before + 1);
         }
+
+        #[test]
+        fn an_exception_while_an_event_is_handled_does_not_reach_taos_override() {
+            use objc2::rc::Retained;
+            use objc2::runtime::{AnyObject, NSObject, Sel};
+            use objc2::{class, msg_send, sel};
+            use objc2_foundation::ns_string;
+
+            unsafe extern "C-unwind" fn throws(_: &AnyObject, _: Sel, _: *mut AnyObject) {
+                let e: Retained<AnyObject> = msg_send![class!(NSException), exceptionWithName: ns_string!("ArcProbe"),
+                    reason: ns_string!("thrown while an event is handled"), userInfo: std::ptr::null::<AnyObject>()];
+                let _: () = msg_send![&*e, raise];
+            }
+            // extern "C" as tao's is: an exception that got here would abort the test
+            extern "C" fn as_tao_calls(this: &AnyObject) {
+                unsafe { super::send_event_caught(this, sel!(sendEvent:), std::ptr::null_mut()) }
+            }
+            let _turn = THROWS.lock().unwrap_or_else(|p| p.into_inner());
+            let _ = super::APPKIT_SEND_EVENT.set(throws);
+            as_tao_calls(&NSObject::new());
+        }
     }
 }
 
@@ -970,6 +1025,12 @@ mod imp {
 pub fn log_objc_exceptions() {
     #[cfg(target_os = "macos")]
     imp::log_objc_exceptions();
+}
+
+// Runs in main before Tauri makes the app.
+pub fn catch_event_exceptions() {
+    #[cfg(target_os = "macos")]
+    imp::catch_event_exceptions();
 }
 
 // Runs from setup, on the main thread, once Tauri has installed the app menu.

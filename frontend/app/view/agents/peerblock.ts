@@ -44,9 +44,24 @@ export function shownMachines(machines: readonly string[], hidden: readonly stri
     return machines.filter((m) => !hidden.includes(m));
 }
 
-/** A peer agent's name in its row: its task title, else its tab's name, else its id. */
+// the harnesses a machine puts to sleep, as consumers.ts SLEEPABLE_AGENTS has them
+const SLEEPABLE: ReadonlySet<string> = new Set(["claude", "pi", "agy"]);
+
+/** Whether a peer agent's menu offers Sleep, by the rule its own machine's row menu has (consumers.ts canSleep). */
+export function peerCanSleep(a: AgentInfo): boolean {
+    return (a.state === "idle" || a.state === "asking") && !a.runid && SLEEPABLE.has(a.harness);
+}
+
+/** Why a machine's agents could not be read, when that is anything but the machine being out of reach: null then, and the
+ *  block says it is asleep or off. A read that failed here (tailscale not running) must not blame the other machine. */
+export function peerReadProblem(err: string): string | null {
+    const text = err.replace(/^(Error:\s*)+/, "").trim();
+    return text === "" || /could not be reached|timed? ?out|deadline exceeded/i.test(text) ? null : text;
+}
+
+/** A peer agent's name in its row: the name the person gave it, else its task title, else its tab's name, else its id. */
 export function peerAgentName(a: AgentInfo): string {
-    return (a.title ?? "").trim() || a.name.trim() || a.tabid.slice(0, 8);
+    return (a.label ?? "").trim() || (a.title ?? "").trim() || a.name.trim() || a.tabid.slice(0, 8);
 }
 
 /** A peer agent's meta line after its state word: its project, its run or worktree, and how long an asleep one has
@@ -127,6 +142,19 @@ export const PEER_WAIT_POLL_MS = 3_000;
 export const PEER_WAIT_MAX_MS = 10 * 60_000;
 export const PEER_WAKE_CONFIRM_MS = 30_000;
 export const PEER_WAIT_MAX_FAILS = 3;
+
+/** How long the page of an agent its machine stopped listing stays. One that slept is being woken: its machine lists it
+ *  again once its harness reports, several seconds after its terminal opened. Any other was closed there, or is starting
+ *  a new session. */
+export function peerGoneAfterMs(lastState: string): number {
+    return lastState === SLEEPING ? 60_000 : 5_000;
+}
+
+/** Whether a read that failed while waiting for an answer says nothing yet: the send woke the agent, which its machine
+ *  does not list until it is up. */
+export function peerStillWaking(stateAtSend: string, waitedMs: number): boolean {
+    return stateAtSend === SLEEPING && waitedMs < PEER_WAKE_CONFIRM_MS;
+}
 
 /** How a wait after a send ended: the agent answered it, it is asking the person something, it never started a turn,
  *  it was still at it when the wait gave up, or its machine stopped answering. */

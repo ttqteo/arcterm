@@ -10,13 +10,17 @@ import {
     PEER_WAKE_CONFIRM_MS,
     peerAgentMeta,
     peerAgentName,
+    peerCanSleep,
     peerConversation,
     peerCountsLine,
+    peerGoneAfterMs,
     peerInProject,
     peerProjects,
+    peerReadProblem,
     peerRowNote,
     peerStateCounts,
     peerStateWord,
+    peerStillWaking,
     peerWaitStep,
     peerWantsOlder,
     readAgoLine,
@@ -68,6 +72,7 @@ describe("the divider and the rows", () => {
         expect(peerAgentName(agent("6978d3ec-x", "working", { title: "Nested blocks pure model" }))).toBe(
             "Nested blocks pure model"
         );
+        expect(peerAgentName(agent("6978d3ec-x", "idle", { title: "Auto title", label: "Mine" }))).toBe("Mine");
         expect(peerAgentName(agent("6978d3ec-x", "working", { title: "  " }))).toBe("arcterm");
         expect(peerAgentName(agent("6978d3ec-x", "working", { name: "" }))).toBe("6978d3ec");
     });
@@ -218,5 +223,40 @@ describe("peerWaitStep", () => {
 
     it("gives up after the longest wait", () => {
         expect(peerWaitStep({ state: "working", answerts: 0 }, sent, true, PEER_WAIT_MAX_MS).end).toBe("timeout");
+    });
+});
+
+describe("an agent being woken by a send", () => {
+    it("keeps its page far longer than one that was closed", () => {
+        expect(peerGoneAfterMs("sleeping")).toBeGreaterThan(30_000);
+        expect(peerGoneAfterMs("idle")).toBeLessThan(10_000);
+    });
+
+    it("is not out of reach while its machine does not list it yet", () => {
+        expect(peerStillWaking("sleeping", 12_000)).toBe(true);
+        expect(peerStillWaking("sleeping", 31_000)).toBe(false);
+        expect(peerStillWaking("idle", 1_000)).toBe(false);
+    });
+});
+
+describe("peerCanSleep", () => {
+    it("offers Sleep to an idle or asking agent that no run holds, on a harness that resumes", () => {
+        expect(peerCanSleep(agent("a", "idle"))).toBe(true);
+        expect(peerCanSleep(agent("a", "asking"))).toBe(true);
+        expect(peerCanSleep(agent("a", "working"))).toBe(false);
+        expect(peerCanSleep(agent("a", "sleeping"))).toBe(false);
+        expect(peerCanSleep(agent("a", "idle", { runid: "r1" }))).toBe(false);
+        expect(peerCanSleep(agent("a", "idle", { harness: "codex" }))).toBe(false);
+    });
+});
+
+describe("peerReadProblem", () => {
+    it("says what failed on this machine, and leaves a machine out of reach to the usual words", () => {
+        expect(peerReadProblem("Error: tailscale is stopped, not running: log in and connect it first")).toBe(
+            "tailscale is stopped, not running: log in and connect it first"
+        );
+        expect(peerReadProblem("win could not be reached (no answer in 4s): it may be asleep, off")).toBeNull();
+        expect(peerReadProblem("Error: timeout waiting for response: EC-TIME timed out")).toBeNull();
+        expect(peerReadProblem("")).toBeNull();
     });
 });

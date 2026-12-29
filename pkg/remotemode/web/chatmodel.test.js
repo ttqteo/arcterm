@@ -6,12 +6,12 @@ import {
     askInline,
     cachedTree,
     chatAskCard,
-    chatTab,
     composerFor,
     drawPlan,
     endedText,
     headerStateLabel,
     liveElapsed,
+    messageArrived,
     permissionCard,
     replyTree,
     rowStateLabel,
@@ -337,75 +337,63 @@ describe("permissionCard", () => {
 });
 
 describe("composerFor", () => {
-    it("messages an idle agent", () => {
-        expect(composerFor(agent("idle"))).toEqual({
-            label: "Message phone-chat",
-            placeholder: "Message phone-chat",
-            disabled: false,
-            stop: false,
-            permission: false,
-        });
+    const base = {
+        label: "Message phone-chat",
+        placeholder: "Message",
+        disabled: false,
+        stop: false,
+        permission: false,
+    };
+
+    it("messages an idle agent, and one that waits for input", () => {
+        expect(composerFor(agent("idle"))).toEqual(base);
+        expect(composerFor(agent("input"))).toEqual(base);
     });
 
     it("adds to a working agent's turn, with Stop", () => {
         expect(composerFor(agent("working"))).toEqual({
+            ...base,
             label: "Add to this turn",
             placeholder: "Add to this turn",
-            disabled: false,
             stop: true,
-            permission: false,
         });
     });
 
     it("denies with a reason during a permission wait", () => {
         expect(composerFor(agent("permission"))).toEqual({
+            ...base,
             label: "Deny and tell phone-chat why",
             placeholder: "Deny and say what to do instead",
-            disabled: false,
-            stop: false,
             permission: true,
         });
     });
 
-    it("sends needs input to the desk with the box disabled", () => {
-        expect(composerFor(agent("input"))).toEqual({
-            label: "Message phone-chat",
-            placeholder: "Message phone-chat",
-            disabled: true,
-            note: "Needs input · answer it at the desk",
-            stop: false,
-            permission: false,
-        });
+    it("wakes a sleeping agent with a message", () => {
+        expect(composerFor(agent("asleep"))).toEqual({ ...base, placeholder: "Message to wake it" });
     });
 
-    it("sends a question to the agent's row in the list with the box disabled", () => {
-        expect(composerFor(agent("asking"))).toEqual({
-            label: "Message phone-chat",
-            placeholder: "Message phone-chat",
-            disabled: true,
-            note: "Asking you · answer it from its row in the list",
-            stop: false,
-            permission: false,
+    it("answers a one-question ask in the person's words, and leaves a longer one to the list", () => {
+        expect(composerFor(agent("asking"), { ask: { typed: true } })).toMatchObject({
+            label: "Answer in your own words",
+            disabled: false,
         });
-        expect(composerFor(agent("asking"), { askInline: false }).note).toBe(
-            "Asking you · answer it from its row in the list"
-        );
+        for (const ask of [null, { typed: false }]) {
+            expect(composerFor(agent("asking"), { ask })).toMatchObject({
+                disabled: true,
+                note: "Asking you · answer it from its row in the list",
+            });
+        }
     });
 
-    it("points to the card above when the ask is answered in the chat", () => {
-        expect(composerFor(agent("asking"), { askInline: true })).toEqual({
-            label: "Message phone-chat",
-            placeholder: "Message phone-chat",
-            disabled: true,
-            note: "Asking you · pick an answer above",
-            stop: false,
-            permission: false,
+    it("continues a past conversation, unless it can only be read", () => {
+        expect(composerFor(agent("past", { resumable: true }))).toEqual({
+            ...base,
+            placeholder: "Message to continue it",
         });
-    });
-
-    it("reads askInline for an asking agent only", () => {
-        expect(composerFor(agent("idle"), { askInline: true })).toEqual(composerFor(agent("idle")));
-        expect(composerFor(agent("working"), { askInline: true })).toEqual(composerFor(agent("working")));
+        expect(composerFor(agent("past", { resumable: false }))).toMatchObject({
+            disabled: true,
+            note: "This conversation can only be read.",
+        });
     });
 });
 
@@ -439,7 +427,7 @@ describe("chatAskCard", () => {
     it("answers a Token burn card in the chat", () => {
         const waiting = { questions: [ask("block:b-1", [burn])] };
         const card = chatAskCard(waiting, asking());
-        expect(card).toEqual({ question: waiting.questions[0], inline: true });
+        expect(card).toEqual({ question: waiting.questions[0], inline: true, typed: true });
         expect(card.question.questions[0].options).toHaveLength(4);
     });
 
@@ -450,7 +438,7 @@ describe("chatAskCard", () => {
 
     it("sends two questions to the list", () => {
         const waiting = { questions: [ask("block:b-1", [burn, { question: "And?", options: [{ label: "x" }] }])] };
-        expect(chatAskCard(waiting, asking())).toEqual({ question: waiting.questions[0], inline: false });
+        expect(chatAskCard(waiting, asking())).toEqual({ question: waiting.questions[0], inline: false, typed: false });
     });
 
     it("sends a multi-select question to the list", () => {
@@ -549,27 +537,23 @@ describe("state labels", () => {
 });
 
 describe("endedText", () => {
-    it("says why the agent is back at the desk", () => {
-        expect(endedText("phone-chat", "taken")).toBe(
-            "phone-chat was taken back, here or at the desk, so it no longer takes messages from the phone. Hand it over again from the Agent surface."
+    it("says where the conversation went", () => {
+        expect(endedText("phone-chat")).toBe(
+            "phone-chat exited or its tab was closed. Its conversation is in History, where you can continue it."
         );
-        expect(endedText("phone-chat", "exited")).toBe("phone-chat exited, so it is off the phone.");
-    });
-
-    it("reads an unknown reason as taken", () => {
-        expect(endedText("x", "off")).toBe(endedText("x", "taken"));
     });
 });
 
-describe("chatTab", () => {
-    it("reads the tab from an agent hash", () => {
-        expect(chatTab("#agent/tab-1")).toBe("tab-1");
-        expect(chatTab("#agent/a%2Fb")).toBe("a/b");
+describe("messageArrived", () => {
+    const you = (value) => ({ kind: "you", text: value });
+
+    it("finds the message among the prompts that were not there before", () => {
+        const items = [you("go on"), { kind: "reply", text: "go on" }, you("go  on\nplease")];
+        expect(messageArrived("go on", items, ["a", "b", "c"], new Set(["a"]))).toBe(true);
+        expect(messageArrived("go on", items.slice(0, 2), ["a", "b"], new Set(["a"]))).toBe(false);
     });
 
-    it("is null for anything else", () => {
-        expect(chatTab("")).toBeNull();
-        expect(chatTab("#agent/")).toBeNull();
-        expect(chatTab("#other/tab-1")).toBeNull();
+    it("reads a slash command's own line", () => {
+        expect(messageArrived("/compact", [{ kind: "you", command: "/compact" }], ["a"], new Set())).toBe(true);
     });
 });

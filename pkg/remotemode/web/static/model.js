@@ -34,7 +34,7 @@ const COUNT_WORDS = {
 
 /**
  * Which view the list draws: a failed fetch is unreachable whatever was shown before. The main view draws the
- * lists the server joined (orphan questions, the project groups, shown items, runs); the flat questions, handed
+ * lists the server joined (orphan questions, the project groups, shown items, runs); the flat questions
  * and agents stay in the answer for the header's counts and the chat, and draw nothing by themselves.
  */
 export function viewState(list, error) {
@@ -50,17 +50,12 @@ export function viewState(list, error) {
     return empty ? "empty" : "main";
 }
 
-/** The agent behind a list row: the handed agent of a handed row, the listed agent of the others. Null for neither. */
-export function rowAgent(row) {
-    return row?.handed ?? row?.agent ?? null;
-}
-
 /** The tab of every row of every project group: a notice stays on its row only while the row is in this set. */
 export function rowTabs(list) {
     const tabs = new Set();
     for (const group of list?.projects ?? []) {
-        for (const row of group.rows ?? []) {
-            const tab = rowAgent(row)?.tab;
+        for (const row of [...(group.rows ?? []), ...(group.asleep ?? [])]) {
+            const tab = row.agent?.tab;
             if (tab) {
                 tabs.add(tab);
             }
@@ -69,12 +64,10 @@ export function rowTabs(list) {
     return tabs;
 }
 
-/**
- * Whether a row draws Approve and Deny: a handed agent in the permission state. A takeable or listed agent waiting
- * on a permission only shows the prompt's line; the owner takes it first and answers in its chat.
- */
+/** Whether a row draws Approve and Deny: an agent the phone can open, waiting on a permission request it can name. */
 export function needsApproval(row) {
-    return row?.kind === "handed" && row.handed?.state === "permission";
+    const a = row?.agent;
+    return a?.openable === true && a.state === "permission" && Boolean(a.permid);
 }
 
 /** A project group's heading: its name, or a word for the agents that have none. */
@@ -84,8 +77,7 @@ export function projectTitle(project) {
 
 /**
  * Every agent that needs approval or input, once per tab, as a map from the tab to its state (the first state
- * seen when a tab appears twice). The agents come from Handed over, the listed agents (which repeat the handed
- * ones) and every run's workers. An asking agent is left out: its question is counted instead. The title's
+ * seen when a tab appears twice), from the listed agents and every run's workers. An asking agent is left out: its question is counted instead. The title's
  * count and the counts line both read this, so they cannot disagree about who waits.
  */
 function needYouTabs(list) {
@@ -95,7 +87,6 @@ function needYouTabs(list) {
             tabs.set(a.tab, a.state);
         }
     };
-    (list?.handed ?? []).forEach(note);
     (list?.agents ?? []).forEach(note);
     for (const run of list?.runs ?? []) {
         (run.workers ?? []).forEach(note);
@@ -118,13 +109,6 @@ export function needYouTitle(list) {
         return "Nothing waits on you";
     }
     return n === 1 ? "1 needs you" : `${n} need you`;
-}
-
-/** An agent's project, only when it differs from its name (an agent's default name is its project). */
-export function agentProject(agent) {
-    const project = (agent?.project ?? "").trim();
-    const name = (agent?.name ?? "").trim();
-    return project && project.toLowerCase() !== name.toLowerCase() ? project : "";
 }
 
 /** A run row's counts line from its workers' states, e.g. "3 working · 1 needs approval". */
@@ -162,11 +146,6 @@ export function failReason(status, reason) {
     return status === 0 ? "the login expired, reload the page" : `arcterm answered ${status}`;
 }
 
-/** The line under an agent row whose take was refused or failed. Only a 409 carries a reason worth quoting. */
-export function takeNotice(status, reason) {
-    return `Not taken: ${failReason(status, status === 409 ? reason : "")}`;
-}
-
 /** The line under a row whose Approve or Deny failed: the server's reason, else its wrong-state error's detail. */
 export function permissionNotice(status, body) {
     if (status === 409 || status === 410) {
@@ -174,9 +153,7 @@ export function permissionNotice(status, body) {
         if (reason) {
             return `Not sent: ${reason}`;
         }
-        return status === 409
-            ? "Not sent: that request already changed"
-            : "Not sent: the agent is no longer handed to the phone";
+        return status === 409 ? "Not sent: that request already changed" : "Not sent: the agent is gone";
     }
     return `Not sent: ${failReason(status, "")}`;
 }
@@ -212,9 +189,8 @@ export function keptScroll(drawn, kind, current, left) {
 }
 
 /**
- * The header's counts, e.g. "2 questions to answer · 1 needs approval · 3 agents handed over · 2 runs held ·
- * 1 other". Every number but the hand-overs (who may work or idle, and repeat agents already counted) is a part
- * of needYouCount, so the line accounts for the title above it.
+ * The header's counts, e.g. "2 questions to answer · 1 needs approval · 2 runs held · 1 other". Every
+ * number is a part of needYouCount, so the line accounts for the title above it.
  */
 export function countsLine(list) {
     const questions = (list?.questions ?? []).length;
@@ -227,7 +203,6 @@ export function countsLine(list) {
             input++;
         }
     }
-    const handed = (list?.handed ?? []).length;
     const shown = list?.shown ?? [];
     const held = shown.filter((s) => s.kind === HELD_KIND).length;
     const other = shown.length - held;
@@ -240,9 +215,6 @@ export function countsLine(list) {
     }
     if (input) {
         parts.push(`${input} ${COUNT_WORDS.input(input)}`);
-    }
-    if (handed) {
-        parts.push(plural(handed, "agent handed over", "agents handed over"));
     }
     if (held) {
         parts.push(plural(held, "run held", "runs held"));

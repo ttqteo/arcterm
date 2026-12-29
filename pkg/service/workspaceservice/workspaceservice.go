@@ -141,7 +141,7 @@ func closeBrainstormSessions(ctx context.Context, tab *waveobj.Tab) {
 // returns the new active tabid
 func (svc *WorkspaceService) CloseTab(ctx context.Context, workspaceId string, tabId string) (*CloseTabRtnType, waveobj.UpdatesRtnType, error) {
 	ctx = waveobj.ContextWithUpdates(ctx)
-	newActiveTabId, err := closeTabIn(ctx, workspaceId, tabId)
+	newActiveTabId, err := closeTabIn(ctx, workspaceId, tabId, true)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -154,6 +154,17 @@ func (svc *WorkspaceService) CloseTab(ctx context.Context, workspaceId string, t
 	updates := waveobj.ContextGetUpdatesRtn(ctx)
 	sendCloseUpdates(updates)
 	return rtn, updates, nil
+}
+
+// CloseTabFromAfar closes a tab as CloseTab does, for the person at another machine: with no window there to close, the
+// one here stays, even for its last tab.
+func CloseTabFromAfar(ctx context.Context, workspaceId string, tabId string) error {
+	ctx = waveobj.ContextWithUpdates(ctx)
+	if _, err := closeTabIn(ctx, workspaceId, tabId, false); err != nil {
+		return err
+	}
+	sendCloseUpdates(waveobj.ContextGetUpdatesRtn(ctx))
+	return nil
 }
 
 type CloseTabsRtnType struct {
@@ -176,7 +187,7 @@ func (svc *WorkspaceService) CloseTabs(ctx context.Context, workspaceId string, 
 	ctx = waveobj.ContextWithUpdates(ctx)
 	rtn := &CloseTabsRtnType{}
 	for _, tabId := range tabIds {
-		newActiveTabId, err := closeTabIn(ctx, workspaceId, tabId)
+		newActiveTabId, err := closeTabIn(ctx, workspaceId, tabId, true)
 		if err != nil {
 			if rtn.Failed == nil {
 				rtn.Failed = map[string]string{}
@@ -203,8 +214,8 @@ func sendCloseUpdates(updates waveobj.UpdatesRtnType) {
 }
 
 // closeTabIn closes one tab, its updates collected in ctx, and returns the workspace's new active tab ("" when it was the
-// last, and its window closed).
-func closeTabIn(ctx context.Context, workspaceId string, tabId string) (string, error) {
+// last, and with closeWindow its window closed).
+func closeTabIn(ctx context.Context, workspaceId string, tabId string, closeWindow bool) (string, error) {
 	tab, err := wstore.DBGet[*waveobj.Tab](ctx, tabId)
 	if err == nil && tab != nil {
 		// the frontend's `[close]` line just before it names the route that asked
@@ -230,7 +241,7 @@ func closeTabIn(ctx context.Context, workspaceId string, tabId string) (string, 
 			}()
 		}
 	}
-	newActiveTabId, err := wcore.DeleteTab(ctx, workspaceId, tabId, true)
+	newActiveTabId, err := wcore.DeleteTab(ctx, workspaceId, tabId, closeWindow)
 	if err != nil {
 		return "", fmt.Errorf("error closing tab: %w", err)
 	}

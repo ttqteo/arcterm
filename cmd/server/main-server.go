@@ -708,6 +708,11 @@ func main() {
 	remotemode.NewAgentHook = wshserver.RemoteNewAgent
 	// the phone's Approve and Deny answer the request they name by its id, as the chat's card does
 	remotemode.PermissionAnswerHook = wshserver.RemoteAnswerPermission
+	remotemode.SendHook = wshserver.RemoteSend
+	remotemode.ManageHook = wshserver.RemoteManage
+	remotemode.SessionsHook = wshserver.RemoteSessions
+	remotemode.SessionPathHook = wshserver.RemoteSessionPath
+	remotemode.SessionResumeHook = wshserver.RemoteSessionResume
 	if !snapshotSkips("remotemode.Restore") { // the copied store may hold remote mode on, which would start a tunnel
 		go func() {
 			defer func() {
@@ -722,6 +727,7 @@ func main() {
 	peer.AnswerHook = wshserver.PeerAnswer
 	peer.FilesHook = wshserver.PeerFiles
 	peer.PermitHook = wshserver.PeerPermit
+	peer.ActHook = wshserver.PeerAct
 	peer.FollowHook = wshserver.PeerFollow
 	peer.StartOptionsHook = wshserver.PeerStartOptions
 	peer.StartHook = wshserver.PeerStart

@@ -21,6 +21,7 @@ type PeerCommands interface {
 	PeerAgentsAnswerCommand(ctx context.Context, data CommandPeerAgentsAnswerData) error                                 // answer the question an agent on another machine is asking
 	PeerAgentsFilesCommand(ctx context.Context, data CommandPeerAgentsFilesData) (*CommandPeerAgentsFilesRtnData, error) // read the folder an agent on another machine works in
 	PeerAgentsPermitCommand(ctx context.Context, data CommandPeerAgentsPermitData) error                                 // allow once or deny what an agent on another machine asks permission for
+	PeerAgentsActCommand(ctx context.Context, data CommandPeerAgentsActData) (*CommandPeerAgentsActRtnData, error)       // wake, put to sleep, rename or close an agent on another machine
 	PeerStartOptionsCommand(ctx context.Context, machine string) (*PeerStartOptions, error)                              // the projects and models another machine starts an agent with
 	PeerAgentsStartCommand(ctx context.Context, data CommandPeerAgentsStartData) (*CommandPeerAgentsStartRtnData, error) // start a Claude agent on another machine
 	PeerAgentsFollowCommand(ctx context.Context, data CommandPeerAgentsReadData) chan RespOrErrorUnion[PeerTurn]         // the turn an agent on another machine is in, again after each change
@@ -68,6 +69,28 @@ type CommandPeerAgentsPermitData struct {
 	Tab     string `json:"tab"`
 	Id      string `json:"id"`
 	Allow   bool   `json:"allow"`
+}
+
+const (
+	PeerAct_Wake   = "wake"
+	PeerAct_Sleep  = "sleep"
+	PeerAct_Rename = "rename" // Name "" goes back to the agent's own name
+	PeerAct_Close  = "close"
+)
+
+// CommandPeerAgentsActData does one thing to the agent in Tab; Act is a PeerAct_ value. Force is a sleep's: stop its
+// background tasks too (the person confirmed).
+type CommandPeerAgentsActData struct {
+	Machine string `json:"machine"`
+	Tab     string `json:"tab"`
+	Act     string `json:"act"`
+	Name    string `json:"name,omitempty"`
+	Force   bool   `json:"force,omitempty"`
+}
+
+// CommandPeerAgentsActRtnData is what a sleep answers (CommandAgentsSleepRtnData), empty for the others.
+type CommandPeerAgentsActRtnData struct {
+	Sleep *CommandAgentsSleepRtnData `json:"sleep,omitempty"`
 }
 
 // PeerTurn is the turn an agent is in, as it stands: what was said in it (with the turn before it, as a page draws one),

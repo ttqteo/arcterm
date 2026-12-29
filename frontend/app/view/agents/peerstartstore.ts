@@ -49,8 +49,8 @@ export function closePeerStart(machine: string): void {
 }
 
 /** Opens the form and reads what the machine offers; the project it starts on is the one its block is narrowed to, else
- *  the machine's first. */
-export async function openPeerStart(machine: string): Promise<void> {
+ *  the machine's first; `project` names another. */
+export async function openPeerStart(machine: string, project = ""): Promise<void> {
     const draft = globalStore.get(peerStartAtom(machine));
     globalStore.set(peerStartAtom(machine), {
         options: null,
@@ -63,7 +63,7 @@ export async function openPeerStart(machine: string): Promise<void> {
     try {
         const options = await RpcApi.PeerStartOptionsCommand(TabRpcClient, machine, { timeout: OPTIONS_TIMEOUT_MS });
         const projects = options?.projects ?? [];
-        const narrowed = globalStore.get(peerProjectAtom)[machine] ?? "";
+        const narrowed = project || (globalStore.get(peerProjectAtom)[machine] ?? "");
         const first = projects.find((p) => p.name === narrowed) ?? projects[0];
         editPeerStart(machine, {
             options: { ...options, projects, models: options?.models ?? [] },

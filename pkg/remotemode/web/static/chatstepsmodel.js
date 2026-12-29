@@ -290,6 +290,10 @@ function rowView({ start, actions }, live) {
         kind,
         verb: step.verb,
         target: targetOf(step),
+        // a command's own text is code; a file's name, a description and the rest are words
+        code: step.chips[0]?.kind === "command",
+        // the desk brightens what a row names, and keeps a description and a command one shade down
+        soft: step.chips[0]?.kind === "command" || step.chips[0]?.kind === "description",
         mark: markOf(actions, live),
         running: step.running,
         startedAt: flying?.startedAt ?? null,

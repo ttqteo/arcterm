@@ -236,16 +236,16 @@ describe("goalTooLong", () => {
 });
 
 describe("startOutcome", () => {
-    it("is taken on a 200 that took the agent", () => {
-        expect(startOutcome(200, { tab: "fx-new-1", taken: true })).toEqual({
-            kind: "taken",
+    it("is ready on a 200 whose agent can be opened", () => {
+        expect(startOutcome(200, { tab: "fx-new-1", ready: true })).toEqual({
+            kind: "ready",
             tab: "fx-new-1",
             message: "",
         });
     });
 
-    it("is open on a 200 whose agent was created but not taken, naming the reason", () => {
-        const out = startOutcome(200, { tab: "fx-new-late", taken: false, reason: "its stream did not open in 60 s" });
+    it("is open on a 200 whose agent was created but cannot be opened yet, naming the reason", () => {
+        const out = startOutcome(200, { tab: "fx-new-late", ready: false, reason: "its stream did not open in 60 s" });
         expect(out.kind).toBe("open");
         expect(out.tab).toBe("fx-new-late");
         expect(out.message).toContain("its stream did not open in 60 s");
@@ -253,13 +253,13 @@ describe("startOutcome", () => {
     });
 
     it("is open without a reason too", () => {
-        const out = startOutcome(200, { tab: "fx-new-late", taken: false });
+        const out = startOutcome(200, { tab: "fx-new-late", ready: false });
         expect(out.kind).toBe("open");
         expect(out.message).toBe("The agent started, but the phone could not open it yet.");
     });
 
     it("is failed on a 200 with no tab", () => {
-        expect(startOutcome(200, { taken: true }).kind).toBe("failed");
+        expect(startOutcome(200, { ready: true }).kind).toBe("failed");
         expect(startOutcome(200, null).kind).toBe("failed");
     });
 

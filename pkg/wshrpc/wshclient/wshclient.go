@@ -1909,6 +1909,12 @@ func PauseRunCommand(w *wshutil.WshRpc, data wshrpc.CommandPauseRunData, opts *w
 	return err
 }
 
+// command "peeragentsact", wshserver.PeerAgentsActCommand
+func PeerAgentsActCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsActData, opts *wshrpc.RpcOpts) (*wshrpc.CommandPeerAgentsActRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPeerAgentsActRtnData](w, "peeragentsact", data, opts)
+	return resp, err
+}
+
 // command "peeragentsanswer", wshserver.PeerAgentsAnswerCommand
 func PeerAgentsAnswerCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsAnswerData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "peeragentsanswer", data, opts)

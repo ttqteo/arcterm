@@ -81,13 +81,13 @@ func TestNewAgentWireShapes(t *testing.T) {
 		t.Errorf("NewAgentRequest = %+v", req)
 	}
 
-	taken, _ := json.Marshal(NewAgentResult{Tab: "tab-n", Taken: true})
-	if string(taken) != `{"tab":"tab-n","taken":true}` {
-		t.Errorf("a taken result omits the reason: %s", taken)
+	ready, _ := json.Marshal(NewAgentResult{Tab: "tab-n", Ready: true})
+	if string(ready) != `{"tab":"tab-n","ready":true}` {
+		t.Errorf("a ready result omits the reason: %s", ready)
 	}
-	notTaken, _ := json.Marshal(NewAgentResult{Tab: "tab-n", Reason: "it is still starting"})
-	if string(notTaken) != `{"tab":"tab-n","taken":false,"reason":"it is still starting"}` {
-		t.Errorf("a result that was not taken carries the reason: %s", notTaken)
+	notReady, _ := json.Marshal(NewAgentResult{Tab: "tab-n", Reason: "it is still starting"})
+	if string(notReady) != `{"tab":"tab-n","ready":false,"reason":"it is still starting"}` {
+		t.Errorf("a result that is not ready carries the reason: %s", notReady)
 	}
 }
 
@@ -143,14 +143,14 @@ func newAgentTestOptions() NewAgentOptions {
 	}
 }
 
-// newAgentTestEnv installs the hooks over a scripted roster and shortens the take wait; it restores all of it
+// newAgentTestEnv installs the hooks over a scripted roster and shortens the wait; it restores all of it
 // when the test ends. The roster starts with agents.
 func newAgentTestEnv(t *testing.T, agents ...Agent) (*newAgentFake, *handTestRoster) {
 	t.Helper()
 	_, roster := handTestEnv(t, agents...)
 	f := &newAgentFake{options: newAgentTestOptions(), tab: "t-new"}
 	prevProjects, prevNew := ProjectsHook, NewAgentHook
-	prevWait, prevPoll := newAgentTakeWait, newAgentTakePoll
+	prevWait, prevPoll := newAgentWait, newAgentPoll
 	ProjectsHook = func(context.Context) (NewAgentOptions, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -170,15 +170,15 @@ func newAgentTestEnv(t *testing.T, agents ...Agent) (*newAgentFake, *handTestRos
 		}
 		return tab, nil
 	}
-	newAgentTakeWait, newAgentTakePoll = 2*time.Second, 5*time.Millisecond
+	newAgentWait, newAgentPoll = 2*time.Second, 5*time.Millisecond
 	t.Cleanup(func() {
 		ProjectsHook, NewAgentHook = prevProjects, prevNew
-		newAgentTakeWait, newAgentTakePoll = prevWait, prevPoll
+		newAgentWait, newAgentPoll = prevWait, prevPoll
 	})
 	return f, roster
 }
 
-func TestRemoteNewAgentStartsAndTakesAListedProject(t *testing.T) {
+func TestRemoteNewAgentStartsAListedProject(t *testing.T) {
 	ctx := context.Background()
 	f, roster := newAgentTestEnv(t)
 	f.onCreate = func(tab string) { roster.set(handTestClaude(tab)) }
@@ -188,21 +188,11 @@ func TestRemoteNewAgentStartsAndTakesAListedProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("remoteNewAgent: %v", err)
 	}
-	if got != (NewAgentResult{Tab: "t-new", Taken: true}) {
-		t.Errorf("result = %+v, want t-new taken with no reason", got)
+	if got != (NewAgentResult{Tab: "t-new", Ready: true}) {
+		t.Errorf("result = %+v, want t-new ready with no reason", got)
 	}
 	if want := []newAgentCreate{{req, "arcterm"}}; !slices.Equal(f.creates, want) {
 		t.Errorf("create calls = %+v, want %+v: one, with the listed project's name", f.creates, want)
-	}
-	if phone, acted, ok := takeTestFlags("t-new"); !ok || !phone || !acted {
-		t.Errorf("t-new flags = phone %v, acted %v, handed %v; want a phone take already acted on", phone, acted, ok)
-	}
-	// leaving the chat does not hand the new agent back: the person asked for it, so it is theirs
-	if err := remoteRelease(ctx, "t-new"); err != nil {
-		t.Fatal(err)
-	}
-	if h := takeTestHanded(t); !slices.Equal(h, []string{"t-new"}) {
-		t.Errorf("handed after a release = %v, want [t-new]", h)
 	}
 }
 
@@ -218,7 +208,7 @@ func TestRemoteNewAgentAllowsTheProjectDefaultModel(t *testing.T) {
 	}
 }
 
-func TestRemoteNewAgentWaitsForTheTabToBeEligible(t *testing.T) {
+func TestRemoteNewAgentWaitsForTheTabToOpen(t *testing.T) {
 	f, roster := newAgentTestEnv(t)
 	// the tab is in the roster at once, but claude's control stream opens a little later
 	f.onCreate = func(tab string) {
@@ -229,71 +219,65 @@ func TestRemoteNewAgentWaitsForTheTabToBeEligible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Taken || got.Tab != "t-new" || got.Reason != "" {
-		t.Errorf("result = %+v, want t-new taken once its stream opened", got)
+	if !got.Ready || got.Tab != "t-new" || got.Reason != "" {
+		t.Errorf("result = %+v, want t-new ready once its stream opened", got)
 	}
 	if n := f.createCount(); n != 1 {
 		t.Errorf("create ran %d times while waiting, want once", n)
-	}
-	if phone, acted, ok := takeTestFlags("t-new"); !ok || !phone || !acted {
-		t.Errorf("t-new flags = phone %v, acted %v, handed %v", phone, acted, ok)
 	}
 }
 
 func TestRemoteNewAgentTabNotInTheRosterYetIsWaitedFor(t *testing.T) {
 	f, roster := newAgentTestEnv(t)
-	// the roster lists the tab only after a few polls: "its tab is gone" is a refusal to wait out
+	// the roster lists the tab only after a few polls: that is waited out
 	f.onCreate = func(tab string) {
 		time.AfterFunc(40*time.Millisecond, func() { roster.set(handTestClaude(tab)) })
 	}
 	got, err := remoteNewAgent(context.Background(), NewAgentRequest{Path: `D:\work\arcterm`, Goal: "go"})
-	if err != nil || !got.Taken {
-		t.Fatalf("result = %+v, %v; want the tab taken once the roster lists it", got, err)
+	if err != nil || !got.Ready {
+		t.Fatalf("result = %+v, %v; want the tab ready once the roster lists it", got, err)
 	}
 }
 
-func TestRemoteNewAgentNeverEligibleAnswersNotTaken(t *testing.T) {
+func TestRemoteNewAgentNeverOpenableAnswersNotReady(t *testing.T) {
 	f, roster := newAgentTestEnv(t)
-	newAgentTakeWait = 80 * time.Millisecond
+	newAgentWait = 80 * time.Millisecond
 	f.onCreate = func(tab string) {
 		roster.set(func() Agent { a := handTestClaude(tab); a.HasStream = false; return a }())
 	}
 	start := time.Now()
 	got, err := remoteNewAgent(context.Background(), NewAgentRequest{Path: `D:\work\arcterm`, Goal: "go"})
 	if err != nil {
-		t.Fatalf("a tab that is made but not taken is no failure: %v", err)
+		t.Fatalf("a tab that is made but not ready is no failure: %v", err)
 	}
-	if got.Taken || got.Tab != "t-new" || got.Reason == "" {
-		t.Errorf("result = %+v, want t-new not taken, with the reason", got)
+	if got.Ready || got.Tab != "t-new" || got.Reason == "" {
+		t.Errorf("result = %+v, want t-new not ready, with the reason", got)
 	}
 	if !strings.Contains(got.Reason, "exited to its shell") {
-		t.Errorf("reason = %q, want the take's own refusal without its %q prefix", got.Reason, "refused: ")
+		t.Errorf("reason = %q, want the lookup's own reason, without its sentinel", got.Reason)
 	}
-	if strings.HasPrefix(got.Reason, "refused") {
+	if strings.Contains(got.Reason, "not in a state") {
 		t.Errorf("reason = %q, the sentinel belongs in no phone text", got.Reason)
 	}
-	if elapsed := time.Since(start); elapsed < newAgentTakeWait {
-		t.Errorf("gave up after %v, before the %v wait", elapsed, newAgentTakeWait)
+	if elapsed := time.Since(start); elapsed < newAgentWait {
+		t.Errorf("gave up after %v, before the %v wait", elapsed, newAgentWait)
 	}
 	if n := f.createCount(); n != 1 {
 		t.Errorf("create ran %d times, want once: a second would start a second agent", n)
-	}
-	if h := takeTestHanded(t); len(h) != 0 {
-		t.Errorf("a tab that was never taken is handed over: %v", h)
 	}
 }
 
 func TestRemoteNewAgentTabNeverInTheRosterSaysItIsStarting(t *testing.T) {
 	newAgentTestEnv(t)
-	newAgentTakeWait = 40 * time.Millisecond
+	newAgentWait = 40 * time.Millisecond
 	got, err := remoteNewAgent(context.Background(), NewAgentRequest{Path: `D:\work\arcterm`, Goal: "go"})
-	// "its tab is gone" is a take's word for a stranger; for a tab just made the phone is told it is starting
+	// for a tab just made the phone is told it is starting
 	if want := (NewAgentResult{Tab: "t-new", Reason: "it is still starting"}); err != nil || got != want {
 		t.Errorf("result = %+v, %v; want %+v", got, err, want)
 	}
 }
 
-func TestRemoteNewAgentOtherTakeFailureEndsTheWait(t *testing.T) {
+func TestRemoteNewAgentOtherFailureEndsTheWait(t *testing.T) {
 	f, _ := newAgentTestEnv(t)
 	var reads int
 	var mu sync.Mutex
@@ -307,8 +291,8 @@ func TestRemoteNewAgentOtherTakeFailureEndsTheWait(t *testing.T) {
 	if err != nil {
 		t.Fatalf("remoteNewAgent: %v", err)
 	}
-	if got.Taken || got.Tab != "t-new" || !strings.Contains(got.Reason, "roster down") {
-		t.Errorf("result = %+v, want t-new not taken, naming the roster failure", got)
+	if got.Ready || got.Tab != "t-new" || !strings.Contains(got.Reason, "roster down") {
+		t.Errorf("result = %+v, want t-new not ready, naming the roster failure", got)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -322,7 +306,7 @@ func TestRemoteNewAgentOtherTakeFailureEndsTheWait(t *testing.T) {
 
 func TestRemoteNewAgentContextEndStopsTheWait(t *testing.T) {
 	newAgentTestEnv(t)
-	newAgentTakeWait = time.Minute
+	newAgentWait = time.Minute
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 	defer cancel()
 	done := make(chan NewAgentResult, 1)
@@ -332,8 +316,8 @@ func TestRemoteNewAgentContextEndStopsTheWait(t *testing.T) {
 	}()
 	select {
 	case got := <-done:
-		if got.Taken || got.Tab != "t-new" {
-			t.Errorf("result = %+v, want t-new not taken", got)
+		if got.Ready || got.Tab != "t-new" {
+			t.Errorf("result = %+v, want t-new not ready", got)
 		}
 	case <-time.After(remoteTestTimeout):
 		t.Fatal("the wait outlived its context")
@@ -364,9 +348,6 @@ func TestRemoteNewAgentRefusesWhatTheSheetDidNotList(t *testing.T) {
 			if n := f.createCount(); n != 0 {
 				t.Errorf("the create hook ran %d times for a request the sheet never offered", n)
 			}
-			if h := takeTestHanded(t); len(h) != 0 {
-				t.Errorf("handed = %v", h)
-			}
 		})
 	}
 }
@@ -386,9 +367,6 @@ func TestRemoteNewAgentFailedCreateIsNotAnInputError(t *testing.T) {
 	}
 	if n := f.createCount(); n != 1 {
 		t.Errorf("create ran %d times", n)
-	}
-	if h := takeTestHanded(t); len(h) != 0 {
-		t.Errorf("a failed create left %v handed", h)
 	}
 }
 

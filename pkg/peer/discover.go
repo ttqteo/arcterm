@@ -7,12 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/peerid"
+	"github.com/wavetermdev/waveterm/pkg/remotemode"
 )
 
 const statusTimeout = 10 * time.Second
@@ -63,11 +63,7 @@ func parsePeers(raw []byte) ([]tailPeer, error) {
 var readStatusJSON = func(path string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), statusTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "status", "--json").Output()
-	if err != nil {
-		return nil, fmt.Errorf("tailscale status: %w", err)
-	}
-	return out, nil
+	return remotemode.TailscaleStatus(ctx, path)
 }
 
 // peersTTL is how long resolveMachine trusts the last peer list: a device's name and address do not move, and a peer

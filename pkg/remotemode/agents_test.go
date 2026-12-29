@@ -123,9 +123,6 @@ const (
 
 func TestActionKeystrokes(t *testing.T) {
 	handTestEnv(t, handTestClaude("tab-idle"), agentsTestWorking("tab-work"), agentsTestPermission("tab-perm"))
-	for _, tab := range []string{"tab-idle", "tab-work", "tab-perm"} {
-		handTestHand(t, tab)
-	}
 	cases := []struct {
 		name string
 		tab  string
@@ -157,9 +154,6 @@ func TestActionKeystrokes(t *testing.T) {
 func TestActionRefusedOutsideState(t *testing.T) {
 	handTestEnv(t, handTestClaude("tab-idle"), agentsTestWorking("tab-work"), agentsTestPermission("tab-perm"),
 		agentsTestInput("tab-input"), agentsTestAsking("tab-ask"))
-	for _, tab := range []string{"tab-idle", "tab-work", "tab-perm", "tab-input", "tab-ask"} {
-		handTestHand(t, tab)
-	}
 	rec := agentsTestRecordInput(t)
 	cases := []struct {
 		tab string
@@ -168,7 +162,6 @@ func TestActionRefusedOutsideState(t *testing.T) {
 		{"tab-work", AgentAction{Kind: ActionApprove}},
 		{"tab-work", AgentAction{Kind: ActionDeny}},
 		{"tab-perm", AgentAction{Kind: ActionSend, Text: "hi"}},
-		{"tab-input", AgentAction{Kind: ActionSend, Text: "hi"}},
 		{"tab-ask", AgentAction{Kind: ActionSend, Text: "hi"}},
 		{"tab-idle", AgentAction{Kind: ActionStop}},
 		{"tab-idle", AgentAction{Kind: ActionApprove}},
@@ -183,7 +176,7 @@ func TestActionRefusedOutsideState(t *testing.T) {
 	}
 	var gone *GoneError
 	if err := remoteAct(context.Background(), "tab-never", AgentAction{Kind: ActionStop}); !errors.As(err, &gone) {
-		t.Errorf("an action on a tab never handed over = %v, want a *GoneError", err)
+		t.Errorf("an action on a tab with no agent = %v, want a *GoneError", err)
 	}
 }
 
@@ -197,7 +190,7 @@ func agentsTestTranscript(t *testing.T, text string) string {
 	return path
 }
 
-func TestHandedLine(t *testing.T) {
+func TestAgentLine(t *testing.T) {
 	answer := agentsTestTranscript(t, `"\n\nDeployed to staging.\nThe smoke tests pass."`)
 	idle := handTestClaude("tab-a")
 	idle.TranscriptPath = answer
@@ -219,40 +212,40 @@ func TestHandedLine(t *testing.T) {
 		{"asking", agentsTestAsking("tab-a"), "Asking you a question"},
 	}
 	for _, c := range cases {
-		if got := handedAgent(c.a, 7).Line; got != c.want {
+		if got := chatAgent(c.a, 7).Line; got != c.want {
 			t.Errorf("%s: Line = %q, want %q", c.name, got, c.want)
 		}
 	}
 	a := agentsTestWorking("tab-a")
 	a.Project = "waveterm"
-	want := HandedAgent{Tab: "tab-a", Name: "agent tab-a", Project: "waveterm", Runtime: "claude", State: PhoneWorking, Since: 7, Line: "Running node build.mjs", ORef: "block:blk-tab-a"}
-	if got := handedAgent(a, 7); got != want {
+	want := ChatAgent{Tab: "tab-a", Name: "agent tab-a", Project: "waveterm", Runtime: "claude", State: PhoneWorking, Since: 7, Line: "Running node build.mjs", ORef: "block:blk-tab-a"}
+	if got := chatAgent(a, 7); got != want {
 		t.Errorf("handedAgent = %+v, want %+v", got, want)
 	}
 }
 
-func TestHandedAgentORef(t *testing.T) {
+func TestChatAgentORef(t *testing.T) {
 	a := agentsTestWorking("tab-a")
-	if got := handedAgent(a, 7).ORef; got != "block:blk-tab-a" {
+	if got := chatAgent(a, 7).ORef; got != "block:blk-tab-a" {
 		t.Errorf("ORef = %q, want the agent's block as an oref", got)
 	}
 	a.BlockId = ""
-	if got := handedAgent(a, 7).ORef; got != "" {
+	if got := chatAgent(a, 7).ORef; got != "" {
 		t.Errorf("an agent with no block has no oref, got %q", got)
 	}
 }
 
 // agentsTestSink records what a stream sent.
 type agentsTestSink struct {
-	agents chan HandedAgent
+	agents chan ChatAgent
 	lines  chan TranscriptChunk
 }
 
 func agentsTestNewSink() *agentsTestSink {
-	return &agentsTestSink{agents: make(chan HandedAgent, 16), lines: make(chan TranscriptChunk, 16)}
+	return &agentsTestSink{agents: make(chan ChatAgent, 16), lines: make(chan TranscriptChunk, 16)}
 }
 
-func (s *agentsTestSink) Agent(a HandedAgent) error     { s.agents <- a; return nil }
+func (s *agentsTestSink) Agent(a ChatAgent) error       { s.agents <- a; return nil }
 func (s *agentsTestSink) Lines(c TranscriptChunk) error { s.lines <- c; return nil }
 
 func agentsTestRecv[T any](t *testing.T, ch <-chan T, what string) T {
@@ -270,7 +263,6 @@ func TestStreamSendsAgentLinesAndChanges(t *testing.T) {
 	a := handTestClaude("tab-a")
 	a.TranscriptPath = "C:/t/session.jsonl"
 	_, roster := handTestEnv(t, a)
-	handTestHand(t, "tab-a")
 	agentsTestPoll(t, 20*time.Millisecond)
 	tail := agentsTestScriptTail(t, `{"type":"user"}`)
 	sink := agentsTestNewSink()
@@ -314,7 +306,6 @@ func TestStreamPassesFromToTranscript(t *testing.T) {
 			a := handTestClaude("tab-a")
 			a.TranscriptPath = "C:/t/session.jsonl"
 			handTestEnv(t, a)
-			handTestHand(t, "tab-a")
 			agentsTestPoll(t, 20*time.Millisecond)
 			tail := agentsTestScriptTail(t)
 			sink := agentsTestNewSink()
@@ -332,7 +323,6 @@ func TestStreamPassesFromToTranscript(t *testing.T) {
 
 func TestStreamWithoutTranscriptWaits(t *testing.T) {
 	handTestEnv(t, handTestClaude("tab-a"))
-	handTestHand(t, "tab-a")
 	agentsTestPoll(t, 20*time.Millisecond)
 	tail := agentsTestScriptTail(t)
 	sink := agentsTestNewSink()
@@ -360,7 +350,6 @@ func TestStreamEndsWhenAgentExits(t *testing.T) {
 	prevGrace := handAwayGraceMs
 	handAwayGraceMs = 0
 	t.Cleanup(func() { handAwayGraceMs = prevGrace })
-	handTestHand(t, "tab-a")
 	const poll = 100 * time.Millisecond
 	agentsTestPoll(t, poll)
 	tail := agentsTestScriptTail(t)
@@ -388,7 +377,7 @@ func TestOffEndsStreams(t *testing.T) {
 	a := handTestClaude("tab-a")
 	a.TranscriptPath = "C:/t/session.jsonl"
 	handTestScript(t, a)
-	handTestHand(t, "tab-a")
+	handTestHand(t, "tab-a") // turns remote mode on
 	tail := agentsTestScriptTail(t, `{"type":"user"}`)
 
 	req, err := http.NewRequest(http.MethodGet, remoteTestURL(port, "/api/agents/tab-a/stream"), nil)
@@ -460,7 +449,7 @@ func TestBuildAgentList(t *testing.T) {
 		noBlock,
 		agent("t-codex-ended", "codex ended", "codex", baseds.AgentStatusData{State: baseds.AgentState_Idle, Ended: true, Ts: 20}, false),
 	}
-	got, runs := BuildAgentList(agents, map[string]bool{"t-work": true})
+	got, runs := BuildAgentList(agents)
 	if len(runs) != 0 {
 		t.Errorf("runs = %+v, want none", runs)
 	}
@@ -473,21 +462,21 @@ func TestBuildAgentList(t *testing.T) {
 	for _, a := range got {
 		byTab[a.Tab] = a
 	}
-	if w := byTab["t-work"]; w.State != PhoneWorking || w.Since != 0 || w.Line != "Running tests" || !w.Handed || !w.Takeable {
+	if w := byTab["t-work"]; w.State != PhoneWorking || w.Since != 0 || w.Line != "Running tests" || !w.Openable {
 		t.Errorf("working agent %+v", w)
 	}
-	if p := byTab["t-perm"]; p.State != PhonePermission || p.Since != 700 || p.Line != "Wants to run: npm test" || p.Handed || !p.Takeable {
+	if p := byTab["t-perm"]; p.State != PhonePermission || p.Since != 700 || p.Line != "Wants to run: npm test" || !p.Openable {
 		t.Errorf("permission agent %+v", p)
 	}
-	if i := byTab["t-idle-new"]; i.State != PhoneIdle || i.Runtime != harnessPi || !i.Takeable {
+	if i := byTab["t-idle-new"]; i.State != PhoneIdle || i.Runtime != harnessPi || !i.Openable {
 		t.Errorf("idle pi %+v", i)
 	}
-	// a live agent Eligible refuses for another reason than being a run worker stays listed, untakeable
-	if c := byTab["t-codex"]; c.State != PhoneIdle || c.Takeable || c.Runtime != "codex" {
-		t.Errorf("codex agent %+v, want listed and not takeable", c)
+	// a live agent Eligible refuses for another reason than being a run worker stays listed, not openable
+	if c := byTab["t-codex"]; c.State != PhoneIdle || c.Openable || c.Runtime != "codex" {
+		t.Errorf("codex agent %+v, want listed and not openable", c)
 	}
-	if n := byTab["t-noblock"]; n.Takeable {
-		t.Errorf("an agent with no terminal block %+v, want not takeable", n)
+	if n := byTab["t-noblock"]; n.Openable {
+		t.Errorf("an agent with no terminal block %+v, want not openable", n)
 	}
 }
 
@@ -497,7 +486,7 @@ func TestBuildAgentListSetsORef(t *testing.T) {
 	withBlock := listTestAgent("t-block", "with block", harnessClaude, idle, true)
 	noBlock := listTestAgent("t-none", "no block", harnessClaude, idle, true)
 	noBlock.BlockId = ""
-	got, _ := BuildAgentList([]Agent{withBlock, noBlock}, nil)
+	got, _ := BuildAgentList([]Agent{withBlock, noBlock})
 	orefs := map[string]string{}
 	for _, a := range got {
 		orefs[a.Tab] = a.ORef
@@ -509,7 +498,7 @@ func TestBuildAgentListSetsORef(t *testing.T) {
 		t.Errorf("an agent with no block has oref %q (listed %v), want empty", o, ok)
 	}
 	// it is what handedAgent sets for the same agent, so a question joins either row kind by one key
-	if h := handedAgent(withBlock, 1); h.ORef != orefs["t-block"] {
+	if h := chatAgent(withBlock, 1); h.ORef != orefs["t-block"] {
 		t.Errorf("handed oref %q differs from the listed one %q", h.ORef, orefs["t-block"])
 	}
 }
@@ -526,7 +515,7 @@ func TestBuildAgentListLines(t *testing.T) {
 	rows, _ := BuildAgentList([]Agent{
 		withAnswer(handTestClaude("t-idle")), handTestClaude("t-idle-none"), agentsTestWorking("t-work"),
 		agentsTestPermission("t-perm"), asking, askingNoText, input, inputWithDetail,
-	}, nil)
+	})
 	lines := map[string]string{}
 	for _, r := range rows {
 		lines[r.Tab] = r.Line
@@ -546,10 +535,10 @@ func TestBuildAgentListLines(t *testing.T) {
 		}
 	}
 	// a hand-over of the same agent words its line by the same rule
-	if got := handedAgent(asking, 5).Line; got != asking.Ask {
+	if got := chatAgent(asking, 5).Line; got != asking.Ask {
 		t.Errorf("handed asking Line = %q, want the question %q", got, asking.Ask)
 	}
-	if got := handedAgent(askingNoText, 5).Line; got != "Asking you a question" {
+	if got := chatAgent(askingNoText, 5).Line; got != "Asking you a question" {
 		t.Errorf("handed asking with no ask text Line = %q", got)
 	}
 }
@@ -588,7 +577,7 @@ func TestBuildAgentListRuns(t *testing.T) {
 		worker("w-aaa", "aaa", "dag-y", "A calm run", "Task", working("editing", 2)),
 	}
 	agents[6].HasStream = false
-	rows, runs := BuildAgentList(agents, nil)
+	rows, runs := BuildAgentList(agents)
 	if tabs := listTestTabs(rows, func(a ListedAgent) string { return a.Tab }); !slices.Equal(tabs, []string{"t-plain"}) {
 		t.Errorf("agent rows %v, want only the plain agent: a run worker is never an agent row", tabs)
 	}
@@ -687,7 +676,7 @@ func TestIdleLineCache(t *testing.T) {
 	a := handTestClaude("t-a")
 	a.TranscriptPath = path
 	line := func() string {
-		rows, _ := BuildAgentList([]Agent{a}, nil)
+		rows, _ := BuildAgentList([]Agent{a})
 		return rows[0].Line
 	}
 	if got := line(); got != "First reply." {
@@ -702,7 +691,7 @@ func TestIdleLineCache(t *testing.T) {
 		t.Errorf("an unchanged transcript was read %d times over 4 polls, want 1", reads)
 	}
 	// the handed-over row reads through the same cache
-	if got := handedAgent(a, 1).Line; got != "First reply." || reads != 1 {
+	if got := chatAgent(a, 1).Line; got != "First reply." || reads != 1 {
 		t.Errorf("handed line = %q after %d reads, want the cached line and still 1 read", got, reads)
 	}
 
@@ -724,7 +713,7 @@ func TestIdleLineCache(t *testing.T) {
 	working := agentsTestWorking("t-a")
 	working.TranscriptPath = path
 	before := reads
-	BuildAgentList([]Agent{working}, nil)
+	BuildAgentList([]Agent{working})
 	if reads != before {
 		t.Errorf("a working row read the transcript")
 	}
@@ -735,5 +724,119 @@ func TestIdleLineCache(t *testing.T) {
 	}
 	if got := line(); got != "" {
 		t.Errorf("a missing transcript gave %q, want no line", got)
+	}
+}
+
+func agentsTestAsleep(tab string) Agent {
+	a := handTestClaude(tab)
+	a.HasStream, a.Asleep, a.SleptAt = false, true, handTestTs+5
+	return a
+}
+
+// a sleeping agent is listed last, the last one to sleep first, and opens like any other
+func TestBuildAgentListAsleep(t *testing.T) {
+	older, newer := agentsTestAsleep("t-old"), agentsTestAsleep("t-new")
+	newer.SleptAt += 100
+	worker := agentsTestAsleep("t-worker")
+	worker.RunWorker, worker.RunKey = true, "dag-a"
+	rows, runs := BuildAgentList([]Agent{older, newer, worker, handTestClaude("t-idle")})
+	if tabs := listTestTabs(rows, func(a ListedAgent) string { return a.Tab }); !slices.Equal(tabs, []string{"t-idle", "t-new", "t-old"}) {
+		t.Fatalf("rows %v, want the idle agent, then the sleeping ones, newest first", tabs)
+	}
+	if r := rows[2]; r.State != PhoneAsleep || r.Since != handTestTs+5 || !r.Openable {
+		t.Errorf("sleeping row %+v, want it asleep since its sleep and openable", r)
+	}
+	if len(runs) != 0 {
+		t.Errorf("runs %+v: a sleeping worker keeps no run listed", runs)
+	}
+}
+
+// agentsTestSendHook records what SendHook is given, answering each with err.
+func agentsTestSendHook(t *testing.T, err error) *[]string {
+	t.Helper()
+	var got []string
+	prev := SendHook
+	SendHook = func(_ context.Context, tab, text string) error {
+		got = append(got, tab+": "+text)
+		return err
+	}
+	t.Cleanup(func() { SendHook = prev })
+	return &got
+}
+
+// A message goes through the desk's own delivery in every state that takes one, asleep included. A command to an agent
+// that is awake is typed, since only its terminal runs one.
+func TestSendGoesThroughTheDesk(t *testing.T) {
+	handTestEnv(t, handTestClaude("tab-idle"), agentsTestWorking("tab-work"), agentsTestInput("tab-input"), agentsTestAsleep("tab-sleep"))
+	sent := agentsTestSendHook(t, nil)
+	rec := agentsTestRecordInput(t)
+	for _, c := range [][2]string{{"tab-idle", "go"}, {"tab-work", "also"}, {"tab-input", "yes"}, {"tab-sleep", "wake"}, {"tab-sleep", "/compact"}, {"tab-idle", "/compact"}} {
+		if err := remoteAct(context.Background(), c[0], AgentAction{Kind: ActionSend, Text: c[1]}); err != nil {
+			t.Errorf("send %q to %s: %v", c[1], c[0], err)
+		}
+	}
+	if want := []string{"tab-idle: go", "tab-work: also", "tab-input: yes", "tab-sleep: wake", "tab-sleep: /compact"}; !slices.Equal(*sent, want) {
+		t.Errorf("sent %q, want %q", *sent, want)
+	}
+	if _, writes := rec.get(); !slices.Equal(writes, []string{agentsTestPaste + "/compact" + agentsTestEnd, "\r"}) {
+		t.Errorf("typed %q, want the awake agent's command alone", writes)
+	}
+}
+
+func TestSendRefusedByTheDeskKeepsItsReason(t *testing.T) {
+	handTestEnv(t, agentsTestAsleep("tab-sleep"))
+	agentsTestSendHook(t, errors.New("its session did not come back"))
+	err := remoteAct(context.Background(), "tab-sleep", AgentAction{Kind: ActionSend, Text: "wake"})
+	if !errors.Is(err, ErrWrongState) || !strings.Contains(err.Error(), "its session did not come back") {
+		t.Errorf("err = %v, want ErrWrongState with the desk's reason", err)
+	}
+}
+
+// an agent that drops out of the roster for less than the grace keeps its chat, and nothing is sent to it meanwhile
+func TestBriefAbsenceKeepsTheChat(t *testing.T) {
+	for name, away := range map[string]func(*handTestRoster){
+		"stream gap":  func(r *handTestRoster) { r.edit("tab-a", func(a *Agent) { a.HasStream = false }) },
+		"roster miss": func(r *handTestRoster) { r.set() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, roster := handTestEnv(t, handTestClaude("tab-a"))
+			agentsTestPoll(t, 10*time.Millisecond)
+			sink := agentsTestNewSink()
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- remoteStream(ctx, "tab-a", -1, sink) }()
+			agentsTestRecv(t, sink.agents, "agent")
+			away(roster)
+			if err := remoteAct(context.Background(), "tab-a", AgentAction{Kind: ActionSend, Text: "ls"}); err == nil {
+				t.Error("a send to an agent that is away went through")
+			}
+			select {
+			case err := <-done:
+				t.Fatalf("the stream ended inside the grace: %v", err)
+			case <-time.After(80 * time.Millisecond):
+			}
+			roster.set(agentsTestWorking("tab-a"))
+			if got := agentsTestRecv(t, sink.agents, "agent once back"); got.State != PhoneWorking {
+				t.Errorf("once back = %+v, want working", got)
+			}
+			cancel()
+			if err := agentsTestRecv(t, done, "stream end"); err != nil {
+				t.Errorf("a cancelled stream = %v, want nil", err)
+			}
+		})
+	}
+}
+
+// a chat opened while its tab is still starting waits for the agent
+func TestStreamWaitsForAStartingAgent(t *testing.T) {
+	_, roster := handTestEnv(t)
+	agentsTestPoll(t, 10*time.Millisecond)
+	sink := agentsTestNewSink()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go remoteStream(ctx, "tab-new", -1, sink)
+	time.AfterFunc(50*time.Millisecond, func() { roster.set(handTestClaude("tab-new")) })
+	if got := agentsTestRecv(t, sink.agents, "agent"); got.Tab != "tab-new" {
+		t.Errorf("agent = %+v, want tab-new", got)
 	}
 }

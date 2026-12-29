@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
 	"github.com/wavetermdev/waveterm/pkg/runroute"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
@@ -39,6 +40,9 @@ type PlainAgentSpec struct {
 	SkipPermissions bool
 	// Effort is claude's --effort level; empty leaves it to claude. pi has none: a spec that sets it is refused.
 	Effort string
+	// Resume is a past claude session to reopen instead of starting on a goal: its cmd:args are the ones a woken agent
+	// has, so it comes back after a restart too. Goal is then left out.
+	Resume string
 	// TabMeta and BlockMeta are merged into the new tab's and block's meta before the controller starts. A key the
 	// launch itself writes (session:agent, cmd, cmd:args, ...) keeps the launch's value.
 	TabMeta, BlockMeta waveobj.MetaMapType
@@ -80,9 +84,17 @@ func claudePlainAgentArgs(spec PlainAgentSpec, goal string) (args, baseArgs []st
 func plainAgentLaunch(spec PlainAgentSpec, goal string) (bin string, args, baseArgs []string, err error) {
 	switch spec.Harness {
 	case "", "claude":
+		if spec.Resume != "" {
+			_, baseArgs = claudePlainAgentArgs(spec, "")
+			args, _ = blockcontroller.ResumeArgs("claude", spec.Resume, baseArgs)
+			return plainAgentCmd, args, baseArgs, nil
+		}
 		args, baseArgs = claudePlainAgentArgs(spec, goal)
 		return plainAgentCmd, args, baseArgs, nil
 	case "pi":
+		if spec.Resume != "" {
+			return "", nil, nil, fmt.Errorf("a pi session cannot be reopened from here")
+		}
 		if strings.TrimSpace(spec.Effort) != "" {
 			return "", nil, nil, fmt.Errorf("pi takes no effort level; start the worker without --effort")
 		}
@@ -142,9 +154,11 @@ func CheckPlainAgentGoal(goal string) (string, error) {
 // broadcast workspace update, sent here when the caller's ctx is not already collecting updates. Any failure after
 // the tab exists removes it, so a refused start leaves nothing behind. A var so callers' tests stub it.
 var SpawnPlainAgent = func(ctx context.Context, spec PlainAgentSpec) (tabId, blockId string, err error) {
-	goal, err := CheckPlainAgentGoal(spec.Goal)
-	if err != nil {
-		return "", "", err
+	goal := ""
+	if spec.Resume == "" {
+		if goal, err = CheckPlainAgentGoal(spec.Goal); err != nil {
+			return "", "", err
+		}
 	}
 	switch {
 	case strings.TrimSpace(spec.Cwd) == "":

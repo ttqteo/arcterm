@@ -20,10 +20,16 @@ import type { AgentsViewModel } from "./agents";
 import { formatAgo } from "./agentsviewmodel";
 import { RuntimeGlyph, SleepGlyph } from "./agenttree";
 import type { ShownState } from "./bgactivity";
-import { youBubbleBox } from "./chatconversation";
-import { MarkdownMessage } from "./markdownmessage";
 import { PeerAsk } from "./peerask";
-import { peerAgentName, peerConversation, peerStateWord, peerWantsOlder, sentEndNote, sentNote } from "./peerblock";
+import {
+    peerAgentName,
+    peerConversation,
+    peerGoneAfterMs,
+    peerStateWord,
+    peerWantsOlder,
+    sentEndNote,
+    sentNote,
+} from "./peerblock";
 import {
     notePeerPage,
     peerAnswerAtom,
@@ -36,31 +42,39 @@ import {
     waitPeerAnswer,
     type PeerAnswerState,
 } from "./peerblockstore";
+import { PeerMessagesHost, PeerPrompt, PeerProse, PeerReply } from "./peermessage";
+import { peerMessages, peerStepLists } from "./peerparts";
 import { PeerPermission } from "./peerperm";
 import { PeerRail } from "./peerrail";
 import { peerPlaceAt, peerPlaceTop, savedPeerPlace, savePeerPlace, type MessageBox } from "./peerscrollplace";
-import { peerDoing, withPeerTurn } from "./peerturn";
+import { isSentPrompt, peerDoing, withPeerTurn, withPromptsAsWritten } from "./peerturn";
 import { followPeerTurn, peerTurnAtom } from "./peerturnstore";
+import { pinnedLabel } from "./pinnedlabel";
+import { PinnedPromptBar, usePinnedPrompt } from "./pinnedpromptbar";
 
 export function PeerPane({ model }: { model: AgentsViewModel }) {
     const shown = useAtomValue(model.surfaceAtom) === "agent";
     const sel = useAtomValue(peerSelAtom);
     const list = useAtomValue(peerListAtom(sel?.machine ?? ""));
     const listed = sel == null ? null : (list.agents.find((a) => a.tabid === sel.tab) ?? null);
-    // a machine that went quiet lists nobody: the page keeps the agent as it last was
+    // the agent as it was last listed: a machine that went quiet lists nobody, and one waking an agent leaves it out
+    // until it is up
     const last = useRef<AgentInfo | null>(null);
     if (listed != null) {
         last.current = listed;
     }
-    const agent = listed ?? (list.err !== "" && last.current?.tabid === sel?.tab ? last.current : null);
-    // an agent the machine no longer lists (closed there) leaves the centre to the terminal, unless the machine went
-    // quiet: then the page stays and says so
-    const gone = sel == null || (agent == null && list.err === "" && !list.reading);
+    const agent = listed ?? (last.current?.tabid === sel?.tab ? last.current : null);
+    // an agent the machine no longer lists leaves the centre to the terminal after a while (peerGoneAfterMs), unless the
+    // machine went quiet: then the page stays and says so
+    const gone = sel == null || (listed == null && list.err === "" && !list.reading);
+    const goneAfter = agent == null ? 0 : peerGoneAfterMs(agent.state);
     useEffect(() => {
-        if (gone) {
-            showTerminal();
+        if (!gone) {
+            return;
         }
-    }, [gone]);
+        const timer = setTimeout(showTerminal, goneAfter);
+        return () => clearTimeout(timer);
+    }, [gone, goneAfter]);
     // the turns of the agent on screen are read: as the page opens, and as the window or the surface comes back to it
     useEffect(() => {
         const look = () => notePeerPage(shown);
@@ -90,7 +104,7 @@ export function PeerPane({ model }: { model: AgentsViewModel }) {
 }
 
 // waiting: the page is looking for its answer
-type Sent = { text: string; note: string; waiting: boolean };
+type Sent = { text: string; note: string; waiting: boolean; midTurn?: boolean };
 
 function PeerBody({
     machine,
@@ -131,7 +145,8 @@ function PeerBody({
         setSendErr("");
         try {
             const rtn = await sendToPeer(machine, agent.tabid, text);
-            setSent({ text, note: sentNote(rtn?.midturn === true), waiting: true });
+            const midTurn = rtn?.midturn === true;
+            setSent({ text, note: sentNote(midTurn), waiting: true, midTurn });
             setDraft("");
             setSending(false);
             if (rtn == null) {
@@ -164,19 +179,24 @@ function PeerBody({
     useEffect(() => (follows ? followPeerTurn(machine, agent.tabid) : undefined), [follows, machine, agent.tabid]);
     const followed = useAtomValue(peerTurnAtom(`${machine}:${agent.tabid}`));
     const turn = live && (inTurn || reading) ? followed : null;
-    const convo = withPeerTurn(read, turn);
+    const convo = withPromptsAsWritten(withPeerTurn(read, turn));
     const doing = turn != null && agent.state === "working" && !offline ? peerDoing(turn) : null;
     // once a read brought the prompt just sent, the conversation draws it and only its note stays under it
-    const sentRead =
-        sent != null &&
-        convo
-            .filter((m) => m.role === "user")
-            .at(-1)
-            ?.text.trim() === sent.text;
+    const sentRead = sent != null && isSentPrompt(convo.filter((m) => m.role === "user").at(-1)?.text, sent.text);
+    // what the agent does says that it got the prompt: one line, not two. A prompt sent mid-turn still says it waits
+    const noted = sent != null && !(sent.waiting && doing != null && (sentRead || !sent.midTurn));
     const scrollRef = useRef<HTMLDivElement>(null);
     const loadOlder = () => void readPeerOlder(machine, agent.tabid);
     const placeId = `${machine}:${agent.tabid}`;
     usePeerScroll(scrollRef, placeId, shown, answer, convo);
+    // the prompt of the turn being read stays pinned to the top, as in Chat. `pins` is the text of each data-user-prompt
+    // bubble, in document order; the bar gets no list of them, so it draws no counter: only the last messages are read
+    const columnRef = useRef<HTMLDivElement>(null);
+    const pinned = usePinnedPrompt(columnRef, "always");
+    const messages = peerMessages(convo);
+    const steps = peerStepLists(messages, agent.state);
+    const labels = convo.map((m) => (m.role === "user" ? pinnedLabel(m.text) : null));
+    const pins = labels.filter((l) => l != null);
 
     return (
         <div data-peer-pane={`${machine}:${agent.tabid}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -229,7 +249,15 @@ function PeerBody({
                 }}
                 className="min-h-0 flex-1 overflow-y-auto px-[22px] [overflow-anchor:none]"
             >
-                <div className="mx-auto flex w-full max-w-read flex-col gap-[14px] pt-[24px] pb-4">
+                <div ref={columnRef} className="mx-auto flex w-full max-w-read flex-col gap-[14px] pt-[24px] pb-4">
+                    {/* -mb cancels the gap the zero-height sticky row would add to the column */}
+                    <PinnedPromptBar
+                        rootRef={columnRef}
+                        index={pinned}
+                        text={pins[pinned]}
+                        bg="bg-background"
+                        className="-mb-[14px]"
+                    />
                     {reading && !(answer?.answer ?? "") && convo.length === 0 ? (
                         <div className="flex flex-col gap-[10px]">
                             <div role="status" className="text-[12px] text-muted">
@@ -264,45 +292,41 @@ function PeerBody({
                                     transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
                                 }}
                             >
-                                {convo.length > 0 ? (
-                                    <div className="flex flex-col gap-[14px]">
-                                        {answer?.messages != null ? (
-                                            <OlderRow answer={answer} onLoad={loadOlder} />
-                                        ) : null}
-                                        {convo.map((m, i) =>
-                                            m.role === "user" ? (
-                                                <div
-                                                    key={`${m.ts}:${i}`}
-                                                    data-peer-msg="user"
-                                                    data-peer-msg-key={`${m.ts}:${m.role}`}
-                                                    className={cn(youBubbleBox(), "self-end whitespace-pre-wrap")}
-                                                >
-                                                    {m.text}
-                                                </div>
-                                            ) : (
-                                                <div
-                                                    key={`${m.ts}:${i}`}
-                                                    data-peer-msg="assistant"
-                                                    data-peer-msg-key={`${m.ts}:${m.role}`}
-                                                >
-                                                    <MarkdownMessage
-                                                        text={m.text}
-                                                        className="text-[14px] text-primary"
-                                                        sections
-                                                    />
-                                                </div>
-                                            )
-                                        )}
-                                    </div>
-                                ) : (answer?.answer ?? "") !== "" ? (
-                                    <MarkdownMessage
-                                        text={answer?.answer ?? ""}
-                                        className="text-[14px] text-primary"
-                                        sections
-                                    />
-                                ) : (
-                                    <div className="text-[13px] text-muted">It has not answered yet.</div>
-                                )}
+                                <PeerMessagesHost machine={machine} steps={steps}>
+                                    {convo.length > 0 ? (
+                                        <div className="flex flex-col gap-[14px]">
+                                            {answer?.messages != null ? (
+                                                <OlderRow answer={answer} onLoad={loadOlder} />
+                                            ) : null}
+                                            {messages.map((message, i) => {
+                                                const m = message.msg;
+                                                return m.role === "user" ? (
+                                                    <div
+                                                        key={message.key}
+                                                        data-peer-msg="user"
+                                                        data-user-prompt={labels[i] != null ? "" : undefined}
+                                                        data-peer-msg-key={`${m.ts}:${m.role}`}
+                                                        className="flex max-w-[75%] flex-col items-end self-end"
+                                                    >
+                                                        <PeerPrompt text={m.text} machine={machine} />
+                                                    </div>
+                                                ) : (
+                                                    <div
+                                                        key={message.key}
+                                                        data-peer-msg="assistant"
+                                                        data-peer-msg-key={`${m.ts}:${m.role}`}
+                                                    >
+                                                        <PeerReply message={message} />
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : (answer?.answer ?? "") !== "" ? (
+                                        <PeerProse text={answer?.answer ?? ""} />
+                                    ) : (
+                                        <div className="text-[13px] text-muted">It has not answered yet.</div>
+                                    )}
+                                </PeerMessagesHost>
                             </motion.div>
                         </>
                     )}
@@ -333,27 +357,27 @@ function PeerBody({
                         </div>
                     ) : null}
                     <AnimatePresence initial={false}>
-                        {sent != null && !(sentRead && sent.waiting && doing != null) ? (
+                        {sent != null && (noted || !sentRead) ? (
                             <motion.div
                                 key={sent.text}
                                 {...sentMotion}
                                 data-peer-sent
                                 className="flex origin-bottom-right flex-col items-end gap-[6px] self-end"
                             >
-                                {sentRead ? null : (
-                                    <div className={cn(youBubbleBox(), "whitespace-pre-wrap")}>{sent.text}</div>
-                                )}
-                                <div role="status" className="flex items-center gap-[6px] text-[11px] text-muted">
-                                    {sent.waiting ? (
-                                        <Loader2
-                                            size={11}
-                                            strokeWidth={1.8}
-                                            aria-hidden
-                                            className="animate-spin motion-reduce:animate-none"
-                                        />
-                                    ) : null}
-                                    {sent.note}
-                                </div>
+                                {sentRead ? null : <PeerPrompt text={sent.text} machine={machine} />}
+                                {noted ? (
+                                    <div role="status" className="flex items-center gap-[6px] text-[11px] text-muted">
+                                        {sent.waiting && doing == null ? (
+                                            <Loader2
+                                                size={11}
+                                                strokeWidth={1.8}
+                                                aria-hidden
+                                                className="animate-spin motion-reduce:animate-none"
+                                            />
+                                        ) : null}
+                                        {sent.note}
+                                    </div>
+                                ) : null}
                             </motion.div>
                         ) : null}
                     </AnimatePresence>

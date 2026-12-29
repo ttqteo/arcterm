@@ -27,14 +27,16 @@ type claudeAttachment struct {
 }
 
 type claudeOrigin struct {
-	Kind string `json:"kind"`
+	Kind   string `json:"kind"`
+	AsUser bool   `json:"asUser"` // a plugin's: it submitted the prompt as the user's own
 }
 
 // sentByPerson reports a user record a person sent: not a subagent's, whose every record is a sidechain and whose
 // prompt is the task its parent gave it, and with no origin or a human one (a background task finishing, and Claude
-// Code's other own records, stamp their kind).
+// Code's other own records, stamp their kind), or a plugin's sent as the user: the arc mod submits so what the person
+// writes in Chat or on their other machine's page.
 func sentByPerson(isSidechain bool, origin *claudeOrigin) bool {
-	return !isSidechain && (origin == nil || origin.Kind == "human")
+	return !isSidechain && (origin == nil || origin.Kind == "human" || (origin.Kind == "plugin" && origin.AsUser))
 }
 
 // HumanPrompts returns the prompts submitted to a claude, pi or agy session, oldest first, the one it was launched

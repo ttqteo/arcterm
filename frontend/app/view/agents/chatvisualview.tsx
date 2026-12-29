@@ -11,6 +11,7 @@
 import { getWebServerEndpoint } from "@/util/endpoints";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { appendToChatBox, chatBoxText, submitIntoChatBox } from "./chatinsert";
+import { FilesElsewhereContext, ImageNamed } from "./chatlocalimage";
 import {
     FRAME_WIDTH_SETTLE_MS,
     VISUAL_LANG,
@@ -96,6 +97,10 @@ function LoadingBox({ height }: { height: number }) {
 // a ```arc-visual block: the page it names when there is a host and the path may be drawn, else the block as code
 export function VisualBlock({ raw }: { raw: string }) {
     const host = useContext(VisualHostContext);
+    const elsewhere = useContext(FilesElsewhereContext);
+    if (elsewhere != null) {
+        return <ImageNamed path={raw.trim()} why={`a visual on ${elsewhere}`} />;
+    }
     if (host == null) {
         return <CodeBlock code={raw} lang={VISUAL_LANG} />;
     }

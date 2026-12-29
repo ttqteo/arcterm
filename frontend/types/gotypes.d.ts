@@ -114,6 +114,7 @@ declare global {
         machine?: string;
         origin?: string;
         parenttab?: string;
+        label?: string;
         under?: string;
         line?: string;
         quiet?: boolean;
@@ -3197,6 +3198,20 @@ declare global {
     type CommandPauseRunData = {
         channelid: string;
         runid: string;
+    };
+
+    // wshrpc.CommandPeerAgentsActData
+    type CommandPeerAgentsActData = {
+        machine: string;
+        tab: string;
+        act: string;
+        name?: string;
+        force?: boolean;
+    };
+
+    // wshrpc.CommandPeerAgentsActRtnData
+    type CommandPeerAgentsActRtnData = {
+        sleep?: CommandAgentsSleepRtnData;
     };
 
     // wshrpc.CommandPeerAgentsAnswerData

@@ -441,17 +441,16 @@ function TreeTab({ id, machine, offline, onRefresh }: TabProps) {
                             style={{ paddingLeft: 8 + r.depth * 14 }}
                             className="flex h-[26px] w-full cursor-pointer items-center gap-[6px] rounded-[6px] pr-[8px] text-left text-[12.5px] text-secondary outline-none hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
                         >
-                            <span className="flex w-[14px] flex-none justify-center">
+                            <span className="flex w-[13px] flex-none justify-center">
                                 {r.kind === "dir" ? (
                                     <ChevronRight
                                         size={12}
                                         aria-hidden
                                         className={cn("text-muted", r.expanded && "rotate-90")}
                                     />
-                                ) : (
-                                    <FileIcon path={r.path} />
-                                )}
+                                ) : null}
                             </span>
+                            <FileIcon path={r.path} dir={r.kind === "dir"} expanded={r.kind === "dir" && r.expanded} />
                             <span className="min-w-0 truncate">{r.name}</span>
                         </button>
                     ))}
@@ -512,7 +511,7 @@ function FileContent({ path, file }: { path: string; file: PeerFile }) {
         );
     }
     if (prose) {
-        return <MarkdownMessage text={text} className="px-[14px] py-[12px] text-[13px] text-primary" />;
+        return <MarkdownMessage text={text} diagrams className="px-[14px] py-[12px] text-[13px] text-primary" />;
     }
     return (
         <div className="w-max min-w-full bg-surface-code py-[8px] font-mono text-[12px] leading-[19px]">

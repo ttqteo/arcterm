@@ -9,8 +9,12 @@
 import { useLocalImage } from "@/app/view/jarvis/localimage";
 import { cn } from "@/util/util";
 import { ImageOff } from "lucide-react";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { PICTURE_NAME_ATTR, PICTURE_PATH_ATTR } from "./chatpicture";
+
+/** The machine whose disk the paths in a message are on, when it is not this one (a peer agent's page): its pictures and
+ *  visuals are named, not read from the same path here. */
+export const FilesElsewhereContext = createContext<string | null>(null);
 
 // `path` is the file the picture was read from; a pasted one (a data: URL) has none
 export function PromptThumb({
@@ -91,6 +95,10 @@ export function ImageNamed({ path, why }: { path: string; why: string }) {
 // one local image in a reply, with its own zoom state
 export function ReplyImage({ path, alt }: { path: string; alt?: string }) {
     const [open, setOpen] = useState(false);
+    const elsewhere = useContext(FilesElsewhereContext);
+    if (elsewhere != null) {
+        return <ImageNamed path={path} why={`on ${elsewhere}`} />;
+    }
     return (
         <span data-reply-image className="my-1 block">
             <AttachedImage path={path} alt={alt} open={open} onToggle={() => setOpen((o) => !o)} />
@@ -102,6 +110,11 @@ export function ReplyImage({ path, alt }: { path: string; alt?: string }) {
 // image written in markdown would. Only once it has loaded: while it loads, and when the file is gone or can't be read,
 // the path's link beside it is all there is
 export function CodePicture({ path }: { path: string }) {
+    // on another machine the path beside it is all there is
+    return useContext(FilesElsewhereContext) == null ? <LocalCodePicture path={path} /> : null;
+}
+
+function LocalCodePicture({ path }: { path: string }) {
     const img = useLocalImage(path);
     const [open, setOpen] = useState(false);
     if (img.url == null) {

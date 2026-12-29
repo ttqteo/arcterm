@@ -1,11 +1,13 @@
 // The phone page: draws what waits on the owner from /api/waiting, answers questions, opens the chat with
-// a handed-over agent (#agent/<tab>), turns remote mode off and subscribes to pushes. Every string from
+// an agent (#agent/<tab>), the past conversations (#history, #session/<id>) and an agent's menu, turns remote mode off and subscribes to pushes. Every string from
 // the server goes in as text, never as markup.
 
+import { openAgentMenu } from "./agentmenu.js";
 import { openChat } from "./chat.js";
-import { askInline, chatTab, rowStateLabel } from "./chatmodel.js";
+import { askInline, rowStateLabel } from "./chatmodel.js";
+import { createHistory, openHistory } from "./history.js";
+import { routeOf } from "./managemodel.js";
 import {
-    agentProject,
     answerFailNotice,
     answerText,
     base64UrlToBytes,
@@ -20,13 +22,11 @@ import {
     pageOutdated,
     permissionNotice,
     projectTitle,
-    rowAgent,
     rowTabs,
     runCounts,
     runWorkerText,
     shownWord,
     splitRecommended,
-    takeNotice,
     viewState,
 } from "./model.js";
 import {
@@ -44,9 +44,6 @@ import {
 
 const REFRESH_MS = 10 * 1000;
 const PC_LOCK_REREAD_MS = 1500;
-// Leaving a chat waits for its release post so the list never reads the agent as still handed. The chat bounds
-// its own wait to about 2 s; this is the page's backstop, so the list can never wait longer than that.
-const LEAVE_WAIT_MS = 3 * 1000;
 const LAST_REACHED_KEY = "arc-remote.lastReached";
 // an expired access session turns api calls into a redirect to the login; one reload per window sends the
 // page through it without looping when the login itself keeps failing
@@ -61,6 +58,8 @@ const ICON_PAUSE = '<path d="M8 5v14M16 5v14"></path>';
 const ICON_DESK = '<rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path>';
 const ICON_CHECK = '<path d="M5 12l5 5 9-10"></path>';
 const ICON_CHEVRON_DOWN = '<path d="M6 9l6 6 6-6"></path>';
+const ICON_MORE = '<path stroke-linecap="round" stroke-width="3" d="M12 5.5h.01M12 12h.01M12 18.5h.01"></path>';
+const ICON_HISTORY = '<circle cx="12" cy="12" r="8.5"></circle><path stroke-linecap="round" d="M12 7.5V12l3 2"></path>';
 const ICON_PLUS = '<path stroke-linecap="round" d="M12 5v14M5 12h14"></path>';
 const ICON_CLOSE = '<path stroke-linecap="round" d="M6 6l12 12M18 6L6 18"></path>';
 const ICON_PICKED = '<path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7"></path>';
@@ -88,17 +87,17 @@ const state = {
     turnedOff: false,
     subscribing: false,
     subscribed: false,
-    chat: null, // { tab, close } while a chat is open
-    // how many chats are being left: their release posts are still going, so a list drawn now could read the
-    // agent as handed over; render() waits for the count to reach zero
-    leaving: 0,
+    // the page over the list: { key, close } while a chat, a past conversation or History is open
+    page: null,
+    history: createHistory(),
+    // the text of a message that did not go with the conversation it was to continue: { tab, text, error }
+    draft: null,
+    menu: null, // closes the agent menu while it is open over the list
     // which view render() drew last (null while a chat holds the page), so a redraw of the same view keeps its scroll
     drawn: null,
     // keys of shown rows whose reason the owner expanded; the 10s refresh redraws every row
     expanded: new Set(),
     // the 10s refresh redraws every row, so what a row shows lives here, not in its element:
-    taking: new Set(), // tabs whose take is in flight
-    takeErrors: new Map(), // tab -> "Not taken: <reason>", until that row's next take
     // an answer or an approval posted from an agent's row (keyed by its tab): pressed holds the rows whose post is
     // in flight, so a second press is ignored and their buttons stay off; rowNotices the line a refused or failed
     // post left on its row, until that row's next press or until the row leaves the list
@@ -106,6 +105,7 @@ const state = {
     rowNotices: new Map(),
     listScroll: 0, // the list's scroll offset when it was last drawn, for the way back from an answer page
     openRuns: new Set(), // keys of the run rows the owner opened
+    openAsleep: new Set(), // projects whose sleeping agents are unfolded
     pcError: "", // what the last Computer press answered when it was not 200
     build: "", // the build the first list named: the page's own code is that build's
     // the New agent sheet while it is open (see openSheet); render() and the outdated-page reload leave the page
@@ -113,7 +113,7 @@ const state = {
     sheet: null,
     starting: false, // a POST /api/agents/new is in flight, so even a sheet opened since cannot start a second
     closingSheet: null, // removes the nodes of a sheet still sliding away
-    // { tab, notice, path, goal, listed }: an agent a sheet started that was not taken in time. Until it is taken
+    // { tab, notice, path, goal, listed }: an agent a sheet started that could not be opened in time. Until it is opened
     // or leaves the list, every sheet opened offers Open this agent for it, never a second start on the same goal.
     created: null,
 };
@@ -132,7 +132,7 @@ function h(tag, props, ...children) {
             el.setAttribute(k, v === true ? "" : String(v));
         }
     }
-    el.append(...children.flat().filter((c) => c != null && c !== false && c !== ""));
+    el.append(...children.flat(Infinity).filter((c) => c != null && c !== false && c !== ""));
     return el;
 }
 
@@ -229,13 +229,6 @@ async function refresh() {
     state.loaded = true;
     state.list = list;
     state.error = error;
-    // a refused take stays only on a row that is still listed
-    const listed = new Set((list?.agents ?? []).map((a) => a.tab));
-    for (const tab of state.takeErrors.keys()) {
-        if (list && !listed.has(tab)) {
-            state.takeErrors.delete(tab);
-        }
-    }
     // a notice from a press stays on its row while the row is in the list
     if (list) {
         const rows = rowTabs(list);
@@ -245,11 +238,11 @@ async function refresh() {
             }
         }
     }
-    // the agent a sheet started is let go once it is handed over, or once it was listed and has left the list (it
+    // the agent a sheet started is let go once it was listed and has left the list (it
     // may not be listed yet while it starts)
     if (list && state.created) {
-        const handed = (list.handed ?? []).some((a) => a.tab === state.created.tab);
-        if (handed || (state.created.listed && !listed.has(state.created.tab))) {
+        const listed = new Set((list.agents ?? []).map((a) => a.tab));
+        if (state.created.listed && !listed.has(state.created.tab)) {
             state.created = null;
         } else if (listed.has(state.created.tab)) {
             state.created.listed = true;
@@ -257,7 +250,7 @@ async function refresh() {
     }
     // an open answer keeps its picks and typing, a chat draws from its own stream and the New agent sheet sits
     // over the list (render() skips while it is open); the list redraws when the owner goes back to it
-    if (!state.answering && !state.sent && !state.chat) {
+    if (!state.answering && !state.sent && !state.page) {
         render();
     }
 }
@@ -274,7 +267,7 @@ function reloadIfOutdated(build) {
         return false;
     }
     const typing = document.activeElement?.matches?.("input, textarea, [contenteditable]") ?? false;
-    if (state.answering || state.sent || state.chat || state.sheet || state.leaving > 0 || state.confirmOff || typing) {
+    if (state.answering || state.sent || state.page || state.sheet || state.menu || state.confirmOff || typing) {
         return false;
     }
     location.reload();
@@ -298,7 +291,12 @@ function listHeader(sub) {
             "div",
             { class: "head-row" },
             h("h1", null, needYouTitle(state.list)),
-            h("span", { class: "chip chip-on" }, h("span", { class: "chip-dot" }), "Remote on")
+            h(
+                "a",
+                { class: "head-link", href: "#history", "data-open-history": true },
+                icon(ICON_HISTORY, 16, 1.8),
+                "History"
+            )
         ),
         h("div", { class: "head-sub" }, sub)
     );
@@ -405,122 +403,108 @@ function leadDot(agentState) {
     return h("span", { class: "lead-dot", "data-state": agentState, "aria-hidden": "true" });
 }
 
-// the first line of an agent row: state dot, name, the project when it differs, "On phone" for a handed-over agent,
-// and the state chip
-function agentMeta(a, onPhone = false) {
-    const project = agentProject(a);
-    return h(
-        "span",
-        { class: "meta" },
-        leadDot(a.state),
-        h("span", { class: "meta-agent" }, a.name || a.tab),
-        project ? h("span", { class: "meta-project" }, project) : null,
-        onPhone ? h("span", { class: "on-phone", "data-on-phone": true }, "On phone") : null,
+// The head of an agent's row: a button that opens its chat and, beside it, the ⋯ of its menu. One the phone cannot
+// drive (a codex, agy or opencode session, an agent with no terminal) is a muted row, shown for the glance.
+function agentRow(a) {
+    const lines = [
         h(
             "span",
-            { class: "state-chip", "data-state": a.state },
-            h("span", { class: "state-dot", "aria-hidden": "true" }),
-            rowStateLabel(a, Date.now())
+            { class: "meta" },
+            leadDot(a.state),
+            h("span", { class: "row-name" }, a.name || a.tab),
+            h("span", { class: "state-chip", "data-state": a.state }, rowStateLabel(a, Date.now()))
+        ),
+        a.line ? h("span", { class: "agent-line" }, a.line) : null,
+    ];
+    if (!a.openable) {
+        return h("div", { class: "agent-row muted", "data-agent-row": a.tab, "data-unopenable": true }, lines);
+    }
+    return h(
+        "div",
+        { class: a.state === "asleep" ? "agent-row split asleep" : "agent-row split" },
+        h(
+            "button",
+            { type: "button", class: "row-open", "data-agent-row": a.tab, onclick: () => openAgent(a.tab) },
+            lines
+        ),
+        h(
+            "button",
+            {
+                type: "button",
+                class: "icon-btn more",
+                "aria-label": `Actions for ${a.name || a.tab}`,
+                "data-agent-menu-open": a.tab,
+                onclick: () => openMenu(a),
+            },
+            icon(ICON_MORE, 18)
         )
     );
 }
 
-// The head of a handed-over agent's row: a button, marked On phone, that opens its chat.
-function handedRow(a) {
-    return h(
-        "button",
-        {
-            type: "button",
-            class: "agent-row",
-            "data-handed-row": a.tab,
-            onclick: () => {
-                location.hash = `#agent/${encodeURIComponent(a.tab)}`;
-            },
+function openAgent(tab) {
+    if (state.created?.tab === tab) {
+        state.created = null;
+    }
+    location.hash = `#agent/${encodeURIComponent(tab)}`;
+}
+
+function openMenu(agent) {
+    state.menu = openAgentMenu(agent, {
+        h,
+        icon,
+        post,
+        onClosed: () => {
+            state.menu = null;
         },
-        agentMeta(a, true),
-        h("span", { class: "agent-line-row" }, h("span", { class: "agent-line" }, a.line), icon(ICON_CHEVRON_RIGHT, 14))
-    );
+        onDone: () => refresh(),
+    });
 }
 
-// The head of any other agent's row. One the phone can take is a button that takes it and opens its chat; one it
-// cannot (a codex, agy or opencode session, an agent with no terminal) is a muted row, shown for the glance.
-function agentRow(a) {
-    if (!a.takeable) {
-        return h(
-            "div",
-            { class: "agent-row untakeable", "data-agent-row": a.tab, "data-untakeable": true },
-            agentMeta(a),
-            a.line ? h("span", { class: "agent-line" }, a.line) : null
-        );
-    }
-    const taking = state.taking.has(a.tab);
-    const refused = state.takeErrors.get(a.tab);
-    return h(
-        "button",
-        {
-            type: "button",
-            class: "agent-row",
-            "data-agent-row": a.tab,
-            "aria-busy": taking ? "true" : null,
-            onclick: () => takeAgent(a.tab),
-        },
-        agentMeta(a),
-        h(
-            "span",
-            { class: "agent-line-row" },
-            h("span", { class: "agent-line" }, a.line),
-            icon(ICON_CHEVRON_RIGHT, 14)
-        ),
-        taking ? h("span", { class: "take-note" }, "Taking…") : null,
-        refused ? h("span", { class: "take-error", "data-take-error": true }, refused) : null
-    );
-}
-
-// A tap takes the agent at once: on 200 its chat opens as a handed-over agent's does; on a refusal the row
-// says why and stays listed. True when the take worked (the New agent sheet's Open this agent reads it).
-async function takeAgent(tab) {
-    if (state.taking.has(tab)) {
-        return false;
-    }
-    state.taking.add(tab);
-    state.takeErrors.delete(tab);
-    render();
-    let res = null;
-    try {
-        res = await post(`/api/agents/${encodeURIComponent(tab)}/hand`, {});
-    } catch {
-        // arcterm did not answer: takeNotice says so below
-    }
-    const reason = res?.status === 409 ? await bodyField(res, "reason") : "";
-    state.taking.delete(tab);
-    if (res?.ok) {
-        if (state.created?.tab === tab) {
-            state.created = null;
-        }
-        location.hash = `#agent/${encodeURIComponent(tab)}`;
-        return true;
-    }
-    state.takeErrors.set(tab, takeNotice(res ? res.status : null, reason));
-    render();
-    return false;
-}
-
-// A project group's row: the agent's head (handedRow or agentRow, a button of its own) and, under it and outside
-// it, the question the agent asks, the permission buttons of a handed agent and the line a press left. A press in a
-// block never opens or takes the agent, and no button sits inside another.
+// A project group's row: the agent's head (agentRow) and, under it and outside its button, the question the agent asks,
+// the permission buttons and the line a press left. A press in a block never opens the agent, and no button sits
+// inside another.
 function listRow(row) {
-    const agent = rowAgent(row);
-    if (!agent) {
-        return null;
-    }
+    const agent = row.agent;
     return h(
         "div",
-        { class: "row", "data-phone-row-kind": row.kind },
-        row.kind === "handed" ? handedRow(agent) : agentRow(agent),
+        { class: "row" },
+        agentRow(agent),
         row.question ? questionBlock(row, agent.tab) : null,
         permissionBlock(row, agent.tab),
         rowNotice(agent.tab)
     );
+}
+
+// a project's sleeping agents, folded under one line until it is tapped
+function asleepFold(group) {
+    const rows = group.asleep ?? [];
+    if (!rows.length) {
+        return null;
+    }
+    const open = state.openAsleep.has(group.project);
+    const toggle = () => {
+        if (open) {
+            state.openAsleep.delete(group.project);
+        } else {
+            state.openAsleep.add(group.project);
+        }
+        render();
+    };
+    return [
+        h(
+            "button",
+            {
+                type: "button",
+                class: "asleep-fold",
+                "data-asleep-fold": group.project,
+                "aria-expanded": open ? "true" : "false",
+                onclick: toggle,
+            },
+            `${rows.length} asleep`,
+            icon(ICON_CHEVRON_RIGHT, 13)
+        ),
+        open ? rows.map(listRow) : null,
+    ];
 }
 
 // The agent's question, under its line. One the chat would answer with a tap (askInline) is answered here, an
@@ -554,13 +538,12 @@ function questionBlock(row, tab) {
     );
 }
 
-// A handed agent that waits on a permission: the prompt in full (its line in the head is cut to one) and the two
-// buttons. Any other agent in that state only shows its line, and is taken before it is answered.
+// An agent that waits on a permission: the prompt in full (its line in the head is cut to one) and the two buttons.
 function permissionBlock(row, tab) {
     if (!needsApproval(row)) {
         return null;
     }
-    const agent = row.handed;
+    const agent = row.agent;
     const busy = state.pressed.has(tab);
     const path = (kind) => `/api/agents/${encodeURIComponent(tab)}/${kind}`;
     const decide = (kind) => () =>
@@ -605,7 +588,7 @@ function answerInRow(row, optionIndex) {
         return;
     }
     pressInRow(
-        rowAgent(row).tab,
+        row.agent.tab,
         () => post("/api/answer", { oref: q.oref, askid: q.askid, answers }),
         (res) => (res?.status === 409 ? GONE_NOTICE : answerFailNotice(res ? res.status : null))
     );
@@ -644,7 +627,7 @@ async function pressInRow(tab, send, noticeFor) {
 }
 
 // One row per run with a live worker: its name, its workers' counts and, when one of them needs the owner, a
-// chip sending the owner to the desk. A tap opens the workers under it, read-only: a worker cannot be taken.
+// chip sending the owner to the desk. A tap opens the workers under it, read-only: a worker is its run's.
 function runRow(run) {
     const open = state.openRuns.has(run.key);
     const toggle = () => {
@@ -846,7 +829,7 @@ function offFooter(end = false) {
         h(
             "div",
             { class: "foot-text" },
-            "This page goes offline, every handed-over agent goes back to the desk, and the PC may sleep again."
+            "This page goes offline and the computer may sleep again. Your agents keep running."
         )
     );
 }
@@ -879,7 +862,8 @@ function projectSection(group) {
         "section",
         { class: "section", "data-phone-project": group.project, "aria-label": name },
         h("h2", null, name),
-        (group.rows ?? []).map(listRow)
+        (group.rows ?? []).map(listRow),
+        asleepFold(group)
     );
 }
 
@@ -1215,9 +1199,8 @@ function openSheet() {
         goal: "",
         modelPick: null,
         failure: null, // { lead, text }: the alert above the button
-        notice: "", // why an agent that exists was not taken
-        openTab: "", // set once an agent exists but was not taken: Start agent becomes Open this agent
-        taking: false, // Open this agent is waiting on its take
+        notice: "", // why an agent that exists could not be opened yet
+        openTab: "", // set once an agent exists but could not be opened yet: Start agent becomes Open this agent
         regions: {},
     };
     const r = sheet.regions;
@@ -1336,7 +1319,7 @@ function openSheet() {
     r.dialog.focus({ preventScroll: true });
 }
 
-// A sheet opened while an agent an earlier sheet started is still untaken comes back to that agent: its project and
+// A sheet opened while an agent an earlier sheet started is still unopened comes back to that agent: its project and
 // goal, the note on why it was not opened, and Open this agent in place of Start agent.
 function offerCreated(sheet) {
     const c = state.created;
@@ -1573,12 +1556,10 @@ function syncStart(sheet) {
     startBtn.textContent = state.starting ? "Starting…" : "Start agent";
 }
 
-// the foot: the failure or the not-taken note, then Start agent, or Open this agent once one exists
+// the foot: the failure or the not-open-yet note, then Start agent, or Open this agent once one exists
 function drawFoot(sheet) {
     const { foot, startBtn, openBtn } = sheet.regions;
     syncStart(sheet);
-    openBtn.disabled = sheet.taking;
-    openBtn.textContent = sheet.taking ? "Opening…" : "Open this agent";
     const failure = sheet.failure
         ? h(
               "div",
@@ -1594,8 +1575,8 @@ function drawFoot(sheet) {
     foot.replaceChildren(...[failure, note, sheet.openTab ? openBtn : startBtn].filter(Boolean));
 }
 
-// Start agent: one POST that waits for the new agent to be taken. On taken the sheet closes into the agent's
-// chat; if the agent exists but was not taken, Open this agent takes it and never creates a second one; on a
+// Start agent: one POST that waits until the new agent can be opened. Then the sheet closes into the agent's chat; if
+// the agent exists but cannot be opened yet, Open this agent opens it and never creates a second one; on a
 // failure the sheet stays, the goal kept, and Start agent can be pressed again.
 async function startAgent(sheet) {
     if (!canStart({ ...sheet, starting: state.starting })) {
@@ -1623,8 +1604,8 @@ async function startAgent(sheet) {
         state.created = { tab: out.tab, notice: out.message, path: sheet.path, goal: sheet.goal, listed: false };
     }
     if (state.sheet !== sheet) {
-        // closed while it waited: a sheet opened since can start again (or, when the agent exists but was not
-        // taken, offers it), and a failure the owner never saw goes on the list; a started agent shows there on
+        // closed while it waited: a sheet opened since can start again (or, when the agent exists but could
+        // not be opened, offers it), and a failure the owner never saw goes on the list; a started agent shows there on
         // its own
         if (state.sheet) {
             if (out.kind === "open") {
@@ -1641,7 +1622,7 @@ async function startAgent(sheet) {
         refresh();
         return;
     }
-    if (out.kind === "taken") {
+    if (out.kind === "ready") {
         closeSheet(sheet, { redraw: false });
         location.hash = `#agent/${encodeURIComponent(out.tab)}`;
         return;
@@ -1655,32 +1636,16 @@ async function startAgent(sheet) {
     drawFoot(sheet);
 }
 
-// Open this agent: the take a project list row's tap does, for the agent the sheet created
-async function openCreated(sheet) {
-    if (sheet.taking) {
-        return;
-    }
-    sheet.taking = true;
-    sheet.failure = null;
-    drawFoot(sheet);
+// Open this agent: the chat of the agent the sheet created, whose stream waits for one that is still starting
+function openCreated(sheet) {
     const tab = sheet.openTab;
-    const ok = await takeAgent(tab);
-    sheet.taking = false;
-    if (state.sheet !== sheet) {
-        return;
-    }
-    if (ok) {
-        closeSheet(sheet, { redraw: false });
-        return;
-    }
-    sheet.failure = { lead: "", text: state.takeErrors.get(tab) ?? "Not taken." };
-    drawFoot(sheet);
+    closeSheet(sheet, { redraw: false });
+    openAgent(tab);
 }
 
 function render() {
-    // while a chat is open it draws itself, while one is being left its release is still in flight, and the New
-    // agent sheet keeps the list behind it as it is (closing the sheet draws it)
-    if (!state.loaded || state.chat || state.leaving > 0 || state.sheet) {
+    // a chat or History draws itself, and the New agent sheet keeps the list behind it as it is (closing it draws it)
+    if (!state.loaded || state.page || state.sheet) {
         return;
     }
     let kind;
@@ -1711,55 +1676,61 @@ function render() {
     hideNeedlessToggles();
 }
 
-// the chat lives in the hash, so a reload or a push tap keeps it
-async function route() {
-    const tab = chatTab(location.hash);
-    if ((state.chat?.tab ?? null) === tab) {
+// the open page lives in the hash, so a reload or a push tap keeps it
+function route() {
+    const to = routeOf(location.hash);
+    const key = to ? `${to.kind}/${to.tab ?? to.id ?? ""}` : "";
+    if ((state.page?.key ?? "") === key) {
         return;
     }
-    const left = state.chat;
-    state.chat = null;
+    state.page?.close();
+    state.page = null;
     state.drawn = null;
+    state.menu?.();
     // a push tap into a chat while the sheet is open: the chat draws into the page behind the sheet, so it goes
-    if (tab && state.sheet) {
+    if (to && state.sheet) {
         closeSheet(state.sheet, { redraw: false });
     }
-    // close() stops the stream at once and returns a Promise that settles when the release post is done
-    const released = left ? closeChat(left) : null;
-    if (tab) {
-        const handed = state.list?.handed ?? [];
-        const initial =
-            handed.find((a) => a.tab === tab) ?? (state.list?.agents ?? []).find((a) => a.tab === tab) ?? null;
-        state.chat = { tab, close: openChat(app, tab, { h, icon, post, initial, onBack: leaveChat }) };
-        return;
-    }
-    if (released) {
-        // the list must not read the agent as still handed, so it draws after the release, but never after
-        // the backstop
-        state.leaving += 1;
-        await Promise.race([released, new Promise((resolve) => setTimeout(resolve, LEAVE_WAIT_MS))]);
-        state.leaving -= 1;
-    }
-    // another route took the page while the release was going
-    if (state.chat) {
+    if (to) {
+        state.page = { key, close: openPage(to) };
         return;
     }
     render();
     refresh();
 }
 
-// close() settles whether or not the release worked: a failure is the chat's to log, not the list's to wait on
-async function closeChat(chat) {
-    try {
-        await chat.close();
-    } catch (e) {
-        console.warn("arc remote: leaving the chat", e);
+function openPage(to) {
+    const ui = { h, icon, post, onBack: toList };
+    if (to.kind === "history") {
+        return openHistory(app, state.history, ui);
     }
+    if (to.kind === "session") {
+        const session = state.history.rows.find((s) => s.id === to.id) ?? { id: to.id };
+        return openChat(app, null, { ...ui, session, onBack: toHistory, onResumed });
+    }
+    const draft = state.draft?.tab === to.tab ? state.draft : null;
+    state.draft = null;
+    const initial = (state.list?.agents ?? []).find((a) => a.tab === to.tab) ?? null;
+    return openChat(app, to.tab, { ...ui, initial, draft });
 }
 
-function leaveChat() {
+// a past conversation is an agent now: its chat takes the page's place, so Back goes to the list
+function onResumed(tab, draft) {
+    state.draft = draft ? { tab, ...draft } : null;
+    // it is open in an agent, so the History list held is out of date
+    state.history = createHistory();
+    history.replaceState(null, "", `#agent/${encodeURIComponent(tab)}`);
+    route();
+}
+
+function toList() {
     history.replaceState(null, "", location.pathname + location.search);
-    return route();
+    route();
+}
+
+function toHistory() {
+    history.replaceState(null, "", "#history");
+    route();
 }
 
 if ("serviceWorker" in navigator) {

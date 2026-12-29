@@ -83,6 +83,7 @@ func cloudflaredKind(token string) tunnelKind {
 func serveKind(httpsPort, port int) tunnelKind {
 	return tunnelKind{
 		name:      "tailscale serve",
+		env:       []string{TailscaleCLIEnv},
 		httpsPort: httpsPort,
 		args:      []string{"serve", fmt.Sprintf("--https=%d", httpsPort), fmt.Sprintf("http://127.0.0.1:%d", port)},
 		isUp: func(line string) bool {

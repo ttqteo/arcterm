@@ -33,10 +33,56 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
-## 1.20.7 — 2026-12-30
+### Added
+
+- The phone page shows sleeping agents, folded under their project. A message to one wakes it, then is delivered.
+- An agent's ⋯ menu on the phone page renames it, puts it to sleep or wakes it, and closes it.
+- The phone page has History: this computer's past conversations by day, with a search. Open one to read it, and a
+  message continues it in a new agent.
+
+### Changed
+
+- The phone page opens an agent to read and write at once. There is no taking it to the phone first, and leaving its chat
+  gives nothing back.
+- Messages on the phone page look like the desk's Chat, with code in colour.
+
+## 1.20.8 — 2026-12-30
+
+### Changed
+
+- The page of an agent on another machine keeps the prompt you are reading the answer to pinned at the top, as Chat does.
+  A click on it scrolls back to that prompt.
+- That page also draws diagrams, formulas, step checklists, review verdicts, pasted blocks and attached files as Chat does.
+  A picture or a visual is named with the machine it is on.
 
 ### Fixed
 
+- A prompt sent to an agent on another machine says one thing while it works, not both "waiting for its answer" and
+  "Working". A long prompt is drawn once there, without the tag Claude Code puts around it.
+- A prompt sent from Chat or from another machine no longer goes missing from that page and from the conversation's title
+  and digest. Both machines need this version for the page to show it.
+
+## 1.20.7 — 2026-12-30
+
+### Added
+
+- A right-click on an agent of another machine has a menu: Rename, Mark as read, New agent in its project, Wake or Sleep,
+  Copy name, Copy id and Close, which asks first. Rename, Wake, Sleep and Close need this version on that machine too.
+
+### Changed
+
+- An agent of another machine shows the name given to it there, and its row has the text size of this machine's rows.
+
+### Fixed
+
+- On a Mac, an error inside macOS while the pointer moves (the Writing Tools button over text) no longer closes arcterm.
+- Other machines answer again when arcterm was opened from the Dock or by macOS after a crash: it could not run Tailscale
+  then, and said the other machine was asleep. When the trouble is on this machine, the block now says what it is.
+- Folders in the Files list of an agent on another machine have their icons.
+- The Files list of an agent on another machine comes in about a third of the time in a big repository, and at once for a
+  second agent in the same folder. The first needs this version on that machine too.
+- Sending a prompt to an agent asleep on another machine no longer jumps to an agent of this one: its page stays while it
+  wakes.
 - A brainstorm whose agent asked you something instead of starting the builder check shows the decisions to confirm, where
   it showed "The builder check did not finish" with a Try again that sent a builder a design you had not confirmed.
 - While a builder reads a brainstorm's design, the agent's row reads "builder check" and does not count as asking you,

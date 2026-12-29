@@ -5,6 +5,7 @@ package peer
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -239,5 +240,33 @@ func TestServerPermitAndStart(t *testing.T) {
 	}
 	if w := serverRequest(h, http.MethodPost, PathStart, testOwner, `{"path":"/a","goal":"x"}`); w.Code != http.StatusOK || start != (StartRequest{Path: "/a", Goal: "x"}) || !strings.Contains(w.Body.String(), `"new"`) {
 		t.Errorf("start: %d %+v %s", w.Code, start, w.Body)
+	}
+}
+
+func TestServerFilesZipped(t *testing.T) {
+	serverTestHooks(t)
+	prev := FilesHook
+	t.Cleanup(func() { FilesHook = prev })
+	paths := make([]string, 5000)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("src/some/folder/file-%d.ts", i)
+	}
+	FilesHook = func(context.Context, FilesRequest) (*wshrpc.CommandPeerAgentsFilesRtnData, error) {
+		return &wshrpc.CommandPeerAgentsFilesRtnData{List: &wshrpc.CommandGitListFilesRtnData{Files: paths, IsRepo: true}}, nil
+	}
+	env := newTestEnv(t)
+	env.urls["desktop-winbox1"] = peerServer(t, "desktop-winbox1").URL
+	if _, err := On(); err != nil {
+		t.Fatal(err)
+	}
+	defer Off()
+	out, err := Files(context.Background(), "desktop-winbox1", FilesRequest{Tab: "t1", What: wshrpc.PeerFiles_List})
+	if err != nil || len(out.List.Files) != len(paths) || out.List.Files[4999] != paths[4999] {
+		t.Fatalf("list: %v", err)
+	}
+	h := Handler(testOwner, "mac")
+	plain := serverRequest(h, http.MethodPost, PathFiles, testOwner, `{"tab":"t1","what":"list"}`)
+	if plain.Header().Get("Content-Encoding") != "" || !strings.HasPrefix(plain.Body.String(), "{") {
+		t.Error("a caller that takes no gzip got it")
 	}
 }

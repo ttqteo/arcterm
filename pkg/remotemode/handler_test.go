@@ -35,18 +35,18 @@ type handlerFake struct {
 	answered   []handlerAnswerBody
 	subscribed []PushSubscription
 	offCalls   chan struct{}
-	handed     []HandedAgent
 	stream     func(ctx context.Context, tab string, from int64, sink StreamSink) error
 	actErr     error
 	acted      []handlerActCall
-	takenBack  []string
+	managed    []handlerManageCall
+	manageRes  ManageResult
+	manageErr  error
+	sessions   SessionsPage
+	sessionErr error
+	sessionReq []string // "list <q> <cursor>", "lines <id> <before>" or "resume <id> <text>"
 	agents     []ListedAgent
 	runs       []ListedRun
 	agentsErr  error
-	takeErr    error
-	taken      []string
-	releaseErr error
-	released   []string
 	// transcript answers a page read; nil answers an empty page
 	transcript      func(tab string, before int64) (TranscriptChunk, error)
 	transcriptCalls []handlerTranscriptCall
@@ -65,6 +65,11 @@ type handlerFake struct {
 type handlerActCall struct {
 	tab string
 	act AgentAction
+}
+
+type handlerManageCall struct {
+	tab string
+	req ManageRequest
 }
 
 type handlerTranscriptCall struct {
@@ -111,7 +116,6 @@ func (f *handlerFake) deps() Deps {
 			f.subscribed = append(f.subscribed, sub)
 			return nil
 		},
-		Handed: func(context.Context) ([]HandedAgent, error) { return f.handed, nil },
 		Agents: func(context.Context) ([]ListedAgent, []ListedRun, error) { return f.agents, f.runs, f.agentsErr },
 		Stream: func(ctx context.Context, tab string, from int64, sink StreamSink) error {
 			return f.stream(ctx, tab, from, sink)
@@ -122,23 +126,23 @@ func (f *handlerFake) deps() Deps {
 			f.acted = append(f.acted, handlerActCall{tab, act})
 			return f.actErr
 		},
-		TakeBack: func(_ context.Context, tab string) error {
+		Manage: func(_ context.Context, tab string, req ManageRequest) (ManageResult, error) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			f.takenBack = append(f.takenBack, tab)
-			return f.actErr
+			f.managed = append(f.managed, handlerManageCall{tab, req})
+			return f.manageRes, f.manageErr
 		},
-		Take: func(_ context.Context, tab string) error {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			f.taken = append(f.taken, tab)
-			return f.takeErr
+		Sessions: func(_ context.Context, query, cursor string) (SessionsPage, error) {
+			f.sessionReq = append(f.sessionReq, fmt.Sprintf("list %q %q", query, cursor))
+			return f.sessions, f.sessionErr
 		},
-		Release: func(_ context.Context, tab string) error {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			f.released = append(f.released, tab)
-			return f.releaseErr
+		SessionLines: func(_ context.Context, id string, before int64) (TranscriptChunk, error) {
+			f.sessionReq = append(f.sessionReq, fmt.Sprintf("lines %s %d", id, before))
+			return TranscriptChunk{Cursor: 9}, f.sessionErr
+		},
+		SessionResume: func(_ context.Context, id, text string) (SessionResumeResult, error) {
+			f.sessionReq = append(f.sessionReq, fmt.Sprintf("resume %s %q", id, text))
+			return SessionResumeResult{Tab: "t-back"}, f.sessionErr
 		},
 		Transcript: func(_ context.Context, tab string, before int64) (TranscriptChunk, error) {
 			f.mu.Lock()
@@ -211,8 +215,13 @@ func TestHandlerRefusesEveryRouteWithoutAccess(t *testing.T) {
 		{http.MethodPost, "/api/answer", handlerTestAnswer},
 		{http.MethodPost, "/api/off", "{}"},
 		{http.MethodPost, "/api/subscribe", handlerTestSub},
-		{http.MethodPost, "/api/agents/tab-a/hand", "{}"},
-		{http.MethodPost, "/api/agents/tab-a/release", "{}"},
+		{http.MethodPost, "/api/agents/tab-a/rename", "{}"},
+		{http.MethodPost, "/api/agents/tab-a/wake", "{}"},
+		{http.MethodPost, "/api/agents/tab-a/sleep", "{}"},
+		{http.MethodPost, "/api/agents/tab-a/close", "{}"},
+		{http.MethodGet, "/api/sessions", ""},
+		{http.MethodGet, "/api/sessions/s1/transcript", ""},
+		{http.MethodPost, "/api/sessions/s1/resume", "{}"},
 		{http.MethodGet, "/api/agents/tab-a/transcript?before=0", ""},
 		{http.MethodPost, "/api/pc/lock", "{}"},
 		{http.MethodPost, "/api/pc/volume", `{"step":"up"}`},
@@ -228,7 +237,7 @@ func TestHandlerRefusesEveryRouteWithoutAccess(t *testing.T) {
 		}
 	}
 	if len(f.answered) != 0 || len(f.subscribed) != 0 || len(f.offCalls) != 0 ||
-		len(f.taken) != 0 || len(f.released) != 0 || len(f.transcriptCalls) != 0 || len(f.pcCalls) != 0 ||
+		len(f.managed) != 0 || len(f.sessionReq) != 0 || len(f.transcriptCalls) != 0 || len(f.pcCalls) != 0 ||
 		f.projectsCalls != 0 || len(f.newAgentReqs) != 0 {
 		t.Fatalf("a refused request reached a dep: %+v", f)
 	}
@@ -414,27 +423,6 @@ func TestHandlerSubscribe(t *testing.T) {
 	}
 }
 
-func TestWaitingIncludesHanded(t *testing.T) {
-	f := handlerNewFake()
-	h := f.handler()
-	decode := func() map[string]json.RawMessage {
-		rec := handlerDo(t, h, http.MethodGet, "/api/waiting", "", nil)
-		var got map[string]json.RawMessage
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
-			t.Fatalf("GET /api/waiting = %d %s", rec.Code, rec.Body.String())
-		}
-		return got
-	}
-	if got := decode(); string(got["handed"]) != "[]" {
-		t.Errorf("handed should be [] when none is handed over, got %s", got["handed"])
-	}
-	f.handed = []HandedAgent{{Tab: "tab-a", Name: "siem-deploy", Runtime: "claude", State: PhonePermission, Since: 5, Line: "Wants to run: ssh", ORef: "block:blk-a"}}
-	want := `[{"tab":"tab-a","name":"siem-deploy","project":"","runtime":"claude","state":"permission","since":5,"line":"Wants to run: ssh","oref":"block:blk-a"}]`
-	if got := decode(); string(got["handed"]) != want {
-		t.Errorf("handed = %s, want %s", got["handed"], want)
-	}
-}
-
 // handlerSSEEvent is one SSE frame; a comment frame has only comment set.
 type handlerSSEEvent struct{ name, id, data, comment string }
 
@@ -492,7 +480,7 @@ func TestStreamFramesAgentLinesAndEnded(t *testing.T) {
 	var gotTab string
 	f.stream = func(_ context.Context, tab string, _ int64, sink StreamSink) error {
 		gotTab = tab
-		if err := sink.Agent(HandedAgent{Tab: tab, Name: "phone-chat", State: PhoneWorking}); err != nil {
+		if err := sink.Agent(ChatAgent{Tab: tab, Name: "phone-chat", State: PhoneWorking}); err != nil {
 			return err
 		}
 		if err := sink.Lines(TranscriptChunk{Lines: []string{`{"type":"user"}`, `{"type":"assistant"}`}, Cursor: 12, End: 57, Backlog: true}); err != nil {
@@ -560,14 +548,14 @@ func TestStreamHeartbeat(t *testing.T) {
 
 func TestStreamGoneIsOneEndedEvent(t *testing.T) {
 	f := handlerNewFake()
-	f.stream = func(context.Context, string, int64, StreamSink) error { return &GoneError{Reason: EndTaken} }
+	f.stream = func(context.Context, string, int64, StreamSink) error { return &GoneError{Reason: EndExited} }
 	resp, br := handlerOpenStream(t, f.handler(), "tab-a")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("a gone tab must still answer 200 so EventSource can read why, got %d", resp.StatusCode)
 	}
 	ev, err := handlerReadEvent(br)
-	if err != nil || ev != (handlerSSEEvent{name: "ended", data: `{"reason":"taken"}`}) {
-		t.Fatalf("event = %+v (err %v), want one ended taken", ev, err)
+	if err != nil || ev != (handlerSSEEvent{name: "ended", data: `{"reason":"exited"}`}) {
+		t.Fatalf("event = %+v (err %v), want one ended exited", ev, err)
 	}
 	if _, err := handlerReadEvent(br); !errors.Is(err, io.EOF) {
 		t.Errorf("want EOF after the one ended event, got %v", err)
@@ -579,7 +567,6 @@ var handlerAgentPosts = []string{
 	"/api/agents/tab-a/stop",
 	"/api/agents/tab-a/approve",
 	"/api/agents/tab-a/deny",
-	"/api/agents/tab-a/takeback",
 }
 
 func TestAgentPostsNeedOriginAndJSON(t *testing.T) {
@@ -595,8 +582,8 @@ func TestAgentPostsNeedOriginAndJSON(t *testing.T) {
 			t.Errorf("POST %s as a form: got %d, want 415", path, rec.Code)
 		}
 	}
-	if len(f.acted) != 0 || len(f.takenBack) != 0 {
-		t.Fatalf("a refused post reached a dep: acted %+v, taken back %v", f.acted, f.takenBack)
+	if len(f.acted) != 0 {
+		t.Fatalf("a refused post reached a dep: %+v", f.acted)
 	}
 }
 
@@ -630,8 +617,8 @@ func TestActStatusCodes(t *testing.T) {
 	}
 
 	f.actErr = fmt.Errorf("%w: it is working", ErrWrongState)
-	if rec := handlerPostJSON(t, h, "/api/agents/tab-a/approve", `{}`); rec.Code != http.StatusConflict {
-		t.Errorf("wrong state: got %d %s, want 409", rec.Code, rec.Body.String())
+	if rec := handlerPostJSON(t, h, "/api/agents/tab-a/approve", `{}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"reason":"it is working"`) {
+		t.Errorf("wrong state: got %d %s, want 409 with the reason", rec.Code, rec.Body.String())
 	}
 
 	f.actErr = &GoneError{Reason: EndExited}
@@ -640,14 +627,6 @@ func TestActStatusCodes(t *testing.T) {
 		if rec.Code != http.StatusGone || strings.TrimSpace(rec.Body.String()) != `{"error":"gone","reason":"exited"}` {
 			t.Errorf("POST %s gone: got %d %s, want 410 with the reason", path, rec.Code, rec.Body.String())
 		}
-	}
-
-	f.actErr = nil
-	if rec := handlerPostJSON(t, h, "/api/agents/tab-a/takeback", `{}`); rec.Code != http.StatusOK {
-		t.Errorf("ok takeback: got %d %s", rec.Code, rec.Body.String())
-	}
-	if !slices.Contains(f.takenBack, "tab-a") {
-		t.Errorf("TakeBack got %v", f.takenBack)
 	}
 }
 
@@ -668,8 +647,8 @@ func TestHandlerWaitingAgents(t *testing.T) {
 	if got := decode(f); got != "[]" {
 		t.Errorf("no agents should send [], got %s", got)
 	}
-	f.agents = []ListedAgent{{Tab: "t1", Name: "docs", State: PhoneWorking, Handed: true}}
-	if got := decode(f); !strings.Contains(got, `"tab":"t1"`) || !strings.Contains(got, `"handed":true`) {
+	f.agents = []ListedAgent{{Tab: "t1", Name: "docs", State: PhoneWorking, Openable: true}}
+	if got := decode(f); !strings.Contains(got, `"tab":"t1"`) || !strings.Contains(got, `"openable":true`) {
 		t.Errorf("agents %s", got)
 	}
 	// a roster that cannot be read must not take the questions down with it
@@ -695,8 +674,8 @@ func TestHandlerWaitingCarriesProjects(t *testing.T) {
 	d.Waiting = func(context.Context) (WaitingList, error) {
 		return WaitingList{Questions: []WaitingQuestion{joined, orphan}}, nil
 	}
-	f.agents = []ListedAgent{{Tab: "t1", Name: "docs", Project: "alpha", State: PhoneAsking, Since: 5, ORef: "block:blk-t1", Takeable: true}}
-	f.handed = []HandedAgent{{Tab: "t2", Name: "siem", Project: "beta", State: PhoneWorking, ORef: "block:blk-t2"}}
+	f.agents = []ListedAgent{{Tab: "t1", Name: "docs", Project: "alpha", State: PhoneAsking, Since: 5, ORef: "block:blk-t1", Openable: true},
+		{Tab: "t2", Name: "siem", Project: "beta", State: PhoneWorking, ORef: "block:blk-t2"}}
 	rec := handlerDo(t, NewHandler(d), http.MethodGet, "/api/waiting", "", nil)
 	var body struct {
 		Questions []WaitingQuestion `json:"questions"`
@@ -720,21 +699,15 @@ func TestHandlerWaitingCarriesProjects(t *testing.T) {
 		t.Fatalf("projects %+v, want alpha (asking) then beta", body.Projects)
 	}
 	row := body.Projects[0].Rows[0]
-	if string(row["kind"]) != `"takeable"` || row["agent"] == nil || row["question"] == nil {
-		t.Errorf("alpha row %v, want a takeable row with its agent and question", row)
-	}
-	if _, ok := row["handed"]; ok {
-		t.Errorf("a takeable row carries handed: %s", row["handed"])
+	if row["agent"] == nil || row["question"] == nil {
+		t.Errorf("alpha row %v, want its agent and question", row)
 	}
 	if !strings.Contains(string(row["question"]), `"project":"alpha"`) {
 		t.Errorf("the joined question %s, want the agent's project", row["question"])
 	}
 	row = body.Projects[1].Rows[0]
-	if string(row["kind"]) != `"handed"` || row["handed"] == nil || row["question"] != nil {
-		t.Errorf("beta row %v, want a handed row with no question", row)
-	}
-	if _, ok := row["agent"]; ok {
-		t.Errorf("a handed row carries agent: %s", row["agent"])
+	if row["agent"] == nil {
+		t.Errorf("beta row %v, want its agent", row)
 	}
 	if _, ok := row["question"]; ok {
 		t.Errorf("a row with no question carries question: %s", row["question"])
@@ -742,16 +715,15 @@ func TestHandlerWaitingCarriesProjects(t *testing.T) {
 
 	// a roster that cannot be read leaves no group, and every question is an orphan: none is lost
 	f.agentsErr = errors.New("roster down")
-	f.handed = nil
 	got = handlerWaitingFields(t, d)
 	if got["projects"] != "[]" || !strings.Contains(got["orphans"], `"askid":"a1"`) || !strings.Contains(got["orphans"], `"askid":"a2"`) {
 		t.Errorf("a failed roster read sent projects %s and orphans %s, want [] and both questions", got["projects"], got["orphans"])
 	}
 }
 
-func TestHandlerWaitingTakeableFlag(t *testing.T) {
+func TestHandlerWaitingOpenableFlag(t *testing.T) {
 	f := handlerNewFake()
-	f.agents = []ListedAgent{{Tab: "t1", Name: "docs", State: PhoneIdle, Takeable: true}, {Tab: "t2", Name: "scan", State: PhoneIdle}}
+	f.agents = []ListedAgent{{Tab: "t1", Name: "docs", State: PhoneIdle, Openable: true}, {Tab: "t2", Name: "scan", State: PhoneIdle}}
 	rec := handlerDo(t, f.handler(), http.MethodGet, "/api/waiting", "", nil)
 	var got struct {
 		Agents []map[string]any `json:"agents"`
@@ -759,8 +731,8 @@ func TestHandlerWaitingTakeableFlag(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got.Agents) != 2 {
 		t.Fatalf("GET /api/waiting = %d %s (err %v)", rec.Code, rec.Body.String(), err)
 	}
-	if got.Agents[0]["takeable"] != true || got.Agents[1]["takeable"] != false {
-		t.Errorf("takeable = %v and %v, want true and false", got.Agents[0]["takeable"], got.Agents[1]["takeable"])
+	if got.Agents[0]["openable"] != true || got.Agents[1]["openable"] != false {
+		t.Errorf("openable = %v and %v, want true and false", got.Agents[0]["openable"], got.Agents[1]["openable"])
 	}
 }
 
@@ -848,7 +820,7 @@ func TestHandlerWaitingLocked(t *testing.T) {
 func TestHandlerStreamLinesCarryID(t *testing.T) {
 	f := handlerNewFake()
 	f.stream = func(_ context.Context, tab string, _ int64, sink StreamSink) error {
-		if err := sink.Agent(HandedAgent{Tab: tab}); err != nil {
+		if err := sink.Agent(ChatAgent{Tab: tab}); err != nil {
 			return err
 		}
 		if err := sink.Lines(TranscriptChunk{Backlog: true}); err != nil {
@@ -857,7 +829,7 @@ func TestHandlerStreamLinesCarryID(t *testing.T) {
 		if err := sink.Lines(TranscriptChunk{Lines: []string{"a"}, End: 1234567890123}); err != nil {
 			return err
 		}
-		return &GoneError{Reason: EndOff}
+		return &GoneError{Reason: EndExited}
 	}
 	_, br := handlerOpenStream(t, f.handler(), "tab-a")
 	for i, want := range []struct{ name, id string }{{"agent", ""}, {"lines", "0"}, {"lines", "1234567890123"}, {"ended", ""}} {
@@ -881,7 +853,7 @@ func TestHandlerStreamResumesFromLastEventID(t *testing.T) {
 		froms := make(chan int64, 1)
 		f.stream = func(_ context.Context, _ string, from int64, _ StreamSink) error {
 			froms <- from
-			return &GoneError{Reason: EndTaken}
+			return &GoneError{Reason: EndExited}
 		}
 		_, br := handlerOpenStreamFrom(t, f.handler(), "tab-a", c.header)
 		if _, err := handlerReadEvent(br); err != nil {
@@ -900,8 +872,11 @@ func TestHandlerStreamResumesFromLastEventID(t *testing.T) {
 
 // the routes this plan adds, with a body each takes
 var handlerNewPosts = []struct{ path, body string }{
-	{"/api/agents/tab-a/hand", `{}`},
-	{"/api/agents/tab-a/release", `{}`},
+	{"/api/agents/tab-a/rename", `{"name":"x"}`},
+	{"/api/agents/tab-a/wake", `{}`},
+	{"/api/agents/tab-a/sleep", `{}`},
+	{"/api/agents/tab-a/close", `{}`},
+	{"/api/sessions/s1/resume", `{}`},
 	{"/api/pc/lock", `{}`},
 	{"/api/pc/volume", `{"step":"up"}`},
 	{"/api/agents/new", handlerTestNewAgent},
@@ -919,59 +894,75 @@ func TestHandlerNewPostsNeedOriginAndJSON(t *testing.T) {
 			t.Errorf("POST %s as a form: got %d, want 415", p.path, rec.Code)
 		}
 	}
-	if len(f.taken) != 0 || len(f.released) != 0 || len(f.pcCalls) != 0 || len(f.newAgentReqs) != 0 {
+	if len(f.managed) != 0 || len(f.sessionReq) != 0 || len(f.pcCalls) != 0 || len(f.newAgentReqs) != 0 {
 		t.Fatalf("a refused post reached a dep: %+v", f)
 	}
 }
 
-func TestHandlerTake(t *testing.T) {
+func TestHandlerManage(t *testing.T) {
 	f := handlerNewFake()
 	h := f.handler()
-	rec := handlerPostJSON(t, h, "/api/agents/tab-a/hand", `{}`)
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"ok":true}` {
-		t.Fatalf("ok take: got %d %s", rec.Code, rec.Body.String())
+	for _, c := range []struct{ act, body string }{{"rename", `{"name":"deploy"}`}, {"wake", `{}`}, {"sleep", `{"force":true}`}, {"close", ""}} {
+		if rec := handlerPostJSON(t, h, "/api/agents/tab-a/"+c.act, c.body); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{}` {
+			t.Errorf("%s: got %d %s, want 200 {}", c.act, rec.Code, rec.Body.String())
+		}
 	}
-	if !slices.Equal(f.taken, []string{"tab-a"}) {
-		t.Fatalf("Take got %v", f.taken)
+	want := []handlerManageCall{
+		{"tab-a", ManageRequest{Act: ManageRename, Name: "deploy"}},
+		{"tab-a", ManageRequest{Act: ManageWake}},
+		{"tab-a", ManageRequest{Act: ManageSleep, Force: true}},
+		{"tab-a", ManageRequest{Act: ManageClose}},
+	}
+	if !reflect.DeepEqual(f.managed, want) {
+		t.Fatalf("Manage got %+v, want %+v", f.managed, want)
+	}
+	if rec := handlerPostJSON(t, h, "/api/agents/tab-a/rename", `not json`); rec.Code != http.StatusBadRequest || len(f.managed) != len(want) {
+		t.Errorf("a malformed body: got %d, %d calls", rec.Code, len(f.managed))
 	}
 
-	// a refusal answers 409 with the text after the sentinel, quotes and all
-	reason := `"lab-notes" (tab t-9) runs "codex": only claude and pi agents can be taken`
-	f.takeErr = fmt.Errorf("%w: %s", ErrRefused, reason)
-	rec = handlerPostJSON(t, h, "/api/agents/tab-b/hand", `{}`)
+	f.manageRes = ManageResult{Background: []string{"npm run dev"}}
+	if rec := handlerPostJSON(t, h, "/api/agents/tab-a/sleep", `{}`); strings.TrimSpace(rec.Body.String()) != `{"background":["npm run dev"]}` {
+		t.Errorf("a sleep that asks first: got %s", rec.Body.String())
+	}
+	reason := `its session "a: b" did not come back`
+	f.manageErr = fmt.Errorf("%w: %s", ErrWrongState, reason)
+	rec := handlerPostJSON(t, h, "/api/agents/tab-a/wake", `{}`)
 	var body map[string]string
-	if rec.Code != http.StatusConflict || json.Unmarshal(rec.Body.Bytes(), &body) != nil ||
-		!reflect.DeepEqual(body, map[string]string{"error": "refused", "reason": reason}) {
-		t.Errorf("refused take: got %d %s, want 409 refused with the reason", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusConflict || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body["reason"] != reason {
+		t.Errorf("a refusal: got %d %s, want 409 with the reason", rec.Code, rec.Body.String())
 	}
-
-	f.takeErr = errors.New("roster down")
-	rec = handlerPostJSON(t, h, "/api/agents/tab-c/hand", `{}`)
-	if rec.Code != http.StatusInternalServerError || strings.TrimSpace(rec.Body.String()) != `{"error":"roster down"}` {
-		t.Errorf("failed take: got %d %s, want 500 with the error", rec.Code, rec.Body.String())
-	}
-	if !slices.Equal(f.taken, []string{"tab-a", "tab-b", "tab-c"}) {
-		t.Errorf("Take got %v", f.taken)
+	f.manageErr = &GoneError{Reason: EndExited}
+	if rec := handlerPostJSON(t, h, "/api/agents/tab-a/close", `{}`); rec.Code != http.StatusGone {
+		t.Errorf("a gone tab: got %d, want 410", rec.Code)
 	}
 }
 
-func TestHandlerRelease(t *testing.T) {
+func TestHandlerSessions(t *testing.T) {
 	f := handlerNewFake()
 	h := f.handler()
-	if rec := handlerPostJSON(t, h, "/api/agents/tab-a/release", `{}`); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"ok":true}` {
-		t.Fatalf("ok release: got %d %s", rec.Code, rec.Body.String())
+	get := func(path string) *httptest.ResponseRecorder { return handlerDo(t, h, http.MethodGet, path, "", nil) }
+	if rec := get("/api/sessions?q=+push+&cursor=c1"); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"sessions":[]}` {
+		t.Errorf("no conversations: got %d %s, want an empty array", rec.Code, rec.Body.String())
 	}
-	// a tab that is no longer handed over has nothing to release, which is not a failure
-	f.releaseErr = &GoneError{Reason: EndTaken}
-	if rec := handlerPostJSON(t, h, "/api/agents/tab-b/release", `{}`); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"ok":true}` {
-		t.Errorf("release of a gone tab: got %d %s, want 200 ok", rec.Code, rec.Body.String())
+	if rec := get("/api/sessions/s1/transcript"); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"lines":[],"cursor":9}` {
+		t.Errorf("lines: got %d %s", rec.Code, rec.Body.String())
 	}
-	f.releaseErr = errors.New("roster down")
-	if rec := handlerPostJSON(t, h, "/api/agents/tab-c/release", `{}`); rec.Code != http.StatusInternalServerError {
-		t.Errorf("failed release: got %d %s, want 500", rec.Code, rec.Body.String())
+	get("/api/sessions/s1/transcript?before=40")
+	for _, before := range []string{"-1", "x"} {
+		if rec := get("/api/sessions/s1/transcript?before=" + before); rec.Code != http.StatusBadRequest {
+			t.Errorf("before %s: got %d, want 400", before, rec.Code)
+		}
 	}
-	if !slices.Equal(f.released, []string{"tab-a", "tab-b", "tab-c"}) {
-		t.Errorf("Release got %v", f.released)
+	if rec := handlerPostJSON(t, h, "/api/sessions/s1/resume", `{"text":" go on \n"}`); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"tab":"t-back"}` {
+		t.Errorf("resume: got %d %s", rec.Code, rec.Body.String())
+	}
+	want := []string{`list "push" "c1"`, "lines s1 -1", "lines s1 40", `resume s1 "go on"`}
+	if !slices.Equal(f.sessionReq, want) {
+		t.Errorf("deps got %q, want %q", f.sessionReq, want)
+	}
+	f.sessionErr = &GoneError{Reason: EndExited}
+	if rec := get("/api/sessions/s1/transcript"); rec.Code != http.StatusGone {
+		t.Errorf("a conversation that is gone: got %d, want 410", rec.Code)
 	}
 }
 
@@ -1064,8 +1055,10 @@ func TestHandlerNilDepsAnswer501(t *testing.T) {
 		name, method, path, body string
 		clear                    func(*Deps)
 	}{
-		{"Take", http.MethodPost, "/api/agents/tab-a/hand", `{}`, func(d *Deps) { d.Take = nil }},
-		{"Release", http.MethodPost, "/api/agents/tab-a/release", `{}`, func(d *Deps) { d.Release = nil }},
+		{"Manage", http.MethodPost, "/api/agents/tab-a/sleep", `{}`, func(d *Deps) { d.Manage = nil }},
+		{"Sessions", http.MethodGet, "/api/sessions", "", func(d *Deps) { d.Sessions = nil }},
+		{"SessionLines", http.MethodGet, "/api/sessions/s1/transcript", "", func(d *Deps) { d.SessionLines = nil }},
+		{"SessionResume", http.MethodPost, "/api/sessions/s1/resume", `{}`, func(d *Deps) { d.SessionResume = nil }},
 		{"Transcript", http.MethodGet, "/api/agents/tab-a/transcript?before=0", "", func(d *Deps) { d.Transcript = nil }},
 		{"PCLock", http.MethodPost, "/api/pc/lock", `{}`, func(d *Deps) { d.PCLock = nil }},
 		{"PCVolume", http.MethodPost, "/api/pc/volume", `{"step":"up"}`, func(d *Deps) { d.PCVolume = nil }},
@@ -1091,9 +1084,9 @@ func TestRemoteDepsWiresEveryRoute(t *testing.T) {
 	d := remoteDeps(Config{Provider: ProviderTailscale}, context.Background())
 	for name, wired := range map[string]bool{
 		"Static": d.Static != nil, "Verify": d.Verify != nil, "Waiting": d.Waiting != nil, "Answer": d.Answer != nil,
-		"Off": d.Off != nil, "Subscribe": d.Subscribe != nil, "Handed": d.Handed != nil, "Agents": d.Agents != nil,
-		"Stream": d.Stream != nil, "Act": d.Act != nil, "TakeBack": d.TakeBack != nil,
-		"Take": d.Take != nil, "Release": d.Release != nil, "Transcript": d.Transcript != nil,
+		"Off": d.Off != nil, "Subscribe": d.Subscribe != nil, "Agents": d.Agents != nil,
+		"Stream": d.Stream != nil, "Act": d.Act != nil, "Manage": d.Manage != nil,
+		"Sessions": d.Sessions != nil, "SessionLines": d.SessionLines != nil, "SessionResume": d.SessionResume != nil, "Transcript": d.Transcript != nil,
 		"Projects": d.Projects != nil, "NewAgent": d.NewAgent != nil,
 	} {
 		if !wired {
@@ -1145,12 +1138,12 @@ func TestHandlerNewAgent(t *testing.T) {
 		return handlerPostJSON(t, f.handler(), "/api/agents/new", body)
 	}
 
-	t.Run("a taken agent answers 200 with its tab", func(t *testing.T) {
+	t.Run("a ready agent answers 200 with its tab", func(t *testing.T) {
 		f := handlerNewFake()
-		f.newAgent = NewAgentResult{Tab: "t-new", Taken: true}
+		f.newAgent = NewAgentResult{Tab: "t-new", Ready: true}
 		rec := post(f, handlerTestNewAgent)
-		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"tab":"t-new","taken":true}` {
-			t.Fatalf("got %d %s, want 200 with the tab taken", rec.Code, rec.Body.String())
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"tab":"t-new","ready":true}` {
+			t.Fatalf("got %d %s, want 200 with the tab ready", rec.Code, rec.Body.String())
 		}
 		if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
 			t.Errorf("Cache-Control %q", cc)
@@ -1160,18 +1153,18 @@ func TestHandlerNewAgent(t *testing.T) {
 		}
 	})
 
-	t.Run("a tab made but not taken is still 200", func(t *testing.T) {
+	t.Run("a tab made but not ready is still 200", func(t *testing.T) {
 		f := handlerNewFake()
 		f.newAgent = NewAgentResult{Tab: "t-late", Reason: "it is still starting"}
 		rec := post(f, handlerTestNewAgent)
-		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"tab":"t-late","taken":false,"reason":"it is still starting"}` {
-			t.Errorf("got %d %s, want 200 with taken false and the reason", rec.Code, rec.Body.String())
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"tab":"t-late","ready":false,"reason":"it is still starting"}` {
+			t.Errorf("got %d %s, want 200 with ready false and the reason", rec.Code, rec.Body.String())
 		}
 	})
 
 	t.Run("the goal is trimmed before the dep sees it", func(t *testing.T) {
 		f := handlerNewFake()
-		f.newAgent = NewAgentResult{Tab: "t-new", Taken: true}
+		f.newAgent = NewAgentResult{Tab: "t-new", Ready: true}
 		post(f, `{"path":"p","goal":"  fix it \n\n","model":""}`)
 		if len(f.newAgentReqs) != 1 || f.newAgentReqs[0].Goal != "fix it" {
 			t.Errorf("NewAgent got %+v, want the trimmed goal", f.newAgentReqs)
@@ -1180,7 +1173,7 @@ func TestHandlerNewAgent(t *testing.T) {
 
 	t.Run("the goal's limit is 16 KiB of the trimmed goal", func(t *testing.T) {
 		f := handlerNewFake()
-		f.newAgent = NewAgentResult{Tab: "t-new", Taken: true}
+		f.newAgent = NewAgentResult{Tab: "t-new", Ready: true}
 		atLimit := strings.Repeat("a", 16*1024)
 		if rec := post(f, `{"path":"p","goal":" `+atLimit+` ","model":""}`); rec.Code != http.StatusOK {
 			t.Errorf("a goal of exactly 16 KiB: got %d %s, want 200", rec.Code, rec.Body.String())

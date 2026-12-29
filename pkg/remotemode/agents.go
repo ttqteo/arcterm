@@ -20,11 +20,10 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentperm"
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
-	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
-// HandedAgent is one handed-over agent as the phone page draws it.
-type HandedAgent struct {
+// ChatAgent is one agent as the phone's chat draws it.
+type ChatAgent struct {
 	Tab     string `json:"tab"`
 	Name    string `json:"name"`
 	Project string `json:"project"`
@@ -40,8 +39,8 @@ type HandedAgent struct {
 	PermId string `json:"permid,omitempty"`
 }
 
-// AgentAction is what the phone asks of a handed-over agent. PermId names the permission request an approve or a deny
-// answers (HandedAgent.PermId as the phone last read it).
+// AgentAction is what the phone asks of an agent. PermId names the permission request an approve or a deny
+// answers (ChatAgent.PermId as the phone last read it).
 type AgentAction struct {
 	Kind   string // Action* constants
 	Text   string
@@ -58,10 +57,6 @@ const (
 // ErrWrongState is an action the agent's current phone state does not take; it is wrapped with the state.
 var ErrWrongState = errors.New("the agent is not in a state that takes this")
 
-// ErrRefused is a take the desk refuses; the error wraps it as fmt.Errorf("%w: %s", ErrRefused, reason), and
-// the phone is shown the reason.
-var ErrRefused = errors.New("refused")
-
 // TranscriptChunk is a run of whole transcript lines and where they sit in the file. Cursor is the byte
 // offset of the first line and End the offset just after the last (Backlog marks the stream's first chunk).
 // End is not sent in the chunk's JSON: the stream carries it as the event's id, and a page read answers
@@ -76,7 +71,7 @@ type TranscriptChunk struct {
 // StreamSink receives a stream's events; it must be safe for concurrent use, since the transcript tail
 // and the state poll send from their own goroutines.
 type StreamSink interface {
-	Agent(HandedAgent) error
+	Agent(ChatAgent) error
 	Lines(TranscriptChunk) error
 }
 
@@ -101,7 +96,7 @@ var (
 
 // the actions each phone state takes
 var actionStates = map[string][]string{
-	ActionSend:    {PhoneIdle, PhoneWorking},
+	ActionSend:    {PhoneIdle, PhoneWorking, PhoneInput, PhoneAsleep},
 	ActionStop:    {PhoneWorking},
 	ActionApprove: {PhonePermission},
 	ActionDeny:    {PhonePermission},
@@ -115,29 +110,39 @@ func agentORef(a Agent) string {
 	return "block:" + a.BlockId
 }
 
-func handedAgent(a Agent, since int64) HandedAgent {
-	state := PhoneState(a)
+// shownPermission is the id of the permission request the agent's terminal shows (the head of its block's queue), ""
+// with none.
+func shownPermission(a Agent) string {
 	oref := agentORef(a)
-	permId := ""
-	if state == PhonePermission && oref != "" {
-		if q := agentperm.GlobalRegistry.Snapshot(oref); len(q) > 0 {
-			permId = q[0].Id
-		}
+	if oref == "" {
+		return ""
 	}
-	return HandedAgent{
+	if q := agentperm.GlobalRegistry.Snapshot(oref); len(q) > 0 {
+		return q[0].Id
+	}
+	return ""
+}
+
+func chatAgent(a Agent, since int64) ChatAgent {
+	state := PhoneState(a)
+	permId := ""
+	if state == PhonePermission {
+		permId = shownPermission(a)
+	}
+	return ChatAgent{
 		Tab:     a.TabId,
 		Name:    a.Name,
 		Project: a.Project,
 		Runtime: a.Harness,
 		State:   state,
 		Since:   since,
-		Line:    handedLine(a, state),
-		ORef:    oref,
+		Line:    agentLine(a, state),
+		ORef:    agentORef(a),
 		PermId:  permId,
 	}
 }
 
-// ListedAgent is one roster agent in the phone's project list, which only shows them.
+// ListedAgent is one roster agent in the phone's project list.
 type ListedAgent struct {
 	Tab     string `json:"tab"`
 	Name    string `json:"name"`
@@ -146,12 +151,13 @@ type ListedAgent struct {
 	State   string `json:"state"` // Phone* constants
 	// Since is the agent's last status report (unix ms) while it waits or is idle, 0 while it works: a
 	// working agent reports on every tool call, so its last report says nothing about how long it has run.
-	Since  int64  `json:"since"`
-	Line   string `json:"line"`
-	Handed bool   `json:"handed"`
-	// Takeable is whether a tap can take the agent to the phone: Eligible passes for it.
-	Takeable bool `json:"takeable"`
-	// ORef is the agent's terminal block as an oref ("block:<id>", "" with no block), as HandedAgent.ORef is: the key
+	Since int64  `json:"since"`
+	Line  string `json:"line"`
+	// Openable is whether a tap opens the agent: Openable passes for it.
+	Openable bool `json:"openable"`
+	// PermId is ChatAgent.PermId: the request the row's Approve and Deny answer.
+	PermId string `json:"permid,omitempty"`
+	// ORef is the agent's terminal block as an oref ("block:<id>", "" with no block), as ChatAgent.ORef is: the key
 	// a waiting question is joined to the agent's row by.
 	ORef string `json:"oref"`
 }
@@ -177,17 +183,17 @@ type RunWorkerRow struct {
 
 // the order of a project's rows in the phone's list: what needs the owner first
 var listedStateOrder = map[string]int{
-	PhoneAsking: 0, PhonePermission: 1, PhoneInput: 2, PhoneWorking: 3, PhoneIdle: 4,
+	PhoneAsking: 0, PhonePermission: 1, PhoneInput: 2, PhoneWorking: 3, PhoneIdle: 4, PhoneAsleep: 5,
 }
 
 // replyLineMax is the longest idle line, in characters.
 const replyLineMax = 160
 
-// agentLive is whether the agent's session still runs: a claude session while the arc mod's control stream
+// agentLive is whether the agent is listed: one asleep, or one whose session still runs, a claude session while the arc mod's control stream
 // is open, any other harness until it reports its end. A session that exited to its shell leaves its tab
 // open and is not listed.
 func agentLive(a Agent) bool {
-	return !a.Status.Ended && !(a.Harness == harnessClaude && !a.HasStream)
+	return a.Asleep || !a.Status.Ended && !(a.Harness == harnessClaude && !a.HasStream)
 }
 
 // needsOwner is a state only the desk can answer: a question, an approval or another input.
@@ -196,10 +202,13 @@ func needsOwner(state string) bool {
 }
 
 // compareListed orders two rows of the list: by state, then the longest waiting first (a working row's
-// Since is 0 and comes last), then by name.
+// Since is 0 and comes last), then by name. Agents asleep are the last to sleep first.
 func compareListed(xState, yState string, xSince, ySince int64, xName, yName string) int {
 	if d := listedStateOrder[xState] - listedStateOrder[yState]; d != 0 {
 		return d
+	}
+	if xState == PhoneAsleep && yState == PhoneAsleep {
+		xSince, ySince = ySince, xSince
 	}
 	if xSince != ySince {
 		if xSince == 0 || (ySince != 0 && xSince > ySince) {
@@ -223,17 +232,16 @@ type runGroup struct {
 
 // BuildAgentList gives the live roster agents as the phone lists them, sorted by state, then the longest
 // waiting first, then by name, and the runs their run workers belong to. A worker is never a row of its
-// own: it is listed under its run, which has a row only while a worker is live. handed holds the tabs
-// handed to the phone.
-func BuildAgentList(agents []Agent, handed map[string]bool) ([]ListedAgent, []ListedRun) {
+// own: it is listed under its run, which has a row only while a worker is live, one asleep not counting.
+func BuildAgentList(agents []Agent) ([]ListedAgent, []ListedRun) {
 	out := make([]ListedAgent, 0, len(agents))
 	groups := map[string]*runGroup{}
 	for _, a := range agents {
-		if !agentLive(a) {
+		if !agentLive(a) || (a.Asleep && a.RunWorker) {
 			continue
 		}
 		state := PhoneState(a)
-		since := a.Status.Ts
+		since := agentSince(a)
 		if state == PhoneWorking {
 			since = 0
 		}
@@ -256,6 +264,10 @@ func BuildAgentList(agents []Agent, handed map[string]bool) ([]ListedAgent, []Li
 			}})
 			continue
 		}
+		permId := ""
+		if state == PhonePermission {
+			permId = shownPermission(a)
+		}
 		out = append(out, ListedAgent{
 			Tab:      a.TabId,
 			Name:     a.Name,
@@ -264,8 +276,8 @@ func BuildAgentList(agents []Agent, handed map[string]bool) ([]ListedAgent, []Li
 			State:    state,
 			Since:    since,
 			Line:     line,
-			Handed:   handed[a.TabId],
-			Takeable: Eligible(a) == nil,
+			Openable: Openable(a) == nil,
+			PermId:   permId,
 			ORef:     agentORef(a),
 		})
 	}
@@ -319,13 +331,7 @@ func remoteAgentList(ctx context.Context) ([]ListedAgent, []ListedRun, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("read the agents: %w", err)
 	}
-	handMu.Lock()
-	tabs := make(map[string]bool, len(handed))
-	for tab := range handed {
-		tabs[tab] = true
-	}
-	handMu.Unlock()
-	rows, runs := BuildAgentList(agents, tabs)
+	rows, runs := BuildAgentList(agents)
 	return rows, runs, nil
 }
 
@@ -354,16 +360,16 @@ func stateLine(a Agent, state string) string {
 	return ""
 }
 
-// handedLine is a handed-over agent's line: its state line, else (idle, or waiting for input) the first
+// agentLine is an agent's line in its chat: its state line, else (idle, asleep or waiting for input) the first
 // sentence of its last reply.
-func handedLine(a Agent, state string) string {
+func agentLine(a Agent, state string) string {
 	if line := stateLine(a, state); line != "" || state == PhoneWorking {
 		return line
 	}
 	return replyLine(a)
 }
 
-// listLine is a listed agent's line: the same as the handed-over row's, except that an agent waiting for
+// listLine is a listed agent's line: the same as its chat's, except that an agent waiting for
 // input shows what its status says when it says anything.
 func listLine(a Agent, state string) string {
 	if state == PhoneInput {
@@ -371,7 +377,7 @@ func listLine(a Agent, state string) string {
 			return detail
 		}
 	}
-	return handedLine(a, state)
+	return agentLine(a, state)
 }
 
 // replyRead reads the last answer of the session at path; a var so a test counts the reads.
@@ -476,22 +482,10 @@ func capitalize(s string) string {
 	return string(unicode.ToUpper(r)) + s[n:]
 }
 
-func remoteHanded(ctx context.Context) ([]HandedAgent, error) {
-	agents, sinces, err := ListHanded(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]HandedAgent, len(agents))
-	for i, a := range agents {
-		out[i] = handedAgent(a, sinces[i])
-	}
-	return out, nil
-}
-
 // remoteAct re-reads the agent's state at request time, so a press made stale by the desk is refused
 // before anything is typed.
 func remoteAct(ctx context.Context, tab string, act AgentAction) error {
-	a, _, err := LookupHanded(ctx, tab)
+	a, _, err := lookupAgent(ctx, tab)
 	if err != nil {
 		return err
 	}
@@ -502,22 +496,14 @@ func remoteAct(ctx context.Context, tab string, act AgentAction) error {
 	if state := PhoneState(a); !slices.Contains(allowed, state) {
 		return fmt.Errorf("%w: it is %s", ErrWrongState, state)
 	}
-	if handAway(tab) {
-		return fmt.Errorf("%w: it is not answering Arc right now", ErrWrongState)
-	}
-	if err := remoteTypeAct(ctx, a, act); err != nil {
-		return err
-	}
-	// an acted-on take stays until the owner takes it back (see remoteRelease)
-	handMarkActed(tab)
-	return nil
+	return remoteTypeAct(ctx, a, act)
 }
 
 // remoteTypeAct types what the action is into the agent's terminal.
 func remoteTypeAct(ctx context.Context, a Agent, act AgentAction) error {
 	switch act.Kind {
 	case ActionSend:
-		return typeMessage(a.BlockId, act.Text)
+		return sendMessage(ctx, a, act.Text)
 	case ActionStop:
 		return typeKeys(a.BlockId, keyEsc)
 	case ActionApprove:
@@ -546,6 +532,29 @@ func answerPermission(ctx context.Context, a Agent, act AgentAction, allow bool)
 	return err
 }
 
+// remoteSendTimeout bounds one send: a wake waits up to a minute for the agent to report in.
+const remoteSendTimeout = 90 * time.Second
+
+// sendMessage gives the agent the person's text. It goes through the desk's own delivery (SendHook), which leaves a
+// draft at the desk alone and wakes an agent that sleeps. A slash or ! command to an agent that is awake is typed: only
+// its terminal runs one. The send outlives the request, since a phone that locks mid-wake must not leave the agent
+// awake with nothing to do; what the desk refuses wraps ErrWrongState with its reason.
+func sendMessage(ctx context.Context, a Agent, text string) error {
+	command := strings.HasPrefix(text, "/") || strings.HasPrefix(text, "!")
+	if SendHook == nil || (command && !a.Asleep) {
+		if a.Asleep {
+			return errors.New("this computer cannot wake an agent")
+		}
+		return typeMessage(a.BlockId, text)
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), remoteSendTimeout)
+	defer cancel()
+	if err := SendHook(ctx, a.TabId, text); err != nil {
+		return fmt.Errorf("%w: %s", ErrWrongState, err)
+	}
+	return nil
+}
+
 // typeMessage pastes the text bracketed, so a multi-line message stays one message, then submits it.
 func typeMessage(blockId, text string) error {
 	if err := typeKeys(blockId, keyPasteStart+text+keyPasteEnd); err != nil {
@@ -562,38 +571,56 @@ func typeKeys(blockId, keys string) error {
 	return nil
 }
 
-func remoteTakeBack(ctx context.Context, tab string) error {
-	// TakeBack's own errors are plain; the phone needs the gone reason for a tab already off its list
-	if _, _, err := LookupHanded(ctx, tab); err != nil {
-		return err
-	}
-	_, err := TakeBack(ctx, wshrpc.CommandRemoteHandData{Tab: tab})
-	return err
-}
-
-// streamKey is what a HandedAgent is built from, so the poll re-reads the last answer only when a new
+// streamKey is what a ChatAgent is built from, so the poll re-reads the last answer only when a new
 // status report arrived rather than on every tick.
 type streamKey struct {
-	name, project, state, detail, path string
-	since, ts                          int64
+	name, project, state, detail, path, perm string
+	since, ts                                int64
 }
 
 func streamKeyOf(a Agent, since int64) streamKey {
-	return streamKey{a.Name, a.Project, PhoneState(a), a.Status.Detail, a.TranscriptPath, since, a.Status.Ts}
+	return streamKey{a.Name, a.Project, PhoneState(a), a.Status.Detail, a.TranscriptPath, shownPermission(a), since, a.Status.Ts}
+}
+
+// agentMissing is whether err (lookupAgent's) says the tab has no agent to drive, rather than that the roster could not
+// be read.
+func agentMissing(err error) bool {
+	var gone *GoneError
+	return errors.As(err, &gone) || errors.Is(err, ErrWrongState)
+}
+
+// waitAgent is lookupAgent, asked again every poll while the agent is missing, for handAwayGraceMs at most.
+func waitAgent(ctx context.Context, tab string) (Agent, int64, error) {
+	start := handNow()
+	for {
+		a, since, err := lookupAgent(ctx, tab)
+		if !agentMissing(err) {
+			return a, since, err
+		}
+		if handNow()-start >= handAwayGraceMs {
+			return Agent{}, 0, &GoneError{Reason: EndExited}
+		}
+		select {
+		case <-ctx.Done():
+			return Agent{}, 0, ctx.Err()
+		case <-time.After(remoteStreamPoll):
+		}
+	}
 }
 
 // remoteStream sends the agent, then its transcript backlog and appends beside a state poll that sends the
 // agent on each change. from is the byte offset a reconnecting page last saw (its Last-Event-ID), or -1 for
-// the last 200 lines. It returns a *GoneError when the agent stops being handed over, and nil when ctx
-// ends; it never returns while the tail is still running.
+// the last 200 lines. It returns a *GoneError once the agent has been missing for longer than handAwayGraceMs, so one
+// that drops out for a moment, or whose tab is still starting, keeps its chat, and nil when ctx ends; it never returns
+// while the tail is still running.
 func remoteStream(ctx context.Context, tab string, from int64, sink StreamSink) error {
-	a, since, err := LookupHanded(ctx, tab)
+	a, since, err := waitAgent(ctx, tab)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := sink.Agent(handedAgent(a, since)); err != nil {
+	if err := sink.Agent(chatAgent(a, since)); err != nil {
 		return err
 	}
 	key := streamKeyOf(a, since)
@@ -607,6 +634,7 @@ func remoteStream(ctx context.Context, tab string, from int64, sink StreamSink) 
 	}()
 	poll := time.NewTicker(remoteStreamPoll)
 	defer poll.Stop()
+	away := int64(0) // since when the agent has been missing, 0 while it is there
 	for {
 		// a path that appears after the hand-over (a session not yet written) starts the tail then
 		if !tailing && a.TranscriptPath != "" && TranscriptHook != nil {
@@ -624,22 +652,28 @@ func remoteStream(ctx context.Context, tab string, from int64, sink StreamSink) 
 			}
 			return fmt.Errorf("tail the transcript of tab %s: %w", tab, err)
 		case <-poll.C:
-			next, nextSince, err := LookupHanded(ctx, tab)
-			var gone *GoneError
-			if errors.As(err, &gone) {
-				return err
-			}
+			next, nextSince, err := lookupAgent(ctx, tab)
 			if ctx.Err() != nil {
 				return nil
+			}
+			if agentMissing(err) {
+				if away == 0 {
+					away = handNow()
+				}
+				if handNow()-away >= handAwayGraceMs {
+					return &GoneError{Reason: EndExited}
+				}
+				continue
 			}
 			if err != nil {
 				log.Printf("remote mode: stream of tab %s: %v\n", tab, err)
 				continue
 			}
+			away = 0
 			a = next
 			if k := streamKeyOf(a, nextSince); k != key {
 				key = k
-				if err := sink.Agent(handedAgent(a, nextSince)); err != nil {
+				if err := sink.Agent(chatAgent(a, nextSince)); err != nil {
 					return err
 				}
 			}

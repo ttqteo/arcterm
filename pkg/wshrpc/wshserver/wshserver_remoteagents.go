@@ -14,6 +14,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/remotemode"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
@@ -47,7 +48,7 @@ func RemoteAgents(ctx context.Context) ([]remotemode.Agent, error) {
 		agent := remotemode.Agent{
 			TabId:          row.TabId,
 			BlockId:        row.blockId,
-			Name:           row.Name,
+			Name:           remoteName(row),
 			Project:        row.Project,
 			Harness:        row.Harness,
 			TranscriptPath: tpath,
@@ -55,6 +56,8 @@ func RemoteAgents(ctx context.Context) ([]remotemode.Agent, error) {
 			OpenAsk:        row.openAsk,
 			Ask:            remoteAskText(row.blockId),
 			HasStream:      row.hasStream,
+			Asleep:         row.State == wshrpc.AgentsState_Sleeping,
+			SleptAt:        row.SleptAt,
 		}
 		if run := ownerRun(facts.Runs, row.TabId); isRunWorker(run) {
 			agent.RunWorker = true
@@ -63,6 +66,17 @@ func RemoteAgents(ctx context.Context) ([]remotemode.Agent, error) {
 		agents = append(agents, agent)
 	}
 	return agents, nil
+}
+
+// remoteName is what the cockpit calls the agent: the name the person gave it, else its task's title, else its tab's.
+func remoteName(row *agentRow) string {
+	if row.label != "" {
+		return row.label
+	}
+	if title := strings.TrimSpace(row.Title); title != "" {
+		return title
+	}
+	return row.Name
 }
 
 // isRunWorker is true for the sessions the engine or a lead started: task workers, task reviewers, stage

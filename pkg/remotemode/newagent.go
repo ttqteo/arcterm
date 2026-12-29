@@ -44,11 +44,11 @@ type NewAgentRequest struct {
 	Model string `json:"model"`
 }
 
-// NewAgentResult is the new agent's tab and whether the phone has taken it. Reason says why it has not, and
-// is left out when it has.
+// NewAgentResult is the new agent's tab and whether the phone can open it yet. Reason says why it cannot, and is left
+// out when it can.
 type NewAgentResult struct {
 	Tab    string `json:"tab"`
-	Taken  bool   `json:"taken"`
+	Ready  bool   `json:"ready"`
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -72,11 +72,11 @@ var (
 // limit pkg/jarvis's maxInlinePromptBytes (the same 16 KiB) keeps room under, and claude titles the session from it.
 const NewAgentMaxGoalBytes = 16 * 1024
 
-// the wait for a new agent's tab to be takeable: claude's control stream opens a few seconds after its tab does,
-// and the take is tried every poll until then. Vars so tests shorten them.
+// the wait for a new agent's tab to open: claude's control stream opens a few seconds after its tab does, and the
+// roster is read every poll until then. Vars so tests shorten them.
 var (
-	newAgentTakeWait = 60 * time.Second
-	newAgentTakePoll = time.Second
+	newAgentWait = 60 * time.Second
+	newAgentPoll = time.Second
 )
 
 // newAgentStarting is the reason a new agent's tab gives while the roster does not list it yet.
@@ -91,15 +91,13 @@ func remoteProjects(ctx context.Context) (NewAgentOptions, error) {
 	return ProjectsHook(ctx)
 }
 
-// remoteNewAgent is Deps.NewAgent: it starts an agent in a project the sheet lists, then takes it to the phone
-// the way a tap on its row would and marks the take acted on, since the person asked for this agent: leaving its
-// chat must not give it back to the desk.
+// remoteNewAgent is Deps.NewAgent: it starts an agent in a project the sheet lists and waits until the phone can open
+// it.
 //
 // A path or model that GET /api/projects did not list is refused with ErrNewAgentInput before anything starts, so
-// the phone cannot start an agent in an arbitrary folder. Any other error is a failed create, and nothing is
-// taken. Once the tab exists the create is never run again: a tab that does not become takeable inside the wait
-// still answers with its tab and why, so the phone opens it instead of starting a second agent on the same
-// checkout.
+// the phone cannot start an agent in an arbitrary folder. Any other error is a failed create. Once the tab exists the
+// create is never run again: a tab that cannot be opened inside the wait still answers with its tab and why, so the
+// phone opens it instead of starting a second agent on the same checkout.
 func remoteNewAgent(ctx context.Context, req NewAgentRequest) (NewAgentResult, error) {
 	if ProjectsHook == nil || NewAgentHook == nil {
 		return NewAgentResult{}, errors.New("this computer cannot start an agent")
@@ -119,30 +117,29 @@ func remoteNewAgent(ctx context.Context, req NewAgentRequest) (NewAgentResult, e
 	if err != nil {
 		return NewAgentResult{}, err
 	}
-	return newAgentTake(ctx, tab), nil
+	return newAgentReady(ctx, tab), nil
 }
 
-// newAgentTake tries to take the new tab at once and then every newAgentTakePoll until newAgentTakeWait is up.
-// A refusal is waited out, since a fresh tab is not in the roster or has no control stream for a few seconds; any
-// other failure (the roster cannot be read) ends the wait with its text, and so does ctx.
-func newAgentTake(ctx context.Context, tab string) NewAgentResult {
+// newAgentReady waits until the phone can open the new tab, asking at once and then every newAgentPoll until
+// newAgentWait is up. A tab that is missing or not driven yet is waited out; any other failure (the roster cannot be
+// read) ends the wait with its text, and so does ctx.
+func newAgentReady(ctx context.Context, tab string) NewAgentResult {
 	res := NewAgentResult{Tab: tab, Reason: newAgentStarting}
-	deadline := time.NewTimer(newAgentTakeWait)
+	deadline := time.NewTimer(newAgentWait)
 	defer deadline.Stop()
-	poll := time.NewTicker(newAgentTakePoll)
+	poll := time.NewTicker(newAgentPoll)
 	defer poll.Stop()
 	for {
-		err := remoteTake(ctx, tab)
+		_, _, err := lookupAgent(ctx, tab)
 		switch {
 		case err == nil:
-			handMarkActed(tab)
-			return NewAgentResult{Tab: tab, Taken: true}
-		case !errors.Is(err, ErrRefused):
+			return NewAgentResult{Tab: tab, Ready: true}
+		case !agentMissing(err):
 			res.Reason = err.Error()
 			return res
 		}
-		// a tab just made may not be in the roster yet, so that refusal keeps the "still starting" reason
-		if _, reason, _ := strings.Cut(err.Error(), ErrRefused.Error()+": "); reason != takeTabGone {
+		// a tab just made may not be in the roster yet, so that keeps the "still starting" reason
+		if _, reason, ok := strings.Cut(err.Error(), ErrWrongState.Error()+": "); ok {
 			res.Reason = reason
 		}
 		select {

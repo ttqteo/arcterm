@@ -268,6 +268,20 @@ func Permit(ctx context.Context, machine string, req PermitRequest) error {
 	return unanswered(call(ctx, p, readTimeout, http.MethodPost, PathPermit, req, &out))
 }
 
+// Act wakes, puts to sleep, renames or closes an agent on machine. The target's own refusal comes back as its error text.
+func Act(ctx context.Context, machine string, req ActRequest) (*wshrpc.CommandPeerAgentsActRtnData, error) {
+	p, err := target(machine)
+	if err != nil {
+		return nil, err
+	}
+	// a wake answers once the agent reports in
+	var out wshrpc.CommandPeerAgentsActRtnData
+	if err := call(ctx, p, sendTimeout, http.MethodPost, PathAct, req, &out); err != nil {
+		return nil, unanswered(err)
+	}
+	return &out, nil
+}
+
 // StartOptions lists the projects and models machine starts an agent with.
 func StartOptions(ctx context.Context, machine string) (*wshrpc.PeerStartOptions, error) {
 	p, err := target(machine)

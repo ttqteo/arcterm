@@ -100,33 +100,11 @@ func TestFixtureMainAnswer(t *testing.T) {
 	}
 }
 
-func TestFixtureHanded(t *testing.T) {
+func TestFixtureInput(t *testing.T) {
 	now := time.Now()
-	type row struct{ Name, Runtime, State, Project, Line string }
-	rows := func(fixture string) []row {
-		var out []row
-		for _, a := range fixtureHanded(fixture, now) {
-			if a.Tab == "" || a.Since <= 0 || a.Since > now.UnixMilli() {
-				t.Fatalf("%s: want a tab and a past since, got %+v", fixture, a)
-			}
-			out = append(out, row{a.Name, a.Runtime, a.State, a.Project, a.Line})
-		}
-		return out
-	}
-	wantMain := []row{
-		{"siem-deploy", "claude", remotemode.PhonePermission, "siem", "Wants to run: ssh deploy@siem-236 'sudo systemctl restart ingest'"},
-		{"phone-chat", "claude", remotemode.PhoneWorking, "waveterm", "Running node scripts/cdp/verify.mjs remote-phone"},
-		{"vault-sync", "pi", remotemode.PhoneIdle, "arc_vault", "Moved the 3 stale notes to archive/ and pushed. Anything else?"},
-	}
-	if got := rows(fixtureMain); !slices.Equal(got, wantMain) {
-		t.Fatalf("main hand-overs:\n%+v\nwant:\n%+v", got, wantMain)
-	}
-	input := rows(fixtureInput)
-	if len(input) != 1 || input[0].Name != "docs-worker" || input[0].Runtime != "claude" || input[0].State != remotemode.PhoneInput {
-		t.Fatalf("input fixture: want the one docs-worker hand-over needing input, got %+v", input)
-	}
-	if got := rows(fixtureEmpty); len(got) != 0 {
-		t.Fatalf("empty fixture: want no hand-overs, got %+v", got)
+	agents := fixtureAgents(fixtureInput, now)
+	if len(agents) != 1 || agents[0].Name != "docs-worker" || agents[0].Runtime != "claude" || agents[0].State != remotemode.PhoneInput || !agents[0].Openable {
+		t.Fatalf("input fixture: want the one docs-worker needing input, got %+v", agents)
 	}
 	if list, err := fixtureList(fixtureInput, now); err != nil || len(list.Questions) != 0 || len(list.Shown) != 0 {
 		t.Fatalf("input fixture: want an empty waiting list, got %+v, %v", list, err)
@@ -136,12 +114,12 @@ func TestFixtureHanded(t *testing.T) {
 // previewSink records what a stream sent.
 type previewSink struct {
 	mu     sync.Mutex
-	agents []remotemode.HandedAgent
+	agents []remotemode.ChatAgent
 	lines  []string
 	chunks []remotemode.TranscriptChunk
 }
 
-func (s *previewSink) Agent(a remotemode.HandedAgent) error {
+func (s *previewSink) Agent(a remotemode.ChatAgent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.agents = append(s.agents, a)
@@ -198,67 +176,118 @@ func TestPreviewStreamProjectsBoards(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		for _, a := range p.handed {
+		for _, a := range p.agents {
+			if _, recorded := p.transcripts[a.Tab]; !recorded || !a.Openable {
+				continue
+			}
+			chat, err := p.lookup(a.Tab)
+			if err != nil {
+				t.Fatal(err)
+			}
 			var sink previewSink
 			if err := p.stream(ctx, a.Tab, -1, &sink); err != nil {
 				t.Fatalf("stream %s: %v", a.Tab, err)
 			}
-			if len(sink.agents) != 1 || sink.agents[0] != a {
+			if len(sink.agents) != 1 || sink.agents[0] != chat {
 				t.Fatalf("stream %s: want the agent once, got %+v", a.Tab, sink.agents)
 			}
-			if want := previewLines(t, "testdata/"+a.Name+".jsonl"); !slices.Equal(sink.lines, want) {
+			want := previewLines(t, "testdata/"+a.Name+".jsonl")
+			if want = want[max(0, len(want)-previewBacklogLines):]; !slices.Equal(sink.lines, want) {
 				t.Fatalf("stream %s: want the %d transcript lines, got %d", a.Tab, len(want), len(sink.lines))
 			}
 		}
 	}
 }
 
-func TestPreviewRecordsInputAndTakeBack(t *testing.T) {
-	var out bytes.Buffer
-	p, err := newPreview(fixtureMain, time.Now(), &out)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestPreviewRecordsInputAndManage(t *testing.T) {
+	p, out := newTestPreview(t, fixtureMain)
+	p.createDelay = 0
 	ctx := context.Background()
-	siem, chat := p.handed[0].Tab, p.handed[1].Tab
-
-	if err := p.act(ctx, siem, remotemode.AgentAction{Kind: remotemode.ActionDeny, Text: "restart it after 18:00"}); err != nil {
+	const chat, push = "fx-phone-chat", "fx-push-notes"
+	act := func(tab, kind, text string) error {
+		return p.act(ctx, tab, remotemode.AgentAction{Kind: kind, Text: text})
+	}
+	manage := func(tab string, req remotemode.ManageRequest) remotemode.ManageResult {
+		t.Helper()
+		res, err := p.manage(ctx, tab, req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", req.Act, tab, err)
+		}
+		return res
+	}
+	if err := errors.Join(act(tabSiem, remotemode.ActionDeny, "restart it after 18:00"), act(chat, remotemode.ActionStop, ""), act(push, remotemode.ActionSend, "again")); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.act(ctx, chat, remotemode.AgentAction{Kind: remotemode.ActionStop}); err != nil {
-		t.Fatal(err)
+	if row := listedRow(t, p, push); row.State != remotemode.PhoneWorking {
+		t.Fatalf("a message must wake a sleeping agent, got %+v", row)
 	}
-	if err := p.takeBack(ctx, chat); err != nil {
-		t.Fatal(err)
+	// work in the background: the first sleep asks and changes nothing
+	if res := manage(tabBench, remotemode.ManageRequest{Act: remotemode.ManageSleep}); len(res.Background) != 1 || listedRow(t, p, tabBench).State != remotemode.PhoneWorking {
+		t.Fatalf("a first sleep of an agent with background work must ask, got %+v", res)
 	}
-	want := `REMOTEPREVIEW input {"tab":"` + siem + `","action":"deny","text":"restart it after 18:00"}` + "\n" +
-		`REMOTEPREVIEW input {"tab":"` + chat + `","action":"stop","text":""}` + "\n" +
-		`REMOTEPREVIEW takeback {"tab":"` + chat + `"}` + "\n"
+	manage(tabBench, remotemode.ManageRequest{Act: remotemode.ManageSleep, Force: true})
+	manage(chat, remotemode.ManageRequest{Act: remotemode.ManageRename, Name: "chat"})
+	if listedRow(t, p, tabBench).State != remotemode.PhoneAsleep || listedRow(t, p, chat).Name != "chat" {
+		t.Fatal("the sleep or the rename did not show")
+	}
+	manage(chat, remotemode.ManageRequest{Act: remotemode.ManageClose})
+	want := `REMOTEPREVIEW input {"tab":"fx-siem-deploy","action":"deny","text":"restart it after 18:00"}` + "\n" +
+		`REMOTEPREVIEW input {"tab":"fx-phone-chat","action":"stop","text":""}` + "\n" +
+		`REMOTEPREVIEW input {"tab":"fx-push-notes","action":"send","text":"again"}` + "\n" +
+		`REMOTEPREVIEW manage {"tab":"fx-bench-runner","act":"sleep","name":"","force":true}` + "\n" +
+		`REMOTEPREVIEW manage {"tab":"fx-phone-chat","act":"rename","name":"chat","force":false}` + "\n" +
+		`REMOTEPREVIEW manage {"tab":"fx-phone-chat","act":"close","name":"","force":false}` + "\n"
 	if out.String() != want {
 		t.Fatalf("recorded:\n%s\nwant:\n%s", out.String(), want)
 	}
 
-	handed, err := p.handedList(ctx)
-	if err != nil || len(handed) != 2 || slices.ContainsFunc(handed, func(a remotemode.HandedAgent) bool { return a.Tab == chat }) {
-		t.Fatalf("a taken-back tab must leave handed, got %+v, %v", handed, err)
+	// a refusal records nothing
+	out.Reset()
+	if err := act(tabRefused, remotemode.ActionSend, "hi"); !errors.Is(err, remotemode.ErrWrongState) {
+		t.Fatalf("a message to the agent that never wakes: %v", err)
 	}
-	if row := listedRow(t, p, chat); row.Handed {
-		t.Fatalf("a taken-back agent is listed again, not as handed: %+v", row)
+	if _, err := p.manage(ctx, tabRefused, remotemode.ManageRequest{Act: remotemode.ManageWake}); !errors.Is(err, remotemode.ErrWrongState) {
+		t.Fatalf("waking the agent that never wakes: %v", err)
 	}
-	wantGone := func(what, reason string, err error) {
-		t.Helper()
+	for _, tab := range []string{chat, exitedTab, tabCodex, "fx-nope"} {
 		var gone *remotemode.GoneError
-		if !errors.As(err, &gone) || gone.Reason != reason {
-			t.Fatalf("%s: want gone %s, got %v", what, reason, err)
+		if err := act(tab, remotemode.ActionStop, ""); !errors.As(err, &gone) {
+			t.Fatalf("act on %s: want gone, got %v", tab, err)
+		}
+		if err := p.stream(ctx, tab, -1, &previewSink{}); !errors.As(err, &gone) {
+			t.Fatalf("stream of %s: want gone, got %v", tab, err)
 		}
 	}
-	wantGone("stream after take-back", remotemode.EndTaken, p.stream(ctx, chat, -1, &previewSink{}))
-	wantGone("act after take-back", remotemode.EndTaken, p.act(ctx, chat, remotemode.AgentAction{Kind: remotemode.ActionSend, Text: "hi"}))
-	wantGone("take back twice", remotemode.EndTaken, p.takeBack(ctx, chat))
-	wantGone("the exited tab", remotemode.EndExited, p.stream(ctx, exitedTab, -1, &previewSink{}))
-	wantGone("a tab never handed over", remotemode.EndTaken, p.act(ctx, "fx-nope", remotemode.AgentAction{Kind: remotemode.ActionStop}))
-	if strings.Count(out.String(), "\n") != 3 {
-		t.Fatalf("a refused action must record nothing, got:\n%s", out.String())
+	if out.Len() != 0 {
+		t.Fatalf("a refused act must record nothing, got:\n%s", out.String())
+	}
+}
+
+func TestPreviewSessions(t *testing.T) {
+	p, out := newTestPreview(t, fixtureMain)
+	p.createDelay = 0
+	ctx := context.Background()
+	first, _ := p.sessions(ctx, "", "")
+	rest, _ := p.sessions(ctx, "", first.Next)
+	if len(first.Sessions) != previewSessionsPage || first.Next == "" || len(rest.Sessions) != 1 || rest.Next != "" {
+		t.Fatalf("want two pages, got %+v then %+v", first, rest)
+	}
+	if found, _ := p.sessions(ctx, "PUSH", ""); len(found.Sessions) != 1 {
+		t.Fatalf("a search finds by title, got %+v", found)
+	}
+	if page, err := p.sessionLines(ctx, sessionId(2), -1); err != nil || len(page.Lines) == 0 {
+		t.Fatalf("a conversation's lines: %d, %v", len(page.Lines), err)
+	}
+	// one an agent has open opens that agent; another becomes a new one
+	for id, tab := range map[string]string{sessionId(1): tabLabNotes, sessionId(2): "fx-resumed-2"} {
+		res, err := p.sessionResume(ctx, id, "go on")
+		if err != nil || res.Tab != tab || !listedRow(t, p, tab).Openable {
+			t.Fatalf("resume %s: %+v, %v", id, res, err)
+		}
+	}
+	var gone *remotemode.GoneError
+	if _, err := p.sessionResume(ctx, "nope", ""); !errors.As(err, &gone) || strings.Count(out.String(), " resume ") != 2 {
+		t.Fatalf("an unknown conversation: %v, recorded:\n%s", err, out.String())
 	}
 }
 
@@ -295,58 +324,33 @@ func listedRow(t *testing.T, p *preview, tab string) remotemode.ListedAgent {
 	return agents[i]
 }
 
-func handedTabs(t *testing.T, p *preview) []string {
-	t.Helper()
-	handed, err := p.handedList(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tabs []string
-	for _, a := range handed {
-		tabs = append(tabs, a.Tab)
-	}
-	return tabs
-}
-
 func TestFixtureAgents(t *testing.T) {
 	now := time.Now()
 	type row struct {
 		Tab, Name, Project, Runtime, State string
-		Handed, Takeable                   bool
+		Openable                           bool
 	}
 	var got []row
 	for _, a := range fixtureAgents(fixtureMain, now) {
 		if a.Since < 0 || a.Since > now.UnixMilli() || (a.State == remotemode.PhoneWorking) != (a.Since == 0) {
 			t.Fatalf("%s: want a past since, 0 only while working, got %+v", a.Tab, a)
 		}
-		got = append(got, row{a.Tab, a.Name, a.Project, a.Runtime, a.State, a.Handed, a.Takeable})
+		got = append(got, row{a.Tab, a.Name, a.Project, a.Runtime, a.State, a.Openable})
 	}
 	want := []row{
-		{"fx-siem-deploy", "siem-deploy", "siem", "claude", remotemode.PhonePermission, true, true},
-		{"fx-bench-runner", "bench-runner", "waveterm", "pi", remotemode.PhoneWorking, false, true},
-		{"fx-phone-chat", "phone-chat", "waveterm", "claude", remotemode.PhoneWorking, true, true},
-		{"fx-lab-notes", "lab-notes", "lab-report", "claude", remotemode.PhoneIdle, false, true},
-		{"fx-codex-scan", "codex-scan", "waveterm", "codex", remotemode.PhoneIdle, false, false},
-		{"fx-refused", "refused", "waveterm", "claude", remotemode.PhoneIdle, false, true},
-		{"fx-vault-sync", "vault-sync", "arc_vault", "pi", remotemode.PhoneIdle, true, true},
+		{"fx-siem-deploy", "siem-deploy", "siem", "claude", remotemode.PhonePermission, true},
+		{"fx-bench-runner", "bench-runner", "waveterm", "pi", remotemode.PhoneWorking, true},
+		{"fx-phone-chat", "phone-chat", "waveterm", "claude", remotemode.PhoneWorking, true},
+		{"fx-lab-notes", "lab-notes", "lab-report", "claude", remotemode.PhoneIdle, true},
+		{"fx-codex-scan", "codex-scan", "waveterm", "codex", remotemode.PhoneIdle, false},
+		{"fx-refused", "refused", "waveterm", "claude", remotemode.PhoneAsleep, true},
+		{"fx-push-notes", "push-notes", "waveterm", "claude", remotemode.PhoneAsleep, true},
+		{"fx-vault-sync", "vault-sync", "arc_vault", "pi", remotemode.PhoneIdle, true},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("main roster:\n%+v\nwant:\n%+v", got, want)
 	}
-	// the hand-overs are the roster rows with handed set, and the rows the page draws carry the same line
-	handed := fixtureHanded(fixtureMain, now)
-	for _, h := range handed {
-		var listed remotemode.ListedAgent
-		for _, a := range fixtureAgents(fixtureMain, now) {
-			if a.Tab == h.Tab {
-				listed = a
-			}
-		}
-		if !listed.Handed || listed.Line != h.Line || listed.State != h.State || listed.Runtime != h.Runtime {
-			t.Fatalf("%s: the roster row must match its hand-over, got %+v want %+v", h.Tab, listed, h)
-		}
-	}
-	// every listed agent carries its terminal block's oref, as a hand-over does, so a question asked on it can be
+	// every listed agent carries its terminal block's oref, so a question asked on it can be
 	// joined to its row
 	for _, fixture := range []string{fixtureMain, fixtureJoined, fixtureChat} {
 		for _, a := range fixtureAgents(fixture, now) {
@@ -355,10 +359,10 @@ func TestFixtureAgents(t *testing.T) {
 			}
 		}
 	}
+	if a := fixtureAgents(fixtureEmpty, now); len(a) != 0 {
+		t.Fatalf("empty: want no roster, got %+v", a)
+	}
 	for _, fixture := range []string{fixtureEmpty, fixtureInput} {
-		if a := fixtureAgents(fixture, now); len(a) != 0 {
-			t.Fatalf("%s: want no roster, got %+v", fixture, a)
-		}
 		if r := fixtureRuns(fixture, now); len(r) != 0 {
 			t.Fatalf("%s: want no runs, got %+v", fixture, r)
 		}
@@ -424,116 +428,6 @@ func mustPreview(t *testing.T, fixture string) *preview {
 	return p
 }
 
-func TestPreviewTakeAndRelease(t *testing.T) {
-	p, out := newTestPreview(t, fixtureMain)
-	ctx := context.Background()
-	wantTabs := func(what string, want ...string) {
-		t.Helper()
-		if got := handedTabs(t, p); !slices.Equal(got, want) {
-			t.Fatalf("%s: handed over %v, want %v", what, got, want)
-		}
-	}
-	desk := []string{tabSiem, "fx-phone-chat", "fx-vault-sync"}
-
-	// a take moves the agent into the hand-overs, with the roster row's state and line
-	if err := p.take(ctx, tabLabNotes); err != nil {
-		t.Fatal(err)
-	}
-	wantTabs("after take", append(slices.Clone(desk), tabLabNotes)...)
-	handed, _ := p.handedList(ctx)
-	if got := handed[3]; got.Name != "lab-notes" || got.Runtime != "claude" || got.State != remotemode.PhoneIdle || got.Line != labNotesLine || got.Since <= 0 {
-		t.Fatalf("the taken agent: got %+v", got)
-	}
-	if !listedRow(t, p, tabLabNotes).Handed {
-		t.Fatal("a taken agent's roster row must read handed")
-	}
-	// taking it again just opens it
-	if err := p.take(ctx, tabLabNotes); err != nil {
-		t.Fatal(err)
-	}
-	wantTabs("after a second take", append(slices.Clone(desk), tabLabNotes)...)
-
-	// release gives back a take nothing was acted on
-	if err := p.release(ctx, tabLabNotes); err != nil {
-		t.Fatal(err)
-	}
-	wantTabs("after release", desk...)
-	if listedRow(t, p, tabLabNotes).Handed {
-		t.Fatal("a released agent is listed again")
-	}
-	// releasing what is not handed over is fine
-	if err := p.release(ctx, tabLabNotes); err != nil {
-		t.Fatalf("release of a tab not handed over: %v", err)
-	}
-
-	// an acted-on take stays, until Take back
-	if err := p.take(ctx, tabBench); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.act(ctx, tabBench, remotemode.AgentAction{Kind: remotemode.ActionSend, Text: "go"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.release(ctx, tabBench); err != nil {
-		t.Fatal(err)
-	}
-	wantTabs("after an acted take's release", append(slices.Clone(desk), tabBench)...)
-	if err := p.takeBack(ctx, tabBench); err != nil {
-		t.Fatal(err)
-	}
-	wantTabs("after take back", desk...)
-	if listedRow(t, p, tabBench).Handed {
-		t.Fatal("a taken-back agent is listed again")
-	}
-	// a hand-over made at the desk is never released from the phone
-	if err := p.release(ctx, tabSiem); err != nil {
-		t.Fatal(err)
-	}
-	wantTabs("after releasing a desk hand-over", desk...)
-
-	want := `REMOTEPREVIEW take {"tab":"` + tabLabNotes + `"}` + "\n" +
-		`REMOTEPREVIEW release {"tab":"` + tabLabNotes + `"}` + "\n" +
-		`REMOTEPREVIEW take {"tab":"` + tabBench + `"}` + "\n" +
-		`REMOTEPREVIEW input {"tab":"` + tabBench + `","action":"send","text":"go"}` + "\n" +
-		`REMOTEPREVIEW takeback {"tab":"` + tabBench + `"}` + "\n"
-	if out.String() != want {
-		t.Fatalf("recorded:\n%s\nwant:\n%s", out.String(), want)
-	}
-}
-
-func TestPreviewTakeRefusals(t *testing.T) {
-	p, out := newTestPreview(t, fixtureMain)
-	ctx := context.Background()
-	for _, c := range []struct{ tab, reason string }{
-		{tabRefused, "exited to its shell"},
-		{tabCodex, "only claude and pi agents"},
-		{"fx-nope", "its tab is gone"},
-	} {
-		err := p.take(ctx, c.tab)
-		if !errors.Is(err, remotemode.ErrRefused) || !strings.Contains(err.Error(), c.reason) {
-			t.Fatalf("take %s: want a refusal naming %q, got %v", c.tab, c.reason, err)
-		}
-	}
-	if got := handedTabs(t, p); len(got) != 3 {
-		t.Fatalf("a refused take hands nothing over, got %v", got)
-	}
-	if listedRow(t, p, tabRefused).Handed || !listedRow(t, p, tabRefused).Takeable {
-		t.Fatalf("the refused row stays listed and takeable: %+v", listedRow(t, p, tabRefused))
-	}
-	if out.Len() != 0 {
-		t.Fatalf("a refused take must record nothing, got:\n%s", out.String())
-	}
-	// the page reads the reason without the sentinel's own prefix
-	if got := err2reason(p.take(ctx, tabRefused)); !strings.HasPrefix(got, `"refused" (tab fx-refused) has exited`) {
-		t.Fatalf("reason: got %q", got)
-	}
-}
-
-// err2reason is the text the handler sends as a refusal's reason.
-func err2reason(err error) string {
-	_, after, _ := strings.Cut(err.Error(), remotemode.ErrRefused.Error()+": ")
-	return after
-}
-
 // offsetAt is the byte offset of line n when lines are joined by newlines, each ending in one.
 func offsetAt(lines []string, n int) int64 {
 	var off int64
@@ -550,21 +444,6 @@ func TestPreviewTranscriptPaging(t *testing.T) {
 	if len(all) != 260 {
 		t.Fatalf("want the 260-line lab-notes transcript, got %d lines", len(all))
 	}
-	wantGone := func(what string, err error) {
-		t.Helper()
-		var gone *remotemode.GoneError
-		if !errors.As(err, &gone) || gone.Reason != remotemode.EndTaken {
-			t.Fatalf("%s: want gone %s, got %v", what, remotemode.EndTaken, err)
-		}
-	}
-	// pages and the stream are for a handed-over agent
-	_, err := p.transcript(ctx, tabLabNotes, offsetAt(all, 60))
-	wantGone("a page of an agent never taken", err)
-	if err := p.take(ctx, tabLabNotes); err != nil {
-		t.Fatal(err)
-	}
-	out.Reset()
-
 	streamFrom := func(from int64) []remotemode.TranscriptChunk {
 		t.Helper()
 		var sink previewSink
@@ -727,53 +606,38 @@ func TestPreviewRoutes(t *testing.T) {
 		if !list.PC {
 			t.Fatalf("%s: pc must be true", fixture)
 		}
-		if fixture != fixtureMain && (len(list.Agents) != 0 || len(list.Runs) != 0) {
+		if fixture == fixtureEmpty && (len(list.Agents) != 0 || len(list.Runs) != 0) {
 			t.Fatalf("%s: want no agents and no runs, got %+v, %+v", fixture, list.Agents, list.Runs)
 		}
 	}
 
 	base, _, out := servePreview(t, fixtureMain)
 	list := previewWaiting(t, base)
-	if len(list.Agents) != 7 || len(list.Runs) != 1 || len(list.Handed) != 3 {
-		t.Fatalf("main: want 7 agents, 1 run and 3 hand-overs, got %d, %d, %d", len(list.Agents), len(list.Runs), len(list.Handed))
+	if len(list.Agents) != 8 || len(list.Runs) != 1 {
+		t.Fatalf("main: want 8 agents and 1 run, got %d, %d", len(list.Agents), len(list.Runs))
 	}
 	if list.Runs[0].Name != "Phone agent list" || len(list.Runs[0].Workers) != 3 {
 		t.Fatalf("main run: %+v", list.Runs[0])
 	}
-	handedCount := func() (n int) {
-		for _, a := range previewWaiting(t, base).Agents {
-			if a.Handed {
-				n++
-			}
-		}
-		return n
+	var asleep int
+	for _, g := range list.Projects {
+		asleep += len(g.Asleep)
+	}
+	if asleep != 2 {
+		t.Fatalf("main: want its two sleeping agents apart from the rows, got %d", asleep)
 	}
 
-	// take, then release
-	if code, body := previewPost(t, base, "/api/agents/"+tabLabNotes+"/hand", "{}"); code != http.StatusOK {
-		t.Fatalf("take: %d %s", code, body)
+	if code, body := previewPost(t, base, "/api/agents/"+tabLabNotes+"/rename", `{"name":"notes"}`); code != http.StatusOK {
+		t.Fatalf("rename: %d %s", code, body)
 	}
-	if got := previewWaiting(t, base); len(got.Handed) != 4 || handedCount() != 4 {
-		t.Fatalf("after the take: %d hand-overs, %d handed rows", len(got.Handed), handedCount())
-	}
-	if code, body := previewPost(t, base, "/api/agents/"+tabLabNotes+"/release", "{}"); code != http.StatusOK {
-		t.Fatalf("release: %d %s", code, body)
-	}
-	if got := previewWaiting(t, base); len(got.Handed) != 3 || handedCount() != 3 {
-		t.Fatalf("after the release: %d hand-overs, %d handed rows", len(got.Handed), handedCount())
-	}
-
-	// a refused take is a 409 with the reason
-	code, body := previewPost(t, base, "/api/agents/"+tabRefused+"/hand", "{}")
-	var refusal struct{ Error, Reason string }
-	if err := json.Unmarshal([]byte(body), &refusal); err != nil || code != http.StatusConflict || refusal.Error != "refused" || !strings.Contains(refusal.Reason, "exited to its shell") {
-		t.Fatalf("refused take: %d %s", code, body)
+	// a refused wake is a 409 with the reason
+	code, body := previewPost(t, base, "/api/agents/"+tabRefused+"/wake", "{}")
+	var refusal struct{ Reason string }
+	if err := json.Unmarshal([]byte(body), &refusal); err != nil || code != http.StatusConflict || refusal.Reason != refusedReason {
+		t.Fatalf("refused wake: %d %s", code, body)
 	}
 
 	// a page of older lines, from the backlog's cursor
-	if code, body := previewPost(t, base, "/api/agents/"+tabLabNotes+"/hand", "{}"); code != http.StatusOK {
-		t.Fatalf("take: %d %s", code, body)
-	}
 	all := mustPreview(t, fixtureMain).transcripts[tabLabNotes]
 	var page struct {
 		Lines  []string
@@ -798,7 +662,7 @@ func TestPreviewRoutes(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &failure); err != nil || code != http.StatusInternalServerError || failure.Error == "" {
 		t.Fatalf("mute: %d %s", code, body)
 	}
-	for _, what := range []string{"take", "release", "transcript", "pclock", "pcvolume"} {
+	for _, what := range []string{"manage", "transcript", "pclock", "pcvolume"} {
 		if !strings.Contains(out.String(), linePrefix+" "+what+" ") {
 			t.Fatalf("no %s record in:\n%s", what, out.String())
 		}
@@ -847,9 +711,8 @@ func TestPreviewServes(t *testing.T) {
 	if err := json.Unmarshal([]byte(previewGet(t, base+"/api/waiting")), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.VapidPublic != vapid || len(got.Questions) != 3 || len(got.Shown) != 2 || len(got.Handed) != 3 {
-		t.Fatalf("GET /api/waiting: got vapid %q, %d questions, %d shown, %d handed",
-			got.VapidPublic, len(got.Questions), len(got.Shown), len(got.Handed))
+	if got.VapidPublic != vapid || len(got.Questions) != 3 || len(got.Shown) != 2 {
+		t.Fatalf("GET /api/waiting: got vapid %q, %d questions, %d shown", got.VapidPublic, len(got.Questions), len(got.Shown))
 	}
 }
 
@@ -1045,56 +908,40 @@ func TestPreviewNewAgent(t *testing.T) {
 	if time.Since(start) < p.createDelay {
 		t.Fatalf("a create answers only after %v, got an answer after %v", p.createDelay, time.Since(start))
 	}
-	if out.String() != record(failing) || len(handedTabs(t, p)) != 3 || len(p.agents) != 7 {
-		t.Fatalf("a failed create records the request and makes nothing:\n%s\nhanded %v, %d agents", out.String(), handedTabs(t, p), len(p.agents))
+	if out.String() != record(failing) || len(p.agents) != 8 {
+		t.Fatalf("a failed create records the request and makes nothing:\n%s\n%d agents", out.String(), len(p.agents))
 	}
 
-	// template makes fx-new-late, which the phone cannot take yet: listed takeable, not handed over
+	// template makes fx-new-late, which the phone cannot open yet
 	late := request("template", "add a changelog", "")
 	res, err = p.newAgent(ctx, late)
-	if err != nil || res != (remotemode.NewAgentResult{Tab: "fx-new-late", Taken: false, Reason: "it is still starting"}) {
-		t.Fatalf("template: want fx-new-late not taken with a reason, got %+v, %v", res, err)
+	if err != nil || res != (remotemode.NewAgentResult{Tab: "fx-new-late", Reason: "it is still starting"}) {
+		t.Fatalf("template: want fx-new-late not ready with a reason, got %+v, %v", res, err)
 	}
 	row := listedRow(t, p, "fx-new-late")
-	if row.Handed || !row.Takeable || row.Runtime != "claude" || row.Name != "template" || row.Project != "template" || row.State != remotemode.PhoneWorking || row.Since != 0 {
+	if !row.Openable || row.Runtime != "claude" || row.Name != "template" || row.Project != "template" || row.State != remotemode.PhoneWorking || row.Since != 0 {
 		t.Fatalf("fx-new-late's roster row: %+v", row)
 	}
-	if got := handedTabs(t, p); len(got) != 3 || slices.Contains(got, "fx-new-late") {
-		t.Fatalf("an agent the phone has not taken is not handed over, got %v", got)
-	}
 	data, _ := json.Marshal(res)
-	if string(data) != `{"tab":"fx-new-late","taken":false,"reason":"it is still starting"}` {
+	if string(data) != `{"tab":"fx-new-late","ready":false,"reason":"it is still starting"}` {
 		t.Fatalf("the late answer on the wire: %s", data)
 	}
 
-	// any other project makes fx-new-<n>, taken and acted on: the failed and the late creates used no number
+	// any other project makes fx-new-<n>, ready to open: the failed and the late creates used no number
 	first := request("arcterm", "start the new sheet", "sonnet")
 	res, err = p.newAgent(ctx, first)
-	if err != nil || res != (remotemode.NewAgentResult{Tab: "fx-new-1", Taken: true}) {
-		t.Fatalf("arcterm: want fx-new-1 taken, got %+v, %v", res, err)
+	if err != nil || res != (remotemode.NewAgentResult{Tab: "fx-new-1", Ready: true}) {
+		t.Fatalf("arcterm: want fx-new-1 ready, got %+v, %v", res, err)
 	}
 	data, _ = json.Marshal(res)
-	if string(data) != `{"tab":"fx-new-1","taken":true}` {
-		t.Fatalf("the taken answer on the wire (no reason): %s", data)
+	if string(data) != `{"tab":"fx-new-1","ready":true}` {
+		t.Fatalf("the ready answer on the wire (no reason): %s", data)
 	}
-	handed, err := p.handedList(ctx)
-	if err != nil || len(handed) != 4 {
-		t.Fatalf("want the new agent handed over, got %+v, %v", handed, err)
-	}
-	if h := handed[3]; h.Tab != "fx-new-1" || h.Name != "arcterm" || h.Project != "arcterm" || h.Runtime != "claude" ||
-		h.State != remotemode.PhoneWorking || h.ORef != "block:fx-new-1" || h.Since <= 0 || h.Since > time.Now().UnixMilli() {
-		t.Fatalf("the new agent's hand-over: %+v", h)
-	}
-	if row := listedRow(t, p, "fx-new-1"); !row.Handed || !row.Takeable || row.Since != 0 {
+	if row := listedRow(t, p, "fx-new-1"); row.Name != "arcterm" || row.Project != "arcterm" || row.Runtime != "claude" ||
+		row.State != remotemode.PhoneWorking || row.ORef != "block:fx-new-1" || !row.Openable || row.Since != 0 {
 		t.Fatalf("fx-new-1's roster row: %+v", row)
 	}
-	// it is the phone's, acted on: leaving its chat releases nothing, and its transcript is phone-chat's
-	if err := p.release(ctx, "fx-new-1"); err != nil {
-		t.Fatal(err)
-	}
-	if got := handedTabs(t, p); !slices.Contains(got, "fx-new-1") {
-		t.Fatalf("a release must leave a take that is acted on, got %v", got)
-	}
+	// its transcript is phone-chat's
 	var sink previewSink
 	cctx, cancel := context.WithCancel(ctx)
 	cancel()
@@ -1108,25 +955,18 @@ func TestPreviewNewAgent(t *testing.T) {
 		t.Fatalf("the stream's agent event: %+v", sink.agents)
 	}
 	// the next create is fx-new-2
-	if res, err := p.newAgent(ctx, request("docs-site", "write the guide", "")); err != nil || res.Tab != "fx-new-2" || !res.Taken {
-		t.Fatalf("a second create: want fx-new-2 taken, got %+v, %v", res, err)
+	if res, err := p.newAgent(ctx, request("docs-site", "write the guide", "")); err != nil || res.Tab != "fx-new-2" || !res.Ready {
+		t.Fatalf("a second create: want fx-new-2 ready, got %+v, %v", res, err)
 	}
 
-	// Open this agent: the take of fx-new-late goes through, and its chat has the same transcript
-	if err := p.take(ctx, "fx-new-late"); err != nil {
-		t.Fatal(err)
-	}
-	if got := handedTabs(t, p); !slices.Contains(got, "fx-new-late") || len(got) != 6 {
-		t.Fatalf("after the take: handed %v", got)
-	}
+	// Open this agent: fx-new-late has the same transcript
 	sink = previewSink{}
 	if err := p.stream(cctx, "fx-new-late", -1, &sink); err != nil || len(sink.lines) != len(previewLines(t, "testdata/phone-chat.jsonl")) {
 		t.Fatalf("fx-new-late streams %d lines, %v", len(sink.lines), err)
 	}
 
 	want := record(failing) + record(late) + record(first) +
-		record(request("docs-site", "write the guide", "")) +
-		linePrefix + ` take {"tab":"fx-new-late"}` + "\n"
+		record(request("docs-site", "write the guide", ""))
 	if out.String() != want {
 		t.Fatalf("recorded:\n%s\nwant:\n%s", out.String(), want)
 	}
@@ -1153,7 +993,7 @@ func TestPreviewNewAgentRefusals(t *testing.T) {
 		}
 	}
 	// a refused request records nothing and makes nothing
-	if out.Len() != 0 || len(handedTabs(t, p)) != 3 || len(p.agents) != 7 {
+	if out.Len() != 0 || len(p.agents) != 8 {
 		t.Fatalf("a refused create must change nothing, recorded:\n%s", out.String())
 	}
 	// the project's own model ("") is fine
@@ -1168,7 +1008,7 @@ func TestPreviewNewAgentRefusals(t *testing.T) {
 	if _, err := slow.newAgent(cancelled, remotemode.NewAgentRequest{Path: arcterm, Goal: "x"}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled create: want context.Canceled, got %v", err)
 	}
-	if slowOut.Len() != 0 || len(slow.agents) != 7 {
+	if slowOut.Len() != 0 || len(slow.agents) != 8 {
 		t.Fatalf("a cancelled create must record and make nothing, got:\n%s", slowOut.String())
 	}
 
@@ -1178,36 +1018,6 @@ func TestPreviewNewAgentRefusals(t *testing.T) {
 		q.createDelay = 0
 		if _, err := q.newAgent(ctx, remotemode.NewAgentRequest{Path: arcterm, Goal: "x"}); err == nil {
 			t.Fatalf("%s: a create must fail", fixture)
-		}
-	}
-}
-
-func TestFixtureHandedORefs(t *testing.T) {
-	now := time.Now()
-	for _, fixture := range []string{fixtureMain, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined, fixtureChat} {
-		handed := fixtureHanded(fixture, now)
-		if len(handed) == 0 {
-			t.Fatalf("%s: want hand-overs", fixture)
-		}
-		for _, a := range handed {
-			if a.ORef != "block:"+a.Tab {
-				t.Fatalf("%s: %s has oref %q, want block:%s", fixture, a.Tab, a.ORef, a.Tab)
-			}
-		}
-	}
-	// the page reads them in the waiting list, and a take makes one
-	base, _, _ := servePreview(t, fixtureMain)
-	if code, body := previewPost(t, base, "/api/agents/"+tabLabNotes+"/hand", "{}"); code != http.StatusOK {
-		t.Fatalf("take: %d %s", code, body)
-	}
-	got := previewWaiting(t, base)
-	orefs := map[string]string{}
-	for _, a := range got.Handed {
-		orefs[a.Tab] = a.ORef
-	}
-	for _, tab := range []string{tabSiem, "fx-phone-chat", "fx-vault-sync", tabLabNotes} {
-		if orefs[tab] != "block:"+tab {
-			t.Fatalf("handed %s has oref %q in %v", tab, orefs[tab], orefs)
 		}
 	}
 }
@@ -1225,7 +1035,7 @@ func TestFixtureFlags(t *testing.T) {
 			t.Fatalf("fixture %s: %v", name, err)
 		}
 	}
-	// the sheet fixtures are main underneath: its waiting list, hand-overs, agents and run
+	// the sheet fixtures are main underneath: its waiting list, agents and run
 	now := time.Now()
 	mainList, _ := fixtureList(fixtureMain, now)
 	for _, name := range []string{fixtureQuota, fixtureNoProjects, fixtureProjectsDown} {
@@ -1233,18 +1043,18 @@ func TestFixtureFlags(t *testing.T) {
 		if err != nil || len(list.Questions) != len(mainList.Questions) || len(list.Shown) != len(mainList.Shown) {
 			t.Fatalf("%s: want main's waiting list, got %+v, %v", name, list, err)
 		}
-		if len(fixtureHanded(name, now)) != 3 || len(fixtureAgents(name, now)) != 7 || len(fixtureRuns(name, now)) != 1 {
-			t.Fatalf("%s: want main's 3 hand-overs, 7 agents and a run", name)
+		if len(fixtureAgents(name, now)) != 8 || len(fixtureRuns(name, now)) != 1 {
+			t.Fatalf("%s: want main's 8 agents and a run", name)
 		}
 	}
-	// joined is main underneath too: its hand-overs, runs and held runs are main's, with three agents and one
+	// joined is main underneath too: its runs and held runs are main's, with three agents and one
 	// question more (TestFixtureJoined reads them)
 	joinedList, err := fixtureList(fixtureJoined, now)
 	if err != nil || len(joinedList.Shown) != len(mainList.Shown) || len(joinedList.Questions) != len(mainList.Questions)+1 {
 		t.Fatalf("joined: want main's held runs and one question more, got %+v, %v", joinedList, err)
 	}
-	if len(fixtureHanded(fixtureJoined, now)) != 3 || len(fixtureAgents(fixtureJoined, now)) != 10 || len(fixtureRuns(fixtureJoined, now)) != 1 {
-		t.Fatal("joined: want main's 3 hand-overs and run, and 10 agents")
+	if len(fixtureAgents(fixtureJoined, now)) != 11 || len(fixtureRuns(fixtureJoined, now)) != 1 {
+		t.Fatal("joined: want main's run, and 11 agents")
 	}
 }
 
@@ -1257,12 +1067,12 @@ func TestFixtureChat(t *testing.T) {
 	if len(list.Questions) != 2 || len(list.Shown) != 0 {
 		t.Fatalf("want two questions and nothing held, got %+v", list)
 	}
-	handed := fixtureHanded(fixtureChat, now)
-	if len(handed) != 2 || handed[0].Tab != "fx-asking" || handed[1].Tab != "fx-asking-gone" {
-		t.Fatalf("want the two asking hand-overs, got %+v", handed)
+	agents := fixtureAgents(fixtureChat, now)
+	if len(agents) != 4 || agents[0].Tab != "fx-asking" || agents[1].Tab != "fx-asking-gone" {
+		t.Fatalf("want the two asking agents first of 4, got %+v", agents)
 	}
-	for _, a := range handed {
-		if a.State != remotemode.PhoneAsking || a.Runtime != "claude" || a.ORef != "block:"+a.Tab {
+	for _, a := range agents[:2] {
+		if !a.Openable || a.State != remotemode.PhoneAsking || a.Runtime != "claude" || a.ORef != "block:"+a.Tab {
 			t.Fatalf("%s: want an asking claude with its block's oref, got %+v", a.Tab, a)
 		}
 		var ask *remotemode.WaitingQuestion
@@ -1294,26 +1104,16 @@ func TestFixtureChat(t *testing.T) {
 		t.Fatalf("the two questions must differ: %+v", list.Questions)
 	}
 
-	// the roster: the two asking hand-overs, then fx-stream and fx-kinds, which the phone can take (they are not
-	// hand-overs) and which have lab-notes' and transcript-kinds' transcripts
-	agents := fixtureAgents(fixtureChat, now)
-	if len(agents) != 4 {
-		t.Fatalf("want 4 listed agents, got %+v", agents)
-	}
+	// then fx-stream and fx-kinds, which have lab-notes' and transcript-kinds' transcripts
 	stream, kinds := agents[2], agents[3]
-	if stream.Tab != "fx-stream" || stream.Runtime != "claude" || stream.State != remotemode.PhoneIdle || stream.Handed || !stream.Takeable {
+	if stream.Tab != "fx-stream" || stream.Runtime != "claude" || stream.State != remotemode.PhoneIdle || !stream.Openable {
 		t.Fatalf("fx-stream: %+v", stream)
 	}
-	if kinds.Tab != "fx-kinds" || kinds.Runtime != "claude" || kinds.State != remotemode.PhoneIdle || kinds.Handed || !kinds.Takeable {
+	if kinds.Tab != "fx-kinds" || kinds.Runtime != "claude" || kinds.State != remotemode.PhoneIdle || !kinds.Openable {
 		t.Fatalf("fx-kinds: %+v", kinds)
 	}
 	if kinds.ORef != "block:fx-kinds" || kinds.Name == "" || kinds.Project == "" || kinds.Line == "" || kinds.Since <= 0 {
 		t.Fatalf("fx-kinds must read as a listed idle agent with its block's oref: %+v", kinds)
-	}
-	for _, a := range agents[:2] {
-		if !a.Handed || !a.Takeable || a.State != remotemode.PhoneAsking {
-			t.Fatalf("%s: want a handed asking row, got %+v", a.Tab, a)
-		}
 	}
 	if len(fixtureRuns(fixtureChat, now)) != 0 {
 		t.Fatal("the chat fixture has no runs")
@@ -1428,7 +1228,7 @@ func joinedRow(t *testing.T, list remotemode.WaitingList, tab string) (remotemod
 	t.Helper()
 	for _, g := range list.Projects {
 		for _, r := range g.Rows {
-			if (r.Handed != nil && r.Handed.Tab == tab) || (r.Agent != nil && r.Agent.Tab == tab) {
+			if r.Agent.Tab == tab {
 				return r, g.Project
 			}
 		}
@@ -1468,7 +1268,7 @@ func TestFixtureJoined(t *testing.T) {
 		}
 	}
 
-	// the three agents that own main's questions: asking, takeable, claude, asking for as long as the question waits
+	// the three agents that own main's questions: asking, openable, claude, asking for as long as the question waits
 	type owner struct {
 		tab, project string
 		questions    int
@@ -1490,9 +1290,9 @@ func TestFixtureJoined(t *testing.T) {
 		if !ok || a.ORef != "block:"+w.tab {
 			t.Fatalf("%s: want an oref that a question carries, got %q", w.tab, a.ORef)
 		}
-		if a.State != remotemode.PhoneAsking || a.Runtime != "claude" || !a.Takeable || a.Handed || a.Project != w.project ||
+		if a.State != remotemode.PhoneAsking || a.Runtime != "claude" || !a.Openable || a.Project != w.project ||
 			a.Since != q.WaitingSince || a.Line == "" {
-			t.Fatalf("%s: want an asking, takeable claude agent of %s since %d, got %+v", w.tab, w.project, q.WaitingSince, a)
+			t.Fatalf("%s: want an asking, openable claude agent of %s since %d, got %+v", w.tab, w.project, q.WaitingSince, a)
 		}
 		if len(q.Questions) != w.questions || (w.single && q.Questions[0].MultiSelect) {
 			t.Fatalf("%s: want %d questions, single-select %v, got %+v", w.tab, w.questions, w.single, q.Questions)
@@ -1503,7 +1303,7 @@ func TestFixtureJoined(t *testing.T) {
 			t.Fatalf("%s: no agent may own the orphan's block", a.Tab)
 		}
 	}
-	// main's seven agents stay as they are
+	// main's eight agents stay as they are
 	for _, m := range fixtureAgents(fixtureMain, now) {
 		if i := slices.IndexFunc(agents, func(a remotemode.ListedAgent) bool { return a.Tab == m.Tab }); i < 0 || agents[i] != m {
 			t.Fatalf("%s: joined must list main's agent as it is, got %+v", m.Tab, agents)
@@ -1518,8 +1318,8 @@ func TestFixtureJoined(t *testing.T) {
 	}
 	for _, w := range owners {
 		row, project := joinedRow(t, got, w.tab)
-		if row.Kind != remotemode.ListKindTakeable || row.Agent == nil || row.Question == nil || row.Question.ORef != "block:"+w.tab {
-			t.Fatalf("%s: want a takeable row holding its question, got %+v", w.tab, row)
+		if row.Question == nil || row.Question.ORef != "block:"+w.tab {
+			t.Fatalf("%s: want a row holding its question, got %+v", w.tab, row)
 		}
 		if project != w.project || row.Question.Project != w.project {
 			t.Fatalf("%s: want the group and the question in %s, got %q and %q", w.tab, w.project, project, row.Question.Project)
@@ -1529,8 +1329,8 @@ func TestFixtureJoined(t *testing.T) {
 		t.Fatalf("want the one orphan on %s, got %+v", orphanORef, got.Orphans)
 	}
 	siem, _ := joinedRow(t, got, tabSiem)
-	if siem.Kind != remotemode.ListKindHanded || siem.Handed == nil || siem.Handed.State != remotemode.PhonePermission || siem.Question != nil {
-		t.Fatalf("fx-siem-deploy: want a handed row in the permission state with no question, got %+v", siem)
+	if siem.Agent.State != remotemode.PhonePermission || siem.Question != nil {
+		t.Fatalf("fx-siem-deploy: want a row in the permission state with no question, got %+v", siem)
 	}
 
 	// main keeps its three questions as orphans: no listed agent owns one
@@ -1748,9 +1548,6 @@ func TestPreviewStreamSendsHeldLinesAfterBacklog(t *testing.T) {
 	ctx := context.Background()
 	all := p.transcripts["fx-stream"]
 	offs := lineOffsets(all)
-	if err := p.take(ctx, "fx-stream"); err != nil {
-		t.Fatal(err)
-	}
 
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -1803,9 +1600,6 @@ func TestPreviewStreamLateWakeSendsDueLinesTogether(t *testing.T) {
 	ctx := context.Background()
 	all := p.transcripts["fx-stream"]
 	offs := lineOffsets(all)
-	if err := p.take(ctx, "fx-stream"); err != nil {
-		t.Fatal(err)
-	}
 
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -1835,17 +1629,14 @@ func TestPreviewStreamLateWakeSendsDueLinesTogether(t *testing.T) {
 	checkHeldChunks(t, chunks[1:], all, offs, 248)
 }
 
-// a reconnect resumes at its last id with the lines that exist by then; a fresh take starts the held lines over
-func TestPreviewStreamHeldLinesReconnectAndRetake(t *testing.T) {
+// a reconnect resumes at its last id with the lines that exist by then
+func TestPreviewStreamHeldLinesReconnect(t *testing.T) {
 	p, _ := newTestPreview(t, fixtureChat)
 	ctx := context.Background()
 	all := p.transcripts["fx-stream"]
 	offs := lineOffsets(all)
 	// a step an hour long: how many lines exist is then set by when the clock started, and nothing arrives meanwhile
 	p.holdStep = time.Hour
-	if err := p.take(ctx, "fx-stream"); err != nil {
-		t.Fatal(err)
-	}
 	ended, cancel := context.WithCancel(ctx)
 	cancel()
 	streamFrom := func(from int64) remotemode.TranscriptChunk {
@@ -1886,20 +1677,6 @@ func TestPreviewStreamHeldLinesReconnectAndRetake(t *testing.T) {
 	}
 	if c := streamFrom(-1); c.End != offs[260] || !slices.Equal(c.Lines, all[60:]) {
 		t.Fatalf("a first connection after all 12: %d lines ending at %d", len(c.Lines), c.End)
-	}
-
-	// taking the agent again starts the held lines over
-	if err := p.takeBack(ctx, "fx-stream"); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.take(ctx, "fx-stream"); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := p.heldStart["fx-stream"]; ok {
-		t.Fatal("a fresh take must start the clock over")
-	}
-	if c := streamFrom(-1); c.End != offs[248] {
-		t.Fatalf("after a fresh take: ends at %d, want %d", c.End, offs[248])
 	}
 }
 

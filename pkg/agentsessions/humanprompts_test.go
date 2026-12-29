@@ -50,6 +50,22 @@ func TestHumanPromptsClaudeKeepsOnlyTypedPrompts(t *testing.T) {
 	}
 }
 
+// the arc mod submits what the person writes in Chat, or on their other machine's page, as the user
+func TestHumanPromptsClaudeKeepsAPluginsPromptSentAsTheUser(t *testing.T) {
+	msg := agentmsg.Envelope("design lead", "tab-1234", "apply the review notes")
+	path := writeTranscript(t, []string{
+		`{"type":"user","timestamp":"2026-09-17T06:02:05.000Z","origin":{"kind":"plugin","name":"arc","asUser":true},"promptSource":"system","message":{"role":"user","content":"fix the build"}}`,
+		`{"type":"user","timestamp":"2026-09-17T06:02:06.000Z","origin":{"kind":"plugin","name":"arc"},"message":{"role":"user","content":"a plugin's own words"}}`,
+		`{"type":"user","timestamp":"2026-09-17T06:02:07.000Z","origin":{"kind":"plugin","name":"arc","asUser":true},"message":{"role":"user","content":` + jsonString(t, msg) + `}}`,
+		`{"type":"attachment","timestamp":"2026-09-17T06:02:08.000Z","attachment":{"type":"queued_command","prompt":"and push","commandMode":"prompt","origin":{"kind":"plugin","name":"arc","asUser":true}}}`,
+	})
+	got := HumanPrompts(path, "claude")
+	want := []HumanPrompt{{Ts: 1789624925000, Text: "fix the build"}, {Ts: 1789624928000, Text: "and push"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("HumanPrompts = %+v\nwant %+v", got, want)
+	}
+}
+
 // a `!` command is a shell run, so neither its input nor its output is a prompt
 func TestHumanPromptsClaudeSkipsShellRuns(t *testing.T) {
 	path := writeTranscript(t, []string{

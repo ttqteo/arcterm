@@ -1,0 +1,37 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from "vitest";
+import { peerMessages, peerStepLists } from "./peerparts";
+
+const user = (text: string, ts: number) => ({ role: "user", text, ts });
+const said = (text: string, ts: number) => ({ role: "assistant", text, ts });
+const steps = (...lines: string[]) => ["```arc-steps", ...lines, "```"].join("\n");
+
+describe("peerMessages", () => {
+    it("cuts a review block out of a reply, and leaves a prompt whole", () => {
+        const review = '```arc-review\n{"kind":"code","pass":true,"findings":[]}\n```';
+        const [prompt, reply] = peerMessages([user(review, 1), said(`Before\n\n${review}\n\nAfter`, 2)]);
+        expect(prompt.pieces).toEqual([]);
+        expect(reply.pieces.map((p) => (p.kind === "prose" ? p.text : p.kind))).toEqual(["Before", "verdict", "After"]);
+    });
+});
+
+describe("peerStepLists", () => {
+    const convo = peerMessages([
+        user("go", 1),
+        said(steps("[>] one", "[ ] two"), 2),
+        said(steps("[x] one", "[>] two"), 3),
+    ]);
+    it("draws one list a turn, at its first block with its newest steps", () => {
+        const [first, second] = [...peerStepLists(convo, "working").values()];
+        expect(first?.steps.map((s) => s.state)).toEqual(["done", "working"]);
+        expect(first?.phase).toBe("live");
+        expect(second).toBeNull();
+    });
+    it("follows what the agent does", () => {
+        const phase = (state: string) => [...peerStepLists(convo, state).values()][0]?.phase;
+        expect(phase("asking")).toBe("waiting");
+        expect(phase("idle")).toBe("over");
+    });
+});

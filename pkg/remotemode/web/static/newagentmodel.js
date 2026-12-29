@@ -1,6 +1,6 @@
 // Pure logic of the New agent sheet, with no DOM, so newagentmodel.test.js can cover it; phone.js draws from it.
 // The wire shapes are GET /api/projects ({projects, models, quota}) and POST /api/agents/new
-// ({tab, taken, reason} on 200, {error} or {error, reason} otherwise).
+// ({tab, ready, reason} on 200, {error} or {error, reason} otherwise).
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -127,8 +127,8 @@ const STARTED_NOT_OPEN = "The agent started, but the phone could not open it yet
 const failed = (message) => ({ kind: "failed", tab: "", message });
 
 /**
- * What POST /api/agents/new answered, as the sheet acts on it. `taken`: the phone has the agent, open its chat.
- * `open`: the agent exists but was not taken in time; offer Open this agent and never create a second. `failed`:
+ * What POST /api/agents/new answered, as the sheet acts on it. `ready`: open the agent's chat.
+ * `open`: the agent exists but could not be opened in time; offer Open this agent and never create a second. `failed`:
  * the sheet stays, the goal kept, with `message` as the reason. A null status is no answer, 0 a redirect to the login.
  */
 export function startOutcome(status, body) {
@@ -143,8 +143,8 @@ export function startOutcome(status, body) {
         if (!tab) {
             return failed("arcterm sent an answer this page did not understand. Try again.");
         }
-        if (body.taken === true) {
-            return { kind: "taken", tab, message: "" };
+        if (body.ready === true) {
+            return { kind: "ready", tab, message: "" };
         }
         const reason = isText(body.reason) ? body.reason.trim() : "";
         return { kind: "open", tab, message: reason ? `${STARTED_NOT_OPEN}: ${reason}` : `${STARTED_NOT_OPEN}.` };

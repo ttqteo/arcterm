@@ -472,7 +472,6 @@ func remoteDeps(cfg Config, runCtx context.Context) Deps {
 		Subscribe: func(_ context.Context, sub PushSubscription) error {
 			return remoteSubscribe(sub)
 		},
-		Handed: remoteHanded,
 		Agents: remoteAgentList,
 		Stream: func(ctx context.Context, tab string, from int64, sink StreamSink) error {
 			ctx, cancel := context.WithCancel(ctx)
@@ -480,13 +479,14 @@ func remoteDeps(cfg Config, runCtx context.Context) Deps {
 			defer context.AfterFunc(runCtx, cancel)()
 			return remoteStream(ctx, tab, from, sink)
 		},
-		Act:        remoteAct,
-		TakeBack:   remoteTakeBack,
-		Take:       remoteTake,
-		Release:    remoteRelease,
-		Transcript: remoteTranscriptPage,
-		Projects:   remoteProjects,
-		NewAgent:   remoteNewAgent,
+		Act:           remoteAct,
+		Manage:        remoteManage,
+		Transcript:    remoteTranscriptPage,
+		Projects:      remoteProjects,
+		NewAgent:      remoteNewAgent,
+		Sessions:      remoteSessions,
+		SessionLines:  remoteSessionLines,
+		SessionResume: remoteSessionResume,
 	}
 	// a platform without the controls leaves them nil: their routes answer 501 and the waiting list's pc is false
 	if pcSupported {
@@ -532,19 +532,11 @@ func remoteBlockInfo(ctx context.Context, oref string) (runtime, project string)
 }
 
 // remoteAnswer goes through the cockpit's delivery path; the ask id must match the pending ask, so an
-// answer to a question answered at the desk, or replaced by the agent's next one, is refused. An answer that
-// goes through counts as acting on a take of the agent behind oref, as a send does, so leaving its chat
-// afterwards does not release the agent to the desk (see remoteRelease).
+// answer to a question answered at the desk, or replaced by the agent's next one, is refused.
 func remoteAnswer(_ context.Context, oref, askID string, answers []baseds.AgentAnswerItem) error {
-	delivered, err := agentask.DeliverAnswer(oref, askID, answers)
+	_, err := agentask.DeliverAnswer(oref, askID, answers)
 	if errors.Is(err, agentask.ErrNoPendingAsk) {
 		return ErrAskGone
-	}
-	if delivered && err == nil {
-		// the oref is "block:<id>" as handedAgent writes it, so the id is read the same plain way
-		if blockId, ok := strings.CutPrefix(oref, waveobj.OType_Block+":"); ok {
-			handMarkActedBlock(blockId)
-		}
 	}
 	return err
 }

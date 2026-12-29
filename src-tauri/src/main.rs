@@ -580,6 +580,7 @@ fn main() {
     bench::init();
     applog::install_panic_hook();
     macwindow::log_objc_exceptions();
+    macwindow::catch_event_exceptions();
     #[cfg(target_os = "macos")]
     no_spelling_underlines();
     let scrubbed_env = shellenv::scrub_inherited_agent_env();

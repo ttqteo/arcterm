@@ -457,3 +457,20 @@ func TestSpawnPlainAgentRefusesAWorkerItCannotLaunch(t *testing.T) {
 		})
 	}
 }
+
+// a reopened session leads its args, so the block comes back to it after a restart, and it carries no goal
+func TestPlainAgentLaunchResumes(t *testing.T) {
+	bin, args, baseArgs, err := plainAgentLaunch(PlainAgentSpec{Resume: "sess-1", Model: "opus"}, "")
+	if err != nil || bin != plainAgentCmd {
+		t.Fatalf("launch = %q, %v", bin, err)
+	}
+	if want := []string{"--resume", "sess-1", "--model", "opus"}; !reflect.DeepEqual(args, want) {
+		t.Errorf("args = %#v, want %#v", args, want)
+	}
+	if want := []string{"--model", "opus"}; !reflect.DeepEqual(baseArgs, want) {
+		t.Errorf("baseArgs = %#v, want %#v", baseArgs, want)
+	}
+	if _, _, _, err := plainAgentLaunch(PlainAgentSpec{Harness: "pi", Resume: "sess-1"}, ""); err == nil {
+		t.Error("a pi session was reopened as claude's are")
+	}
+}
