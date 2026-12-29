@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.2 — 2026-12-29
+
 ### Changed
 
 - A finished turn in Chat no longer folds into one "Worked for …" line. Everything the agent said and did stays in view as
