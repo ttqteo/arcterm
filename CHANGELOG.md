@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.19.41 — 2026-12-29
+
 ### Changed
 
 - A turn in Chat stays open while a background command or a subagent it started still works, and folds into its "Worked
