@@ -30,6 +30,7 @@ func Handler(owner, machine string) http.Handler {
 	mux.HandleFunc(PathFiles, serveFiles)
 	mux.HandleFunc(PathPermit, servePermit)
 	mux.HandleFunc(PathStart, serveStart)
+	mux.HandleFunc(PathFollow, serveFollow)
 	mux.HandleFunc(PathLive, func(w http.ResponseWriter, r *http.Request) { serveLive(w, r, machine) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := verify(r); err != nil {

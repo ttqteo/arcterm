@@ -184,7 +184,7 @@ func TestServerAnswer(t *testing.T) {
 	if w.Code != http.StatusOK || got.Tab != "t1" || got.AskId != "a1" || len(got.Answers) != 1 || got.Answers[0].SelectedIndexes[0] != 1 {
 		t.Errorf("answer: %d %+v", w.Code, got)
 	}
-	for _, path := range []string{PathAnswer, PathLive, PathFiles, PathPermit, PathStart} {
+	for _, path := range []string{PathAnswer, PathLive, PathFiles, PathPermit, PathStart, PathFollow} {
 		if w := serverRequest(h, http.MethodPost, path, "other@example.com", `{"tab":"t1","askid":"a1"}`); w.Code != http.StatusForbidden {
 			t.Errorf("%s as another login: %d", path, w.Code)
 		}

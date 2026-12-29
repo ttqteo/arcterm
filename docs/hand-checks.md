@@ -688,4 +688,4 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   `task verify:ui -- peer-tree`, then with this version on both machines: a turn that ends over there turns its row idle
   within a second or two and counts as unread; an `AskUserQuestion` there is answered from the page here and the agent goes
   on; the rail lists the same changed files as that agent's own rail there, and opens one of them; a Bash prompt there is allowed from its page and the command runs; **+** on the block starts an
-  agent there whose page opens; put that machine to sleep and wake it: the block says offline within a minute, then comes back by itself.
+  agent there whose page opens; while it works, its page shows its words as they are written and the command it runs; put that machine to sleep and wake it: the block says offline within a minute, then comes back by itself.

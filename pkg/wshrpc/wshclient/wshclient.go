@@ -1921,6 +1921,11 @@ func PeerAgentsFilesCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsFile
 	return resp, err
 }
 
+// command "peeragentsfollow", wshserver.PeerAgentsFollowCommand
+func PeerAgentsFollowCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsReadData, opts *wshrpc.RpcOpts) chan wshrpc.RespOrErrorUnion[wshrpc.PeerTurn] {
+	return sendRpcRequestResponseStreamHelper[wshrpc.PeerTurn](w, "peeragentsfollow", data, opts)
+}
+
 // command "peeragentslist", wshserver.PeerAgentsListCommand
 func PeerAgentsListCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsListData, opts *wshrpc.RpcOpts) (*wshrpc.CommandPeerAgentsListRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPeerAgentsListRtnData](w, "peeragentslist", data, opts)

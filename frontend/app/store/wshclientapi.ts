@@ -1926,6 +1926,12 @@ export class RpcApiType {
         return client.wshRpcCall("peeragentsfiles", data, opts);
     }
 
+    // command "peeragentsfollow" [responsestream]
+	PeerAgentsFollowCommand(client: WshClient, data: CommandPeerAgentsReadData, opts?: RpcOpts): AsyncGenerator<PeerTurn, void, boolean> {
+        if (this.mockClient) return this.mockClient.mockWshRpcStream(client, "peeragentsfollow", data, opts);
+        return client.wshRpcStream("peeragentsfollow", data, opts);
+    }
+
     // command "peeragentslist" [call]
     PeerAgentsListCommand(client: WshClient, data: CommandPeerAgentsListData, opts?: RpcOpts): Promise<CommandPeerAgentsListRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentslist", data, opts);

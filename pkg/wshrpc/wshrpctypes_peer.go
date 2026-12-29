@@ -23,6 +23,7 @@ type PeerCommands interface {
 	PeerAgentsPermitCommand(ctx context.Context, data CommandPeerAgentsPermitData) error                                 // allow once or deny what an agent on another machine asks permission for
 	PeerStartOptionsCommand(ctx context.Context, machine string) (*PeerStartOptions, error)                              // the projects and models another machine starts an agent with
 	PeerAgentsStartCommand(ctx context.Context, data CommandPeerAgentsStartData) (*CommandPeerAgentsStartRtnData, error) // start a Claude agent on another machine
+	PeerAgentsFollowCommand(ctx context.Context, data CommandPeerAgentsReadData) chan RespOrErrorUnion[PeerTurn]         // the turn an agent on another machine is in, again after each change
 	PeerLiveCommand(ctx context.Context) ([]PeerAgents, error)                                                           // the machines this one follows live, as last heard; peer:agents events carry each change after it
 }
 
@@ -67,6 +68,16 @@ type CommandPeerAgentsPermitData struct {
 	Tab     string `json:"tab"`
 	Id      string `json:"id"`
 	Allow   bool   `json:"allow"`
+}
+
+// PeerTurn is the turn an agent is in, as it stands: what was said in it (with the turn before it, as a page draws one),
+// the text of the reply it is writing that the transcript does not hold yet, and the tool it is running with what that
+// works on.
+type PeerTurn struct {
+	Messages []SessionPeekMessage `json:"messages"`
+	Live     string               `json:"live,omitempty"`
+	Tool     string               `json:"tool,omitempty"`
+	ToolArg  string               `json:"toolarg,omitempty"`
 }
 
 // PeerStartProject is a project a machine starts an agent in. Model is the id of the model it starts with, "" for

@@ -26,6 +26,7 @@ const (
 	PathFiles  = "/peer/v1/files"  // POST FilesRequest: wshrpc.CommandPeerAgentsFilesRtnData
 	PathPermit = "/peer/v1/permit" // POST PermitRequest: {}
 	PathStart  = "/peer/v1/start"  // GET: wshrpc.PeerStartOptions; POST StartRequest: wshrpc.CommandPeerAgentsStartRtnData
+	PathFollow = "/peer/v1/follow" // GET ?tab=: a line of wshrpc.PeerTurn after each change, held open
 )
 
 // Sender is the agent a send came from: its machine's name, its tab, and its display name.
@@ -101,6 +102,8 @@ var (
 	// StartOptionsHook lists what a new agent here can be started with, and StartHook starts one.
 	StartOptionsHook func(ctx context.Context) (*wshrpc.PeerStartOptions, error)
 	StartHook        func(ctx context.Context, req StartRequest) (*wshrpc.CommandPeerAgentsStartRtnData, error)
+	// FollowHook sends the turn a live agent is in, as it stands and after each change, until ctx ends.
+	FollowHook func(ctx context.Context, tab string, send func(wshrpc.PeerTurn) error) error
 	// LiveHook hears each change of a followed machine's agents. While it is nil no machine is followed.
 	LiveHook func(p wshrpc.PeerAgents)
 )
@@ -118,6 +121,7 @@ var (
 	PermitFn      = Permit
 	StartFn       = Start
 	StartListFn   = StartOptions
+	FollowFn      = Follow
 	SelfMachineFn = SelfMachine
 	ListAllFn     = ListAll
 )

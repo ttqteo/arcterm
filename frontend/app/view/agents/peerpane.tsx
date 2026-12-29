@@ -39,6 +39,8 @@ import {
 import { PeerPermission } from "./peerperm";
 import { PeerRail } from "./peerrail";
 import { peerPlaceAt, peerPlaceTop, savedPeerPlace, savePeerPlace, type MessageBox } from "./peerscrollplace";
+import { peerDoing, withPeerTurn } from "./peerturn";
+import { followPeerTurn, peerTurnAtom } from "./peerturnstore";
 
 export function PeerPane({ model }: { model: AgentsViewModel }) {
     const shown = useAtomValue(model.surfaceAtom) === "agent";
@@ -155,7 +157,15 @@ function PeerBody({
     };
     const reading = answer == null || answer.reading;
     const failed = answer != null && answer.err !== "" && !answer.reading;
-    const convo = peerConversation(answer?.messages ?? [], answer?.answer ?? "");
+    const read = peerConversation(answer?.messages ?? [], answer?.answer ?? "");
+    // its turn as it goes, from a machine that sends its changes; it stands until the read of the finished turn lands
+    const inTurn = agent.state === "working" || agent.state === "asking";
+    const follows = live && shown && !offline && inTurn && agent.harness === "claude";
+    useEffect(() => (follows ? followPeerTurn(machine, agent.tabid) : undefined), [follows, machine, agent.tabid]);
+    const followed = useAtomValue(peerTurnAtom(`${machine}:${agent.tabid}`));
+    const turn = live && (inTurn || reading) ? followed : null;
+    const convo = withPeerTurn(read, turn);
+    const doing = turn != null && agent.state === "working" && !offline ? peerDoing(turn) : null;
     // once a read brought the prompt just sent, the conversation draws it and only its note stays under it
     const sentRead =
         sent != null &&
@@ -254,9 +264,11 @@ function PeerBody({
                                     transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
                                 }}
                             >
-                                {answer?.messages != null && convo.length > 0 ? (
+                                {convo.length > 0 ? (
                                     <div className="flex flex-col gap-[14px]">
-                                        <OlderRow answer={answer} onLoad={loadOlder} />
+                                        {answer?.messages != null ? (
+                                            <OlderRow answer={answer} onLoad={loadOlder} />
+                                        ) : null}
                                         {convo.map((m, i) =>
                                             m.role === "user" ? (
                                                 <div
@@ -321,7 +333,7 @@ function PeerBody({
                         </div>
                     ) : null}
                     <AnimatePresence initial={false}>
-                        {sent != null ? (
+                        {sent != null && !(sentRead && sent.waiting && doing != null) ? (
                             <motion.div
                                 key={sent.text}
                                 {...sentMotion}
@@ -345,6 +357,23 @@ function PeerBody({
                             </motion.div>
                         ) : null}
                     </AnimatePresence>
+                    {doing != null ? (
+                        <div
+                            role="status"
+                            data-peer-doing
+                            className="flex min-w-0 items-center gap-[7px] text-[12px] text-muted"
+                        >
+                            <Loader2
+                                size={12}
+                                strokeWidth={1.8}
+                                aria-hidden
+                                className="flex-none animate-spin motion-reduce:animate-none"
+                            />
+                            <span className={cn("min-w-0 truncate", doing.mono && "font-mono text-[11.5px]")}>
+                                {doing.text}
+                            </span>
+                        </div>
+                    ) : null}
                     <div className="mt-[8px] flex items-center gap-[6px] text-[11px] text-ink-faint">
                         <Monitor size={12} strokeWidth={1.8} aria-hidden className="flex-none" />
                         <span>
@@ -467,7 +496,8 @@ function usePeerScroll(
 ) {
     const prev = useRef<{ end: string; first: string; oldest: number; height: number } | null>(null);
     // the newest message and the oldest: a new newest is a fresh read, a new oldest with the same newest is an older page
-    const end = `${answer?.answerTs ?? 0}:${answer?.messages == null ? "-" : "m"}:${convo.at(-1)?.ts ?? 0}`;
+    // (its length too: a reply being written grows)
+    const end = `${answer?.answerTs ?? 0}:${answer?.messages == null ? "-" : "m"}:${convo.at(-1)?.ts ?? 0}:${convo.length}:${convo.at(-1)?.text.length ?? 0}`;
     const oldest = convo[0]?.ts ?? 0;
     const first = convo.length > 0 ? `${oldest}:${convo.length}` : "";
     useLayoutEffect(() => {

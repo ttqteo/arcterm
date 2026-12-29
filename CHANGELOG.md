@@ -39,6 +39,8 @@ and a picture given to a line that is not big.
   Allow for this once and Deny. A plan or an MCP tool is still allowed in its terminal there.
 - The + on another machine's block starts a Claude agent there: write the task, pick one of its projects and a model, and
   its page opens. Both need this version on that machine.
+- The page of a Claude agent on another machine shows its turn as it goes: what it says, the reply as it is written, and
+  the command or file it is on. That machine needs this version too.
 
 ### Fixed
 

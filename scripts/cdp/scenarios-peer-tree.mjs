@@ -5,7 +5,7 @@
 // 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
 // and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
-// the block and its page opens; 5d a page opens where it was left; 6 a machine that goes quiet leaves the page up and says so.
+// the block and its page opens; 5d a page opens where it was left; 5e a working agent's turn shows as it goes; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
@@ -85,6 +85,7 @@ export default function (kit) {
                         `${STORE}
                         const { RpcApi } = await mod("app/store/wshclientapi.ts");
                         window.__peerAnswers = [];
+                        window.__peerTurn = { messages: [] };
                         window.__peerSaid = [{ role: "user", text: "write it up", ts: 1 }, { role: "assistant", text: "First answer.", ts: 2 }];
                         RpcApi.PeerAgentsReadCommand = async (_c, d) => {
                             const said = window.__peerSaid;
@@ -106,6 +107,19 @@ export default function (kit) {
                         RpcApi.PeerAgentsPermitCommand = async (_c, d) => { window.__peerPermits.push(d); };
                         RpcApi.PeerStartOptionsCommand = async () => ({ projects: [{ name: "SIEM", path: "/fx/SIEM", model: "opus" }], models: [{ id: "opus", label: "Opus" }] });
                         window.__peerStarts = [];
+                        window.__peerFollows = 0;
+                        RpcApi.PeerAgentsFollowCommand = async function* () {
+                            window.__peerFollows++;
+                            try {
+                                let sent = null;
+                                for (;;) {
+                                    if (window.__peerTurn !== sent) yield (sent = window.__peerTurn);
+                                    await new Promise((r) => setTimeout(r, 50));
+                                }
+                            } finally {
+                                window.__peerFollows--;
+                            }
+                        };
                         RpcApi.PeerAgentsStartCommand = async (_c, d) => { window.__peerStarts.push(d); return { tab: "fx-peer-new" }; };
                         RpcApi.PeerAgentsAnswerCommand = async (_c, d) => { window.__peerAnswers.push(d); };
                         globalStore.set(P.peerFoldedAtom, []);
@@ -258,6 +272,22 @@ export default function (kit) {
                     const c5d = checks();
                     c5d.is("the message read last is where it was", Math.abs(back - left) <= 2, { left, back });
                     rec("5d. A page opens where it was left", c5d, { left, back });
+
+                    await h.ev(`window.__peerTurn = { messages: [{ role: "user", text: "Message 38. go on", ts: 138 }, { role: "assistant", text: "Checking the tests first.", ts: 200 }], live: "The first one fails bec", tool: "Bash", toolarg: "npm test" }; true`);
+                    const LAST = `[...document.querySelectorAll('[data-peer-msg]')].slice(-2).map((m) => m.textContent.trim())`;
+                    const going = await until(`${LAST}.join("|") === "Checking the tests first.|The first one fails bec"`, 4000);
+                    const doing = await h.ev(`document.querySelector("[data-peer-doing]")?.textContent.trim()`);
+                    await shot("5e-turn");
+                    await h.ev(`window.__peerSaid = [...window.__peerSaid.slice(0, 39), { role: "assistant", text: "Fixed.", ts: 300 }]; true`);
+                    await say(h, { agents: roster({ notes: "idle" }) });
+                    const finished = await until(`${LAST}.at(-1) === "Fixed." && !document.body.textContent.includes("Checking the tests first.")`, 4000);
+                    await polishNap(200);
+                    const c5e = checks();
+                    c5e.is("what it said and the reply it is writing are drawn", going, await h.ev(LAST));
+                    c5e.eq("the command it runs is named", doing, "$ npm test");
+                    c5e.is("the finished turn is its answer", finished, await h.ev(LAST));
+                    c5e.eq("nothing is followed once it is done", await h.ev(`window.__peerFollows`), 0);
+                    rec("5e. A working agent's turn shows as it goes", c5e, { doing });
 
                     await say(h, { live: false, err: `${MACHINE} could not be reached` });
                     const alert = await until(`document.querySelector("[data-peer-alert]") != null`, 4000);

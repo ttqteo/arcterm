@@ -6164,6 +6164,14 @@ declare global {
         known?: string[];
     };
 
+    // wshrpc.PeerTurn
+    type PeerTurn = {
+        messages: SessionPeekMessage[];
+        live?: string;
+        tool?: string;
+        toolarg?: string;
+    };
+
     // waveobj.PhaseTriage
     type PhaseTriage = {
         verdict: string;
