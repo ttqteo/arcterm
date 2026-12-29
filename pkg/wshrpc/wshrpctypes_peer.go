@@ -12,14 +12,15 @@ import (
 // PeerCommands is the peer port: this machine's agents offered to, and read from, the person's other machines on the
 // same tailnet (pkg/peer). The Agents commands reach another machine through this machine's wavesrv.
 type PeerCommands interface {
-	PeerStatusCommand(ctx context.Context) (*PeerStatusData, error)                                                   // whether the peer port is on, and how it is doing
-	PeerOnCommand(ctx context.Context) (*PeerStatusData, error)                                                       // turn the peer port on and remember it across launches
-	PeerOffCommand(ctx context.Context) (*PeerStatusData, error)                                                      // turn the peer port off
-	PeerAgentsListCommand(ctx context.Context, data CommandPeerAgentsListData) (*CommandPeerAgentsListRtnData, error) // the live agents on the other machines, one entry per machine
-	PeerAgentsReadCommand(ctx context.Context, data CommandPeerAgentsReadData) (*CommandAgentsReadRtnData, error)     // a live agent's state and last answer on another machine
-	PeerAgentsSendCommand(ctx context.Context, data CommandPeerAgentsSendData) (*CommandAgentsSendRtnData, error)     // hand a prompt to an agent on another machine
-	PeerAgentsAnswerCommand(ctx context.Context, data CommandPeerAgentsAnswerData) error                              // answer the question an agent on another machine is asking
-	PeerLiveCommand(ctx context.Context) ([]PeerAgents, error)                                                        // the machines this one follows live, as last heard; peer:agents events carry each change after it
+	PeerStatusCommand(ctx context.Context) (*PeerStatusData, error)                                                      // whether the peer port is on, and how it is doing
+	PeerOnCommand(ctx context.Context) (*PeerStatusData, error)                                                          // turn the peer port on and remember it across launches
+	PeerOffCommand(ctx context.Context) (*PeerStatusData, error)                                                         // turn the peer port off
+	PeerAgentsListCommand(ctx context.Context, data CommandPeerAgentsListData) (*CommandPeerAgentsListRtnData, error)    // the live agents on the other machines, one entry per machine
+	PeerAgentsReadCommand(ctx context.Context, data CommandPeerAgentsReadData) (*CommandAgentsReadRtnData, error)        // a live agent's state and last answer on another machine
+	PeerAgentsSendCommand(ctx context.Context, data CommandPeerAgentsSendData) (*CommandAgentsSendRtnData, error)        // hand a prompt to an agent on another machine
+	PeerAgentsAnswerCommand(ctx context.Context, data CommandPeerAgentsAnswerData) error                                 // answer the question an agent on another machine is asking
+	PeerAgentsFilesCommand(ctx context.Context, data CommandPeerAgentsFilesData) (*CommandPeerAgentsFilesRtnData, error) // read the folder an agent on another machine works in
+	PeerLiveCommand(ctx context.Context) ([]PeerAgents, error)                                                           // the machines this one follows live, as last heard; peer:agents events carry each change after it
 }
 
 // PeerStatusData: Serve is "off", "starting", "up" or "down" (the remotemode.Tunnel* values) for the tailscale serve
@@ -54,6 +55,30 @@ type CommandPeerAgentsAnswerData struct {
 	Tab     string                   `json:"tab"`
 	AskId   string                   `json:"askid"`
 	Answers []baseds.AgentAnswerItem `json:"answers"`
+}
+
+const (
+	PeerFiles_Changes = "changes" // what the agent changed, with its patch
+	PeerFiles_List    = "list"    // the files of its folder
+	PeerFiles_File    = "file"    // one file's text
+)
+
+// CommandPeerAgentsFilesData reads the folder of the agent in Tab; What is a PeerFiles_ value, Path (for a file) is
+// relative to that folder.
+type CommandPeerAgentsFilesData struct {
+	Machine string `json:"machine"`
+	Tab     string `json:"tab"`
+	What    string `json:"what"`
+	Path    string `json:"path,omitempty"`
+}
+
+// CommandPeerAgentsFilesRtnData holds what was asked for: Changes and Patch, List, or File.
+type CommandPeerAgentsFilesRtnData struct {
+	Cwd     string                      `json:"cwd"`
+	Changes *CommandGitChangesRtnData   `json:"changes,omitempty"`
+	Patch   *CommandGitPatchRtnData     `json:"patch,omitempty"`
+	List    *CommandGitListFilesRtnData `json:"list,omitempty"`
+	File    *CommandGitFileAtRefRtnData `json:"file,omitempty"`
 }
 
 type CommandPeerAgentsListRtnData struct {

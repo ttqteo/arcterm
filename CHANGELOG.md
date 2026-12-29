@@ -39,6 +39,8 @@ and a picture given to a line that is not big.
   show at once, with a count of the turns you have not read. Both machines need this version; an older one is still read
   when you open its block or press refresh.
 - A question an agent on another machine asks you is answered on its page, with no walk to that machine.
+- The page of an agent on another machine has a rail: Changes shows the files it changed as a diff, and Files its folder's
+  tree and the text of a file. Both are read-only, and that machine needs this version too.
 
 ### Changed
 

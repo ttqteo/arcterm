@@ -23,7 +23,9 @@ import (
 var (
 	listTimeout = 4 * time.Second
 	readTimeout = 10 * time.Second
-	sendTimeout = 75 * time.Second
+	// a changes read rebuilds the agent's edits from its transcript, then runs git
+	filesTimeout = 40 * time.Second
+	sendTimeout  = 75 * time.Second
 )
 
 // maxAnswer bounds what a peer may answer with.
@@ -81,6 +83,9 @@ func call(ctx context.Context, p tailPeer, timeout time.Duration, method, path s
 		}
 		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
 			return errors.New(e.Error)
+		}
+		if resp.StatusCode == http.StatusNotFound {
+			return fmt.Errorf("%s runs an older arcterm that cannot answer this: update it there", machine)
 		}
 		return fmt.Errorf("%s answered %s", machine, resp.Status)
 	}
@@ -237,4 +242,17 @@ func Answer(ctx context.Context, machine string, req AnswerRequest) error {
 	}
 	var out struct{}
 	return unanswered(call(ctx, p, readTimeout, http.MethodPost, PathAnswer, req, &out))
+}
+
+// Files reads the folder an agent on machine works in.
+func Files(ctx context.Context, machine string, req FilesRequest) (*wshrpc.CommandPeerAgentsFilesRtnData, error) {
+	p, err := target(machine)
+	if err != nil {
+		return nil, err
+	}
+	var out wshrpc.CommandPeerAgentsFilesRtnData
+	if err := call(ctx, p, filesTimeout, http.MethodPost, PathFiles, req, &out); err != nil {
+		return nil, unanswered(err)
+	}
+	return &out, nil
 }

@@ -26,6 +26,7 @@ func Handler(owner, machine string) http.Handler {
 	mux.HandleFunc(PathRead, serveRead)
 	mux.HandleFunc(PathSend, serveSend)
 	mux.HandleFunc(PathAnswer, serveAnswer)
+	mux.HandleFunc(PathFiles, serveFiles)
 	mux.HandleFunc(PathLive, func(w http.ResponseWriter, r *http.Request) { serveLive(w, r, machine) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := verify(r); err != nil {
@@ -153,4 +154,29 @@ func serveAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+func serveFiles(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		wrongMethod(w, http.MethodPost)
+		return
+	}
+	var req FilesRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.Tab == "" {
+		writeJSON(w, http.StatusBadRequest, errBody("no tab named"))
+		return
+	}
+	if FilesHook == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errBody("this machine's agent roster is not ready"))
+		return
+	}
+	out, err := FilesHook(r.Context(), req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

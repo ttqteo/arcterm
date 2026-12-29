@@ -3206,6 +3206,23 @@ declare global {
         answers: AgentAnswerItem[];
     };
 
+    // wshrpc.CommandPeerAgentsFilesData
+    type CommandPeerAgentsFilesData = {
+        machine: string;
+        tab: string;
+        what: string;
+        path?: string;
+    };
+
+    // wshrpc.CommandPeerAgentsFilesRtnData
+    type CommandPeerAgentsFilesRtnData = {
+        cwd: string;
+        changes?: CommandGitChangesRtnData;
+        patch?: CommandGitPatchRtnData;
+        list?: CommandGitListFilesRtnData;
+        file?: CommandGitFileAtRefRtnData;
+    };
+
     // wshrpc.CommandPeerAgentsListData
     type CommandPeerAgentsListData = {
         machine?: string;

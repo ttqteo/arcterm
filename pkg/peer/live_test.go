@@ -184,12 +184,31 @@ func TestServerAnswer(t *testing.T) {
 	if w.Code != http.StatusOK || got.Tab != "t1" || got.AskId != "a1" || len(got.Answers) != 1 || got.Answers[0].SelectedIndexes[0] != 1 {
 		t.Errorf("answer: %d %+v", w.Code, got)
 	}
-	for _, path := range []string{PathAnswer, PathLive} {
+	for _, path := range []string{PathAnswer, PathLive, PathFiles} {
 		if w := serverRequest(h, http.MethodPost, path, "other@example.com", `{"tab":"t1","askid":"a1"}`); w.Code != http.StatusForbidden {
 			t.Errorf("%s as another login: %d", path, w.Code)
 		}
 	}
 	if w := serverRequest(h, http.MethodPost, PathAnswer, testOwner, `{"tab":"t1"}`); w.Code != http.StatusBadRequest {
 		t.Errorf("an answer that names no question: %d", w.Code)
+	}
+}
+
+func TestServerFiles(t *testing.T) {
+	serverTestHooks(t)
+	prev := FilesHook
+	t.Cleanup(func() { FilesHook = prev })
+	var got FilesRequest
+	FilesHook = func(_ context.Context, req FilesRequest) (*wshrpc.CommandPeerAgentsFilesRtnData, error) {
+		got = req
+		return &wshrpc.CommandPeerAgentsFilesRtnData{Cwd: "/w"}, nil
+	}
+	h := Handler(testOwner, "mac")
+	w := serverRequest(h, http.MethodPost, PathFiles, testOwner, `{"tab":"t1","what":"file","path":"a.go"}`)
+	if w.Code != http.StatusOK || got != (FilesRequest{Tab: "t1", What: "file", Path: "a.go"}) || !strings.Contains(w.Body.String(), `"/w"`) {
+		t.Errorf("files: %d %+v %s", w.Code, got, w.Body)
+	}
+	if w := serverRequest(h, http.MethodPost, PathFiles, testOwner, `{"what":"list"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("a read that names no agent: %d", w.Code)
 	}
 }

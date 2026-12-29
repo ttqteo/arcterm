@@ -36,6 +36,7 @@ import {
     waitPeerAnswer,
     type PeerAnswerState,
 } from "./peerblockstore";
+import { PeerRail } from "./peerrail";
 
 export function PeerPane({ model }: { model: AgentsViewModel }) {
     const shown = useAtomValue(model.surfaceAtom) === "agent";
@@ -70,13 +71,16 @@ export function PeerPane({ model }: { model: AgentsViewModel }) {
         return null;
     }
     return (
-        <PeerBody
-            key={`${sel.machine}:${sel.tab}`}
-            machine={sel.machine}
-            agent={agent}
-            offline={list.err !== ""}
-            live={list.live === true}
-        />
+        <div className="flex min-h-0 min-w-0 flex-1">
+            <PeerBody
+                key={`${sel.machine}:${sel.tab}`}
+                machine={sel.machine}
+                agent={agent}
+                offline={list.err !== ""}
+                live={list.live === true}
+            />
+            <PeerRail machine={sel.machine} agent={agent} shown={shown} offline={list.err !== ""} />
+        </div>
     );
 }
 

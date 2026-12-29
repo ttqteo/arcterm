@@ -23,6 +23,7 @@ const (
 	PathSend   = "/peer/v1/send"   // POST SendRequest: wshrpc.CommandAgentsSendRtnData
 	PathLive   = "/peer/v1/live"   // GET: a ListResponse per line, one now and one after each change (live.go)
 	PathAnswer = "/peer/v1/answer" // POST AnswerRequest: {}
+	PathFiles  = "/peer/v1/files"  // POST FilesRequest: wshrpc.CommandPeerAgentsFilesRtnData
 )
 
 // Sender is the agent a send came from: its machine's name, its tab, and its display name.
@@ -52,6 +53,14 @@ type AnswerRequest struct {
 	Answers []baseds.AgentAnswerItem `json:"answers"`
 }
 
+// FilesRequest reads the folder the agent in Tab works in. It names no folder: the agent's machine knows it, and Path is
+// inside it.
+type FilesRequest struct {
+	Tab  string `json:"tab"`
+	What string `json:"what"` // a wshrpc.PeerFiles_ value
+	Path string `json:"path,omitempty"`
+}
+
 // ListResponse is this machine's live agents, each row carrying its project's Origin.
 type ListResponse struct {
 	Machine string             `json:"machine"`
@@ -68,6 +77,8 @@ var (
 	ReceiveHook func(ctx context.Context, req SendRequest) (*wshrpc.CommandAgentsSendRtnData, error)
 	// AnswerHook answers the question a live agent is asking, as the person would here.
 	AnswerHook func(ctx context.Context, req AnswerRequest) error
+	// FilesHook reads the changes, the file list or one file of a live agent's folder.
+	FilesHook func(ctx context.Context, req FilesRequest) (*wshrpc.CommandPeerAgentsFilesRtnData, error)
 	// LiveHook hears each change of a followed machine's agents. While it is nil no machine is followed.
 	LiveHook func(p wshrpc.PeerAgents)
 )
@@ -81,6 +92,7 @@ var (
 	ReadFn        = Read
 	SendFn        = Send
 	AnswerFn      = Answer
+	FilesFn       = Files
 	SelfMachineFn = SelfMachine
 	ListAllFn     = ListAll
 )

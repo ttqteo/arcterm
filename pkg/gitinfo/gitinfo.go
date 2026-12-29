@@ -1578,6 +1578,12 @@ func FileInWorktree(ctx context.Context, cwd, path string, maxBytes int64) (*Fil
 	if rel, rerr := filepath.Rel(cwd, file); rerr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return &FileContent{IsRepo: true, Missing: true}, nil
 	}
+	return ReadLocalFile(file, maxBytes)
+}
+
+// ReadLocalFile reads a file on disk into the states a blob read answers: missing (a folder too), too large, binary
+// (a NUL byte or text that is not UTF-8), or its text.
+func ReadLocalFile(file string, maxBytes int64) (*FileContent, error) {
 	info, err := os.Stat(file)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && info.IsDir()) {
 		return &FileContent{IsRepo: true, Missing: true}, nil

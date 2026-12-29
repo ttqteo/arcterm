@@ -4,14 +4,14 @@
 //
 // 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
 // and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 4 the page follows a live answer and clears
-// the count; 5 a question is answered from the page; 6 a machine that goes quiet leaves the page up and says so.
+// the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
 
 const NAME = "peer-tree";
 const MACHINE = "fx-peer-mac";
-const LS_KEYS = ["agent.peer.folded", "agent.peer.hidden", "agent.peer.project"];
+const LS_KEYS = ["agent.peer.folded", "agent.peer.hidden", "agent.peer.project", "agent.peer.rail", "agent.peer.railtab"];
 const q = JSON.stringify;
 const id = (n) => `fx-peer-${n}`;
 const STORE = `const P = await mod("app/view/agents/peerblockstore.ts");`;
@@ -90,6 +90,17 @@ export default function (kit) {
                             const last = said.at(-1);
                             return { tabid: d.tab, state: "idle", answer: last.role === "assistant" ? last.text : "", answerts: last.ts, messages: { messages: said, capped: false, before: 0, answered: false } };
                         };
+                        window.__peerFiles = [];
+                        RpcApi.PeerAgentsFilesCommand = async (_c, d) => {
+                            window.__peerFiles.push(d.what);
+                            const patch = "diff --git a/src/app.ts b/src/app.ts\\n--- a/src/app.ts\\n+++ b/src/app.ts\\n@@ -1 +1 @@\\n-const a = 1;\\n+const a = 2;\\n";
+                            if (d.what === "changes") return { cwd: "/fx", changes: { branch: "main", statusz: "M  src/app.ts\\0", numstat: "1\\t1\\tsrc/app.ts\\n", isrepo: true }, patch: { patch, isrepo: true } };
+                            if (d.what === "list") return { cwd: "/fx", list: { files: ["README.md", "src/app.ts"], isrepo: true } };
+                            return { cwd: "/fx", file: { content: "const a = 2;\\n", isrepo: true } };
+                        };
+                        const R = await mod("app/view/agents/peerrailstore.ts");
+                        globalStore.set(R.peerRailOpenAtom, true);
+                        globalStore.set(R.peerRailTabAtom, "changes");
                         RpcApi.PeerAgentsAnswerCommand = async (_c, d) => { window.__peerAnswers.push(d); };
                         globalStore.set(P.peerFoldedAtom, []);
                         globalStore.set(P.peerHiddenAtom, []);
@@ -158,6 +169,28 @@ export default function (kit) {
                     c4.is("the next answer came with no press", followed, followed);
                     c4.eq("and is not unread", await h.ev(unread("notes")), null);
                     rec("4. The open page follows the agent, and what it shows is read", c4, {});
+
+                    const CHANGE = '[data-peer-change="src/app.ts"]';
+                    await until(`document.querySelector('${CHANGE}') != null`);
+                    await click(h, `${CHANGE} button[aria-expanded]`);
+                    const hunk = await until(`document.querySelector('${CHANGE}')?.textContent.includes("const a = 2;")`, 3000);
+                    await polishNap(300);
+                    await shot("4b-changes");
+                    await click(h, `[data-peer-rail-tab="files"]`);
+                    await until(`document.querySelector('[data-peer-file="src"]') != null`);
+                    await click(h, `[data-peer-file="src"]`);
+                    await until(`document.querySelector('[data-peer-file="src/app.ts"]') != null`, 3000);
+                    await shot("4c-files");
+                    await click(h, `[data-peer-file="src/app.ts"]`);
+                    const text = await until(`document.querySelector('[data-peer-file-view="src/app.ts"]')?.textContent.includes("const a = 2;")`, 3000);
+                    await shot("4d-file");
+                    const reads = await h.ev(`window.__peerFiles`);
+                    const c4b = checks();
+                    c4b.is("a changed file opens as its hunks", hunk, hunk);
+                    c4b.is("a file opens from the tree", text, text);
+                    c4b.is("the list and the file were each read once", reads.filter((w) => w === "list").length === 1 && reads.filter((w) => w === "file").length === 1, reads);
+                    rec("4b. The rail shows the agent's changes and its folder's files", c4b, { reads });
+                    await click(h, `[data-peer-rail-tab="changes"]`);
 
                     await click(h, `[data-peer-agent="${id("worker")}"]`);
                     await until(`document.querySelector('[data-peer-ask="fx-ask-1"] button') != null`);
