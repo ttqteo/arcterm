@@ -1027,7 +1027,7 @@ func TestFixtureFlags(t *testing.T) {
 	if err == nil {
 		t.Fatal("an unknown fixture must fail")
 	}
-	for _, name := range []string{fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined, fixtureChat} {
+	for _, name := range []string{fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined, fixtureChat, fixtureMachines} {
 		if !strings.Contains(err.Error(), name) {
 			t.Fatalf("the error for an unknown fixture must name %s: %v", name, err)
 		}

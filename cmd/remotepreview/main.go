@@ -14,7 +14,9 @@
 //   - joined: main, with three asking agents that own main's questions (so the phone draws each in its agent's row,
 //     one of them a question whose answer is always gone) and one run worker's question no agent owns;
 //   - chat: the streaming chat (a listed agent whose last 12 lines arrive one per 800 ms after its backlog) and two
-//     agents asking a Token burn question, one of them answered at the desk meanwhile (remote-phone-stream).
+//     agents asking a Token burn question, one of them answered at the desk meanwhile (remote-phone-stream);
+//   - machines: input on this computer and main on another one, which answers from the second ask on (machines.go,
+//     remote-phone-machines).
 //
 // Every fixture lists the same 13 projects and 3 models for the New agent sheet. A create waits 600 ms, then
 // records what was asked: cuscofi-app fails (no window), template makes fx-new-late but cannot open it yet, and any
@@ -137,7 +139,7 @@ var testdata embed.FS
 
 func main() {
 	fixture := flag.String("fixture", fixtureMain,
-		"fixture to serve: main, empty, input, quota, noprojects, projectsdown, joined or chat")
+		"fixture to serve: main, empty, input, quota, noprojects, projectsdown, joined, chat or machines")
 	// a restart must keep the port: the page's origin, its service worker and its last-reached time hang on it
 	port := flag.Int("port", 0, "loopback port to listen on; 0 picks a free one")
 	build := flag.String("build", "preview", "build the waiting list names; an open page reloads when it changes")
@@ -192,9 +194,17 @@ type preview struct {
 	held      map[string]int
 	holdStep  time.Duration
 	heldStart map[string]time.Time
+	// other serves the other computer of the machines fixture, nil in the rest; otherDown is how many asks for its list
+	// still find it asleep. on is put before what is recorded here, for that computer's own preview
+	other     http.Handler
+	otherDown int
+	on        string
 }
 
 func newPreview(fixture string, now time.Time, out io.Writer) (*preview, error) {
+	if fixture == fixtureMachines {
+		return newMachinesPreview(now, out)
+	}
 	list, err := fixtureList(fixture, now)
 	if err != nil {
 		return nil, err
@@ -258,14 +268,18 @@ func transcriptLines(data []byte) []string {
 }
 
 func (p *preview) handler(origin, vapid string) http.Handler {
-	return remotemode.NewHandler(remotemode.Deps{
-		Static:      web.FS,
-		Build:       p.build,
-		Verify:      func(*http.Request) error { return nil },
-		Origin:      origin,
-		VapidPublic: vapid,
-		Waiting:     p.waiting,
-		Answer:      p.answer,
+	d := p.deps()
+	d.Origin, d.VapidPublic = origin, vapid
+	return remotemode.NewHandler(d)
+}
+
+func (p *preview) deps() remotemode.Deps {
+	return remotemode.Deps{
+		Static:  web.FS,
+		Build:   p.build,
+		Verify:  func(*http.Request) error { return nil },
+		Waiting: p.waiting,
+		Answer:  p.answer,
 		Off: func(context.Context) error {
 			p.record("off", struct{}{})
 			return nil
@@ -291,7 +305,9 @@ func (p *preview) handler(origin, vapid string) http.Handler {
 		Sessions:      p.sessions,
 		SessionLines:  p.sessionLines,
 		SessionResume: p.sessionResume,
-	})
+		Machines:      p.machines,
+		Machine:       p.machine,
+	}
 }
 
 func (p *preview) agentsList(context.Context) ([]remotemode.ListedAgent, []remotemode.ListedRun, error) {
@@ -758,7 +774,7 @@ func (p *preview) record(what string, v any) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	fmt.Fprintf(p.out, "%s %s %s\n", linePrefix, what, data)
+	fmt.Fprintf(p.out, "%s %s%s %s\n", linePrefix, p.on, what, data)
 }
 
 // vapidPublic is a real P-256 public key, so the page hands pushManager.subscribe a well-formed one.
@@ -791,8 +807,8 @@ func fixtureList(name string, now time.Time) (remotemode.WaitingList, error) {
 	case name == fixtureChat:
 		return chatFixture(now), nil
 	}
-	return remotemode.WaitingList{}, fmt.Errorf("unknown fixture %q: want %s, %s, %s, %s, %s, %s, %s or %s", name,
-		fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined, fixtureChat)
+	return remotemode.WaitingList{}, fmt.Errorf("unknown fixture %q: want %s, %s, %s, %s, %s, %s, %s, %s or %s", name,
+		fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined, fixtureChat, fixtureMachines)
 }
 
 // fixtureCore is the agents most scenarios open; each one's Name names its transcript under testdata/, unless its tab

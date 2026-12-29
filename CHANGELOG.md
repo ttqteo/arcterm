@@ -41,6 +41,9 @@ and a picture given to a line that is not big.
   message continues it in a new agent.
 - An agent's chat on the phone page has two more tabs. Changes lists the files not committed in its folder, and a tap
   opens a file's diff. Files goes through the folder one level at a time and shows a file's text. <!-- big --> <!-- shot: 1.21.0-phone-changes.webp -->
+- The phone page lists the agents of your other computers too, a group per computer, and opens them as it opens this
+  one's: chat, changes, files, menu and History. One that is asleep or closed says so. Both need this version and
+  `wsh peer on`. <!-- big --> <!-- shot: 1.21.0-phone-two-computers.webp -->
 
 ### Changed
 

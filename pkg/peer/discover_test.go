@@ -15,7 +15,7 @@ func TestDiscoverSameLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the same-login desktop and phone stay (the phone though offline); another user's laptop goes; the trailing "." goes
-	want := []tailPeer{{DNSName: "desktop-winbox1.tail1.ts.net", Online: true}, {DNSName: "iphone.tail1.ts.net", Online: false}}
+	want := []tailPeer{{DNSName: "desktop-winbox1.tail1.ts.net", Online: true, OS: "windows"}, {DNSName: "iphone.tail1.ts.net", Online: false}}
 	if !reflect.DeepEqual(peers, want) {
 		t.Errorf("peers %+v, want %+v", peers, want)
 	}

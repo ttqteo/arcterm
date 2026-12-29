@@ -34,6 +34,7 @@ func Handler(owner, machine string) http.Handler {
 	mux.HandleFunc(PathAct, serveAct)
 	mux.HandleFunc(PathStart, serveStart)
 	mux.HandleFunc(PathFollow, serveFollow)
+	mux.Handle(PathPhone, http.StripPrefix(strings.TrimSuffix(PathPhone, "/"), remotemode.MachineAPI()))
 	mux.HandleFunc(PathLive, func(w http.ResponseWriter, r *http.Request) { serveLive(w, r, machine) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := verify(r); err != nil {

@@ -278,6 +278,27 @@ and **Refresh** reads again.
   512 KB, its first 1000 lines until you ask for the rest). A path that leaves the agent's folder, by `..` or through a
   link, reads as missing.
 
+## Your other computers
+
+With the peer port on (`wsh peer on`, the one that lets agents of two machines talk), the page also lists the
+agents of your other computers, a group per machine: **Mac**, *this page runs here*, then **Windows**, *over Tailscale*.
+Two machines on the same system have their tailnet names beside it. A machine is listed once it has answered on the peer
+port, and both need this version.
+
+- **Everything of an agent works there as here:** its chat, Changes and Files, its ⋯ menu, its questions and approvals,
+  and that machine's **History**, whose link is beside its name. Its pages have the machine in their address,
+  `#m/<machine>/agent/<tab>`, and its chat's header names it.
+- **Not on this page for another machine:** starting an agent (**New agent on Mac** is the page's own machine), Computer,
+  and its notifications. A phone is pushed by each machine whose own page it subscribed on.
+- **The header** counts what needs you on every machine that answered.
+- **A machine that does not answer** says "Not reachable. It may be asleep, or arcterm is closed there.", with **Try
+  again**; the rest of the page goes on working. It is asked again once a minute. An older arcterm says so instead.
+
+The phone talks only to the machine the page runs on. That one forwards `/api/m/<machine>/…` to the other's peer port
+(`pkg/peer/phone.go`), which serves the page's own agent API there (`remotemode.MachineAPI`) whether or not its remote
+mode is on. The phone's login is checked before anything is forwarded and does not go along; the other machine checks
+that the ask comes from your tailnet login, as for every peer call.
+
 ## Hand to phone, at the desk
 
 The desk can still mark a live claude or pi agent as handed to the phone. The phone page does not need it and shows

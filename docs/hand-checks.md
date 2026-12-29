@@ -27,6 +27,19 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-30
+
+- [ ] (arcterm) **The phone page on a real phone, with real agents** (`pkg/remotemode`; only its preview in a headless
+  browser has run). Open a working agent and send it a line; message a sleeping one and see it wake and answer; rename,
+  sleep and close one from its ⋯; continue a conversation from History. In an agent's chat open Changes: the files are
+  those `git status` lists in its folder, and a tap opens a diff. In Files walk down to a file and back up: the list is
+  where you left it. Turn to Chat again: it is where you left it.
+- [ ] (arcterm) **Two real computers on the phone page** (`pkg/peer/phone.go`; Go tests over loopback, and the
+  `remote-phone-machines` scenario on fixtures; nothing has crossed a real `tailscale serve`). With this version and
+  `wsh peer on` on both: the page of one lists the other's agents under its name; a chat over there streams as the agent
+  writes, and a message, an approval and a question's answer arrive. Put that computer to sleep: within a minute its group
+  says "Not reachable", this one's list goes on working, and after a wake Try again brings it back.
+
 ## 2026-12-29
 
 - [ ] (arcterm) **The peek card's Diff colours** (`codepeekcard.tsx` `--diff-ground`, the diff bands in

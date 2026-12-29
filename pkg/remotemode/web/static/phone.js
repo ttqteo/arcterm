@@ -1,11 +1,13 @@
 // The phone page: draws what waits on the owner from /api/waiting, answers questions, opens the chat with
-// an agent (#agent/<tab>), the past conversations (#history, #session/<id>) and an agent's menu, turns remote mode off and subscribes to pushes. Every string from
-// the server goes in as text, never as markup.
+// an agent (#agent/<tab>), the past conversations (#history, #session/<id>) and an agent's menu, turns remote mode off
+// and subscribes to pushes. The person's other machines are listed under this one's (machinesmodel.js), their pages at
+// #m/<machine>/…. Every string from the server goes in as text, never as markup.
 
 import { openAgentMenu } from "./agentmenu.js";
 import { openChat } from "./chat.js";
 import { askInline, rowStateLabel } from "./chatmodel.js";
 import { createHistory, openHistory } from "./history.js";
+import { apiOf, downText, dueToAsk, hashOf, machineTitles, mergeLists, tagList } from "./machinesmodel.js";
 import { routeOf } from "./managemodel.js";
 import {
     answerFailNotice,
@@ -89,7 +91,9 @@ const state = {
     subscribed: false,
     // the page over the list: { key, close } while a chat, a past conversation or History is open
     page: null,
-    history: createHistory(),
+    // the person's other machines, by name: { list, down, loading, askedAt, asked }, down being why it did not answer
+    others: new Map(),
+    histories: new Map(), // what each machine's History holds, by its name ("" for this one)
     // the text of a message that did not go with the conversation it was to continue: { tab, text, error }
     draft: null,
     menu: null, // closes the agent menu while it is open over the list
@@ -105,7 +109,7 @@ const state = {
     rowNotices: new Map(),
     listScroll: 0, // the list's scroll offset when it was last drawn, for the way back from an answer page
     openRuns: new Set(), // keys of the run rows the owner opened
-    openAsleep: new Set(), // projects whose sleeping agents are unfolded
+    openAsleep: new Set(), // "<machine>/<project>" whose sleeping agents are unfolded
     pcError: "", // what the last Computer press answered when it was not 200
     build: "", // the build the first list named: the page's own code is that build's
     // the New agent sheet while it is open (see openSheet); render() and the outdated-page reload leave the page
@@ -201,6 +205,62 @@ function reloadForLogin() {
     return true;
 }
 
+// the lists of every machine as one
+const allLists = () => mergeLists([state.list, ...[...state.others.values()].map((m) => m.list)]);
+
+const titleOf = (machine) => machineTitles(state.list?.machines).get(machine) ?? machine;
+
+const canDraw = () => !state.answering && !state.sent && !state.page;
+
+// Keeps a slot for each machine the list names, and asks the ones that are due. Each draws when it answers, so one that
+// is slow or down holds nothing up.
+function askOthers(machines) {
+    const names = (machines?.others ?? []).map((m) => m.name);
+    for (const name of state.others.keys()) {
+        if (!names.includes(name)) {
+            state.others.delete(name);
+        }
+    }
+    for (const name of names) {
+        if (!state.others.has(name)) {
+            state.others.set(name, { list: null, down: "", loading: false, askedAt: 0, asked: 0 });
+        }
+        askOther(name);
+    }
+}
+
+async function askOther(name, force = false) {
+    const m = state.others.get(name);
+    if (!m || !dueToAsk(m, Date.now(), force)) {
+        return;
+    }
+    const asked = ++m.asked;
+    m.loading = true;
+    m.askedAt = Date.now();
+    let res = null;
+    let body = null;
+    try {
+        res = await fetch(`${apiOf(name)}/waiting`, { cache: "no-store", redirect: "manual" });
+        body = await bodyJson(res);
+    } catch {
+        // worded below: it did not answer
+    }
+    // a newer ask took over, or the machine left the list
+    if (asked !== m.asked || state.others.get(name) !== m) {
+        return;
+    }
+    m.loading = false;
+    m.askedAt = Date.now();
+    m.list = res?.ok && body ? tagList(body, name) : null;
+    m.down = m.list ? "" : downText(res ? res.status : null, body);
+    if (canDraw()) {
+        render();
+    }
+}
+
+// what a press changed is on its own machine: this one's list, or the other's
+const refreshOn = (machine) => (machine ? askOther(machine, true) : refresh());
+
 async function refresh() {
     if (state.turnedOff || document.visibilityState !== "visible") {
         return;
@@ -231,7 +291,8 @@ async function refresh() {
     state.error = error;
     // a notice from a press stays on its row while the row is in the list
     if (list) {
-        const rows = rowTabs(list);
+        askOthers(list.machines);
+        const rows = rowTabs(allLists());
         for (const tab of state.rowNotices.keys()) {
             if (!rows.has(tab)) {
                 state.rowNotices.delete(tab);
@@ -250,7 +311,7 @@ async function refresh() {
     }
     // an open answer keeps its picks and typing, a chat draws from its own stream and the New agent sheet sits
     // over the list (render() skips while it is open); the list redraws when the owner goes back to it
-    if (!state.answering && !state.sent && !state.page) {
+    if (canDraw()) {
         render();
     }
 }
@@ -290,15 +351,25 @@ function listHeader(sub) {
         h(
             "div",
             { class: "head-row" },
-            h("h1", null, needYouTitle(state.list)),
-            h(
-                "a",
-                { class: "head-link", href: "#history", "data-open-history": true },
-                icon(ICON_HISTORY, 16, 1.8),
-                "History"
-            )
+            h("h1", null, needYouTitle(allLists())),
+            // with more machines each has its own, beside its name
+            state.others.size ? null : historyLink("")
         ),
         h("div", { class: "head-sub" }, sub)
+    );
+}
+
+function historyLink(machine) {
+    return h(
+        "a",
+        {
+            class: "head-link",
+            href: hashOf(machine, "history"),
+            "data-open-history": true,
+            "aria-label": state.others.size ? `History of ${titleOf(machine)}` : null,
+        },
+        icon(ICON_HISTORY, 16, 1.8),
+        "History"
     );
 }
 
@@ -424,7 +495,7 @@ function agentRow(a) {
         { class: a.state === "asleep" ? "agent-row split asleep" : "agent-row split" },
         h(
             "button",
-            { type: "button", class: "row-open", "data-agent-row": a.tab, onclick: () => openAgent(a.tab) },
+            { type: "button", class: "row-open", "data-agent-row": a.tab, onclick: () => openAgent(a.tab, a.machine) },
             lines
         ),
         h(
@@ -441,11 +512,11 @@ function agentRow(a) {
     );
 }
 
-function openAgent(tab) {
+function openAgent(tab, machine = "") {
     if (state.created?.tab === tab) {
         state.created = null;
     }
-    location.hash = `#agent/${encodeURIComponent(tab)}`;
+    location.hash = hashOf(machine, "agent", tab);
 }
 
 function openMenu(agent) {
@@ -453,10 +524,11 @@ function openMenu(agent) {
         h,
         icon,
         post,
+        api: apiOf(agent.machine),
         onClosed: () => {
             state.menu = null;
         },
-        onDone: () => refresh(),
+        onDone: () => refreshOn(agent.machine),
     });
 }
 
@@ -476,17 +548,18 @@ function listRow(row) {
 }
 
 // a project's sleeping agents, folded under one line until it is tapped
-function asleepFold(group) {
+function asleepFold(group, machine) {
     const rows = group.asleep ?? [];
     if (!rows.length) {
         return null;
     }
-    const open = state.openAsleep.has(group.project);
+    const key = `${machine}/${group.project}`;
+    const open = state.openAsleep.has(key);
     const toggle = () => {
         if (open) {
-            state.openAsleep.delete(group.project);
+            state.openAsleep.delete(key);
         } else {
-            state.openAsleep.add(group.project);
+            state.openAsleep.add(key);
         }
         render();
     };
@@ -545,9 +618,9 @@ function permissionBlock(row, tab) {
     }
     const agent = row.agent;
     const busy = state.pressed.has(tab);
-    const path = (kind) => `/api/agents/${encodeURIComponent(tab)}/${kind}`;
+    const path = (kind) => `${apiOf(agent.machine)}/agents/${encodeURIComponent(tab)}/${kind}`;
     const decide = (kind) => () =>
-        pressInRow(tab, () => post(path(kind), { permid: agent.permid }), permissionNoticeFor);
+        pressInRow(agent, () => post(path(kind), { permid: agent.permid }), permissionNoticeFor);
     return h(
         "div",
         { class: "row-block", "data-row-permission": tab },
@@ -588,8 +661,8 @@ function answerInRow(row, optionIndex) {
         return;
     }
     pressInRow(
-        row.agent.tab,
-        () => post("/api/answer", { oref: q.oref, askid: q.askid, answers }),
+        row.agent,
+        () => post(`${apiOf(q.machine)}/answer`, { oref: q.oref, askid: q.askid, answers }),
         (res) => (res?.status === 409 ? GONE_NOTICE : answerFailNotice(res ? res.status : null))
     );
 }
@@ -601,7 +674,7 @@ async function permissionNoticeFor(res) {
 // One press from an agent's row posts once: a second press while it is out is ignored and the row's buttons stay
 // off. When it went through, the list refreshes and the row loses what it asked; when it did not, noticeFor words
 // why on the row and the list refreshes under it (a 409 means the desk moved first).
-async function pressInRow(tab, send, noticeFor) {
+async function pressInRow({ tab, machine }, send, noticeFor) {
     if (state.pressed.has(tab)) {
         return;
     }
@@ -615,7 +688,7 @@ async function pressInRow(tab, send, noticeFor) {
         // noticeFor words it as not reachable
     }
     if (res?.ok) {
-        await refresh();
+        await refreshOn(machine);
         state.pressed.delete(tab);
         render();
         return;
@@ -623,7 +696,7 @@ async function pressInRow(tab, send, noticeFor) {
     state.rowNotices.set(tab, await noticeFor(res));
     state.pressed.delete(tab);
     render();
-    refresh();
+    refreshOn(machine);
 }
 
 // One row per run with a live worker: its name, its workers' counts and, when one of them needs the owner, a
@@ -851,57 +924,122 @@ async function turnOff() {
     // the listener is closing; a refresh racing it must not draw the list back
     state.turnedOff = true;
     state.list = null;
+    state.others.clear();
     state.error = new Error("turned off");
     render();
 }
 
 // one project group: its name, then its agents' rows in the order the server sent
-function projectSection(group) {
+function projectSection(group, machine) {
     const name = projectTitle(group.project);
     return h(
         "section",
         { class: "section", "data-phone-project": group.project, "aria-label": name },
         h("h2", null, name),
         (group.rows ?? []).map(listRow),
-        asleepFold(group)
+        asleepFold(group, machine)
     );
 }
 
-// Top to bottom: the questions no listed agent owns, each project's agents (a question in its agent's row), what
-// waits at the desk, runs, New agent, Computer.
-function mainView() {
-    const orphans = state.list.orphans ?? [];
-    const projects = state.list.projects ?? [];
-    const shown = state.list.shown ?? [];
-    const runs = state.list.runs ?? [];
+// One machine's list, top to bottom: the questions no listed agent owns, each project's agents (a question in its
+// agent's row), what waits at the desk, and runs.
+function listSections(list, machine) {
+    const orphans = list.orphans ?? [];
+    const shown = list.shown ?? [];
+    const runs = list.runs ?? [];
     const allHeld = shown.every((s) => s.kind === HELD_KIND);
     return [
-        listHeader(countsLine(state.list)),
+        orphans.length
+            ? h(
+                  "section",
+                  { class: "section", "aria-label": "Questions" },
+                  h("h2", null, "Questions"),
+                  orphans.map(questionCard)
+              )
+            : null,
+        (list.projects ?? []).map((group) => projectSection(group, machine)),
+        shown.length
+            ? h(
+                  "section",
+                  { class: "section", "aria-label": allHeld ? "Held runs" : "Waiting at the desk" },
+                  h("h2", null, allHeld ? "Held runs" : "Waiting at the desk"),
+                  shown.map(shownRow)
+              )
+            : null,
+        runs.length
+            ? h("section", { class: "section", "aria-label": "Runs" }, h("h2", null, "Runs"), runs.map(runRow))
+            : null,
+    ];
+}
+
+// A machine's group, when there is more than one: its name and where it is, its History, then its list or what stands
+// for it.
+function machineGroup(machine, where, content) {
+    const title = titleOf(machine);
+    return h(
+        "div",
+        { class: "machine", role: "group", "aria-label": title, "data-machine": machine },
+        h(
+            "div",
+            { class: "machine-head" },
+            h("h2", { class: "machine-title" }, title),
+            h("span", { class: "machine-where" }, where),
+            historyLink(machine)
+        ),
+        content
+    );
+}
+
+function otherMachine([name, m]) {
+    return machineGroup(name, "over Tailscale", otherContent(name, m));
+}
+
+function otherContent(name, m) {
+    if (m.down) {
+        return h(
+            "div",
+            { class: "machine-down", "data-machine-down": true },
+            h("div", { class: "blank-text", role: "status" }, m.down),
+            h(
+                "button",
+                {
+                    type: "button",
+                    class: "btn",
+                    "data-machine-retry": true,
+                    disabled: m.loading,
+                    onclick: () => {
+                        askOther(name, true);
+                        render();
+                    },
+                },
+                m.loading ? "Trying…" : "Try again"
+            )
+        );
+    }
+    if (!m.list) {
+        return h("div", { class: "blank-text", role: "status" }, `Asking ${titleOf(name)}…`);
+    }
+    return machineList(m.list, name);
+}
+
+const machineList = (list, machine) =>
+    viewState(list, null) === "empty"
+        ? h("div", { class: "blank-text" }, "No agents there.")
+        : listSections(list, machine);
+
+// This machine's list, the other machines' under it, then New agent and Computer, which are this one's.
+function mainView() {
+    const others = [...state.others];
+    return [
+        listHeader(countsLine(allLists())),
         h(
             "main",
             { class: "main" },
             noticeLine(),
             notificationsButton(),
-            orphans.length
-                ? h(
-                      "section",
-                      { class: "section", "aria-label": "Questions" },
-                      h("h2", null, "Questions"),
-                      orphans.map(questionCard)
-                  )
-                : null,
-            projects.map(projectSection),
-            shown.length
-                ? h(
-                      "section",
-                      { class: "section", "aria-label": allHeld ? "Held runs" : "Waiting at the desk" },
-                      h("h2", null, allHeld ? "Held runs" : "Waiting at the desk"),
-                      shown.map(shownRow)
-                  )
-                : null,
-            runs.length
-                ? h("section", { class: "section", "aria-label": "Runs" }, h("h2", null, "Runs"), runs.map(runRow))
-                : null,
+            others.length
+                ? [machineGroup("", "this page runs here", machineList(state.list, "")), others.map(otherMachine)]
+                : listSections(state.list, ""),
             newAgentButton(),
             pcSection(),
             offFooter(true)
@@ -1109,7 +1247,7 @@ async function sendAnswer(button, errorLine) {
     errorLine.hidden = true;
     let res = null;
     try {
-        res = await post("/api/answer", { oref: q.oref, askid: q.askid, answers });
+        res = await post(`${apiOf(q.machine)}/answer`, { oref: q.oref, askid: q.askid, answers });
     } catch {
         // reported below as not reachable
     }
@@ -1117,14 +1255,14 @@ async function sendAnswer(button, errorLine) {
         state.answering = null;
         state.sent = { q, text: answerText(q.questions, answers) };
         render();
-        refresh();
+        refreshOn(q.machine);
         return;
     }
     if (res?.status === 409) {
         state.answering = null;
         state.notice = GONE_NOTICE;
         render();
-        refresh();
+        refreshOn(q.machine);
         return;
     }
     errorLine.textContent = answerFailNotice(res ? res.status : null);
@@ -1161,7 +1299,7 @@ function newAgentButton() {
         "button",
         { type: "button", class: "btn btn-new", "data-new-agent": true, onclick: openSheet },
         icon(ICON_PLUS, 16, 1.8),
-        "New agent"
+        state.others.size ? `New agent on ${titleOf("")}` : "New agent"
     );
 }
 
@@ -1658,6 +1796,8 @@ function render() {
         view = answerView();
     } else {
         kind = viewState(state.list, state.error);
+        // another machine is listed whatever this one has
+        kind = kind === "empty" && state.others.size ? "main" : kind;
         view = kind === "main" ? mainView() : kind === "empty" ? emptyView() : unreachableView();
     }
     // a redraw of the same view (the 10s refresh, a press in a row) keeps the scroll position, and the list drawn
@@ -1679,7 +1819,7 @@ function render() {
 // the open page lives in the hash, so a reload or a push tap keeps it
 function route() {
     const to = routeOf(location.hash);
-    const key = to ? `${to.kind}/${to.tab ?? to.id ?? ""}` : "";
+    const key = to ? `${to.machine ?? ""}/${to.kind}/${to.tab ?? to.id ?? ""}` : "";
     if ((state.page?.key ?? "") === key) {
         return;
     }
@@ -1699,39 +1839,59 @@ function route() {
     refresh();
 }
 
+// what a machine's History holds between two visits
+function historyOf(machine) {
+    if (!state.histories.has(machine)) {
+        state.histories.set(machine, createHistory());
+    }
+    return state.histories.get(machine);
+}
+
 function openPage(to) {
-    const ui = { h, icon, post, onBack: toList };
+    const machine = to.machine ?? "";
+    const ui = {
+        h,
+        icon,
+        post,
+        api: apiOf(machine),
+        where: machine && titleOf(machine),
+        hash: (kind, id) => hashOf(machine, kind, id),
+        onBack: toList,
+    };
     if (to.kind === "history") {
-        return openHistory(app, state.history, ui);
+        return openHistory(app, historyOf(machine), ui);
     }
     if (to.kind === "session") {
-        const session = state.history.rows.find((s) => s.id === to.id) ?? { id: to.id };
-        return openChat(app, null, { ...ui, session, onBack: toHistory, onResumed });
+        const session = historyOf(machine).rows.find((s) => s.id === to.id) ?? { id: to.id };
+        return openChat(app, null, {
+            ...ui,
+            session,
+            onBack: () => goTo(hashOf(machine, "history")),
+            onResumed: (tab, draft) => onResumed(machine, tab, draft),
+        });
     }
     const draft = state.draft?.tab === to.tab ? state.draft : null;
     state.draft = null;
-    const initial = (state.list?.agents ?? []).find((a) => a.tab === to.tab) ?? null;
+    const list = machine ? state.others.get(machine)?.list : state.list;
+    const initial = (list?.agents ?? []).find((a) => a.tab === to.tab) ?? null;
     return openChat(app, to.tab, { ...ui, initial, draft });
 }
 
 // a past conversation is an agent now: its chat takes the page's place, so Back goes to the list
-function onResumed(tab, draft) {
+function onResumed(machine, tab, draft) {
     state.draft = draft ? { tab, ...draft } : null;
     // it is open in an agent, so the History list held is out of date
-    state.history = createHistory();
-    history.replaceState(null, "", `#agent/${encodeURIComponent(tab)}`);
+    state.histories.delete(machine);
+    goTo(hashOf(machine, "agent", tab));
+}
+
+// a move that leaves no step behind for the browser's Back
+function goTo(hash) {
+    history.replaceState(null, "", hash);
     route();
 }
 
-function toList() {
-    history.replaceState(null, "", location.pathname + location.search);
-    route();
-}
-
-function toHistory() {
-    history.replaceState(null, "", "#history");
-    route();
-}
+const toList = () => goTo(location.pathname + location.search);
 
 if ("serviceWorker" in navigator) {
     navigator.serviceWorker

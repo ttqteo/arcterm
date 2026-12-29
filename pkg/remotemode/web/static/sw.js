@@ -12,6 +12,7 @@ const SHELL = [
     "/agentmenu.js",
     "/managemodel.js",
     "/history.js",
+    "/machinesmodel.js",
     "/agentfiles.js",
     "/colour.js",
     "/filesmodel.js",

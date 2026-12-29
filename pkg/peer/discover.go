@@ -21,6 +21,7 @@ const statusTimeout = 10 * time.Second
 type tailPeer struct {
 	DNSName string // without the trailing "." tailscale puts on it
 	Online  bool
+	OS      string // a runtime.GOOS value
 }
 
 // Machine is the name the person types for it.
@@ -34,6 +35,7 @@ type tailStatus struct {
 	Peer map[string]struct {
 		DNSName string `json:"DNSName"`
 		Online  bool   `json:"Online"`
+		OS      string `json:"OS"`
 		UserID  int64  `json:"UserID"`
 	} `json:"Peer"`
 }
@@ -53,7 +55,7 @@ func parsePeers(raw []byte) ([]tailPeer, error) {
 		if p.UserID != st.Self.UserID || name == "" {
 			continue
 		}
-		peers = append(peers, tailPeer{DNSName: name, Online: p.Online})
+		peers = append(peers, tailPeer{DNSName: name, Online: p.Online, OS: systemOf(p.OS)})
 	}
 	sort.Slice(peers, func(i, j int) bool { return peers[i].DNSName < peers[j].DNSName })
 	return peers, nil
@@ -87,6 +89,12 @@ func discoverPeers() ([]tailPeer, error) {
 	}
 	cur.peersMu.Lock()
 	cur.peers, cur.peersAt = peers, time.Now()
+	if cur.systems == nil {
+		cur.systems = map[string]string{}
+	}
+	for _, p := range peers {
+		cur.systems[p.Machine()] = p.OS
+	}
 	cur.peersMu.Unlock()
 	return peers, nil
 }

@@ -89,6 +89,10 @@ type Deps struct {
 	// NewAgent starts an agent in a listed project and waits until the phone can open it; a request the phone
 	// got wrong wraps ErrNewAgentInput, and any other error is a failed create. A nil dep answers 501.
 	NewAgent func(ctx context.Context, req NewAgentRequest) (NewAgentResult, error)
+	// Machines names the person's other machines, nil with none, and Machine serves a request from one of them, path
+	// being what follows "/api/" there. A nil Machine answers 501.
+	Machines func() *MachineList
+	Machine  func(w http.ResponseWriter, r *http.Request, machine, path string)
 }
 
 // handlerUnsupported is what a route answers when its dep is nil.
@@ -117,29 +121,12 @@ type handlerStepBody struct {
 // any request carrying the owner's cookie, a cross-site form post included.
 func NewHandler(d Deps) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/waiting", d.handleWaiting)
-	mux.Handle("POST /api/answer", d.handlerPost(d.handleAnswer))
+	d.agentRoutes(mux)
+	d.machineRoutes(mux)
 	mux.Handle("POST /api/off", d.handlerPost(d.handleOff))
 	mux.Handle("POST /api/subscribe", d.handlerPost(d.handleSubscribe))
-	mux.HandleFunc("GET /api/agents/{tab}/stream", d.handleStream)
-	for _, kind := range []string{ActionSend, ActionStop, ActionApprove, ActionDeny} {
-		mux.Handle("POST /api/agents/{tab}/"+kind, d.handlerPost(d.handleAct(kind)))
-	}
-	for _, act := range manageActs {
-		mux.Handle("POST /api/agents/{tab}/"+act, d.handlerPost(d.handleManage(act)))
-	}
-	mux.HandleFunc("GET /api/sessions", d.handleSessions)
-	mux.HandleFunc("GET /api/sessions/{id}/transcript", d.handleSessionLines)
-	mux.Handle("POST /api/sessions/{id}/resume", d.handlerPost(d.handleSessionResume))
-	mux.HandleFunc("GET /api/agents/{tab}/transcript", d.handleTranscript)
-	mux.HandleFunc("GET /api/agents/{tab}/changes", d.handleChanges)
-	mux.HandleFunc("GET /api/agents/{tab}/diff", handlerPathRead(d.Diff, true))
-	mux.HandleFunc("GET /api/agents/{tab}/folder", handlerPathRead(d.Folder, false))
-	mux.HandleFunc("GET /api/agents/{tab}/file", handlerPathRead(d.File, true))
 	mux.Handle("POST /api/pc/lock", d.handlerPost(d.handlePCLock))
 	mux.Handle("POST /api/pc/volume", d.handlerPost(d.handlePCVolume))
-	mux.HandleFunc("GET /api/projects", d.handleProjects)
-	mux.Handle("POST /api/agents/new", d.handlerPost(d.handleNewAgent))
 	static := http.FileServerFS(d.Static)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if ct, ok := handlerStaticTypes[path.Ext(r.URL.Path)]; ok {
@@ -157,6 +144,30 @@ func NewHandler(d Deps) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// agentRoutes are the routes of the agents and the past conversations, which another machine's page is served too
+// (MachineAPI).
+func (d Deps) agentRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/waiting", d.handleWaiting)
+	mux.Handle("POST /api/answer", d.handlerPost(d.handleAnswer))
+	mux.HandleFunc("GET /api/agents/{tab}/stream", d.handleStream)
+	for _, kind := range []string{ActionSend, ActionStop, ActionApprove, ActionDeny} {
+		mux.Handle("POST /api/agents/{tab}/"+kind, d.handlerPost(d.handleAct(kind)))
+	}
+	for _, act := range manageActs {
+		mux.Handle("POST /api/agents/{tab}/"+act, d.handlerPost(d.handleManage(act)))
+	}
+	mux.HandleFunc("GET /api/agents/{tab}/transcript", d.handleTranscript)
+	mux.HandleFunc("GET /api/agents/{tab}/changes", d.handleChanges)
+	mux.HandleFunc("GET /api/agents/{tab}/diff", handlerPathRead(d.Diff, true))
+	mux.HandleFunc("GET /api/agents/{tab}/folder", handlerPathRead(d.Folder, false))
+	mux.HandleFunc("GET /api/agents/{tab}/file", handlerPathRead(d.File, true))
+	mux.HandleFunc("GET /api/sessions", d.handleSessions)
+	mux.HandleFunc("GET /api/sessions/{id}/transcript", d.handleSessionLines)
+	mux.Handle("POST /api/sessions/{id}/resume", d.handlerPost(d.handleSessionResume))
+	mux.HandleFunc("GET /api/projects", d.handleProjects)
+	mux.Handle("POST /api/agents/new", d.handlerPost(d.handleNewAgent))
 }
 
 func (d Deps) handlerPost(next http.HandlerFunc) http.Handler {
@@ -205,6 +216,9 @@ func (d Deps) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	list.Projects, list.Orphans = BuildList(list.Questions, list.Agents)
 	list.Build = d.Build
 	list.PC = d.PCLock != nil && d.PCVolume != nil
+	if d.Machines != nil {
+		list.Machines = d.Machines()
+	}
 	if d.PCLocked != nil {
 		if locked, err := d.PCLocked(r.Context()); err != nil {
 			log.Printf("remote mode: lock state: %v\n", err)

@@ -28,6 +28,7 @@ const (
 	PathStart  = "/peer/v1/start"  // GET: wshrpc.PeerStartOptions; POST StartRequest: wshrpc.CommandPeerAgentsStartRtnData
 	PathAct    = "/peer/v1/act"    // POST ActRequest: wshrpc.CommandPeerAgentsActRtnData
 	PathFollow = "/peer/v1/follow" // GET ?tab=: a line of wshrpc.PeerTurn after each change, held open
+	PathPhone  = "/peer/v1/phone/" // the phone page's own API below it (phone.go): remotemode.MachineAPI
 )
 
 // Sender is the agent a send came from: its machine's name, its tab, and its display name.

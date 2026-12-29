@@ -6,7 +6,7 @@ import { manageNotice, menuItems } from "./managemodel.js";
 const REMOVE_BACKSTOP_MS = 450;
 
 /**
- * Opens the menu for agent. ui carries the page's h, icon and post; onDone(act) runs once an act went through, and
+ * Opens the menu for agent. ui carries the page's h, icon and post, and api, where the agent's machine is asked; onDone(act) runs once an act went through, and
  * onClosed() when the sheet goes, whichever way. Returns a function that closes it.
  */
 export function openAgentMenu(agent, ui) {
@@ -50,7 +50,7 @@ export function openAgentMenu(agent, ui) {
         let res = null;
         let answer = null;
         try {
-            res = await post(`/api/agents/${encodeURIComponent(agent.tab)}/${kind}`, body);
+            res = await post(`${ui.api}/agents/${encodeURIComponent(agent.tab)}/${kind}`, body);
             answer = await res.json().catch(() => null);
         } catch {
             // manageNotice words it as not reachable

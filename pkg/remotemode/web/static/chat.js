@@ -31,7 +31,7 @@ import { stepsView } from "./chatsteps.js";
 import { isBlank, isOpen, itemSignature, itemView, liveAction, stableKeys, tailMode } from "./chatstepsmodel.js";
 import { CHAT_TABS } from "./filesmodel.js";
 import { manageNotice } from "./managemodel.js";
-import { answerFailNotice, buildAnswers, permissionNotice, splitRecommended } from "./model.js";
+import { answerFailNotice, buildAnswers, failReason, permissionNotice, splitRecommended } from "./model.js";
 import { chatItemsFor } from "./projectors.js";
 import { allLines, canLoadOlder, createPages, merge, needMore, prependPage } from "./transcriptpages.js";
 
@@ -48,7 +48,8 @@ const ICON_CHEVRON_LEFT = '<path d="M15 6l-6 6 6 6"></path>';
 
 /**
  * Draws the chat for tab into root until the returned close() is called. ui carries the page's own helpers: h, icon,
- * post, onBack (leave the chat for the list), initial (the list's row for the tab, or null), so the header shows before
+ * post, api (where the agent's machine is asked), where (that machine's name, "" for the page's own), onBack (leave the
+ * chat for the list), initial (the list's row for the tab, or null), so the header shows before
  * the stream's first agent event, and draft ({text, error}, or null), a message that did not go with the conversation it
  * was to continue. For a past conversation tab is null and ui carries session ({id, title, project, lastactive,
  * resumable}) and onResumed(tab, draft), called once a message opened it as an agent.
@@ -118,7 +119,9 @@ export function openChat(root, tab, ui) {
         live: null,
     };
     const past = ui.session ?? null;
-    const base = past ? `/api/sessions/${encodeURIComponent(past.id)}` : `/api/agents/${encodeURIComponent(tab)}`;
+    const base = past
+        ? `${ui.api}/sessions/${encodeURIComponent(past.id)}`
+        : `${ui.api}/agents/${encodeURIComponent(tab)}`;
     const steps = stepsView({
         h,
         icon,
@@ -319,7 +322,7 @@ export function openChat(root, tab, ui) {
                           h(
                               "span",
                               { class: "state-text" },
-                              [a.project, headerStateLabel(a, Date.now())].filter(Boolean).join(" · ")
+                              [ui.where, a.project, headerStateLabel(a, Date.now())].filter(Boolean).join(" · ")
                           )
                       )
                     : null
@@ -349,6 +352,7 @@ export function openChat(root, tab, ui) {
             h,
             icon,
             post,
+            api: ui.api,
             onClosed: () => {
                 st.menu = null;
             },
@@ -485,7 +489,7 @@ export function openChat(root, tab, ui) {
         }
         let waiting = null;
         try {
-            const res = await fetch("/api/waiting", { cache: "no-store", redirect: "manual" });
+            const res = await fetch(`${ui.api}/waiting`, { cache: "no-store", redirect: "manual" });
             waiting = res.ok ? await res.json() : null;
         } catch {
             // no card: the list is where the question is answered
@@ -511,7 +515,7 @@ export function openChat(root, tab, ui) {
         draw();
         let res = null;
         try {
-            res = await post("/api/answer", { oref: q.oref, askid: q.askid, answers });
+            res = await post(`${ui.api}/answer`, { oref: q.oref, askid: q.askid, answers });
         } catch {
             // reported below as not reachable
         }
@@ -963,9 +967,7 @@ export function openChat(root, tab, ui) {
         } else if (res?.status === 409) {
             st.notice = MOVED_ON;
         } else {
-            st.error = res
-                ? `Not sent: arcterm refused it (${res.status || "login expired"}). Try again.`
-                : "Not sent: arcterm is not reachable. Try again.";
+            st.error = `Not sent: ${failReason(res ? res.status : null, "")}. Try again.`;
         }
         draw();
     }

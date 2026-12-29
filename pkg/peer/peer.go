@@ -78,6 +78,10 @@ type portState struct {
 	peersMu sync.Mutex
 	peers   []tailPeer
 	peersAt time.Time
+	// systems is each machine's OS (a runtime.GOOS value) as tailscale last said it, and lookedAt when PhoneMachines
+	// last looked for one it lacked; both under peersMu
+	systems  map[string]string
+	lookedAt time.Time
 }
 
 var cur = &portState{}

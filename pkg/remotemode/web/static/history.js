@@ -1,4 +1,4 @@
-// The History screen (#history): this computer's past conversations, newest first, with a search over their titles.
+// The History screen (#history): a computer's past conversations, newest first, with a search over their titles.
 // A tap opens one to read (#session/<id>), or the agent that has it open (#agent/<tab>).
 
 import { addPage, groupByDay, manageNotice, sessionMeta } from "./managemodel.js";
@@ -13,7 +13,8 @@ export function createHistory() {
 }
 
 /**
- * Draws the screen into root. ui carries the page's h, icon and onBack; keep is createHistory's. Returns a function
+ * Draws the screen into root. ui carries the page's h, icon and onBack, api, where the machine is asked, where, its name
+ * ("" for the page's own), and hash(kind, id), the hash of a page of it; keep is createHistory's. Returns a function
  * that leaves it.
  */
 export function openHistory(root, keep, ui) {
@@ -55,7 +56,7 @@ export function openHistory(root, keep, ui) {
         let res = null;
         let page = null;
         try {
-            res = await fetch(`/api/sessions?${params}`, { cache: "no-store", redirect: "manual" });
+            res = await fetch(`${ui.api}/sessions?${params}`, { cache: "no-store", redirect: "manual" });
             page = await res.json().catch(() => null);
         } catch {
             // worded below as not reachable
@@ -83,9 +84,7 @@ export function openHistory(root, keep, ui) {
                 "data-history-row": s.id,
                 onclick: () => {
                     keep.scroll = main.scrollTop;
-                    location.hash = s.tab
-                        ? `#agent/${encodeURIComponent(s.tab)}`
-                        : `#session/${encodeURIComponent(s.id)}`;
+                    location.hash = s.tab ? ui.hash("agent", s.tab) : ui.hash("session", s.id);
                 },
             },
             h(
@@ -134,7 +133,7 @@ export function openHistory(root, keep, ui) {
                 { type: "button", class: "icon-btn", "aria-label": "Back to the list", onclick: ui.onBack },
                 icon(ICON_CHEVRON_LEFT, 18)
             ),
-            h("h1", { class: "history-head" }, "History")
+            h("h1", { class: "history-head" }, ui.where ? `History · ${ui.where}` : "History")
         ),
         main
     );

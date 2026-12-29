@@ -5,8 +5,8 @@
 // the only thing that shows of Remote on the bar) and remote-phone (the phone page, served by cmd/remotepreview, in a phone-sized headless browser), with its
 // follow-ups on the same preview: remote-phone-new (the New agent sheet), remote-phone-stream (the chat that
 // draws only what changed, pages older messages in by itself and answers asks) and remote-chat-steps (the chat drawn as
-// the desk's Chat draws it: folded stretches of calls, commands, chips, dividers) and remote-phone-files (the chat's
-// Changes and Files tabs). scenarios.mjs passes the helpers it
+// the desk's Chat draws it: folded stretches of calls, commands, chips, dividers), remote-phone-files (the chat's
+// Changes and Files tabs) and remote-phone-machines (another computer's agents on the page). scenarios.mjs passes the helpers it
 // keeps to itself (lookEval, polishNap, polishWaitFor) as a kit.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -3384,6 +3384,211 @@ const remotePhoneFiles = {
     },
 };
 
+// --- remote-phone-machines: another computer's agents on the same page --------------------------------------------
+// Fixture `machines` of cmd/remotepreview: this computer is a Mac with one agent, and winbox, on Windows, is the main
+// fixture. winbox does not answer the first ask for its list. What reaches it is recorded as "winbox:<what>".
+const PHONE_MACHINES_READ = `(() => {
+    const text = (el) => (el?.textContent || "").trim();
+    return {
+        title: text(document.querySelector(".head h1")),
+        sub: text(document.querySelector(".head-sub")),
+        headHistory: document.querySelector(".head [data-open-history]") != null,
+        machines: [...document.querySelectorAll("[data-machine]")].map((m) => ({
+            name: m.dataset.machine,
+            title: text(m.querySelector(".machine-title")),
+            where: text(m.querySelector(".machine-where")),
+            history: m.querySelector("[data-open-history]")?.getAttribute("href") ?? "",
+            down: text(m.querySelector("[data-machine-down] .blank-text")),
+            retry: text(m.querySelector("[data-machine-retry]")),
+            projects: [...m.querySelectorAll("[data-phone-project]")].map((p) => [p.dataset.phoneProject, p.querySelectorAll("[data-agent-row]").length, text(p.querySelector("[data-asleep-fold]"))]),
+            agents: [...m.querySelectorAll("[data-agent-row]")].map((r) => r.dataset.agentRow),
+            sections: [...m.querySelectorAll("section h2")].map(text),
+            cards: [...m.querySelectorAll(".card .meta-agent")].map(text),
+        })),
+        newAgent: text(document.querySelector("[data-new-agent]")),
+        computer: document.querySelectorAll('section[aria-label="Computer"]').length,
+        small: [...document.querySelectorAll("[data-machine] :is(button, a)")].filter((b) => b.getClientRects().length > 0 && b.getBoundingClientRect().height < 44).map(text),
+        wide: (() => { const m = document.querySelector(".main"); return m ? m.scrollWidth - m.clientWidth : 0; })(),
+    };
+})()`;
+
+const remotePhoneMachines = {
+    name: "remote-phone-machines",
+    surface: "cockpit",
+    async arrange() {
+        return phoneArrange();
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail: JSON.stringify(detail) });
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        const records = (what) => ctx.records.filter((r) => r.what === what).map((r) => r.data);
+        const recorded = async (what, n = 1) => {
+            for (const start = Date.now(); records(what).length < n && Date.now() - start < PHONE_WAIT_MS; ) await polishNap(200);
+            return records(what).length >= n;
+        };
+
+        await phoneStartPreview(ctx, "machines");
+        const page = (ctx.page = await phoneLaunchBrowser(ctx, h.shots));
+        const shot = (n) => page.shot(`cdp-shots/remote-phone-machines-${n}.png`);
+        const read = () => page.ev(PHONE_MACHINES_READ);
+        const until = (expr) => polishWaitFor(page, expr, PHONE_WAIT_MS);
+        const other = (selector) => `[data-machine="winbox"] ${selector}`;
+        const there = (selector) => `document.querySelector('${selector}') != null`;
+        const top = (selector) => page.ev(`document.querySelector('${selector}')?.scrollIntoView({ block: "start" })`);
+        const back = async () => {
+            await page.ev(phoneClick('[aria-label="Back to the list"]'));
+            await until(there('[data-agent-row="fx-vault-sync"]'));
+            await polishNap(300);
+        };
+
+        // 1. the other computer is asleep: it says so, and this one's list is whole
+        await phoneLoad(page, ctx.url);
+        await until(there("[data-machine-retry]:not([disabled])"));
+        await polishNap(300);
+        const down = await read();
+        await shot("1-down");
+        const [self1, other1] = down.machines;
+        rec(
+            "1. A group per machine: this Mac with its agent, and Windows saying it is not reachable, with Try again",
+            down.machines.length === 2 &&
+                same([self1.name, self1.title, self1.where], ["", "Mac", "this page runs here"]) &&
+                same(self1.agents, ["fx-docs-worker"]) &&
+                same([other1.name, other1.title, other1.where], ["winbox", "Windows", "over Tailscale"]) &&
+                other1.down === "Not reachable. It may be asleep, or arcterm is closed there." &&
+                other1.retry === "Try again" &&
+                other1.agents.length === 0 &&
+                down.title === "1 needs you" &&
+                down.newAgent === "New agent on Mac" &&
+                down.computer === 1,
+            down
+        );
+
+        // 2. Try again: its list, with its projects, its sleeping agents folded, its questions and runs
+        await page.ev(phoneClick("[data-machine-retry]"));
+        await until(there(other('[data-agent-row="fx-vault-sync"]')));
+        await polishNap(300);
+        const up = await read();
+        await shot("2-both");
+        // the What's new picture: an agent of this Mac, and Windows under it
+        let picture;
+        try {
+            picture = await captureWhatsnewShot(page, "phone-two-computers", { selector: '[data-machine="winbox"] .machine-head', pad: 16, root: PHONE_REPO });
+        } catch (e) {
+            picture = { error: String(e?.message ?? e) };
+        }
+        rec("2a. The What's new picture of both is captured, under 120 KB", picture.file != null, picture);
+        await top('[data-machine="winbox"]');
+        await polishNap(200);
+        await shot("2-windows");
+        const [self2, other2] = up.machines;
+        rec(
+            "2. Try again brings its list: questions, projects with the sleeping agents folded, held runs and runs; the header counts both, and each machine has its own History",
+            same(self2, self1) &&
+                other2.down === "" &&
+                other2.agents.length === 6 &&
+                other2.projects.some(([p, , fold]) => p === "waveterm" && fold === "2 asleep") &&
+                other2.cards.length === 3 &&
+                other2.sections.includes("Questions") &&
+                other2.sections.includes("Held runs") &&
+                other2.sections.includes("Runs") &&
+                up.title === "8 need you" &&
+                !up.headHistory &&
+                same([self2.history, other2.history], ["#history", "#m/winbox/history"]),
+            up
+        );
+
+        // 3. a press in a row goes to the row's machine
+        await page.ev(phoneClick(other('[data-row-permission="fx-siem-deploy"] [data-row-approve]')));
+        const approved = await recorded("winbox:input");
+        await until(`document.querySelector('${other('[data-agent-row="fx-siem-deploy"] .state-chip')}')?.dataset.state === "working"`);
+        const after3 = await read();
+        rec(
+            "3. Approve on a row of Windows reaches Windows alone, and the row and the count follow at once",
+            approved && same(records("winbox:input"), [{ tab: "fx-siem-deploy", action: "approve", text: "" }]) && records("input").length === 0 && after3.title === "7 need you",
+            { got: ctx.records, title: after3.title }
+        );
+
+        // 4. an agent of it opens as one of this machine does: read, write, Changes
+        await page.ev(phoneClick(other('[data-agent-row="fx-vault-sync"]')));
+        await until(PHONE_CHAT_DRAWN);
+        await polishNap(300);
+        const chat = await page.ev(PHONE_CHAT_READ);
+        const hash = await page.ev("location.hash");
+        await shot("4-chat");
+        await page.ev(phoneType("archive the drafts too"));
+        await page.ev(phoneClick("[data-chat-send]"));
+        const sent = await recorded("winbox:input", 2);
+        await page.ev(phoneClick('[data-chat-tab="changes"]'));
+        await until(`document.querySelector("[data-files-line]")?.textContent === "main · nothing uncommitted"`);
+        rec(
+            "4. Its agent opens at #m/winbox/agent/…, the header saying Windows; a message and the Changes tab reach it there",
+            hash === "#m/winbox/agent/fx-vault-sync" &&
+                chat.state.startsWith("Windows · arc_vault · idle") &&
+                chat.users.length > 0 &&
+                sent &&
+                same(records("winbox:input")[1], { tab: "fx-vault-sync", action: "send", text: "archive the drafts too" }) &&
+                same(records("winbox:read"), [{ tab: "fx-vault-sync", what: "changes", path: "" }]) &&
+                records("read").length === 0,
+            { hash, state: chat.state, got: ctx.records }
+        );
+
+        // 5. the same address after a reload
+        await phoneLoad(page, `${ctx.url}?again#m/winbox/agent/fx-lab-notes`);
+        await until(PHONE_CHAT_DRAWN);
+        await polishNap(300);
+        const deep = await page.ev(PHONE_CHAT_READ);
+        rec("5. Its address opened by itself shows the same chat", deep.name === "lab-notes" && deep.state.includes("lab-report") && deep.users.length > 0, { name: deep.name, state: deep.state });
+        await back();
+
+        // 6. a question of it, on the answer page
+        await page.ev(phoneClick(other(".card")));
+        await until(there(".qblock"));
+        const blocks = await page.ev(`document.querySelectorAll(".qblock").length`);
+        for (let i = 0; i < blocks; i++) await page.ev(phonePick(i, 0));
+        await page.ev(phoneClickButton("Send answer"));
+        const answered = await recorded("winbox:answer");
+        await until(there(".sent"));
+        rec("6. A question of Windows is answered there", answered && records("answer").length === 0, records("winbox:answer"));
+        await page.ev(phoneClickButton("Back to what is waiting"));
+        await until(there(other('[data-agent-row="fx-vault-sync"]')));
+
+        // 7. its agent's menu
+        await phoneOpenMenu(page, "fx-vault-sync");
+        await page.ev(phoneClick('[data-menu-item="sleep"]'));
+        const slept = await recorded("winbox:manage");
+        await until(`document.querySelector('${other('[data-phone-project="arc_vault"] [data-asleep-fold]')}')?.textContent === "1 asleep"`);
+        const after7 = await read();
+        rec(
+            "7. Sleep in its menu reaches it, and the agent folds under its project there",
+            slept && records("winbox:manage")[0].act === "sleep" && records("manage").length === 0 && after7.machines[1].projects.some(([p, rows, fold]) => p === "arc_vault" && rows === 0 && fold === "1 asleep"),
+            { got: records("winbox:manage"), projects: after7.machines[1].projects }
+        );
+
+        // 8. its History, and the way back
+        await page.ev(`document.querySelector('${other("[data-open-history]")}')?.click()`);
+        await until(there("[data-history-row]"));
+        const hist = await page.ev(`({ head: document.querySelector(".history-head")?.textContent, rows: document.querySelectorAll("[data-history-row]").length })`);
+        await shot("8-history");
+        await page.ev(`document.querySelectorAll("[data-history-row]")[1]?.click()`);
+        await until(PHONE_CHAT_DRAWN);
+        const pastHash = await page.ev("location.hash");
+        await page.ev(phoneClick('[aria-label="Back to the list"]'));
+        await until(there("[data-history-row]"));
+        const backHash = await page.ev("location.hash");
+        rec(
+            "8. History of Windows says so, a conversation in it opens to read, and Back returns to it",
+            hist.head === "History · Windows" && hist.rows > 1 && pastHash.startsWith("#m/winbox/session/") && backHash === "#m/winbox/history",
+            { hist, pastHash, backHash }
+        );
+        rec("9. Every button of a machine's group is a finger's size, and nothing is wider than the phone", [down, up].every((r) => r.small.length === 0 && r.wide <= 0), [down, up].map((r) => [r.small, r.wide]));
+        return steps;
+    },
+    async teardown(_h, ctx) {
+        await phoneTeardown(ctx);
+    },
+};
+
 // --- remote-hand: Hand to phone in the Agent header's ⋯ menu (its More submenu), and the On phone pill ---------------------------
 // A dev roster (devMockAgentsAtom) holds one plain claude agent. Its block is not a real one, so the pane's start error
 // is cleared once it has tried. Step 2 sets a handed-over status into remoteStatusAtom; step 3 picks Hand to phone
@@ -3569,5 +3774,5 @@ const remoteHand = {
 
 export default function remoteScenarios(kit) {
     ({ lookEval, polishNap, polishWaitFor } = kit);
-    return [remoteSwitchScenario, remotePhone, remotePhoneNew, remotePhoneStream, remoteChatSteps, remotePhoneFiles, remoteHand];
+    return [remoteSwitchScenario, remotePhone, remotePhoneNew, remotePhoneStream, remoteChatSteps, remotePhoneFiles, remotePhoneMachines, remoteHand];
 }

@@ -713,6 +713,8 @@ func main() {
 	remotemode.SessionsHook = wshserver.RemoteSessions
 	remotemode.SessionPathHook = wshserver.RemoteSessionPath
 	remotemode.SessionResumeHook = wshserver.RemoteSessionResume
+	remotemode.MachinesHook = peer.PhoneMachines // peer imports remotemode: the other machines the phone page lists too
+	remotemode.MachineProxyHook = peer.ServePhone
 	if !snapshotSkips("remotemode.Restore") { // the copied store may hold remote mode on, which would start a tunnel
 		go func() {
 			defer func() {
