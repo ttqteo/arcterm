@@ -37,11 +37,15 @@ and a picture given to a line that is not big.
 
 - The page of an agent on another machine keeps the prompt you are reading the answer to pinned at the top, as Chat does.
   A click on it scrolls back to that prompt.
+- That page also draws diagrams, formulas, step checklists, review verdicts, pasted blocks and attached files as Chat does.
+  A picture or a visual is named with the machine it is on.
 
 ### Fixed
 
 - A prompt sent to an agent on another machine says one thing while it works, not both "waiting for its answer" and
   "Working". A long prompt is drawn once there, without the tag Claude Code puts around it.
+- A prompt sent from Chat or from another machine no longer goes missing from that page and from the conversation's title
+  and digest. Both machines need this version for the page to show it.
 
 ## 1.20.7 — 2026-12-30
 

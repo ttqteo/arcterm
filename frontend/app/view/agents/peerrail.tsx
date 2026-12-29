@@ -511,7 +511,7 @@ function FileContent({ path, file }: { path: string; file: PeerFile }) {
         );
     }
     if (prose) {
-        return <MarkdownMessage text={text} className="px-[14px] py-[12px] text-[13px] text-primary" />;
+        return <MarkdownMessage text={text} diagrams className="px-[14px] py-[12px] text-[13px] text-primary" />;
     }
     return (
         <div className="w-max min-w-full bg-surface-code py-[8px] font-mono text-[12px] leading-[19px]">

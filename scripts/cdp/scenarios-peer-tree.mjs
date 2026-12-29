@@ -5,7 +5,7 @@
 // 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
 // and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
-// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
+// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
@@ -304,6 +304,31 @@ export default function (kit) {
                     c5e.is("the finished turn is its answer", finished, await h.ev(LAST));
                     c5e.eq("nothing is followed once it is done", await h.ev(`window.__peerFollows`), 0);
                     rec("5e. A working agent's turn shows as it goes", c5e, { doing });
+
+                    const fence = (lang, body) => "```" + lang + "\n" + body + "\n```";
+                    const rich = [
+                        fence("mermaid", "flowchart LR\n  A[One] --> B[Two]"),
+                        fence("arc-steps", "[x] First step\n[ ] Second step"),
+                        fence("arc-review", JSON.stringify({ kind: "code", pass: false, findings: [{ severity: "Minor", file: "a.ts", summary: "Rename it" }] })),
+                        "A ==marked== word. ![shot](/fx/shot.png)",
+                    ].join("\n\n");
+                    await h.ev(`window.__peerSaid = [{ role: "user", text: "draw it", ts: 400 }, { role: "assistant", text: ${q(rich)}, ts: 401 }]; true`);
+                    await say(h, { agents: roster({ notes: "working" }) });
+                    await polishNap(300);
+                    await say(h, { agents: roster({ notes: "idle" }) });
+                    const PANE = `document.querySelector("[data-peer-scroll]")`;
+                    const diagram = await until(`${PANE}.querySelector(".mermaid svg") != null`, 15000);
+                    await polishNap(300);
+                    await shot("5e2-rich");
+                    const drawn = await h.ev(`({ code: ${PANE}.querySelectorAll("[data-code-head]").length, card: ${PANE}.querySelector("[data-chat-vcard]") != null, steps: ${PANE}.textContent.includes("Second step") && !${PANE}.textContent.includes("[ ] Second step"), mark: ${PANE}.querySelector("mark")?.textContent, picture: ${PANE}.querySelector("[data-prompt-image-gone]")?.textContent.trim() })`);
+                    const c5e2 = checks();
+                    c5e2.is("the diagram is drawn", diagram, diagram);
+                    c5e2.eq("nothing is left as code", drawn.code, 0);
+                    c5e2.is("the verdict is a card", drawn.card, drawn.card);
+                    c5e2.is("the steps are a checklist", drawn.steps, drawn.steps);
+                    c5e2.eq("the mark is drawn", drawn.mark, "marked");
+                    c5e2.eq("the picture says where it is", drawn.picture, `shot.png · on ${MACHINE}`);
+                    rec("5e2. A reply draws as it does in Chat", c5e2, drawn);
 
                     await say(h, { agents: roster({ notes: "sleeping" }) });
                     await polishNap(200);
