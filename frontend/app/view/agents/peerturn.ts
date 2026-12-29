@@ -6,6 +6,7 @@
 // the page's own read draws the turn as its prompt and its answer.
 
 import { tidyLiveText } from "./chatlive";
+import { unwrapWholePaste } from "./chattagblocks";
 import { permissionRowLabel } from "./permissionmodel";
 
 /** Pure: `convo` with the turn under way in place of what was read of it. */
@@ -16,6 +17,22 @@ export function withPeerTurn(convo: readonly SessionPeekMessage[], turn: PeerTur
     const live = tidyLiveText(turn?.live ?? "");
     // no time of its own yet: the transcript's copy brings it
     return live.trim() === "" ? out : [...out, { role: "assistant", text: live, ts: 0 }];
+}
+
+/** Pure: the conversation with each prompt as the person wrote it: Claude Code records a long one inside a paste tag. */
+export function withPromptsAsWritten(convo: readonly SessionPeekMessage[]): SessionPeekMessage[] {
+    return convo.map((m) => (m.role === "user" ? { ...m, text: unwrapWholePaste(m.text) } : m));
+}
+
+const squash = (text: string) => unwrapWholePaste(text).replace(/\s+/g, " ").trim();
+// a prompt this long that matches as far as the machine sent it is the same one, clipped (PageFullText)
+const CLIPPED_MIN = 1_000;
+
+/** Pure: whether `read`, a prompt read from the machine, is `sent`, the one this page sent. */
+export function isSentPrompt(read: string | undefined, sent: string): boolean {
+    const a = squash(read ?? "");
+    const b = squash(sent);
+    return a !== "" && (a === b || (a.length > CLIPPED_MIN && b.startsWith(a.replace(/\s*(…|\.\.\.)$/, ""))));
 }
 
 const PATH_TOOLS: Record<string, string> = { Read: "read" };

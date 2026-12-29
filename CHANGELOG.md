@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A prompt sent to an agent on another machine says one thing while it works, not both "waiting for its answer" and
+  "Working". A long prompt is drawn once there, without the tag Claude Code puts around it.
+
 ## 1.20.7 — 2026-12-30
 
 ### Added

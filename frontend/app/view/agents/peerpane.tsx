@@ -47,7 +47,7 @@ import {
 import { PeerPermission } from "./peerperm";
 import { PeerRail } from "./peerrail";
 import { peerPlaceAt, peerPlaceTop, savedPeerPlace, savePeerPlace, type MessageBox } from "./peerscrollplace";
-import { peerDoing, withPeerTurn } from "./peerturn";
+import { isSentPrompt, peerDoing, withPeerTurn, withPromptsAsWritten } from "./peerturn";
 import { followPeerTurn, peerTurnAtom } from "./peerturnstore";
 
 export function PeerPane({ model }: { model: AgentsViewModel }) {
@@ -102,7 +102,7 @@ export function PeerPane({ model }: { model: AgentsViewModel }) {
 }
 
 // waiting: the page is looking for its answer
-type Sent = { text: string; note: string; waiting: boolean };
+type Sent = { text: string; note: string; waiting: boolean; midTurn?: boolean };
 
 function PeerBody({
     machine,
@@ -143,7 +143,8 @@ function PeerBody({
         setSendErr("");
         try {
             const rtn = await sendToPeer(machine, agent.tabid, text);
-            setSent({ text, note: sentNote(rtn?.midturn === true), waiting: true });
+            const midTurn = rtn?.midturn === true;
+            setSent({ text, note: sentNote(midTurn), waiting: true, midTurn });
             setDraft("");
             setSending(false);
             if (rtn == null) {
@@ -176,15 +177,12 @@ function PeerBody({
     useEffect(() => (follows ? followPeerTurn(machine, agent.tabid) : undefined), [follows, machine, agent.tabid]);
     const followed = useAtomValue(peerTurnAtom(`${machine}:${agent.tabid}`));
     const turn = live && (inTurn || reading) ? followed : null;
-    const convo = withPeerTurn(read, turn);
+    const convo = withPromptsAsWritten(withPeerTurn(read, turn));
     const doing = turn != null && agent.state === "working" && !offline ? peerDoing(turn) : null;
     // once a read brought the prompt just sent, the conversation draws it and only its note stays under it
-    const sentRead =
-        sent != null &&
-        convo
-            .filter((m) => m.role === "user")
-            .at(-1)
-            ?.text.trim() === sent.text;
+    const sentRead = sent != null && isSentPrompt(convo.filter((m) => m.role === "user").at(-1)?.text, sent.text);
+    // what the agent does says that it got the prompt: one line, not two. A prompt sent mid-turn still says it waits
+    const noted = sent != null && !(sent.waiting && doing != null && (sentRead || !sent.midTurn));
     const scrollRef = useRef<HTMLDivElement>(null);
     const loadOlder = () => void readPeerOlder(machine, agent.tabid);
     const placeId = `${machine}:${agent.tabid}`;
@@ -345,7 +343,7 @@ function PeerBody({
                         </div>
                     ) : null}
                     <AnimatePresence initial={false}>
-                        {sent != null && !(sentRead && sent.waiting && doing != null) ? (
+                        {sent != null && (noted || !sentRead) ? (
                             <motion.div
                                 key={sent.text}
                                 {...sentMotion}
@@ -355,17 +353,19 @@ function PeerBody({
                                 {sentRead ? null : (
                                     <div className={cn(youBubbleBox(), "whitespace-pre-wrap")}>{sent.text}</div>
                                 )}
-                                <div role="status" className="flex items-center gap-[6px] text-[11px] text-muted">
-                                    {sent.waiting ? (
-                                        <Loader2
-                                            size={11}
-                                            strokeWidth={1.8}
-                                            aria-hidden
-                                            className="animate-spin motion-reduce:animate-none"
-                                        />
-                                    ) : null}
-                                    {sent.note}
-                                </div>
+                                {noted ? (
+                                    <div role="status" className="flex items-center gap-[6px] text-[11px] text-muted">
+                                        {sent.waiting && doing == null ? (
+                                            <Loader2
+                                                size={11}
+                                                strokeWidth={1.8}
+                                                aria-hidden
+                                                className="animate-spin motion-reduce:animate-none"
+                                            />
+                                        ) : null}
+                                        {sent.note}
+                                    </div>
+                                ) : null}
                             </motion.div>
                         ) : null}
                     </AnimatePresence>
