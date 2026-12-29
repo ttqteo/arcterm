@@ -310,9 +310,20 @@ function isLink(p) {
     }
 }
 
+// the main checkout keeps its .git as a directory; a linked worktree has a file there that names it
+function isMainCheckout(root) {
+    try {
+        return lstatSync(join(root, ".git")).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
 // removes the links alone, never what they point at: a build here must not write into the main checkout, where
-// a running dev app uses the binaries
+// a running dev app uses the binaries. The main checkout's own links are the person's (src-tauri/target on another
+// drive), so a Final run there leaves them
 export function unlinkBuildJunctions(root) {
+    if (isMainCheckout(root)) return;
     for (const rel of BUILD_JUNCTIONS) {
         const p = join(root, rel);
         if (!isLink(p)) continue;

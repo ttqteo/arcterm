@@ -892,6 +892,35 @@ describe("unlinkBuildJunctions", () => {
         expect(existsSync(join(tree, "node_modules"))).toBe(true);
     });
 
+    // the person's own link: src-tauri/target moved to another drive (2026-12-29), which a Final run by hand there removed
+    it("leaves the main checkout's own links alone", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-junctions-"));
+        const main = join(dir, "main");
+        const elsewhere = join(dir, "other-drive");
+        mkdirSync(join(main, ".git"), { recursive: true });
+        mkdirSync(join(main, "src-tauri"));
+        mkdirSync(elsewhere);
+        symlinkSync(elsewhere, join(main, "src-tauri", "target"), "junction");
+
+        unlinkBuildJunctions(main);
+
+        expect(existsSync(join(main, "src-tauri", "target"))).toBe(true);
+    });
+
+    it("removes the links of a linked worktree, whose .git is a file", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-junctions-"));
+        const main = join(dir, "main");
+        const tree = join(dir, "tree");
+        mkdirSync(main);
+        mkdirSync(join(tree, "src-tauri"), { recursive: true });
+        writeFileSync(join(tree, ".git"), "gitdir: elsewhere");
+        symlinkSync(main, join(tree, "src-tauri", "target"), "junction");
+
+        unlinkBuildJunctions(tree);
+
+        expect(existsSync(join(tree, "src-tauri", "target"))).toBe(false);
+    });
+
     it("leaves a real directory alone", () => {
         dir = mkdtempSync(join(tmpdir(), "final-junctions-"));
         mkdirSync(join(dir, "dist", "bin"), { recursive: true });
