@@ -677,7 +677,7 @@ export function FileTab({
                     ref={bodyRef}
                     className={cn(
                         "relative flex min-h-0 flex-1 flex-col",
-                        preview ? "bg-background" : "bg-surface-code"
+                        preview ? "bg-background" : "bg-surface-code [--diff-ground:var(--color-surface-code)]"
                     )}
                 >
                     {body}

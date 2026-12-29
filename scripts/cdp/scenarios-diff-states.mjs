@@ -27,12 +27,19 @@ const FILES = {
     empty: "src/empty.txt",
     // committed, then edited in two places: a modified text file taller than the pane
     notes: "lib/notes.txt",
+    // committed, then given a long run of added lines: the bands of neighbouring rows (step 8)
+    added: "lib/added.txt",
     // untracked, with a name long enough to overrun the pane header at 1000 wide
     longNew: "docs/2026-11-05-a-very-long-review-plus-fixes-design-with-a-much-longer-tail-than-fits.md",
 };
 // over the pane's 2 MB cap (diffcontentstore.MAX_DIFF_BYTES)
 const BIG_BYTES = 3 * 1024 * 1024;
 const NOTES_LINES = 80;
+const ADDED_LINES = 70;
+// arcterm's default zoom (chrome.ts DefaultZoom), where a 17px row is 18.7 device pixels
+const APP_ZOOM = 1.1;
+// scroll positions step 8 measures at: where a row lands on the pixel grid changes with each
+const SEAM_SCROLLS = 10;
 const READ_REFUSAL = "open lib/notes.txt: Access is denied.";
 // what git prints when one unreadable file fails `diff --numstat`, a CRLF warning ahead of the reason it stopped
 const NUMSTAT_ERROR =
@@ -54,6 +61,11 @@ const notesText = (edit) =>
     Array.from({ length: NOTES_LINES }, (_, i) => `line ${i + 1}${edit && (i === 4 || i === 69) ? " edited" : ""}\n`).join(
         ""
     );
+
+const addedText = (edit) =>
+    ["head one", "head two", ...(edit ? Array.from({ length: ADDED_LINES }, (_, i) => `added ${i + 1}`) : []), "tail one", "tail two"]
+        .map((l) => `${l}\n`)
+        .join("");
 
 // in-page: an app module's own instance, so a store a step calls is the one the surface renders
 const MOD_LIB = `
@@ -91,6 +103,7 @@ function seedRepo(git) {
     writeFileSync(join(dir, FILES.deletedEmpty), "");
     writeFileSync(join(dir, "src", "old.py"), "def old():\n    return 1\n");
     writeFileSync(join(dir, FILES.notes), notesText(false));
+    writeFileSync(join(dir, FILES.added), addedText(false));
     git(dir, "add", ".");
     git(dir, "commit", "-q", "-m", SEED);
     rmSync(join(dir, FILES.deletedEmpty));
@@ -99,6 +112,7 @@ function seedRepo(git) {
     writeFileSync(join(dir, FILES.big), "x".repeat(BIG_BYTES - 1) + "\n");
     writeFileSync(join(dir, FILES.empty), "");
     writeFileSync(join(dir, FILES.notes), notesText(true));
+    writeFileSync(join(dir, FILES.added), addedText(true));
     mkdirSync(join(dir, "docs"));
     writeFileSync(join(dir, FILES.longNew), "# Review plus fixes\n\nA new file, so its diff is all inserts.\n");
     return { base, dir };
@@ -397,6 +411,116 @@ export default function (kits) {
                 JSON.stringify({ pickedNotes, drawnNotes, narrow, wide })
             );
             await h.shot("cdp-shots/diff-file-states-fit.png");
+
+            try {
+                // 8. a run of added lines is one unbroken band and one unbroken edge at the app's own zoom. Read off the
+                // pixels, since the gap was the browser's rounding and no DOM box shows it. The same reading with the
+                // bands as monaco draws them has to find gaps, or it proves nothing.
+                const pickedAdded = await pickFile(FILES.added);
+                const drawnAdded =
+                    pickedAdded &&
+                    (await until(`document.querySelectorAll(${JSON.stringify(`${PANE} .editor.modified .view-overlays .line-insert`)}).length > 20`, 10000));
+                const dpr = await h.ev("window.devicePixelRatio");
+                await h.cdp("Emulation.setDeviceMetricsOverride", { ...WIDE, deviceScaleFactor: APP_ZOOM / dpr, mobile: false });
+                await sleep(LAYOUT_SETTLE_MS);
+                const withEditor = (body) =>
+                    h.ev(`(async () => { ${MOD_LIB}
+                        // no app module exports monaco, and a second copy of it would hold no editors: the url monaco-react
+                        // imports. Its own url from the store's, which loads early: resource timing keeps only the first 250 entries.
+                        const store = performance.getEntriesByType("resource").map((e) => e.name.split("?")[0]).find((n) => n.endsWith("/app/store/jotaiStore.ts"));
+                        if (store == null) throw new Error("no app module url");
+                        const wrapper = store.replace("app/store/jotaiStore.ts", "app/monaco/monaco-react.tsx");
+                        const dep = (await (await fetch(wrapper)).text()).match(/from\\s*["']([^"']*monaco-editor[^"']*)["']/)?.[1];
+                        const monaco = await import(new URL(dep, wrapper).href);
+                        const root = document.querySelector(${JSON.stringify(PANE)});
+                        const ed = monaco.editor.getDiffEditors().find((d) => root.contains(d.getContainerDomNode()))?.getModifiedEditor();
+                        if (ed == null) throw new Error("no diff editor in the pane");
+                        ${body}
+                    })()`);
+                // runs body in the page with the frame it shows as pixels: px(x, y) at a CSS point, k device pixels to a CSS one
+                const withPixels = async (body) => {
+                    const { data } = await h.cdp("Page.captureScreenshot", { format: "png" });
+                    return h.ev(`(async () => {
+                        const img = new Image();
+                        img.src = "data:image/png;base64,${data}";
+                        await img.decode();
+                        const cv = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+                        const g = cv.getContext("2d", { willReadFrequently: true });
+                        g.drawImage(img, 0, 0);
+                        const k = img.width / innerWidth;
+                        const at = (x, y) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3).join(",");
+                        const px = (x, y) => at(Math.round(x * k), Math.round(y * k));
+                        const root = document.querySelector(${JSON.stringify(`${PANE} .editor.modified`)});
+                        ${body}
+                    })()`);
+                };
+                // down the added rows in view, a column in the band and one in its edge: the pixels off the column's own colour
+                const readBands = () =>
+                    withPixels(`
+                        const box = root.querySelector(".overflow-guard").getBoundingClientRect();
+                        const rows = [...root.querySelectorAll(".view-overlays .line-insert")].map((e) => e.getBoundingClientRect())
+                            .filter((r) => r.top >= box.top + 1 && r.bottom <= box.bottom - 1);
+                        const top = Math.ceil(Math.min(...rows.map((r) => r.top)) * k) + 2;
+                        const bottom = Math.floor(Math.max(...rows.map((r) => r.bottom)) * k) - 2;
+                        const column = (x) => {
+                            const colours = Array.from({ length: bottom - top }, (_, i) => at(Math.round(x * k), top + i));
+                            const n = {};
+                            for (const c of colours) n[c] = (n[c] ?? 0) + 1;
+                            const colour = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+                            return { colour, odd: colours.filter((c) => c !== colour).length };
+                        };
+                        const edge = root.querySelector(".margin-view-overlays .gutter-insert").getBoundingClientRect();
+                        return { rows: rows.length, scale: Math.round(k * 100) / 100, band: column(rows[0].left + 400), edge: column(edge.left + 1) };
+                    `);
+                const scan = async () => {
+                    const out = { rows: 0, band: 0, edge: 0, colour: null, edgeColour: null, scale: null };
+                    for (let i = 0; i < SEAM_SCROLLS; i++) {
+                        await withEditor(`ed.setScrollTop(${100 + i}); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return true;`);
+                        const r = await readBands();
+                        out.rows += r.rows;
+                        out.band += r.band.odd;
+                        out.edge += r.edge.odd;
+                        Object.assign(out, { colour: r.band.colour, edgeColour: r.edge.colour, scale: r.scale });
+                    }
+                    return out;
+                };
+                // a mix and two stacked washes round apart by a level or two
+                const near = (a, b) => a.split(",").every((v, i) => Math.abs(v - b.split(",")[i]) <= 2);
+                const ours = await scan();
+                await h.shot("cdp-shots/diff-file-states-bands.png");
+                await h.ev(`(() => { const s = document.createElement("style"); s.id = "dfs-stock-bands"; s.textContent = \`
+                    .monaco-editor .view-overlays .cdr.line-insert.line-insert { height: 100%; background: var(--vscode-diffEditor-insertedLineBackground); }
+                    .monaco-editor .view-overlays .cdr.char-insert.char-insert:not(.diff-range-empty) { height: 100%; background: var(--vscode-diffEditor-insertedTextBackground); }
+                    .monaco-editor .margin-view-overlays .cmdr.gutter-insert.gutter-insert { height: 100%; }\`;
+                    document.head.append(s); return true; })()`);
+                const stock = await scan();
+                await h.ev(`(() => { document.getElementById("dfs-stock-bands")?.remove(); return true; })()`);
+                rec(
+                    "8. at the app's default zoom a run of added lines has no gap between rows, in the band or its edge, in the colour monaco's own bands give; the same reading finds gaps in those",
+                    drawnAdded && ours.rows > 0 && ours.band === 0 && ours.edge === 0 && stock.band > 0 && stock.edge > 0 && near(ours.colour, stock.colour),
+                    JSON.stringify({ drawnAdded, ours, stock })
+                );
+
+                // 9. the bands are opaque, so a selection has to be drawn over them
+                await withEditor(`ed.setScrollTop(100); ed.setSelection(new monaco.Selection(12, 1, 18, 1)); return true;`);
+                await sleep(LAYOUT_SETTLE_MS);
+                const selected = await withPixels(`
+                    const all = [...root.querySelectorAll(".view-overlays .selected-text")];
+                    if (all.length === 0) return null;
+                    const r = all[1].getBoundingClientRect();
+                    return { rows: all.length, colour: px(r.right - 2, r.top + r.height / 2) };
+                `);
+                await h.shot("cdp-shots/diff-file-states-selection.png");
+                rec(
+                    "9. text selected on added lines shows the selection's colour over the band",
+                    selected != null && !near(selected.colour, ours.colour),
+                    JSON.stringify({ selected, band: ours.colour })
+                );
+            } catch (e) {
+                rec("8-9. the bands of a run of added lines are measured", false, String(e?.message ?? e));
+            } finally {
+                await pin(WIDE);
+            }
             return steps;
         },
         async teardown(h, ctx) {

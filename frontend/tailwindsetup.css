@@ -683,6 +683,35 @@ svg [aria-label="tip"] g path {
 .monaco-editor .diff-comment-plus:hover > svg {
     background: var(--color-accenthover);
 }
+/* No dark hairline between two changed lines. A row's height is a fraction of a device pixel at most zooms (17px at the
+   default 1.1 is 18.7), so now and then one row's band ended a pixel above the next one's and the ground showed through.
+   Each band runs a hair past its row. Two see-through bands would draw that overlap as a brighter line, so a band is
+   opaque: monacotheme.ts's washes (DIFF_LINE_ALPHA, and DIFF_TEXT_ALPHA over it; monacotheme.test.ts holds them equal)
+   mixed into the editor's ground (--diff-ground, for a host that is not on the background). Being opaque it goes under
+   what monaco draws in the same row, the selection first; the word band over the line's. */
+.monaco-editor .view-overlays > div {
+    isolation: isolate;
+}
+.monaco-editor .view-overlays .cdr:is(.line-insert, .char-insert) {
+    --band: var(--color-diff-added);
+}
+.monaco-editor .view-overlays .cdr:is(.line-delete, .char-delete) {
+    --band: var(--color-diff-removed);
+}
+.monaco-editor .view-overlays .cdr:is(.line-insert, .line-delete, .char-insert, .char-delete):not(.diff-range-empty) {
+    --band-line: color-mix(in srgb, var(--band) 10%, var(--diff-ground, var(--color-background)));
+    z-index: -2;
+    height: calc(100% + 0.1px);
+    background-color: var(--band-line);
+}
+.monaco-editor .view-overlays .cdr:is(.char-insert, .char-delete):not(.diff-range-empty) {
+    z-index: -1;
+    background-color: color-mix(in srgb, var(--band) 18%, var(--band-line));
+}
+/* the margin's solid edge had the same gaps */
+.monaco-editor .margin-view-overlays .cmdr:is(.gutter-insert, .gutter-delete) {
+    height: calc(100% + 0.1px);
+}
 /* A new file in the Diff pane: monaco draws an empty original as "replace line 1 with everything", so
    every line wears the inserted line and text bands (stacked, which drowns the syntax colors) and line 1
    the removed one. Each editor reads monaco's theme vars from its own .monaco-editor rule, hence both. */
@@ -694,6 +723,9 @@ svg [aria-label="tip"] g path {
     --vscode-diffEditor-removedTextBackground: transparent;
     --vscode-diffEditorGutter-insertedLineBackground: transparent;
     --vscode-diffEditorGutter-removedLineBackground: transparent;
+}
+[data-diff-new-file] .monaco-editor .view-overlays .cdr:is(.line-insert, .line-delete, .char-insert, .char-delete) {
+    background-color: transparent;
 }
 /* the old side's line number for that removed, empty line 1 */
 [data-diff-new-file] .original-in-monaco-diff-editor .line-numbers {

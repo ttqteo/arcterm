@@ -29,6 +29,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2026-12-29
 
+- [ ] (arcterm) **The peek card's Diff colours** (`codepeekcard.tsx` `--diff-ground`, the diff bands in
+  `tailwindsetup.css`; `code-peek` opens no card on `main`, `docs/open-issues.md`, so no run has shown it).
+  Ctrl+Shift+click a changed file's path in an agent's terminal and pick Diff: the green and red lines sit on the card's
+  own grey with no darker or lighter box round them, and text you select on them shows as selected.
+
 - [ ] (arcterm) **The sidebar's × takes its room from the name, on the rows no scenario looked at** (`RowCloseButton` in
   `agenttree.tsx`; `agent-sleep` 1e saw a sleeping agent's). Point at a run, a terminal with a branch chip and a board,
   each with a long name: the name or the chip ends in "…" before the ×, nothing shows behind it, and at rest the name

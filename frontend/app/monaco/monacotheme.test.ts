@@ -1,6 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { monacoThemeFromTokens, readChromeRoles, type MonacoChrome, type SyntaxTokens } from "./monacotheme";
 
@@ -85,6 +86,17 @@ describe("monacoThemeFromTokens", () => {
             // monaco requires these stay see-through or they hide the decorations underneath
             expect(text).toBeLessThan(255);
         }
+    });
+
+    // tailwindsetup.css draws the row bands opaque, so it mixes the same washes itself
+    it("gives the stylesheet's opaque bands the same strength as the theme's washes", () => {
+        const css = readFileSync(new URL("../../tailwindsetup.css", import.meta.url), "utf8");
+        const mixed = (over: string) =>
+            [...css.matchAll(new RegExp(`var\\(--band\\) (\\d+)%, var\\(${over}`, "g"))].map((m) => Number(m[1]));
+        const t = monacoThemeFromTokens(TOKENS, CHROME, true);
+        const percent = (key: string) => Math.round((parseInt(t.colors[key].slice(-2), 16) / 255) * 100);
+        expect(mixed("--diff-ground")).toEqual([percent("diffEditor.insertedLineBackground")]);
+        expect(mixed("--band-line")).toEqual([percent("diffEditor.insertedTextBackground")]);
     });
 
     it("drops the diff colors that are null so the base theme's values inherit", () => {

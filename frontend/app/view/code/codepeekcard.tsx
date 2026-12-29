@@ -131,7 +131,7 @@ function DiffView({ peek, text }: { peek: CodePeek; text: string }) {
     }
     const absent = git.head.kind === "absent";
     return (
-        <div className="flex h-full flex-col bg-surface-code">
+        <div className="flex h-full flex-col bg-surface-code [--diff-ground:var(--color-surface-code)]">
             {absent ? (
                 <div className="flex-none px-[14px] pt-[10px] pb-[8px] text-[11px] text-muted">
                     New file, not in HEAD
