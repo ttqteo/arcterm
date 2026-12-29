@@ -99,7 +99,7 @@ import {
     type ShellResult,
 } from "./agentsviewmodel";
 import { plainText } from "./ansitext";
-import { backgroundActivity, withSubagents } from "./bgactivity";
+import { backgroundActivity, holdsTurnOpen, withSubagents } from "./bgactivity";
 import { answeredRowsByNumber, procExited, talkInRail, type HistoryRow } from "./brainstormmodel";
 import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { ChatAgentAnswerCard, ChatAgentSendCard, SentMarkdown } from "./chatagentsendcard";
@@ -1628,12 +1628,10 @@ export function ChatConversation({
     const bgTasks = useAtomValue(backgroundTasksAtomFor(agent?.id ?? ""));
     const bgSubagents = useAtomValue(subagentsAtomFor(agent?.id ?? ""));
     const bgServers = useAtomValue(machineServersReadingAtom).servers;
-    const stepsNow = agentNow({
-        working: toolsLive,
-        active: !!active,
-        exited: exited || agent?.startError != null,
-        background: withSubagents(backgroundActivity(bgTasks, bgServers), bgSubagents),
-    });
+    const gone = exited || agent?.startError != null;
+    const background = withSubagents(backgroundActivity(bgTasks, bgServers), bgSubagents);
+    const stepsNow = agentNow({ working: toolsLive, active: !!active, exited: gone, background });
+    const heldOpen = holdsTurnOpen(background, gone);
     const stepLists = useMemo(() => placeStepLists(items, stepsNow), [items, stepsNow]);
     // which ```arc-pair list is the newest, drawn in full, and the list before each (pairblocks.ts); the blocks read it
     // and the agent's pair through the host
@@ -1687,7 +1685,8 @@ export function ChatConversation({
         slot.runId != null || ("entryId" in slot && queue.some((e) => e.id === slot.entryId));
     // The folds of the finished turns (chatfold.ts): the work and the replies between the tool calls of each turn that is
     // over fold into one "Worked for …" line, and only its answer shows under it; the turn under way (`active`) folds
-    // nothing. A card that waits on or reports to the person stays outside a fold and splits the turn, but only where it
+    // nothing, and neither does the last turn while work it started still runs (`heldOpen`), though its files show.
+    // A card that waits on or reports to the person stays outside a fold and splits the turn, but only where it
     // draws one (the spec's decision 4): an ask, a handoff or a Doc review the dock holds (a live agent's), and a run
     // whose card is not drawn, fold with the rest. Every agent item belongs to a turn (`endOf`): the files, boards and
     // canvas peek of a turn hang under its last item, and a last item with none of them under it folds whole (`drawsUnder`,
@@ -1716,6 +1715,7 @@ export function ChatConversation({
         () =>
             foldTurns(items, {
                 live: !!active,
+                heldOpen,
                 placed: stepLists,
                 drawsUnder: (parts) => {
                     const under = underOf(parts, false);
@@ -1743,7 +1743,7 @@ export function ChatConversation({
                     }
                 },
             }),
-        [items, active, stepLists, placed, queue, exited, underOf]
+        [items, active, heldOpen, stepLists, placed, queue, exited, underOf]
     );
     // The councils this conversation started, found as the runs are: by the `wsh council start` call whose output names
     // them (chatcouncil.ts), so a council the person started from this agent has no card here. Each is read through

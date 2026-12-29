@@ -123,7 +123,10 @@ The run that builds this spec had nobody at the cockpit, so the calls below were
    (`2026-12-16-chat-fold-follow-ups-design.md`, decisions 1 and 2).
 2. **The live turn is the last turn while Chat's `active` is true** (`liveTurn` in `chatlive.ts`: working or waiting
    on you). It folds nothing and shows no file line; every other turn is finished. Why: that is the notion Chat already
-   uses to hold back the files card, and a turn waiting on an ask is not over.
+   uses to hold back the files card, and a turn waiting on an ask is not over. *Added 2026-12-29, the person's call:* the
+   last turn also folds nothing while a background command or a subagent it started still works (`holdsTurnOpen` in
+   `bgactivity.ts`), but it is over all the same, so its file card shows. A task that only watches does not hold it. Why:
+   the agent goes on when that work ends, so its last words ("waiting for the browser run") are not the answer.
 3. **The final answer is every prose part after the turn's last `work` part**, cards between them included as they
    are. A side (the parts between two outside cards) folds only when it holds a `work` part; a prose-only side stays
    in view. Why: a turn's closing words may be split over several replies; folding a side with no work would hide

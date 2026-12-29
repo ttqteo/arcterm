@@ -122,6 +122,21 @@ describe("foldTurns: what folds", () => {
         expect(queued.turns.get("agent:2")?.live).toBe(false);
     });
 
+    it("folds nothing of a last turn held open, which is over all the same; the turns before it fold", () => {
+        const items = [you(1), agent(2, work(), prose("done")), you(3), agent(4, prose("a"), work(), prose("b"))];
+        const t = foldTurns(items, { live: false, heldOpen: true });
+        expect(t.folds.map((f) => f.key)).toEqual(["you:1"]);
+        // over, so its files card shows
+        expect(t.turns.get("agent:4")?.live).toBe(false);
+        expect(t.turns.get("agent:4")?.parts).toHaveLength(3);
+    });
+
+    it("folds the turn that was held open once a background task's notice opens the next one", () => {
+        const items = [you(1), agent(2, work(), prose("waiting")), notification(3), agent(4, prose("passed"))];
+        const t = foldTurns(items, { live: false, heldOpen: true });
+        expect(t.folds.map((f) => f.key)).toEqual(["you:1"]);
+    });
+
     it("splits a turn at a card that stays out, the second side keyed `.1`", () => {
         for (const kind of ["ask", "verdict", "handoff", "docreview", "runstart"]) {
             const items = [you(1), agent(2, work(), card(kind, 3), work(), prose("answer"))];

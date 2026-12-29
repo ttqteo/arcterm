@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { backgroundActivity, busyInBackground, launchedServers, shownState, withSubagents } from "./bgactivity";
+import {
+    backgroundActivity,
+    busyInBackground,
+    holdsTurnOpen,
+    launchedServers,
+    shownState,
+    withSubagents,
+} from "./bgactivity";
 import type { BackgroundTask } from "./transcriptprojection";
 
 describe("backgroundActivity", () => {
@@ -128,5 +135,16 @@ describe("withSubagents", () => {
         expect(withSubagents("waiting", [{ state: "working" }])).toBe("working");
         expect(withSubagents("waiting", [{ state: "done" }])).toBe("waiting");
         expect(withSubagents(null, undefined)).toBeNull();
+    });
+});
+
+describe("holdsTurnOpen", () => {
+    it("holds the ended turn open while work it started runs, not while a task only watches or none runs", () => {
+        expect(holdsTurnOpen("working", false)).toBe(true);
+        expect(holdsTurnOpen("waiting", false)).toBe(false);
+        expect(holdsTurnOpen(null, false)).toBe(false);
+    });
+    it("holds nothing for an agent that is gone", () => {
+        expect(holdsTurnOpen("working", true)).toBe(false);
     });
 });

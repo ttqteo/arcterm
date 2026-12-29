@@ -27,6 +27,13 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-29
+
+- [ ] (arcterm) **A Chat turn stays open while its background command runs** (`bgactivity.ts` `holdsTurnOpen`,
+  `chatfold.ts` `heldOpen`). Ask a Claude agent to edit a file and run a slow test in the background, then end its turn:
+  its steps and short updates stay in view with the changed files under them. When the test ends and the agent goes on,
+  the turn folds into "Worked for …" with no jump of the text you are reading.
+
 ## 2026-12-28
 
 - [ ] (arcterm) **A localhost page beside Chat, on a Mac (WKWebView).** Click a port in an agent's Servers: the

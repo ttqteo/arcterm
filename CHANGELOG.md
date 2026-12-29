@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A turn in Chat stays open while a background command or a subagent it started still works, and folds into its "Worked
+  for …" line when that ends. It used to fold as soon as the agent said it was waiting.
+
 ## 1.19.40 — 2026-12-28
 
 ### Added

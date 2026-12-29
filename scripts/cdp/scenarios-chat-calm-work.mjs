@@ -20,7 +20,8 @@
 // (step 9). Turn 1 wrote an arc-steps list, read two files, ran a test that failed, said where it stood, edited six files
 // and answered: its wall clock is 3m 12s. Turn 2 read two files, asked a question (answered), searched, said where it stood,
 // ran a command and answered: the ask card splits it into two folds. The agent is idle for the first four steps (every turn
-// finished), working for the next (turn 2 is under way) and idle again after it (the turn ends). Step 11 then appends a ninth
+// finished), working for the next (turn 2 is under way) and idle again after it (the turn ends). Step 5b ends turn 2 while a
+// background command still runs: it stays open, and folds once the only task left is one that watches. Step 11 then appends a ninth
 // turn as long as the fourth. The transcript stays under FILL_LINES (300, transcriptviewcache.ts), that turn included: a
 // longer one would not be drawn whole. Nothing runs and nothing is written into ~/.claude/projects.
 // The fixture's records carry no uuid, on purpose: it is an anchor-less transcript, as Pi, Codex, OpenCode, Agy and an older
@@ -723,6 +724,48 @@ export default function (kit) {
                             s.files === 1 && s.turn1Lines === 1 && s.turn1Hidden,
                         s
                     );
+                });
+
+                await run("5b. open while background work runs", async (name) => {
+                    const tasks = (list) =>
+                        AC.agentPage(h, `const S = await mod("app/view/agents/subagentsstore.ts"); globalStore.set(S.backgroundTasksByIdAtom, (m) => ({ ...m, [${JSON.stringify(id)}]: ${JSON.stringify(list)} })); return true;`);
+                    const read = () => ev(`
+                        const t = turnOf(P.t2);
+                        const works = within(t, "[data-chat-work]");
+                        return {
+                            lines: within(t, "[data-chat-turn-fold]").length,
+                            works: works.length,
+                            worksShown: works.filter(shown).length,
+                            update: shown(proseOf(t, TEXT.update2)),
+                            answer: shown(proseOf(t, TEXT.answer2)),
+                            files: layer.querySelectorAll("[data-chat-turn-files]").length,
+                            turn1Lines: within(turnOf(P.t1), "[data-chat-turn-fold]").length,
+                        };`);
+                    try {
+                        await tasks([{ toolUseId: "toolu_calm_bg", label: "Run the browser tests", command: "npm run e2e", status: "running" }]);
+                        await AC.setRoster(h, roster(ctx, "idle"));
+                        await polishNap(1_500);
+                        await scrollTo(P.t2);
+                        await polishNap(500);
+                        const open = await read();
+                        await h.shot("cdp-shots/chat-calm-work-5b-open-while-background-work-runs.png");
+                        // only the task changes here, so the turn folding now also says the agent was idle above
+                        await tasks([{ toolUseId: "toolu_calm_bg", label: "Watch the log", command: "tail -f e2e.log", status: "running", monitor: true }]);
+                        const folded = await until(`const t = turnOf(P.t2); return within(t, "[data-chat-turn-fold]").length === 2 && within(t, "[data-chat-folded]").every((el) => !shown(el));`);
+                        const watching = await read();
+                        rec(
+                            `${name}: idle while a command it started still runs, the last turn has no fold line and draws its three tool stretches, the update reply and the answer; the finished turn above keeps its line and its file card; once the only task left just watches, the turn folds into its two lines`,
+                            open.lines === 0 && open.works === 3 && open.worksShown === 3 && open.update && open.answer && open.files === 1 && open.turn1Lines === 1 &&
+                                folded && watching.lines === 2 && !watching.update && watching.answer,
+                            { open, folded, watching }
+                        );
+                    } finally {
+                        // under way again, as step 6 finds it
+                        await tasks([]);
+                        await AC.setRoster(h, roster(ctx, "working"));
+                        await until(`const t = turnOf(P.t2); return !!t && within(t, "[data-chat-turn-fold]").length === 0 && within(t, "[data-chat-work]").every(shown);`);
+                        await polishNap(700);
+                    }
                 });
 
                 await run("6. folds at turn end", async (name) => {

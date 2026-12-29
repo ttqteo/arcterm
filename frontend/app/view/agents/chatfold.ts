@@ -10,7 +10,8 @@
 // A turn is what placeStepLists already means by one (chatsteplist.ts startsTurn): it starts at a message of yours or a
 // card arcterm sent, and a compaction, an interruption or a /btw does not end it, so a turn spanning several agent items
 // folds as one. A background task's `notification` marker also opens a turn, so the reply it wakes does not join the one
-// that ended before it. The turn under way (the last one, while Chat is `active`) folds nothing.
+// that ended before it. The turn under way (the last one, while Chat is `active`) folds nothing, and neither does a last turn
+// that ended while work it started still runs (`heldOpen`, bgactivity.ts holdsTurnOpen): it folds when that work ends.
 //
 // Inside a finished turn, everything up to its last `work` part folds, and everything after it is the answer, which stays.
 // A long reply that opens a turn of yours, before any tool, stays too (LONG_REPLY_CHARS), and the line draws under it.
@@ -129,8 +130,9 @@ function foldTime(startAt: number | undefined, stamps: number[], answerAt: numbe
 
 /**
  * Pure: the folds of a conversation, and the turn each agent item belongs to. `live` is Chat's `active`: the last turn is
- * under way, and folds nothing; its `turns` entry says so. `placed` is placeStepLists' result, which says what the step list
- * a fold lifts is. `staysOut` says whether a part that is neither prose nor work is a card that stays outside the fold and
+ * under way, and folds nothing; its `turns` entry says so. `heldOpen` is a last turn that is over but folds nothing yet: its
+ * `turns` entry is not live, so its files, boards and canvas peek draw. `placed` is placeStepLists' result, which says what
+ * the step list a fold lifts is. `staysOut` says whether a part that is neither prose nor work is a card that stays outside the fold and
  * splits the turn (default: verdict, handoff, docreview, ask and runstart), so the caller can let a runstart that draws no
  * card fold. `drawsUnder` says whether anything is drawn under a turn's last agent item (its boards, canvas peek and files
  * line), given every agent part of the turn; it is asked only when that item's parts all fold, and when it says no the item
@@ -141,6 +143,7 @@ export function foldTurns(
     items: readonly ChatItem[],
     opts: {
         live: boolean;
+        heldOpen?: boolean;
         placed?: ReadonlyMap<string, PlacedSteps | null>;
         staysOut?: (part: AgentPart, partKey: string) => boolean;
         drawsUnder?: (parts: readonly AgentPart[]) => boolean;
@@ -179,9 +182,10 @@ export function foldTurns(
         for (const row of agentRows) {
             endOf.set(items[row].key, lastKey);
         }
-        const live = opts.live && k === starts.length - 1;
+        const last = k === starts.length - 1;
+        const live = opts.live && last;
         turns.set(lastKey, { parts: flat.map((f) => f.part), live });
-        if (live) {
+        if (live || (last && opts.heldOpen)) {
             return;
         }
         const opener = opensTurn(items[from]) ? items[from] : null;

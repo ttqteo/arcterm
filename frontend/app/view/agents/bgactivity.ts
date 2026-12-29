@@ -65,6 +65,13 @@ export function shownState(state: AgentState, activity: "working" | "waiting" | 
     return state === "idle" && activity != null ? activity : state;
 }
 
+/** Pure: whether Chat keeps the last turn open though it ended: work it started still runs (`activity`, withSubagents),
+ *  so the agent goes on when that ends, and its reply is a word on the way, not the answer. A task that only watches does
+ *  not hold it (a Monitor may run for hours), and neither does an agent that is gone (`gone`: exited, or failed to start). */
+export function holdsTurnOpen(activity: "working" | "waiting" | null, gone: boolean): boolean {
+    return activity === "working" && !gone;
+}
+
 /** Pure: the ids of the idle agents at work in the background: a background command at work, by the row's own rule
  *  (agenttree.tsx), or a subagent still working (one spawned to run in the background keeps going after its parent's
  *  turn ends, drawn as a row under it). A paused run's agent (`paused`) and one that failed to start count no background
