@@ -564,19 +564,25 @@ const CHECK_TAKING_IN = "Taking in the builder's questions.";
 const CHECK_NOT_STARTED = "The agent ended its turn without starting the builder check.";
 
 // the send time of the last `brainstorm: check`, kept once the agent has taken it (settled), until a record newer
-// than it says the check started
+// than it says the check started, or the agent asks or changes a decision instead: the check is set aside then, not
+// failed, and is offered anew once the design is the user's again
 export function nextSentCheckAt(
     prev: number | null,
     sent: SentLine | null,
     settled: SentLine | null,
-    record: BuilderCheckRecord | undefined
+    record: BuilderCheckRecord | undefined,
+    f: BrainstormFile | null
 ): number | null {
+    if (f != null && !canCheck(f)) {
+        return null;
+    }
     const at = sent?.kind === "check" && settled == null ? sent.at : prev;
     return at != null && record != null && record.ts >= at ? null : at;
 }
 
 // the builder check as the pane shows it. Once the agent takes the delivered questions the record is inert and the
-// file's check drives the view; a failure shows only while the file has no check
+// file's check drives the view; a failure shows only while the file has no check, and while the design could be checked
+// again: its Try again would otherwise hand a builder decisions the user has yet to confirm, keep or restore
 export function builderCheckView(
     record: BuilderCheckRecord | undefined,
     sentCheckAt: number | null,
@@ -584,7 +590,7 @@ export function builderCheckView(
     modifiedMs: number | null,
     agent: Pick<AgentVM, "state" | "idleSince"> | undefined
 ): BuilderCheckView {
-    const unchecked = f?.check == null;
+    const unchecked = f == null || (f.check == null && canCheck(f));
     if (sentCheckAt != null && (record == null || record.ts < sentCheckAt)) {
         return unchecked ? { kind: "failed", reason: CHECK_NOT_STARTED } : { kind: "none" };
     }
@@ -699,13 +705,31 @@ export function waitsOnUser(f: BrainstormFile): boolean {
     );
 }
 
-export function asksUser(f: BrainstormFile | null, agent: Pick<AgentVM, "state" | "atPrompt">): boolean {
-    return f != null && waitsOnUser(f) && (agent.state === "idle" || agent.atPrompt === true);
+const NO_CHECK: BuilderCheckView = { kind: "none" };
+
+// `check` is the builder check as the pane shows it: while it is pending the design's edits are locked (editLock), keep
+// and restore among them, so only a question the agent opened meanwhile is the user's to act on. Once the file holds the
+// builder's results they wait on the user, whatever the record says
+export function asksUser(
+    f: BrainstormFile | null,
+    agent: Pick<AgentVM, "state" | "atPrompt">,
+    check: BuilderCheckView = NO_CHECK
+): boolean {
+    const locked = check.kind === "pending" && f?.question == null && f?.check == null;
+    if (f == null || !waitsOnUser(f) || locked) {
+        return false;
+    }
+    return agent.state === "idle" || agent.atPrompt === true;
 }
 
 // the file knows a question the agent's own status does not: its turn ended on a prose question
-export function withBrainstorm(agent: AgentVM, f: BrainstormFile | null, now: number): AgentVM {
-    if (!asksUser(f, agent)) {
+export function withBrainstorm(
+    agent: AgentVM,
+    f: BrainstormFile | null,
+    now: number,
+    check: BuilderCheckView = NO_CHECK
+): AgentVM {
+    if (!asksUser(f, agent, check)) {
         return agent;
     }
     return {
@@ -771,8 +795,13 @@ export function rowCheckOffered(
 // the sidebar line of a design kept in an initiative (Save for later)
 export const SAVED_LINE = "saved for later";
 
-// runText is what Arc knows of the brainstorm's run
-export function treeLine(f: BrainstormFile, asking: boolean, runText?: string): TreeLine {
+// runText is what Arc knows of the brainstorm's run, `check` the builder check as the pane shows it
+export function treeLine(
+    f: BrainstormFile,
+    asking: boolean,
+    runText?: string,
+    check: BuilderCheckView = NO_CHECK
+): TreeLine {
     if (f.run != null) {
         return { text: runText ?? `run ${f.run.slice(0, RUN_ID_CHARS)}`, runId: f.run };
     }
@@ -801,7 +830,7 @@ export function treeLine(f: BrainstormFile, asking: boolean, runText?: string): 
     if (asking) {
         return { text: `asking question ${f.question?.n ?? ""}`.trim() };
     }
-    if (f.check != null) {
+    if (f.check != null || (check.kind === "pending" && f.question == null)) {
         return { text: "builder check" };
     }
     if (judgeWait(f, false)) {

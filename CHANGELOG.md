@@ -33,6 +33,13 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A brainstorm whose agent asked you something instead of starting the builder check shows the decisions to confirm, where
+  it showed "The builder check did not finish" with a Try again that sent a builder a design you had not confirmed.
+- While a builder reads a brainstorm's design, the agent's row reads "builder check" and does not count as asking you,
+  where it could read "confirm 5 decisions" with every button for them locked.
+
 ## 1.20.6 — 2026-12-30
 
 ### Added

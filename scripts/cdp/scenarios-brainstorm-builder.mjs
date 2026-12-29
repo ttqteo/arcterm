@@ -245,6 +245,11 @@ export default function (kit) {
     });
     // the builder check not run yet: Check with a builder is on offer; RESULT is what a builder's questions leave
     const READY = file({ parts: ALL_YOURS, check: null });
+    // READY with one decision the agent changed since the user confirmed it: nothing to check until it is kept or put back
+    const CHANGED = file({
+        parts: ALL_YOURS.map((p, i) => (i === 0 ? { ...p, state: "guess", was: "What you had confirmed." } : p)),
+        check: null,
+    });
     const RESULT = file({
         parts: ALL_YOURS,
         check: { yours: [YOURS[0]], calls: [CALLS[0]], answered: ["The forecast’s weekday profile."], touched: [] },
@@ -1056,6 +1061,39 @@ export default function (kit) {
                     shown && c5.failed.includes(CHECK_REASON) && c5.retry?.disabled === false && c5.checkBtn == null && c5.pending === "",
                     c5
                 );
+
+                // 5a. a decision changed since: the failure card gives way to the confirm, whose Keep the change works
+                const treeLine = () =>
+                    h.ev(`document.querySelector('[data-agent-row="${ctx.tabId}"] [data-brainstorm-tree-line]')?.innerText.trim() ?? ""`);
+                const keep = () =>
+                    h.ev(`(() => {
+                        const b = [...(${BS_PANE}?.querySelectorAll("[data-brainstorm-part] button") ?? [])].find((x) => x.textContent.trim() === "Keep the change");
+                        return b ? { disabled: b.disabled } : null;
+                    })()`);
+                bsWrite(ctx, CHANGED);
+                const gone = await polishWaitFor(h, `${BS_PANE} != null && !${BS_PANE}.querySelector("[data-brainstorm-check-failed]")`, CHECK_WAIT_MS);
+                const c5a = await readCheck(h);
+                const asks = { line: await treeLine(), keep: await keep() };
+                await h.shot("cdp-shots/brainstorm-builder-check-5a.png");
+                rec(
+                    "5a. a changed decision: no Try again and no Check with a builder, Keep the change is on, and the row reads confirm 1 decision",
+                    gone && c5a.retry == null && c5a.checkBtn == null && asks.keep?.disabled === false && asks.line === "confirm 1 decision",
+                    { ...asks, ...c5a }
+                );
+
+                // 5b. a builder reading it all the same: Keep is locked, so the row asks nothing
+                await setCheckRecord(h, ctx, { state: "reading", run: ctx.checkRunId, channel: ctx.channelId });
+                await polishWaitFor(h, `!!${BS_PANE}?.querySelector("[data-brainstorm-check-pending]")`, CHECK_WAIT_MS);
+                const reads = { line: await treeLine(), keep: await keep() };
+                await h.shot("cdp-shots/brainstorm-builder-check-5b.png");
+                rec(
+                    "5b. a builder reading a changed decision: Keep the change is locked and the row reads builder check, not confirm 1 decision",
+                    reads.keep?.disabled === true && reads.line === "builder check",
+                    reads
+                );
+                bsWrite(ctx, READY);
+                await setCheckRecord(h, ctx, { state: "failed", reason: CHECK_REASON });
+                await polishWaitFor(h, `!!${BS_PANE}?.querySelector("[data-brainstorm-check-failed]")`, CHECK_WAIT_MS);
 
                 // 6. Try again sends the check line; the old record stays until a newer one arrives, so only the line is judged
                 await waitForPrompt(h, ctx);

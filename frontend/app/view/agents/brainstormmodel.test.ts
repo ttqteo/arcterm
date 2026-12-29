@@ -134,6 +134,7 @@ import {
     type BrainstormPart,
     type BrainstormQuestion,
     type BuilderCheckRecord,
+    type BuilderCheckView,
     type HistoryEntry,
     type Kickoff,
     type OpenBrainstorm,
@@ -450,6 +451,41 @@ describe("counts and gates", () => {
         expect(withBrainstorm(agent({ state: "idle" }), c, 0).state).toBe("asking");
     });
 
+    it("does not ask for confirms while a builder reads: keep and restore are locked until it is done", () => {
+        const g = file({ done: true, parts: [part("a", "yours"), part("b", "guess", { was: "x" })] });
+        const idle = agent({ state: "idle" });
+        const reading: BuilderCheckView = { kind: "pending", stage: "reading", text: "" };
+        expect(asksUser(g, idle, reading)).toBe(false);
+        expect(asksUser(g, idle, { ...reading, stage: "taking-in" })).toBe(false);
+        expect(asksUser(g, idle, { kind: "none" })).toBe(true);
+        expect(withBrainstorm(idle, g, 0, reading)).toBe(idle);
+        // a question the agent opened meanwhile is the user's to answer in every phase
+        const asks = { ...g, question: { n: 3, text: "?", part: "" } };
+        expect(asksUser(asks, idle, reading)).toBe(true);
+    });
+
+    it("asks the builder's questions once they are in the file, though a background command keeps the check pending", () => {
+        const f = file({
+            done: true,
+            parts: [part("a", "yours")],
+            check: { yours: [{ q: "Which env?" }], calls: [], answered: [] },
+        });
+        const atPrompt = agent({ state: "working", atPrompt: true });
+        const check = builderCheckView({ state: "answered", ts: 1000 }, null, f, 2000, atPrompt);
+        expect(check.kind).toBe("pending");
+        expect(asksUser(f, atPrompt, check)).toBe(true);
+    });
+
+    it("reads as the builder check in the tree while a builder reads, unless a question is open", () => {
+        const g = file({ done: true, parts: [part("a", "yours"), part("b", "guess", { was: "x" })] });
+        const reading: BuilderCheckView = { kind: "pending", stage: "reading", text: "" };
+        expect(treeLine(g, false, undefined, reading)).toEqual({ text: "builder check" });
+        expect(treeLine(g, false)).toEqual({ text: "in progress" });
+        const asks = { ...g, question: { n: 3, text: "?", part: "" } };
+        expect(treeLine(asks, true, undefined, reading)).toEqual({ text: "asking question 3" });
+        expect(treeLine({ ...g, run: "abcdef1234567890" }, false, undefined, reading).runId).toBe("abcdef1234567890");
+    });
+
     it("does not ask while Approve's run is starting: the start, not the user, is what it waits on", () => {
         const check = { yours: [{ q: "Which env?", a: "prod" }], calls: [], answered: [] };
         const c = withStartingRun(file({ done: true, parts: [part("a", "yours")], check }), { runId: null });
@@ -641,22 +677,43 @@ describe("builderCheckView", () => {
         expect(builderCheckView(rec("failed", { reason: "old" }), 2000, ready, 500, idleBefore)).toEqual(NOT_STARTED);
         expect(builderCheckView(rec("reading", { ts: 2500 }), 2000, ready, 500, idleBefore).kind).toBe("pending");
     });
+
+    it("offers no Try again while a decision waits on the user: a second builder would read an unconfirmed design", () => {
+        const changed = file({ ...ready, parts: [part("a", "yours"), part("b", "guess", { was: "x" })] });
+        const asks = file({ ...ready, question: { n: 11, text: "?", part: "a" } });
+        const failed = rec("failed", { reason: "The builder ended without its questions." });
+        for (const f of [changed, asks]) {
+            expect(builderCheckView(undefined, 2000, f, 500, idleBefore)).toEqual({ kind: "none" });
+            expect(builderCheckView(failed, null, f, 500, idleBefore)).toEqual({ kind: "none" });
+        }
+    });
 });
 
 describe("nextSentCheckAt", () => {
+    const ready = file({ done: true, parts: [part("a", "yours")] });
     const check: SentLine = { at: 1000, modifiedMs: 500, kind: "check" };
 
     it("keeps a check's send time once the agent has taken it", () => {
-        expect(nextSentCheckAt(null, check, check, undefined)).toBeNull();
-        expect(nextSentCheckAt(null, check, null, undefined)).toBe(1000);
-        expect(nextSentCheckAt(null, { ...check, kind: "line" as const }, null, undefined)).toBeNull();
-        expect(nextSentCheckAt(1000, null, null, undefined)).toBe(1000);
+        expect(nextSentCheckAt(null, check, check, undefined, ready)).toBeNull();
+        expect(nextSentCheckAt(null, check, null, undefined, ready)).toBe(1000);
+        expect(nextSentCheckAt(null, { ...check, kind: "line" as const }, null, undefined, ready)).toBeNull();
+        expect(nextSentCheckAt(1000, null, null, undefined, ready)).toBe(1000);
+        // a file not read yet says nothing about the design
+        expect(nextSentCheckAt(1000, null, null, undefined, null)).toBe(1000);
     });
 
     it("clears it once a record newer than it appears, and keeps it past an older one", () => {
-        expect(nextSentCheckAt(1000, null, null, { state: "reading", ts: 1200 })).toBeNull();
-        expect(nextSentCheckAt(null, check, null, { state: "reading", ts: 1200 })).toBeNull();
-        expect(nextSentCheckAt(1000, null, null, { state: "failed", ts: 800 })).toBe(1000);
+        expect(nextSentCheckAt(1000, null, null, { state: "reading", ts: 1200 }, ready)).toBeNull();
+        expect(nextSentCheckAt(null, check, null, { state: "reading", ts: 1200 }, ready)).toBeNull();
+        expect(nextSentCheckAt(1000, null, null, { state: "failed", ts: 800 }, ready)).toBe(1000);
+    });
+
+    it("drops it once the agent asks or changes a decision instead of starting the check", () => {
+        const asks = file({ ...ready, question: { n: 11, text: "?", part: "a" } });
+        const changed = file({ ...ready, parts: [part("a", "guess", { was: "x" })] });
+        expect(nextSentCheckAt(1000, null, null, undefined, asks)).toBeNull();
+        expect(nextSentCheckAt(1000, null, null, undefined, changed)).toBeNull();
+        expect(nextSentCheckAt(null, check, null, undefined, asks)).toBeNull();
     });
 });
 

@@ -286,7 +286,14 @@ agents behave the same.
 - **Failure and Try again.** `failed` shows its reason with **Try again**, which sends `brainstorm:
   check` again so the agent rewrites the spec and relaunches. The pane shows the same card, "The agent
   ended its turn without starting the builder check.", when a `brainstorm: check` send settled and no
-  newer record appeared.
+  newer record appeared. Neither shows while a question is open or a decision waits on confirm, keep or
+  restore (`canCheck`): Try again would hand a builder a design the user has not confirmed. An agent that
+  asks or changes a decision instead of starting the check has set it aside (`nextSentCheckAt` drops the
+  send), so the design's confirms show and Check with a builder is offered again after them.
+- **What waits meanwhile.** While the check is pending the design's edits are locked, so confirms left in
+  the file wait on nobody: the agent does not read as asking, the taskbar list leaves it out and its tree
+  line reads "builder check" (`builderCheckOf` into `asksUser` and `treeLine`). A question the agent opens
+  during the check still asks.
 - **The startup sweep.** `ResumeBrainstormSessions` runs when wavesrv starts and re-arms both kinds,
   the builder check and the judge: a `reading` tab with a `checkrun` gets its watcher back (a reviewer
   that finished while Arc was down is delivered); one without is set to `failed`, "Arc restarted
