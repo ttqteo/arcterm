@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.8 — 2026-12-30
+
 ### Changed
 
 - The page of an agent on another machine keeps the prompt you are reading the answer to pinned at the top, as Chat does.
