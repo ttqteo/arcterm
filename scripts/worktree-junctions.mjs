@@ -27,6 +27,15 @@ function mainCheckout(wtPath) {
     return git(["worktree", "list"], wtPath).split("\n")[0].split(/\s+/)[0];
 }
 
+// the main checkout keeps its .git as a directory; a linked worktree has a file there that names it
+export function isMainCheckout(root) {
+    try {
+        return lstatSync(join(root, ".git")).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
 function isJunction(p) {
     try {
         return lstatSync(p).isSymbolicLink();
@@ -101,10 +110,14 @@ export function unlinkShared(wtPath, dirs = SHARE_DIRS) {
 }
 
 export function cleanup(wtPath) {
+    // before any unlink: a link in the main checkout is the person's own (src-tauri/target on another drive)
+    if (isMainCheckout(wtPath)) {
+        console.log("this is the main checkout; nothing to clean up. pass the worktree's path: task worktree:cleanup -- <path>");
+        return;
+    }
     const main = mainCheckout(wtPath);
     // junction links first: removing them is what keeps the main checkout's dirs alive
     unlinkShared(wtPath);
-    if (resolve(main) === resolve(wtPath)) return;
     const branch = git(["branch", "--show-current"], wtPath);
     if (!branch) {
         console.error(`worktree ${wtPath} is on detached HEAD; remove it manually`);

@@ -41,6 +41,7 @@ import { devRoots, killTree, startWatchdog, stopDevTree } from "./devtree.mjs";
 import { MIN_DRAW_FPS } from "./drawrate.mjs";
 import { SHOTS_DIR, clearRunShots, copyRunShots, finalManifest, freshShots, publishShots, writeFinalManifest } from "./finalshots.mjs";
 import { EXIT_NOT_DRAWING, EXIT_UNVERIFIED, failedScenarios, makeRunReporter, unknownScenarios } from "./report.mjs";
+import { isMainCheckout } from "../worktree-junctions.mjs";
 // verify.mjs writes its shots, contact sheet and shots.json under SHOTS_DIR, relative to the tree it runs in
 export { EXIT_UNVERIFIED, copyRunShots, finalManifest, killTree, writeFinalManifest };
 
@@ -305,15 +306,6 @@ export async function pickVitePort(start = FIRST_VITE_PORT) {
 function isLink(p) {
     try {
         return lstatSync(p).isSymbolicLink();
-    } catch {
-        return false;
-    }
-}
-
-// the main checkout keeps its .git as a directory; a linked worktree has a file there that names it
-function isMainCheckout(root) {
-    try {
-        return lstatSync(join(root, ".git")).isDirectory();
     } catch {
         return false;
     }
