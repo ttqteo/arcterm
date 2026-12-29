@@ -40,6 +40,10 @@ and a picture given to a line that is not big.
 - The + on another machine's block starts a Claude agent there: write the task, pick one of its projects and a model, and
   its page opens. Both need this version on that machine.
 
+### Fixed
+
+- The page of an agent on another machine opens where you left it, not at the end every time.
+
 ## 1.20.5 — 2026-12-30
 
 ### Added

@@ -38,6 +38,7 @@ import {
 } from "./peerblockstore";
 import { PeerPermission } from "./peerperm";
 import { PeerRail } from "./peerrail";
+import { peerPlaceAt, peerPlaceTop, savedPeerPlace, savePeerPlace, type MessageBox } from "./peerscrollplace";
 
 export function PeerPane({ model }: { model: AgentsViewModel }) {
     const shown = useAtomValue(model.surfaceAtom) === "agent";
@@ -79,6 +80,7 @@ export function PeerPane({ model }: { model: AgentsViewModel }) {
                 agent={agent}
                 offline={list.err !== ""}
                 live={list.live === true}
+                shown={shown}
             />
             <PeerRail machine={sel.machine} agent={agent} shown={shown} offline={list.err !== ""} />
         </div>
@@ -93,11 +95,13 @@ function PeerBody({
     agent,
     offline,
     live,
+    shown,
 }: {
     machine: string;
     agent: AgentInfo;
     offline: boolean;
     live: boolean;
+    shown: boolean;
 }) {
     const answer = useAtomValue(peerAnswerAtom(`${machine}:${agent.tabid}`));
     const [draft, setDraft] = useState("");
@@ -161,7 +165,8 @@ function PeerBody({
             ?.text.trim() === sent.text;
     const scrollRef = useRef<HTMLDivElement>(null);
     const loadOlder = () => void readPeerOlder(machine, agent.tabid);
-    usePeerScroll(scrollRef, answer, convo);
+    const placeId = `${machine}:${agent.tabid}`;
+    usePeerScroll(scrollRef, placeId, shown, answer, convo);
 
     return (
         <div data-peer-pane={`${machine}:${agent.tabid}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -199,6 +204,7 @@ function PeerBody({
                 ref={scrollRef}
                 data-peer-scroll
                 onScroll={(e) => {
+                    keepPeerPlace(e.currentTarget, placeId);
                     if (
                         answer?.messages != null &&
                         peerWantsOlder(
@@ -214,7 +220,7 @@ function PeerBody({
                 className="min-h-0 flex-1 overflow-y-auto px-[22px] [overflow-anchor:none]"
             >
                 <div className="mx-auto flex w-full max-w-read flex-col gap-[14px] pt-[24px] pb-4">
-                    {reading && !(answer?.answer ?? "") ? (
+                    {reading && !(answer?.answer ?? "") && convo.length === 0 ? (
                         <div className="flex flex-col gap-[10px]">
                             <div role="status" className="text-[12px] text-muted">
                                 Reading from {machine}…
@@ -256,12 +262,17 @@ function PeerBody({
                                                 <div
                                                     key={`${m.ts}:${i}`}
                                                     data-peer-msg="user"
+                                                    data-peer-msg-key={`${m.ts}:${m.role}`}
                                                     className={cn(youBubbleBox(), "self-end whitespace-pre-wrap")}
                                                 >
                                                     {m.text}
                                                 </div>
                                             ) : (
-                                                <div key={`${m.ts}:${i}`} data-peer-msg="assistant">
+                                                <div
+                                                    key={`${m.ts}:${i}`}
+                                                    data-peer-msg="assistant"
+                                                    data-peer-msg-key={`${m.ts}:${m.role}`}
+                                                >
                                                     <MarkdownMessage
                                                         text={m.text}
                                                         className="text-[14px] text-primary"
@@ -422,33 +433,65 @@ function PeerBody({
 // how far from the end still counts as reading the newest message
 const NEAR_END_PX = 160;
 
-/** The page's scroll: the newest message in view once a read lands (the page opens at the end of the conversation, and
- *  follows it while the person is there), and
- *  what the person was reading kept in place when older messages go in front of it. */
+function messageBoxes(el: HTMLElement): MessageBox[] {
+    const top = el.getBoundingClientRect().top;
+    return [...el.querySelectorAll<HTMLElement>("[data-peer-msg-key]")].map((m) => {
+        const r = m.getBoundingClientRect();
+        return { key: m.dataset.peerMsgKey, top: r.top - top, bottom: r.bottom - top };
+    });
+}
+
+/** Keeps where the reader is on the page (peerscrollplace.ts). */
+function keepPeerPlace(el: HTMLElement, id: string): void {
+    // a hidden scroller has no height and reads as the top: not the reader's place
+    if (el.clientHeight > 0) {
+        savePeerPlace(id, peerPlaceAt(messageBoxes(el), el));
+    }
+}
+
+// back to where the person left the page, or to its end when they left it there or what they read is gone
+function toPeerPlace(el: HTMLElement, id: string): void {
+    const place = savedPeerPlace(id);
+    const top = place == null ? null : peerPlaceTop(place, messageBoxes(el), el.scrollTop);
+    el.scrollTop = top ?? el.scrollHeight;
+}
+
+/** The page's scroll: it opens where the person left it, else at the end of the conversation, and follows the newest
+ *  message while they are at the end; what they are reading stays in place when messages come after it or go in front. */
 function usePeerScroll(
     ref: React.RefObject<HTMLDivElement | null>,
+    id: string,
+    shown: boolean,
     answer: PeerAnswerState | null,
     convo: readonly SessionPeekMessage[]
 ) {
-    const prev = useRef<{ end: string; first: string; height: number } | null>(null);
+    const prev = useRef<{ end: string; first: string; oldest: number; height: number } | null>(null);
     // the newest message and the oldest: a new newest is a fresh read, a new oldest with the same newest is an older page
     const end = `${answer?.answerTs ?? 0}:${answer?.messages == null ? "-" : "m"}:${convo.at(-1)?.ts ?? 0}`;
-    const first = convo.length > 0 ? `${convo[0].ts}:${convo.length}` : "";
+    const oldest = convo[0]?.ts ?? 0;
+    const first = convo.length > 0 ? `${oldest}:${convo.length}` : "";
     useLayoutEffect(() => {
         const el = ref.current;
-        if (el == null) {
+        // laid out again when the surface comes back
+        if (el == null || !shown) {
+            prev.current = null;
             return;
         }
         const was = prev.current;
-        if (was == null || (was.end !== end && was.height - el.scrollTop - el.clientHeight < NEAR_END_PX)) {
-            el.scrollTop = el.scrollHeight;
+        if (was == null || was.first === "") {
+            toPeerPlace(el, id);
         } else if (was.end !== end) {
-            // a new answer came while the person reads further up: the page stays where they are
+            if (was.height - el.scrollTop - el.clientHeight < NEAR_END_PX) {
+                el.scrollTop = el.scrollHeight;
+            } else if (was.oldest !== oldest) {
+                // more was said than one read holds, so the messages were replaced
+                toPeerPlace(el, id);
+            }
         } else if (was.first !== first) {
             el.scrollTop += el.scrollHeight - was.height;
         }
-        prev.current = { end, first, height: el.scrollHeight };
-    }, [ref, end, first]);
+        prev.current = { end, first, oldest, height: el.scrollHeight };
+    }, [ref, id, shown, end, first, oldest]);
 }
 
 /** The row above the oldest message shown: the way to the messages before it (scrolling up to it reads them too), the
