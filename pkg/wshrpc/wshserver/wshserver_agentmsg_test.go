@@ -49,6 +49,8 @@ func agentFacts(tabId, name, blockId, harness, state string) agentTabFacts {
 func scriptAgents(t *testing.T, facts *agentRosterFacts) *[]agentsDelivery {
 	t.Helper()
 	oldLoad, oldDeliver, oldMeta, oldTabBlock, oldPrompt := loadAgentRosterFacts, deliverAgentMessage, blockTranscriptMeta, tabAgentBlock, readPromptBlock
+	oldStart := awaitTurnStart
+	awaitTurnStart = func(context.Context, string, int64, <-chan string) (bool, string) { return true, "" }
 	sent := &[]agentsDelivery{}
 	loadAgentRosterFacts = func(context.Context) (*agentRosterFacts, error) { return facts, nil }
 	deliverAgentMessage = func(blockId, text string) { *sent = append(*sent, agentsDelivery{blockId, text}) }
@@ -70,6 +72,7 @@ func scriptAgents(t *testing.T, facts *agentRosterFacts) *[]agentsDelivery {
 		return promptBlock{}, nil
 	}
 	t.Cleanup(func() {
+		awaitTurnStart = oldStart
 		loadAgentRosterFacts, deliverAgentMessage, blockTranscriptMeta, tabAgentBlock, readPromptBlock = oldLoad, oldDeliver, oldMeta, oldTabBlock, oldPrompt
 		for _, b := range []string{agentsBlockA, agentsBlockB, agentsBlockC} {
 			agentmsg.TurnEnded(b)

@@ -3,6 +3,7 @@ import type { Turn } from "./control-core";
 import {
     controlMsg,
     deliver,
+    dropReason,
     endTurn,
     isSessionMsg,
     MID_TURN_REFUSAL,
@@ -305,5 +306,15 @@ describe("toggleMcp", () => {
         const { calls, session } = recorder(undefined, undefined, new Error("no such server"));
         expect(await toggleMcp(session, { mcpServer: "fs", mcpEnable: true }, false)).toBe("no such server");
         expect(calls).toEqual([["command", "mcp", "enable fs"]]);
+    });
+});
+
+describe("dropReason", () => {
+    it("reads the reason of a prompt the session refused, and null for one it took", () => {
+        // what Claude Code 2.1.358 resolves with after the person stopped the session
+        const drop = "the session was stopped and nobody has sent input since";
+        expect(dropReason({ drop })).toBe(drop);
+        expect(dropReason({ text: "hi", origin: { kind: "plugin" } })).toBeNull();
+        expect(dropReason(undefined)).toBeNull();
     });
 });

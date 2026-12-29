@@ -114,6 +114,13 @@ export function deliver(session: Session, msg: Exclude<ControlMsg, SessionMsg>, 
     });
 }
 
+// why the session refused a submitted prompt, null when it took it. Claude Code refuses every prompt a mod submits once
+// the person has stopped the session, until they send input themselves, and says so in the result, not by throwing
+export function dropReason(submitted: unknown): string | null {
+    const drop = (submitted as { drop?: unknown } | null | undefined)?.drop;
+    return filled(drop) ? drop : null;
+}
+
 // closes the turn and returns the texts joined to it too late for any request to carry: the model never
 // read them, so they are owed as prompts
 export function endTurn(turn: Turn): string[] {

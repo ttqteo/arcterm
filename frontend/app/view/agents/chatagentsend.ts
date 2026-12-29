@@ -16,7 +16,7 @@ export interface AgentSend {
     /** the file `--file` named */
     file?: string;
     /** what the send did, from its output; absent while it runs in the background */
-    how?: "started" | "joined";
+    how?: "started" | "joined" | "unseen";
     /** why the send failed: its error line */
     failed?: string;
 }
@@ -161,7 +161,7 @@ export function agentsCall(command: string): AgentsCall | null {
 }
 
 // what a send prints first (cmd/wsh/cmd/wshcmd-agents.go agentsSendLines)
-const SENT_LINE = /^sent to \S+: it (started a turn|joined the turn)/m;
+const SENT_LINE = /^sent to \S+: it (started a turn|joined the turn|has not started a turn)/m;
 const READ_HINT = /^read the answer with: wsh agents read \S+[ \t]*$/m;
 // what `wsh agents wait` prints when the agent stops (agentsWaitFor), which a "wait, then read" command prints first
 const WAIT_LINE = /^\S+ \(.*\) (?:closed|is asleep|stopped working: it is \S+|is waiting on the user: .*)$/;
@@ -184,7 +184,7 @@ export function agentSendOf(command: string, output: string, exit: number | null
     };
     const sent = SENT_LINE.exec(output);
     if (sent != null) {
-        send.how = sent[1] === "started a turn" ? "started" : "joined";
+        send.how = sent[1] === "started a turn" ? "started" : sent[1] === "joined the turn" ? "joined" : "unseen";
     } else if (exit !== 0 && !BACKGROUND.test(output)) {
         const line = output
             .split("\n")

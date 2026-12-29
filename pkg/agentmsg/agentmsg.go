@@ -56,6 +56,13 @@ func NoteSent(fromBlock, toBlock string) {
 	senders[toBlock][fromBlock] = true
 }
 
+// Unsent takes back a NoteSent whose message toBlock's session refused.
+func Unsent(fromBlock, toBlock string) {
+	lockMu.Lock()
+	defer lockMu.Unlock()
+	delete(senders[toBlock], fromBlock)
+}
+
 // SendBackLocked reports whether fromBlock may not message toBlock: toBlock messaged it, and fromBlock's turn
 // has not ended since.
 func SendBackLocked(fromBlock, toBlock string) bool {

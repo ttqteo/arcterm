@@ -427,7 +427,7 @@ function agentsCall(command) {
     ...verb === "send" && file != null && file !== "" ? { file } : {}
   };
 }
-var SENT_LINE = /^sent to \S+: it (started a turn|joined the turn)/m;
+var SENT_LINE = /^sent to \S+: it (started a turn|joined the turn|has not started a turn)/m;
 var READ_HINT = /^read the answer with: wsh agents read \S+[ \t]*$/m;
 var WAIT_LINE = /^\S+ \(.*\) (?:closed|is asleep|stopped working: it is \S+|is waiting on the user: .*)$/;
 var NOT_ANSWERED = /^\S+ has not answered yet \(state: [^)]*\)\s*$/;
@@ -445,7 +445,7 @@ function agentSendOf(command, output, exit) {
   };
   const sent = SENT_LINE.exec(output);
   if (sent != null) {
-    send.how = sent[1] === "started a turn" ? "started" : "joined";
+    send.how = sent[1] === "started a turn" ? "started" : sent[1] === "joined the turn" ? "joined" : "unseen";
   } else if (exit !== 0 && !BACKGROUND.test(output)) {
     const line = output.split("\n").map((l) => l.trim()).find((l) => l !== "" && !/^Exit code \d+$/.test(l));
     send.failed = (line ?? "failed").replace(/^Error:\s*/, "");

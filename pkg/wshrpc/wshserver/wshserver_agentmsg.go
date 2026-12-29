@@ -537,12 +537,27 @@ func sendEnvelope(ctx context.Context, rows []agentRow, target *agentRow, lockKe
 	senderName = strings.Join(strings.Fields(senderName), " ")
 	envelope := agentmsg.Envelope(senderName, envelopeId, text)
 	noteSent := func() { agentmsg.NoteSent(lockKey, target.blockId) }
+	atRest := target.State == wshrpc.AgentsState_Idle
+	refused, done := agentctl.WatchDrop(target.blockId, envelope)
+	defer done()
+	handedAt := time.Now().UnixMilli()
 	if err := deliverToAgent(ctx, rows, target, envelope, noteSent); err != nil {
 		return nil, err
 	}
+	sentTs := time.Now().UnixMilli()
+	// a wake returns only once the agent is back with its message
+	started := target.State == wshrpc.AgentsState_Sleeping
+	if atRest {
+		var reason string
+		if started, reason = awaitTurnStart(ctx, target.blockId, handedAt, refused); reason != "" {
+			agentmsg.Unsent(lockKey, target.blockId)
+			return nil, errors.New(refusedText(target.Name, reason))
+		}
+	}
 	return &wshrpc.CommandAgentsSendRtnData{
-		TabId:  target.TabId,
-		SentTs: time.Now().UnixMilli(),
+		TabId:   target.TabId,
+		SentTs:  sentTs,
+		Started: started,
 		// a woken agent starts from rest: the message is its turn, not an addition to one
 		MidTurn: target.State != wshrpc.AgentsState_Idle && target.State != wshrpc.AgentsState_Sleeping,
 	}, nil
@@ -571,6 +586,7 @@ func (ws *WshServer) AgentsAssignCommand(ctx context.Context, data wshrpc.Comman
 	if target.State == wshrpc.AgentsState_Asking {
 		return nil, fmt.Errorf("agent %q has a %s open, and the job would answer it; hand the job over once it is answered", target.Name, agentOpenPrompt(target))
 	}
+	typeIfRefused(target.blockId, text)
 	if err := deliverToAgent(ctx, rows, target, text, nil); err != nil {
 		return nil, err
 	}
@@ -633,6 +649,7 @@ func (ws *WshServer) AgentPromptCommand(ctx context.Context, data wshrpc.Command
 	if err := unreachablePrompt(ctx, data.BlockId); err != nil {
 		return err
 	}
+	typeIfRefused(data.BlockId, text)
 	deliverAgentMessage(data.BlockId, text)
 	return nil
 }

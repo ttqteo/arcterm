@@ -48,6 +48,7 @@ type AgentCommands interface {
 	AgentsAssignCommand(ctx context.Context, data CommandAgentsAssignData) (*CommandAgentsSendRtnData, error)                             // the person's own job to an agent: no envelope, a sleeping agent is woken
 	AgentsReadCommand(ctx context.Context, data CommandAgentsReadData) (*CommandAgentsReadRtnData, error)                                 // a live agent's state and last answer
 	AgentPromptCommand(ctx context.Context, data CommandAgentPromptData) error                                                            // the cockpit's own prompt to a block's agent session: its mod runs it, or it is typed
+	AgentPromptDroppedCommand(ctx context.Context, data CommandAgentPromptDroppedData) error                                              // the mod: its session refused a prompt the cockpit sent over the stream
 	BrainstormCheckCommand(ctx context.Context, data CommandBrainstormCheckData) error                                                    // run the builder check on a brainstorm.json as a one-shot judging session
 	BrainstormJudgeCommand(ctx context.Context, data CommandBrainstormJudgeData) error                                                    // weigh a brainstorm.json's approach question with a one-shot blind judge
 	BrainstormJudgeStopCommand(ctx context.Context, data CommandBrainstormJudgeStopData) error                                            // stop a reading judge: its run, and its record turns stopped
@@ -186,6 +187,13 @@ type CommandAgentsSendRtnData struct {
 	TabId   string `json:"tabid"`
 	SentTs  int64  `json:"sentts"`  // server unix ms the prompt was handed over
 	MidTurn bool   `json:"midturn"` // the target was not at its prompt
+	Started bool   `json:"started"` // the target was seen to start the turn (or was woken with the message)
+}
+
+type CommandAgentPromptDroppedData struct {
+	ORef   string `json:"oref"`
+	Text   string `json:"text"`
+	Reason string `json:"reason"` // the session's own words
 }
 
 type CommandAgentsReadData struct {

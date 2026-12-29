@@ -45,6 +45,13 @@ and a picture given to a line that is not big.
 - The phone page opens an agent to read and write at once. There is no taking it to the phone first, and leaving its chat
   gives nothing back.
 - Messages on the phone page look like the desk's Chat, with code in colour.
+- `wsh agents send` says a turn started only once it saw one start, which can take up to 10 seconds. Otherwise it says the
+  message may not have arrived, and so does the message's card in Chat.
+
+### Fixed
+
+- A message to an agent whose turn you had stopped was lost while its sender read it as sent. Your own message now gets
+  there, from another machine too, and another agent's is refused with the reason.
 
 ### Fixed
 

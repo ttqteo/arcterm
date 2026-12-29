@@ -223,7 +223,11 @@ func TestAgentsSendText(t *testing.T) {
 }
 
 func TestAgentsSendTextLines(t *testing.T) {
-	started := agentsSendLines(&wshrpc.CommandAgentsSendRtnData{TabId: agentsTestTabA})
+	started := agentsSendLines(&wshrpc.CommandAgentsSendRtnData{TabId: agentsTestTabA, Started: true})
+	unseen := agentsSendLines(&wshrpc.CommandAgentsSendRtnData{TabId: agentsTestTabA})
+	if strings.Contains(unseen[0], "it started a turn") || !strings.Contains(unseen[0], "may not have reached it") {
+		t.Errorf("a turn nobody saw start: %q", unseen)
+	}
 	joined := agentsSendLines(&wshrpc.CommandAgentsSendRtnData{TabId: agentsTestTabA, MidTurn: true})
 	if !strings.Contains(started[0], "aaaaaaaa") || !strings.Contains(started[0], "started a turn") {
 		t.Errorf("idle target: %q", started)

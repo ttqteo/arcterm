@@ -19,6 +19,14 @@ describe("shellWords", () => {
     });
 });
 
+describe("agentSendOf, a turn nobody saw start", () => {
+    it("does not read as started", () => {
+        const out =
+            "sent to 12e2f9e1: it has not started a turn yet, so the message may not have reached it\nread the answer with: wsh agents read 12e2f9e1\n";
+        expect(agentSendOf(`wsh agents send 12e2f9e1 "go on"`, out, 0)?.how).toBe("unseen");
+    });
+});
+
 describe("agentsCall", () => {
     it("reads a send, the binary spelled any way, its text or its file, and --wait", () => {
         expect(agentsCall(`~/.arc/bin/wsh agents send 12e2f9e1 "go on"`)).toEqual({
