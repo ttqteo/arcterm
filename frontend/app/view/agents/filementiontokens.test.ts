@@ -76,6 +76,13 @@ describe("mentionLabel", () => {
         expect(mentionLabel("D:\\data\\x.pdf", [], win)).toEqual({ folder: "D:\\data\\", name: "x.pdf" });
         expect(mentionLabel("/tmp/a.log", [], mac)).toEqual({ folder: "/tmp/", name: "a.log" });
     });
+    it("names a file URL as the path it stands for", () => {
+        expect(mentionLabel("file:///D:/repo/docs/a%20b.html", ["D:\\repo"], win)).toEqual({
+            folder: "",
+            name: "a b.html",
+        });
+        expect(mentionLabel("file:///D:/data/x.pdf", ["D:\\repo"], win)).toEqual({ folder: "D:/data/", name: "x.pdf" });
+    });
     it("does not take a sibling folder for the project or for home", () => {
         expect(mentionLabel("/Users/me/dev/arc2/a.ts", ["/Users/me/dev/arc"], mac).folder).toBe("~/dev/arc2/");
         expect(mentionLabel("/Users/meg/a.ts", [], mac).folder).toBe("/Users/meg/");

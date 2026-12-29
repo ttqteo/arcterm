@@ -7,6 +7,8 @@
 // must look like a path (a separator, or a name ending in an extension), so `@alice` and an email are text; trailing
 // punctuation (`,` `.` `)` …) is not part of it. The `@` file picker (launchermention.ts) writes `@<path>` and a space.
 
+import { fileUriPath } from "./pathlinks";
+
 export interface MentionToken {
     /** where the `@` is */
     start: number;
@@ -109,8 +111,10 @@ function within(path: string, root: string): boolean {
 /** Pure: how a pill labels `path`. A file of the agent's own (a relative path, or one under any of `roots`, its folder
  *  and its project's) is its name alone, as it always was. One outside them is named whole, so `~/Downloads` and the
  *  project's own `Downloads` are told apart: the home folder (`home`, "" while unknown) as `~`, the separators as written,
- *  and a folder deeper than three steps cut to its first and last (`~/…/services/foo.ts`). */
-export function mentionLabel(path: string, roots: readonly string[], home: string): MentionLabel {
+ *  and a folder deeper than three steps cut to its first and last (`~/…/services/foo.ts`). A file URL is labelled as the
+ *  path it names. */
+export function mentionLabel(written: string, roots: readonly string[], home: string): MentionLabel {
+    const path = fileUriPath(written) ?? written;
     const name = mentionBaseName(path);
     if (!ABSOLUTE.test(path)) {
         return { folder: "", name };

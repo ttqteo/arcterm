@@ -5,6 +5,7 @@
 // Pure except for the drag-size variable at the bottom.
 
 import { isUnderRoot, toRel } from "@/app/cockpit/openfileroute";
+import { fileUriPath } from "./pathlinks";
 
 export const RAIL_PATHS_MIME = "application/x-arc-paths";
 
@@ -42,19 +43,6 @@ export function decodePathsDrag(data: string): string[] | null {
 
 // a Windows drive path (D:\ or D:/), a UNC share (\\server\share) or a POSIX absolute path
 const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]|\/)/;
-
-// file:///D:/a%20b.pdf → D:/a b.pdf, file:///home/me/n.md → /home/me/n.md; null for another scheme or a bad escape
-function fileUriPath(uri: string): string | null {
-    if (!uri.toLowerCase().startsWith("file://")) {
-        return null;
-    }
-    try {
-        const path = decodeURIComponent(uri.slice("file://".length).replace(/^localhost(?=\/)/i, ""));
-        return /^\/[A-Za-z]:\//.test(path) ? path.slice(1) : path;
-    } catch {
-        return null;
-    }
-}
 
 // The files a drag names by path, for a text box that attaches them in place: arcterm's own tree (RAIL_PATHS_MIME),
 // file URIs (text/uri-list, which VS Code and file managers set), or plain text whose every line is one absolute path,

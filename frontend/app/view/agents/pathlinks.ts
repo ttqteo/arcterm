@@ -239,6 +239,19 @@ export function isAbsolutePath(p: string): boolean {
     return /^(?:[A-Za-z]:[\\/]|[\\/])/.test(p);
 }
 
+/** Pure: file:///D:/a%20b.pdf → D:/a b.pdf, file:///home/me/n.md → /home/me/n.md; null for another scheme or a bad escape. */
+export function fileUriPath(uri: string): string | null {
+    if (!uri.toLowerCase().startsWith("file://")) {
+        return null;
+    }
+    try {
+        const path = decodeURIComponent(uri.slice("file://".length).replace(/^localhost(?=\/)/i, ""));
+        return /^\/[A-Za-z]:\//.test(path) ? path.slice(1) : path;
+    } catch {
+        return null;
+    }
+}
+
 // a leading ~ (alone or before a separator) read as `home`; null for ~ with no home given, or another user's ~name
 function expandHome(p: string, home: string | null | undefined): string | null {
     if (!p.startsWith("~")) {
@@ -252,7 +265,8 @@ function expandHome(p: string, home: string | null | undefined): string | null {
 
 // an absolute path with forward slashes and . / .. folded, or null when it cannot be known here
 export function resolvePath(cwd: string | null | undefined, path: string, home?: string | null): string | null {
-    const p = expandHome(path, home);
+    // a page's address pasted from a browser (`@file:///D:/x/a.html`) names a path too
+    const p = expandHome(fileUriPath(path) ?? path, home);
     if (p == null) {
         return null;
     }

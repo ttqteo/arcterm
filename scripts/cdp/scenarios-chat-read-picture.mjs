@@ -3,18 +3,23 @@
 // turn: the agent reads a picture (a copy of the app's logo in the temp folder) and a source file, then answers. The
 // stretch stays in view over the answer, and its folded line ends with the picture's
 // thumbnail; opened, the Read row of the picture ends with it too, and a click on that row opens the picture under it.
+// The message names a page by its file URL (`@file:///…`, as pasted from a browser), and its pill opens that page.
 // Nothing runs and nothing is written into ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import * as AC from "./agent-page-fixtures.mjs";
 
 const NAME = "chat-read-picture";
 const AGENT_NAME = "reads a picture";
 const SESSION = "chat-read-picture";
 const WAIT_MS = 15_000;
+// a space, so the URL carries an escape (%20)
+const PAGE = "page notes.html";
+const RAIL = `document.querySelector('aside[aria-label="Agent details"]')`;
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 
@@ -43,16 +48,19 @@ function writeFixture(dir) {
     const shot = join(dir, "screenshot.png");
     copyFileSync(join(process.cwd(), "public", "logos", "arcterm.png"), shot);
     const src = join(dir, "panel.tsx");
+    const page = join(dir, PAGE);
+    writeFileSync(page, "<!doctype html><title>Notes</title><p>The panel's notes.</p>\n");
+    const pageUrl = pathToFileURL(page).href;
     const at = (agoMs) => ({ cwd: dir, ts: new Date(Date.now() - agoMs).toISOString() });
     const path = AC.writeTranscript(dir, SESSION, [
-        AC.userText(`Why does the panel look off?\n\nAttached images:\n- ${shot}`, at(5 * 60_000)),
+        AC.userText(`Why does the panel look off? See @${pageUrl} first.\n\nAttached images:\n- ${shot}`, at(5 * 60_000)),
         AC.toolUse("toolu_pic_read", "Read", { file_path: shot }, at(4 * 60_000)),
         AC.toolResult("toolu_pic_read", [{ type: "image", source: { type: "base64", media_type: "image/png", data: "" } }], at(4 * 60_000)),
         AC.toolUse("toolu_pic_src", "Read", { file_path: src }, at(4 * 60_000 - 2_000)),
         AC.toolResult("toolu_pic_src", "export function Panel() {\n    return null;\n}", at(4 * 60_000 - 2_000)),
         AC.assistantText("The panel's padding is doubled: the frame and the body both add 12px.", at(3 * 60_000)),
     ]);
-    return { path, shot };
+    return { path, shot, pageUrl };
 }
 
 export default function (kit) {
@@ -89,6 +97,7 @@ export default function (kit) {
                     await AC.setRoster(h, roster(ctx));
                     await AC.agentPage(h, `const M = await mod("app/view/agents/chatmodestore.ts"); M.setChatMode(${JSON.stringify(tabId)}, "chat"); return true;`);
                     await AC.focusAgent(h, tabId);
+                    ctx.rail = await AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); return globalStore.get(R.railVisibleAtom);`);
                 } catch (e) {
                     ctx.arrangeError = String(e?.message ?? e);
                 }
@@ -162,6 +171,28 @@ export default function (kit) {
                     const s = await h.ev(seen(id));
                     await h.shot("cdp-shots/chat-read-picture-3-opened.png");
                     rec(`${name}: a click on the picture's row opens the picture under it`, ok, s);
+                });
+
+                await run("4. file URL pill", async (name) => {
+                    const pill = `[...(${layerOf(id)}?.querySelectorAll("[data-chat-file-pill]") ?? [])].find((e) => e.dataset.chatFilePill === ${JSON.stringify(ctx.pageUrl)})`;
+                    const label = await h.ev(`${pill}?.textContent.trim() ?? null`);
+                    await h.ev(`(() => { const el = ${pill}; el?.scrollIntoView({ block: "center" }); el?.click(); })()`);
+                    // the tab of the file on show, and what a path nothing holds would toast instead
+                    const read = `({
+                        tabs: [...(${RAIL}?.querySelectorAll("[data-rail-file-tab]") ?? [])].map((t) => t.textContent.trim()),
+                        file: !!${RAIL}?.querySelector("[data-rail-file]"),
+                        notFound: [...document.querySelectorAll("[data-notification-toast]")].map((t) => t.textContent.trim()).filter((t) => t.startsWith("File not found")),
+                    })`;
+                    await polishWaitFor(h, `((s) => s.file || s.notFound.length > 0)(${read})`, WAIT_MS);
+                    await polishNap(700);
+                    const s = await h.ev(read);
+                    await h.shot("cdp-shots/chat-read-picture-4-file-url.png");
+                    await AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); globalStore.set(R.railVisibleAtom, ${JSON.stringify(ctx.rail)}); return true;`);
+                    rec(
+                        `${name}: a page named by its file URL is a pill reading its file name, and a click opens the page beside the agent, with no File not found`,
+                        label != null && label.endsWith(PAGE) && s.file && s.tabs.some((t) => t.includes(PAGE)) && s.notFound.length === 0,
+                        { label, ...s }
+                    );
                 });
                 return steps;
             },

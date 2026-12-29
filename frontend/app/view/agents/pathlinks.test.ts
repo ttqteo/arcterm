@@ -167,6 +167,17 @@ describe("resolvePath", () => {
         expect(resolvePath("~/proj", "src/a.ts", "/home/u")).toBe("/home/u/proj/src/a.ts");
         expect(resolvePath(null, "~user/a.ts", home)).toBeNull();
     });
+
+    // `@file:///D:/…/changes.html`, a page's address pasted from a browser, was read as a path under the cwd: File not
+    // found for a file that was there (2026-12-29)
+    it("reads a file URL as the path it names, whatever the cwd", () => {
+        expect(resolvePath("D:\\work\\thesis", "file:///D:/work/thesis/paper/changes.html")).toBe(
+            "D:/work/thesis/paper/changes.html"
+        );
+        expect(resolvePath(null, "file:///D:/my%20notes/a.pdf")).toBe("D:/my notes/a.pdf");
+        expect(resolvePath("/repo", "file:///home/u/n.md")).toBe("/home/u/n.md");
+        expect(resolvePath("/repo", "file://localhost/home/u/n.md")).toBe("/home/u/n.md");
+    });
 });
 
 describe("inlinePathOf", () => {

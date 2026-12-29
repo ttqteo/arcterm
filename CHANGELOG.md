@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A file named in Chat by its browser address (`@file:///D:/…/page.html`) opens when you click it. It said "File not
+  found" for a file that was there.
+
 ## 1.20.3 — 2026-12-29
 
 ### Fixed
