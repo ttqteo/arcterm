@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.5 — 2026-12-30
+
 ### Added
 
 - The agents of your other machine keep up by themselves: a state that changes, an answer that ends and a new question
