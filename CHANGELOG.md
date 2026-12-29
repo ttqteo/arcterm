@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.1 — 2026-12-29
+
 ### Fixed
 
 - A diff no longer shows a thin dark line between two added or removed lines now and then. It was a gap a pixel high that came and went with the zoom and the scroll position.
