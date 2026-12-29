@@ -1,0 +1,202 @@
+// peer-tree: another machine's agents in the Agent list and on their page (frontend/app/view/agents/peerblockview.tsx, peertree.ts,
+// peerpane.tsx, peerask.tsx). The machine is a fixture: what it would send live is handed to notePeerAgents, and the page's reads and
+// answers are RpcApi stand-ins, so nothing crosses the tailnet and no agent runs.
+//
+// 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
+// and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 4 the page follows a live answer and clears
+// the count; 5 a question is answered from the page; 6 a machine that goes quiet leaves the page up and says so.
+
+import { agentPage } from "./agent-page-fixtures.mjs";
+import { checks } from "./checks.mjs";
+
+const NAME = "peer-tree";
+const MACHINE = "fx-peer-mac";
+const LS_KEYS = ["agent.peer.folded", "agent.peer.hidden", "agent.peer.project"];
+const q = JSON.stringify;
+const id = (n) => `fx-peer-${n}`;
+const STORE = `const P = await mod("app/view/agents/peerblockstore.ts");`;
+
+const agent = (name, state, extra = {}) => ({
+    tabid: id(name),
+    name,
+    title: `The ${name} agent`,
+    project: "SIEM",
+    projectpath: "/fx/SIEM",
+    runid: "",
+    harness: "claude",
+    state,
+    ...extra,
+});
+const ASK = {
+    oref: "block:fx-peer",
+    askid: "fx-ask-1",
+    questions: [{ question: "Which index do I drop?", options: [{ label: "The old one" }, { label: "Neither" }] }],
+};
+const roster = (over = {}) => [
+    agent("notes", over.notes ?? "working", { project: "thesis" }),
+    agent("lead", "idle", { runid: "e3585c0f-1" }),
+    agent("worker", over.worker ?? "working", {
+        runid: "f7de45d5-1",
+        under: id("lead"),
+        line: "Status file",
+        quiet: true,
+        ...(over.worker === "asking" ? { ask: ASK } : {}),
+    }),
+    agent("old", "sleeping", { sleptat: 1000 }),
+];
+const say = (h, p) => agentPage(h, `${STORE} P.notePeerAgents(${q({ machine: MACHINE, live: true, agents: [], ...p })}); return true;`);
+
+const ROWS = `[...document.querySelectorAll('[data-peer-block="${MACHINE}"] [data-peer-folder], [data-peer-block="${MACHINE}"] [data-peer-agent]')].map((e) =>
+    e.dataset.peerFolder != null ? "/" + e.dataset.peerFolder : e.dataset.peerDepth + " " + e.dataset.peerAgent.replace("fx-peer-", ""))`;
+const unread = (n) => `document.querySelector('[data-peer-agent="${id(n)}"] [data-peer-unread]')?.dataset.peerUnread ?? null`;
+
+// a real click (press and release) at the element's centre
+const centerOf = (h, selector) =>
+    h.ev(`(() => {
+        const el = document.querySelector(${q(selector)});
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    })()`);
+async function click(h, selector) {
+    const at = await centerOf(h, selector);
+    if (at == null) return false;
+    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+    for (const type of ["mousePressed", "mouseReleased"]) {
+        await h.cdp("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    }
+    return true;
+}
+
+export default function (kit) {
+    const { polishNap, polishWaitFor } = kit;
+    return [
+        {
+            name: NAME,
+            surface: "agent",
+            async arrange(h) {
+                const ctx = { prev: {} };
+                try {
+                    for (const k of LS_KEYS) ctx.prev[k] = await h.ev(`localStorage.getItem(${q(k)})`);
+                    await h.goto("agent");
+                    await agentPage(
+                        h,
+                        `${STORE}
+                        const { RpcApi } = await mod("app/store/wshclientapi.ts");
+                        window.__peerAnswers = [];
+                        window.__peerSaid = [{ role: "user", text: "write it up", ts: 1 }, { role: "assistant", text: "First answer.", ts: 2 }];
+                        RpcApi.PeerAgentsReadCommand = async (_c, d) => {
+                            const said = window.__peerSaid;
+                            const last = said.at(-1);
+                            return { tabid: d.tab, state: "idle", answer: last.role === "assistant" ? last.text : "", answerts: last.ts, messages: { messages: said, capped: false, before: 0, answered: false } };
+                        };
+                        RpcApi.PeerAgentsAnswerCommand = async (_c, d) => { window.__peerAnswers.push(d); };
+                        globalStore.set(P.peerFoldedAtom, []);
+                        globalStore.set(P.peerHiddenAtom, []);
+                        globalStore.set(P.peerMachinesAtom, [${q(MACHINE)}]);
+                        P.notePeerAgents(${q({ machine: MACHINE, live: true, agents: roster() })});
+                        globalStore.set(P.peerOpenAtom, new Set([${q(MACHINE)}]));
+                        return true;`
+                    );
+                } catch (e) {
+                    ctx.arrangeError = String(e?.message ?? e);
+                }
+                return ctx;
+            },
+            async assert(h, ctx) {
+                const steps = [];
+                const rec = (step, c, detail) => steps.push({ step, ok: c.ok, detail: JSON.stringify(detail), checks: c.list });
+                const until = (expr, ms = 8000) => polishWaitFor(h, expr, ms);
+                const shot = (n) => h.shot(`cdp-shots/${NAME}-${n}.png`);
+                if (ctx.arrangeError != null) {
+                    return [{ step: "arrange the fixture machine", ok: false, detail: ctx.arrangeError }];
+                }
+                try {
+                    await until(`${ROWS}.length > 0`);
+                    await polishNap(600);
+                    await h.ev(`document.querySelector('[data-peer-block="${MACHINE}"]').scrollIntoView({ block: "center" })`);
+                    const rows = await h.ev(ROWS);
+                    const refresh = await h.ev(`document.querySelector('[data-peer-refresh="${MACHINE}"]') != null`);
+                    await shot("1-tree");
+                    const c1 = checks();
+                    c1.eq("a folder per project, the worker under its lead", rows, ["/SIEM", "0 lead", "1 worker", "0 old", "/thesis", "0 notes"]);
+                    c1.eq("a machine that is live has no refresh", refresh, false);
+                    rec("1. The block is a tree: folders, and a run's worker under its lead", c1, { rows, refresh });
+
+                    await say(h, { agents: roster({ notes: "idle" }) });
+                    await until(`${unread("notes")} === "1"`);
+                    const c2 = checks();
+                    c2.eq("the turn that ended is unread", await h.ev(unread("notes")), "1");
+                    await shot("2-unread");
+                    await say(h, { agents: roster({ notes: "idle", worker: "idle" }) });
+                    await polishNap(200);
+                    c2.eq("a run's worker counts none", await h.ev(unread("worker")), null);
+                    rec("2. A change arrives by itself: a finished turn is unread, a run's worker's is not", c2, {});
+
+                    await say(h, { agents: roster({ notes: "idle", worker: "asking" }) });
+                    await click(h, `[data-peer-block="${MACHINE}"] [data-peer-folder="SIEM"]`);
+                    await polishNap(150);
+                    const folded = await h.ev(ROWS);
+                    await shot("3-folded");
+                    await click(h, `[data-peer-block="${MACHINE}"] [data-peer-folder="SIEM"]`);
+                    await polishNap(150);
+                    const c3 = checks();
+                    c3.eq("folded, only the one asking stays", folded, ["/SIEM", "1 worker", "/thesis", "0 notes"]);
+                    c3.eq("open again, every row is back", (await h.ev(ROWS)).length, 6);
+                    rec("3. A folder folds and opens at once, keeping the agent that asks", c3, { folded });
+
+                    await click(h, `[data-peer-agent="${id("notes")}"]`);
+                    await until(`document.querySelector('[data-peer-msg="assistant"]')?.textContent.includes("First answer.")`);
+                    const read = await until(`${unread("notes")} === null`, 3000);
+                    await h.ev(`window.__peerSaid = [...window.__peerSaid, { role: "user", text: "and shorter", ts: 3 }, { role: "assistant", text: "Second answer.", ts: 4 }]`);
+                    await say(h, { agents: roster({ worker: "asking" }) });
+                    await say(h, { agents: roster({ notes: "idle", worker: "asking" }) });
+                    const followed = await until(`[...document.querySelectorAll('[data-peer-msg="assistant"]')].at(-1)?.textContent.includes("Second answer.")`, 4000);
+                    await shot("4-page");
+                    const c4 = checks();
+                    c4.is("opening the page read its turns", read, read);
+                    c4.is("the next answer came with no press", followed, followed);
+                    c4.eq("and is not unread", await h.ev(unread("notes")), null);
+                    rec("4. The open page follows the agent, and what it shows is read", c4, {});
+
+                    await click(h, `[data-peer-agent="${id("worker")}"]`);
+                    await until(`document.querySelector('[data-peer-ask="fx-ask-1"] button') != null`);
+                    await polishNap(300);
+                    await shot("5-ask");
+                    await h.ev(`[...document.querySelectorAll('[data-peer-ask="fx-ask-1"] button')].find((b) => b.textContent.includes("Neither")).click()`);
+                    await until(`window.__peerAnswers.length === 1`, 4000);
+                    const answers = await h.ev(`window.__peerAnswers`);
+                    const c5 = checks();
+                    c5.eq("one answer went, to that question", answers, [{ machine: MACHINE, tab: id("worker"), askid: "fx-ask-1", answers: [{ selectedindexes: [1] }] }]);
+                    c5.is("the card says it is answered", await h.ev(`document.querySelector('[data-peer-ask="fx-ask-1"]')?.textContent.includes("Answered")`), "Answered");
+                    rec("5. A question is answered from this machine", c5, { answers });
+
+                    await say(h, { live: false, err: `${MACHINE} could not be reached` });
+                    const alert = await until(`document.querySelector("[data-peer-alert]") != null`, 4000);
+                    await polishNap(400);
+                    await shot("6-offline");
+                    const c6 = checks();
+                    c6.is("the page stays and says the machine is out of reach", alert, alert);
+                    c6.is("the block offers to try again", await h.ev(`document.querySelector('[data-peer-unreachable="${MACHINE}"]') != null`), "unreachable");
+                    rec("6. A machine that goes quiet leaves the page up and says so", c6, {});
+                } catch (e) {
+                    steps.push({ step: "the scenario ran to its end", ok: false, detail: String(e?.message ?? e) });
+                }
+                return steps;
+            },
+            async teardown(h, ctx) {
+                try {
+                    for (const k of LS_KEYS) {
+                        const prev = ctx.prev?.[k];
+                        await h.ev(prev == null ? `localStorage.removeItem(${q(k)})` : `localStorage.setItem(${q(k)}, ${q(prev)})`);
+                    }
+                    // the reload drops the stand-ins and the fixture machine with the rest of the page's state
+                    await kit.ahReload(h);
+                    await h.goto("cockpit");
+                } catch (e) {
+                    console.error(`${NAME} teardown: ${e?.message ?? e}`);
+                }
+            },
+        },
+    ];
+}

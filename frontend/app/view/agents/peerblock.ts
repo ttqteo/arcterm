@@ -13,34 +13,6 @@ export const ASLEEP_FIRST = 5;
 
 const SLEEPING = "sleeping";
 
-// awake ones lead by how much they want you: a question first, then work under way, then the ones resting
-const AWAKE_ORDER: Record<string, number> = { asking: 0, working: 1, idle: 2 };
-
-export type PeerBlockList = {
-    awake: AgentInfo[];
-    // the asleep agents drawn, newest asleep first
-    asleep: AgentInfo[];
-    // how many asleep agents "Show N more" holds back
-    more: number;
-};
-
-/** What the open block lists: the awake agents (asking, working, idle; the machine's order within each), then the
- *  asleep ones that slept last, ASLEEP_FIRST of them unless `all`, with the count held back. */
-export function peerBlockList(agents: readonly AgentInfo[], all: boolean): PeerBlockList {
-    const awake = agents
-        .map((a, i) => ({ a, i }))
-        .filter(({ a }) => a.state !== SLEEPING)
-        .sort((x, y) => (AWAKE_ORDER[x.a.state] ?? 3) - (AWAKE_ORDER[y.a.state] ?? 3) || x.i - y.i)
-        .map(({ a }) => a);
-    const sleeping = agents
-        .map((a, i) => ({ a, i }))
-        .filter(({ a }) => a.state === SLEEPING)
-        .sort((x, y) => (y.a.sleptat ?? 0) - (x.a.sleptat ?? 0) || x.i - y.i)
-        .map(({ a }) => a);
-    const asleep = all ? sleeping : sleeping.slice(0, ASLEEP_FIRST);
-    return { awake, asleep, more: sleeping.length - asleep.length };
-}
-
 /** The states a folded divider shows as a dot and a number each, from its last read: asking first, then working,
  *  idle and asleep, a state only when some agent is in it. */
 export function peerStateCounts(agents: readonly AgentInfo[]): { state: string; n: number }[] {
@@ -93,6 +65,18 @@ export function peerAgentMeta(a: AgentInfo, now: number, projectShown = true): s
         parts.push(formatAgo(now - a.sleptat));
     }
     return parts.join(" · ");
+}
+
+/** A row's second line: what a run's worker works on, else the worktree a session works in; "" for a plain agent, whose
+ *  folder and glyph say the rest. */
+export function peerRowNote(a: AgentInfo): string {
+    if (a.line) {
+        return a.line;
+    }
+    if (a.runid) {
+        return `run ${a.runid.slice(0, 8)}`;
+    }
+    return peerAgentMeta({ ...a, sleptat: undefined }, 0, false);
 }
 
 /** The words a row and the page use for a state, as the local tree's rows say them. */
@@ -186,7 +170,7 @@ export function sentEndNote(end: Exclude<PeerWaitEnd, "answered">, machine: stri
         case "no-start":
             return `Sent, but it did not start a turn in ${PEER_WAKE_CONFIRM_MS / 1000} s · look at its terminal on ${machine}`;
         case "timeout":
-            return `Sent · still working after ${PEER_WAIT_MAX_MS / 60_000} min · Read again for its answer`;
+            return `Sent · still working after ${PEER_WAIT_MAX_MS / 60_000} min`;
         case "unreachable":
             return `Sent · ${machine} stopped answering while the page waited · Read again later`;
     }

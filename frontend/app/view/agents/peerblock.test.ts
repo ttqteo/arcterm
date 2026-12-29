@@ -4,18 +4,17 @@
 import { describe, expect, it } from "vitest";
 import {
     answerKey,
-    ASLEEP_FIRST,
     machineShort,
     PEER_OLDER_EDGE_PX,
     PEER_WAIT_MAX_MS,
     PEER_WAKE_CONFIRM_MS,
     peerAgentMeta,
     peerAgentName,
-    peerBlockList,
     peerConversation,
     peerCountsLine,
     peerInProject,
     peerProjects,
+    peerRowNote,
     peerStateCounts,
     peerStateWord,
     peerWaitStep,
@@ -43,29 +42,6 @@ describe("shownMachines", () => {
 
     it("ignores a switched-off machine that is no longer known", () => {
         expect(shownMachines(["ttqmac"], ["gone"])).toEqual(["ttqmac"]);
-    });
-});
-
-describe("peerBlockList", () => {
-    it("lists the awake ones asking, working, idle, the machine's order kept within each", () => {
-        const list = peerBlockList(
-            [agent("i1", "idle"), agent("w1", "working"), agent("a1", "asking"), agent("w2", "working")],
-            false
-        );
-        expect(list.awake.map((a) => a.tabid)).toEqual(["a1", "w1", "w2", "i1"]);
-        expect(list.asleep).toEqual([]);
-        expect(list.more).toBe(0);
-    });
-
-    it("draws the asleep ones that slept last first, ASLEEP_FIRST of them, and counts the rest", () => {
-        const asleep = Array.from({ length: 8 }, (_, i) => agent(`s${i}`, "sleeping", { sleptat: 1000 + i }));
-        const list = peerBlockList([agent("w", "working"), ...asleep], false);
-        expect(list.asleep.map((a) => a.tabid)).toEqual(["s7", "s6", "s5", "s4", "s3"]);
-        expect(list.asleep).toHaveLength(ASLEEP_FIRST);
-        expect(list.more).toBe(3);
-        const all = peerBlockList(asleep, true);
-        expect(all.asleep).toHaveLength(8);
-        expect(all.more).toBe(0);
     });
 });
 
@@ -108,6 +84,14 @@ describe("the divider and the rows", () => {
         // a block narrowed to one project leaves the project out of each row
         expect(peerAgentMeta(agent("a", "sleeping", { sleptat: now - 2 * 3_600_000 }), now, false)).toBe("2h ago");
         expect(peerAgentMeta(agent("a", "working", { runid: "8d52a038-1234" }), now, false)).toBe("run 8d52a038");
+    });
+
+    it("says under a name only what its folder does not: its task, its run, its worktree", () => {
+        expect(peerRowNote(agent("a", "idle"))).toBe("");
+        expect(peerRowNote(agent("a", "sleeping", { sleptat: 5 }))).toBe("");
+        expect(peerRowNote(agent("a", "idle", { runid: "8d52a038-1234" }))).toBe("run 8d52a038");
+        expect(peerRowNote(agent("a", "idle", { runid: "8d52a038-1234", line: "Verifier" }))).toBe("Verifier");
+        expect(peerRowNote(agent("a", "idle", { cwd: "C:\\wt\\94d91b70" }))).toBe("worktree 94d91b70");
     });
 
     it("says a state as the local rows do", () => {

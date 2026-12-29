@@ -3,8 +3,8 @@
 //
 // The page of an agent on the person's other machine, in the Agent surface's centre (`peer` mode, agentcenter.ts). Its
 // terminal stays on that machine: the page shows the agent's last few prompts and answers (its last answer alone from a
-// harness or build that sends none), read when the page opens (unless one read in the same state stands) and on Read
-// again, reads the ones before them when the person scrolls up to the oldest, and sends it the person's prompt as typed
+// harness or build that sends none), read when the page opens (unless one read in the same state stands), when a
+// machine that sends its changes says the agent moved on, and on Read again from one that does not, reads the ones before them when the person scrolls up to the oldest, and sends it the person's prompt as typed
 // there, then waits for its answer while the page stays open (peerblockstore.ts).
 
 import { MOTION, sentRise, springFoldHeight } from "@/app/element/motiontokens";
@@ -16,13 +16,16 @@ import { ArrowUp, ChevronUp, Loader2, Monitor, RotateCw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { showTerminal } from "./agentcenter";
+import type { AgentsViewModel } from "./agents";
 import { formatAgo } from "./agentsviewmodel";
 import { RuntimeGlyph, SleepGlyph } from "./agenttree";
 import type { ShownState } from "./bgactivity";
 import { youBubbleBox } from "./chatconversation";
 import { MarkdownMessage } from "./markdownmessage";
+import { PeerAsk } from "./peerask";
 import { peerAgentName, peerConversation, peerStateWord, peerWantsOlder, sentEndNote, sentNote } from "./peerblock";
 import {
+    notePeerPage,
     peerAnswerAtom,
     peerListAtom,
     peerSelAtom,
@@ -34,10 +37,17 @@ import {
     type PeerAnswerState,
 } from "./peerblockstore";
 
-export function PeerPane() {
+export function PeerPane({ model }: { model: AgentsViewModel }) {
+    const shown = useAtomValue(model.surfaceAtom) === "agent";
     const sel = useAtomValue(peerSelAtom);
     const list = useAtomValue(peerListAtom(sel?.machine ?? ""));
-    const agent = sel == null ? null : (list.agents.find((a) => a.tabid === sel.tab) ?? null);
+    const listed = sel == null ? null : (list.agents.find((a) => a.tabid === sel.tab) ?? null);
+    // a machine that went quiet lists nobody: the page keeps the agent as it last was
+    const last = useRef<AgentInfo | null>(null);
+    if (listed != null) {
+        last.current = listed;
+    }
+    const agent = listed ?? (list.err !== "" && last.current?.tabid === sel?.tab ? last.current : null);
     // an agent the machine no longer lists (closed there) leaves the centre to the terminal, unless the machine went
     // quiet: then the page stays and says so
     const gone = sel == null || (agent == null && list.err === "" && !list.reading);
@@ -46,16 +56,44 @@ export function PeerPane() {
             showTerminal();
         }
     }, [gone]);
+    // the turns of the agent on screen are read: as the page opens, and as the window or the surface comes back to it
+    useEffect(() => {
+        const look = () => notePeerPage(shown);
+        look();
+        window.addEventListener("focus", look);
+        return () => {
+            window.removeEventListener("focus", look);
+            notePeerPage(false);
+        };
+    }, [shown, sel]);
     if (sel == null || agent == null) {
         return null;
     }
-    return <PeerBody key={`${sel.machine}:${sel.tab}`} machine={sel.machine} agent={agent} offline={list.err !== ""} />;
+    return (
+        <PeerBody
+            key={`${sel.machine}:${sel.tab}`}
+            machine={sel.machine}
+            agent={agent}
+            offline={list.err !== ""}
+            live={list.live === true}
+        />
+    );
 }
 
 // waiting: the page is looking for its answer
 type Sent = { text: string; note: string; waiting: boolean };
 
-function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentInfo; offline: boolean }) {
+function PeerBody({
+    machine,
+    agent,
+    offline,
+    live,
+}: {
+    machine: string;
+    agent: AgentInfo;
+    offline: boolean;
+    live: boolean;
+}) {
     const answer = useAtomValue(peerAnswerAtom(`${machine}:${agent.tabid}`));
     const [draft, setDraft] = useState("");
     const [sending, setSending] = useState(false);
@@ -109,6 +147,13 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
     const reading = answer == null || answer.reading;
     const failed = answer != null && answer.err !== "" && !answer.reading;
     const convo = peerConversation(answer?.messages ?? [], answer?.answer ?? "");
+    // once a read brought the prompt just sent, the conversation draws it and only its note stays under it
+    const sentRead =
+        sent != null &&
+        convo
+            .filter((m) => m.role === "user")
+            .at(-1)
+            ?.text.trim() === sent.text;
     const scrollRef = useRef<HTMLDivElement>(null);
     const loadOlder = () => void readPeerOlder(machine, agent.tabid);
     usePeerScroll(scrollRef, answer, convo);
@@ -130,17 +175,19 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                     {machine} · {offline ? "offline" : peerStateWord(agent.state)}
                 </span>
                 <span className="flex-1" />
-                <button
-                    type="button"
-                    data-peer-reread
-                    disabled={answer?.reading === true}
-                    onClick={() => void readPeerAnswer(machine, agent, true)}
-                    title="Read its last answer again"
-                    className="flex h-[26px] flex-none cursor-pointer items-center gap-[6px] rounded-[6px] border border-edge-mid bg-surface-raised px-[10px] text-[12px] text-muted outline-none hover:border-edge-strong hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default disabled:opacity-60"
-                >
-                    <RotateCw size={12} strokeWidth={1.8} aria-hidden />
-                    Read again
-                </button>
+                {live ? null : (
+                    <button
+                        type="button"
+                        data-peer-reread
+                        disabled={answer?.reading === true}
+                        onClick={() => void readPeerAnswer(machine, agent, true)}
+                        title="Read its last answer again"
+                        className="flex h-[26px] flex-none cursor-pointer items-center gap-[6px] rounded-[6px] border border-edge-mid bg-surface-raised px-[10px] text-[12px] text-muted outline-none hover:border-edge-strong hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-default disabled:opacity-60"
+                    >
+                        <RotateCw size={12} strokeWidth={1.8} aria-hidden />
+                        Read again
+                    </button>
+                )}
             </div>
 
             <div
@@ -189,7 +236,6 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                                 <span className="font-mono text-[11px] text-ink-faint">{agent.tabid.slice(0, 8)}</span>
                             </div>
                             <motion.div
-                                key={answer?.answerTs ?? 0}
                                 data-peer-answer
                                 initial={{ opacity: 0 }}
                                 animate={{
@@ -249,6 +295,13 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                             </motion.div>
                         ) : null}
                     </AnimatePresence>
+                    {agent.ask != null && !offline ? (
+                        <PeerAsk key={agent.ask.askid} machine={machine} agent={agent} ask={agent.ask} />
+                    ) : agent.state === "asking" && !offline ? (
+                        <div data-peer-ask="terminal" className="text-[12px] text-warning">
+                            It waits on you in its terminal on {machine}.
+                        </div>
+                    ) : null}
                     <AnimatePresence initial={false}>
                         {sent != null ? (
                             <motion.div
@@ -257,7 +310,9 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
                                 data-peer-sent
                                 className="flex origin-bottom-right flex-col items-end gap-[6px] self-end"
                             >
-                                <div className={cn(youBubbleBox(), "whitespace-pre-wrap")}>{sent.text}</div>
+                                {sentRead ? null : (
+                                    <div className={cn(youBubbleBox(), "whitespace-pre-wrap")}>{sent.text}</div>
+                                )}
                                 <div role="status" className="flex items-center gap-[6px] text-[11px] text-muted">
                                     {sent.waiting ? (
                                         <Loader2
@@ -357,7 +412,11 @@ function PeerBody({ machine, agent, offline }: { machine: string; agent: AgentIn
     );
 }
 
-/** The page's scroll: the newest message in view once a read lands (the page opens at the end of the conversation), and
+// how far from the end still counts as reading the newest message
+const NEAR_END_PX = 160;
+
+/** The page's scroll: the newest message in view once a read lands (the page opens at the end of the conversation, and
+ *  follows it while the person is there), and
  *  what the person was reading kept in place when older messages go in front of it. */
 function usePeerScroll(
     ref: React.RefObject<HTMLDivElement | null>,
@@ -374,8 +433,10 @@ function usePeerScroll(
             return;
         }
         const was = prev.current;
-        if (was == null || was.end !== end) {
+        if (was == null || (was.end !== end && was.height - el.scrollTop - el.clientHeight < NEAR_END_PX)) {
             el.scrollTop = el.scrollHeight;
+        } else if (was.end !== end) {
+            // a new answer came while the person reads further up: the page stays where they are
         } else if (was.first !== first) {
             el.scrollTop += el.scrollHeight - was.height;
         }

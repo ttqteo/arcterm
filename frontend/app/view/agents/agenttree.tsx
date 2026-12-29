@@ -914,7 +914,7 @@ export function Slot({ children }: { children: React.ReactNode }) {
 const GUIDE_PX = 18;
 const LEVEL_PX = 17;
 
-function Guides({ depth }: { depth: number }) {
+export function Guides({ depth }: { depth: number }) {
     return (
         <>
             {Array.from({ length: depth }, (_, i) => (
@@ -930,7 +930,7 @@ function Guides({ depth }: { depth: number }) {
 
 // the left padding that puts a nested row's leading column `depth` levels in: 28px at the first level, 45px at the
 // second (the pl-[28px] and pl-[45px] of the rows nested a fixed level in)
-function levelPad(depth: number): number {
+export function levelPad(depth: number): number {
     return GUIDE_PX - 7 + LEVEL_PX * depth;
 }
 

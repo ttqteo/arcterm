@@ -3,7 +3,8 @@
 //
 // One block per machine of the person's on the tailnet, at the end of the Agent list (canvas peer-rail-block). Drawn
 // like a work block, but apart from the list's rows: its agents are no focus target, no drag source and take no digit,
-// since they have no terminal here. It starts folded and reads its machine only when opened and on its refresh
+// since they have no terminal here. It starts folded. A machine that sends its changes keeps its block up to date by
+// itself; one on an older build is read only when the block is opened and on its refresh
 // (peerblockstore.ts); a row opens the agent's page in the centre (peerpane.tsx).
 
 import { MOTION, springFoldHeight } from "@/app/element/motiontokens";
@@ -11,21 +12,30 @@ import { usePartMotion } from "@/app/element/springbatch";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ChevronDown, RotateCw, WifiOff } from "lucide-react";
+import { ChevronDown, Folder, FolderOpen, RotateCw, WifiOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
 import { centerModeAtom } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
-import { BlockDivider, CONVERSATION_META, RuntimeGlyph, SleepGlyph, Slot, type DividerBlock } from "./agenttree";
+import {
+    BlockDivider,
+    CONVERSATION_META,
+    Guides,
+    levelPad,
+    RuntimeGlyph,
+    SleepGlyph,
+    Slot,
+    type DividerBlock,
+} from "./agenttree";
 import type { ShownState } from "./bgactivity";
 import {
     machineShort,
     peerAgentMeta,
     peerAgentName,
-    peerBlockList,
     peerCountsLine,
     peerInProject,
     peerProjects,
+    peerRowNote,
     peerStateCounts,
     peerStateWord,
     readAgoLine,
@@ -33,6 +43,7 @@ import {
 } from "./peerblock";
 import {
     loadPeerMachines,
+    peerFoldedAtom,
     peerHiddenAtom,
     peerListAtom,
     peerMachinesAtom,
@@ -40,12 +51,16 @@ import {
     peerProjectAtom,
     peerSelAtom,
     peerShowAllAtom,
+    peerUnreadAtom,
     readPeerList,
     setPeerProject,
     showPeerAgent,
     togglePeerBlock,
+    togglePeerFolder,
     togglePeerShowAll,
 } from "./peerblockstore";
+import { peerTreeRows } from "./peertree";
+import { unreadLabel, unreadTotal } from "./unreadagents";
 
 /** The blocks of the person's other machines, less the ones switched off in the Sidebar panel; none while the peer port is
  *  off or no machine has answered on it. */
@@ -114,13 +129,15 @@ const STATE_TEXT: Record<string, string> = {
 
 function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string }) {
     const open = useAtomValue(peerOpenAtom).has(machine);
-    const all = useAtomValue(peerShowAllAtom).has(machine);
     const list = useAtomValue(peerListAtom(machine));
     const now = useAtomValue(model.nowAtom);
     const bodyMotion = usePartMotion(springFoldHeight);
-    const moreMotion = usePartMotion(springFoldHeight);
     const project = useAtomValue(peerProjectAtom)[machine] ?? "";
     const read = list.readAt > 0;
+    const unread = unreadTotal(
+        useAtomValue(peerUnreadAtom(machine)),
+        list.agents.map((a) => a.tabid)
+    );
     const { shown, elsewhere } = peerInProject(list.agents, project);
     const block: DividerBlock = {
         key: `*peer:${machine}`,
@@ -147,9 +164,12 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
     // the read's age is the refresh's tooltip, not a word on the divider: the rail is too narrow for both and the path
     const trailing = !open ? (
         read && list.err === "" ? (
-            <PeerStateDots machine={machine} agents={shown} ago={ago} />
+            <>
+                <PeerStateDots machine={machine} agents={shown} ago={ago} />
+                <UnreadBadge n={unread} />
+            </>
         ) : null
-    ) : (
+    ) : list.live ? null : (
         <button
             type="button"
             data-peer-refresh={machine}
@@ -168,8 +188,6 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
             />
         </button>
     );
-    const view = peerBlockList(shown, false);
-    const rest = peerBlockList(shown, true).asleep.slice(view.asleep.length);
     return (
         <div data-peer-block={machine}>
             <BlockDivider
@@ -203,54 +221,7 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                             </>
                         ) : (
                             <>
-                                {[...view.awake, ...view.asleep].map((a) => (
-                                    <PeerRow
-                                        key={a.tabid}
-                                        model={model}
-                                        machine={machine}
-                                        agent={a}
-                                        now={now}
-                                        narrowed={project !== ""}
-                                    />
-                                ))}
-                                <AnimatePresence initial={false}>
-                                    {all && rest.length > 0 ? (
-                                        <motion.div key="more" {...moreMotion}>
-                                            {rest.map((a) => (
-                                                <PeerRow
-                                                    key={a.tabid}
-                                                    model={model}
-                                                    machine={machine}
-                                                    agent={a}
-                                                    now={now}
-                                                    narrowed={project !== ""}
-                                                />
-                                            ))}
-                                        </motion.div>
-                                    ) : null}
-                                </AnimatePresence>
-                                {rest.length > 0 ? (
-                                    <button
-                                        type="button"
-                                        data-peer-more={machine}
-                                        aria-expanded={all}
-                                        onClick={() => togglePeerShowAll(machine)}
-                                        className="flex w-full cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[5px] text-left text-[12px] text-muted outline-none hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
-                                    >
-                                        <Slot>
-                                            <ChevronDown
-                                                size={11}
-                                                strokeWidth={2}
-                                                aria-hidden
-                                                className={cn(
-                                                    "transition-transform duration-[140ms] motion-reduce:transition-none",
-                                                    all && "rotate-180"
-                                                )}
-                                            />
-                                        </Slot>
-                                        {all ? "Show fewer" : `Show ${rest.length} more asleep`}
-                                    </button>
-                                ) : null}
+                                <PeerTree model={model} machine={machine} agents={shown} narrowed={project !== ""} />
                                 {elsewhere > 0 ? <PeerElsewhere machine={machine} count={elsewhere} /> : null}
                             </>
                         )}
@@ -353,34 +324,142 @@ function Unreachable({ machine, reading }: { machine: string; reading: boolean }
     );
 }
 
-function PeerRow({
+// The machine's agents as this machine's are drawn: a folder per project (none when the block shows one project), and under
+// each agent the ones that belong to it, a level in (peertree.ts).
+function PeerTree({
     model,
     machine,
-    agent,
-    now,
+    agents,
     narrowed,
 }: {
     model: AgentsViewModel;
     machine: string;
-    agent: AgentInfo;
-    now: number;
-    // the block shows one project: the row leaves it out of its meta line
+    agents: readonly AgentInfo[];
     narrowed: boolean;
+}) {
+    const prefix = `${machine}/`;
+    const showAll = useAtomValue(peerShowAllAtom);
+    const folded = useAtomValue(peerFoldedAtom);
+    const mine = new Set([...showAll].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)));
+    const rows = peerTreeRows(agents, mine);
+    let shut = false;
+    return (
+        <>
+            {rows.map((r) => {
+                if (r.kind === "folder") {
+                    const open = !folded.includes(prefix + r.project);
+                    shut = !narrowed && !open;
+                    return narrowed ? null : (
+                        <PeerFolder
+                            key={`f-${r.project}`}
+                            project={r.project}
+                            count={r.count}
+                            open={open}
+                            onToggle={() => togglePeerFolder(machine, r.project)}
+                        />
+                    );
+                }
+                if (r.kind === "agent") {
+                    // a folded folder keeps the ones asking drawn, as this machine's do
+                    return shut && r.agent.state !== "asking" ? null : (
+                        <PeerRow key={r.agent.tabid} model={model} machine={machine} agent={r.agent} depth={r.depth} />
+                    );
+                }
+                return shut ? null : (
+                    <button
+                        key={`m-${r.project}`}
+                        type="button"
+                        data-peer-more={prefix + r.project}
+                        aria-expanded={r.open}
+                        onClick={() => togglePeerShowAll(prefix + r.project)}
+                        className="flex w-full cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[5px] text-left text-[12px] text-muted outline-none hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
+                    >
+                        <Slot>
+                            <ChevronDown size={11} strokeWidth={2} aria-hidden className={cn(r.open && "rotate-180")} />
+                        </Slot>
+                        {r.open ? "Show fewer" : `Show ${r.count} more asleep`}
+                    </button>
+                );
+            })}
+        </>
+    );
+}
+
+// a project's folder in a machine's block, shaped as this machine's folder rows are (agenttree.tsx FolderRow)
+function PeerFolder({
+    project,
+    count,
+    open,
+    onToggle,
+}: {
+    project: string;
+    count: number;
+    open: boolean;
+    onToggle: () => void;
+}) {
+    const Icon = open ? FolderOpen : Folder;
+    return (
+        <button
+            type="button"
+            data-peer-folder={project}
+            aria-expanded={open}
+            title={project}
+            onClick={onToggle}
+            className="mt-[5px] flex w-full cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[3px] text-left outline-none hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-accent"
+        >
+            <Icon size={10} strokeWidth={2} aria-hidden className="flex-none text-ink-faint" />
+            <span className="min-w-[40px] truncate text-[11px] font-medium text-secondary">{project}</span>
+            {open ? null : <span className="flex-none text-[11px] tabular-nums text-ink-faint">{count}</span>}
+            <span aria-hidden className="h-px min-w-[8px] flex-1 bg-border" />
+        </button>
+    );
+}
+
+// how many finished turns are not read yet, as an agent's row on this machine counts them
+function UnreadBadge({ n }: { n: number }) {
+    if (n === 0) {
+        return null;
+    }
+    return (
+        <span
+            data-peer-unread={n}
+            aria-label={`${n} finished ${n === 1 ? "turn" : "turns"} not read yet`}
+            className="flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-unread px-1 text-[9.5px] font-bold tabular-nums text-background"
+        >
+            {unreadLabel(n)}
+        </span>
+    );
+}
+
+function PeerRow({
+    model,
+    machine,
+    agent,
+    depth,
+}: {
+    model: AgentsViewModel;
+    machine: string;
+    agent: AgentInfo;
+    depth: number;
 }) {
     const center = useAtomValue(centerModeAtom);
     const sel = useAtomValue(peerSelAtom);
+    const unread = useAtomValue(peerUnreadAtom(machine)).get(agent.tabid) ?? 0;
     const selected = center === "peer" && sel?.machine === machine && sel.tab === agent.tabid;
     const asleep = agent.state === "sleeping";
+    const asking = agent.state === "asking";
     const name = peerAgentName(agent);
+    const note = peerRowNote(agent);
     const open = () => showPeerAgent(model, machine, agent);
     return (
         <div
             data-peer-agent={agent.tabid}
             data-peer-agent-open={selected ? "" : undefined}
+            data-peer-depth={depth}
             role="button"
             tabIndex={0}
             aria-pressed={selected}
-            title={`${name} · on ${machine}`}
+            title={`${name} · ${peerStateWord(agent.state)} · ${peerAgentMeta(agent, Date.now())} · on ${machine}`}
             onClick={open}
             onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
@@ -388,11 +467,13 @@ function PeerRow({
                     open();
                 }
             }}
+            style={depth > 0 ? { paddingLeft: levelPad(depth) } : undefined}
             className={cn(
                 "relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[6px] outline-none transition-colors duration-[140ms] focus-visible:ring-1 focus-visible:ring-accent",
                 selected ? "bg-surface-selected" : "hover:bg-surface-hover"
             )}
         >
+            <Guides depth={depth} />
             <div className="flex min-w-0 items-center gap-[9px]">
                 <Slot>
                     {asleep ? (
@@ -404,18 +485,20 @@ function PeerRow({
                 <span
                     className={cn(
                         "min-w-0 flex-1 truncate text-[12px]",
-                        selected ? "text-ink-hi" : asleep ? "text-muted" : "text-secondary"
+                        unread > 0 && "font-semibold",
+                        selected || unread > 0 ? "text-ink-hi" : asleep ? "text-muted" : "text-secondary"
                     )}
                 >
                     {name}
                 </span>
+                <UnreadBadge n={unread} />
             </div>
-            <div className={cn(CONVERSATION_META, "mt-[3px] pl-[23px]")}>
-                <span className={cn("flex-none", STATE_TEXT[agent.state] ?? "text-muted")}>
-                    {peerStateWord(agent.state)}
-                </span>
-                <span className="min-w-0 truncate">{peerAgentMeta(agent, now, !narrowed)}</span>
-            </div>
+            {asking || note !== "" ? (
+                <div className={cn(CONVERSATION_META, "mt-[3px] pl-[23px]")}>
+                    {asking ? <span className="flex-none text-warning">{peerStateWord(agent.state)}</span> : null}
+                    <span className="min-w-0 truncate">{note}</span>
+                </div>
+            ) : null}
         </div>
     );
 }

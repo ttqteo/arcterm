@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The person's other machines in the Agent list (peerblockview.tsx) and the page of one of their agents (peerpane.tsx).
+// A machine whose build can be followed sends each change of its agents as it happens (peer:agents, pkg/peer live.go), and
+// its block, unread counts and open page keep up by themselves; one on an older build is read as described next.
 // Nothing here reads on a timer. Which machines get a block is the peer port's known list (PeerStatusCommand, a read
 // of this machine's own file: no tailnet call), read when the tree mounts. A machine's agents are read when its block is
 // opened and when the person presses its refresh; an agent's last answer and its last PEER_PAGE messages when its page
@@ -11,6 +13,7 @@
 // stopped when the page closes.
 
 import { globalStore } from "@/app/store/jotaiStore";
+import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { landOn } from "@/app/view/jarvis/returnsurface";
@@ -26,6 +29,7 @@ import {
     peerWaitStep,
     type PeerWaitEnd,
 } from "./peerblock";
+import { keepOlder, peerNextUnread } from "./peertree";
 
 // a list crosses the tailnet: the peer's own list answers in about a second, and the call gives up at 4 s (pkg/peer)
 const LIST_TIMEOUT_MS = 15_000;
@@ -45,8 +49,12 @@ export function loadPeerMachines(): void {
         return;
     }
     machinesRead = true;
+    followPeers();
     RpcApi.PeerStatusCommand(TabRpcClient)
-        .then((st) => globalStore.set(peerMachinesAtom, st?.on ? (st.known ?? []) : []))
+        .then((st) => {
+            const heard = globalStore.get(peerMachinesAtom) ?? [];
+            globalStore.set(peerMachinesAtom, st?.on ? [...new Set([...(st.known ?? []), ...heard])].sort() : []);
+        })
         .catch((e) => {
             machinesRead = false;
             console.warn("peer block: peer status read failed", e);
@@ -60,6 +68,8 @@ export type PeerListState = {
     // when the last read landed, 0 before any
     readAt: number;
     reading: boolean;
+    // the machine sends each change as it happens: nothing to refresh
+    live?: boolean;
 };
 
 const EMPTY_LIST: PeerListState = { agents: [], err: "", readAt: 0, reading: false };
@@ -103,7 +113,7 @@ export function setPeerProject(machine: string, project: string): void {
     globalStore.set(peerProjectAtom, next);
 }
 
-/** The machines whose block lists every asleep agent, past "Show N more". */
+/** The folders that list every asleep agent, past "Show N more", as `<machine>/<project>`. */
 export const peerShowAllAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
 
 /** Reads one machine's agents into peerListAtom; a call made while a read is on its way makes no second one. A machine
@@ -114,17 +124,133 @@ export async function readPeerList(machine: string): Promise<void> {
         return;
     }
     globalStore.set(peerListAtom(machine), { ...cur, reading: true });
+    let heard: PeerAgents;
     try {
         const rtn = await RpcApi.PeerAgentsListCommand(TabRpcClient, { machine }, { timeout: LIST_TIMEOUT_MS });
-        const one = rtn?.peers?.[0];
-        globalStore.set(peerListAtom(machine), {
-            agents: one?.err ? [] : (one?.agents ?? []),
-            err: one?.err ?? "",
-            readAt: Date.now(),
-            reading: false,
-        });
+        heard = rtn?.peers?.[0] ?? { machine, agents: [] };
     } catch (e) {
-        globalStore.set(peerListAtom(machine), { agents: [], err: String(e), readAt: Date.now(), reading: false });
+        heard = { machine, agents: [], err: String(e) };
+    }
+    if (globalStore.get(peerListAtom(machine)).live) {
+        // it began to send its changes while this read was on its way: what it sent is newer
+        globalStore.set(peerListAtom(machine), { ...globalStore.get(peerListAtom(machine)), reading: false });
+        return;
+    }
+    notePeerAgents(heard);
+}
+
+let following = false;
+
+/** Hears the machines that send their changes: what each last said, then every change after it. */
+function followPeers(): void {
+    if (following) {
+        return;
+    }
+    following = true;
+    waveEventSubscribeSingle({ eventType: "peer:agents", handler: (event) => notePeerAgents(event.data) });
+    RpcApi.PeerLiveCommand(TabRpcClient)
+        .then((all) =>
+            (all ?? []).forEach((p) => {
+                // an event that came first is newer
+                if (globalStore.get(peerListAtom(p.machine)).readAt === 0) {
+                    notePeerAgents(p);
+                }
+            })
+        )
+        .catch((e) => console.warn("peer block: reading the followed machines failed", e));
+}
+
+// each machine's agents as they last answered, kept while it is out of reach: a turn that ended meanwhile is unread
+const lastHeard = new Map<string, AgentInfo[]>();
+
+/** Takes in what a machine said of its agents: its list, the unread counts, and its agent's page when that is open. */
+export function notePeerAgents(p: PeerAgents): void {
+    const { machine } = p;
+    const agents = p.err ? [] : (p.agents ?? []);
+    const known = globalStore.get(peerMachinesAtom);
+    if (known != null && !known.includes(machine)) {
+        globalStore.set(peerMachinesAtom, [...known, machine].sort());
+    }
+    globalStore.set(peerListAtom(machine), {
+        agents,
+        err: p.err ?? "",
+        readAt: Date.now(),
+        reading: false,
+        live: p.live === true,
+    });
+    if (p.err) {
+        return;
+    }
+    const sel = globalStore.get(peerSelAtom);
+    const viewing = sel?.machine === machine && pageSeen() ? sel.tab : null;
+    const slot = peerUnreadAtom(machine);
+    globalStore.set(slot, peerNextUnread(globalStore.get(slot), lastHeard.get(machine) ?? [], agents, viewing));
+    lastHeard.set(machine, agents);
+    if (p.live) {
+        catchUpPage(machine);
+    }
+}
+
+/** How many turns each of a machine's agents finished that the person has not read, by tab. */
+export const peerUnreadAtom = atomFamily(
+    (_machine: string) => atom<ReadonlyMap<string, number>>(new Map()) as PrimitiveAtom<ReadonlyMap<string, number>>
+);
+
+// set by the page while it is mounted: whether the Agent surface shows it (peerpane.tsx)
+let pageShown = false;
+
+/** Whether the person has a peer agent's page before their eyes: on screen, in a focused window. */
+function pageSeen(): boolean {
+    return pageShown && document.hasFocus();
+}
+
+/** The page says whether it is on screen; one that is, in a focused window, reads its agent's turns. */
+export function notePeerPage(shown: boolean): void {
+    pageShown = shown;
+    const sel = globalStore.get(peerSelAtom);
+    if (sel == null || !pageSeen()) {
+        return;
+    }
+    const slot = peerUnreadAtom(sel.machine);
+    const cur = globalStore.get(slot);
+    if (cur.has(sel.tab)) {
+        const next = new Map(cur);
+        next.delete(sel.tab);
+        globalStore.set(slot, next);
+    }
+}
+
+// reads the open page's agent again when it moved on since the page's last read
+function catchUpPage(machine: string): void {
+    const sel = globalStore.get(peerSelAtom);
+    if (sel?.machine !== machine || globalStore.get(centerModeAtom) !== "peer") {
+        return;
+    }
+    const agent = globalStore.get(peerListAtom(machine)).agents.find((a) => a.tabid === sel.tab);
+    if (agent != null) {
+        void readPeerAnswer(machine, agent, false);
+    }
+}
+
+/** The folders folded in the machines' blocks, as `<machine>/<project>`. Kept across launches. */
+export const peerFoldedAtom = atomWithStorage<string[]>("agent.peer.folded", []);
+
+export function togglePeerFolder(machine: string, project: string): void {
+    const key = `${machine}/${project}`;
+    const cur = globalStore.get(peerFoldedAtom);
+    globalStore.set(peerFoldedAtom, cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]);
+}
+
+/** Answers the question a peer agent asks, as its own machine's card would. */
+export async function answerPeerAsk(
+    machine: string,
+    tab: string,
+    askid: string,
+    answers: AgentAnswerItem[]
+): Promise<void> {
+    await RpcApi.PeerAgentsAnswerCommand(TabRpcClient, { machine, tab, askid, answers }, { timeout: READ_TIMEOUT_MS });
+    if (!globalStore.get(peerListAtom(machine)).live) {
+        void readPeerList(machine);
     }
 }
 
@@ -135,17 +261,19 @@ export function togglePeerBlock(machine: string): void {
         open.delete(machine);
     } else {
         open.add(machine);
-        void readPeerList(machine);
+        if (!globalStore.get(peerListAtom(machine)).live) {
+            void readPeerList(machine);
+        }
     }
     globalStore.set(peerOpenAtom, open);
 }
 
-export function togglePeerShowAll(machine: string): void {
+export function togglePeerShowAll(key: string): void {
     const all = new Set(globalStore.get(peerShowAllAtom));
-    if (all.has(machine)) {
-        all.delete(machine);
+    if (all.has(key)) {
+        all.delete(key);
     } else {
-        all.add(machine);
+        all.add(key);
     }
     globalStore.set(peerShowAllAtom, all);
 }
@@ -212,6 +340,9 @@ export async function readPeerAnswer(machine: string, agent: AgentInfo, force: b
             { timeout: READ_TIMEOUT_MS }
         );
         const page = rd?.messages;
+        // the older pages the person scrolled up to stay in front, with the cursor that reads on from them
+        const now = globalStore.get(slot);
+        const merged = page != null && now?.messages != null ? keepOlder(now.messages, page.messages ?? []) : null;
         globalStore.set(slot, {
             key,
             answer: rd?.answer ?? "",
@@ -220,9 +351,15 @@ export async function readPeerAnswer(machine: string, agent: AgentInfo, force: b
             reading: false,
             ...NO_MESSAGES,
             ...(page != null
-                ? { messages: page.messages ?? [], before: page.before ?? 0, answered: !!page.answered }
+                ? merged != null && now != null
+                    ? { messages: merged, before: now.before, answered: now.answered }
+                    : { messages: page.messages ?? [], before: page.before ?? 0, answered: !!page.answered }
                 : {}),
         });
+        // it moved on while this read was on its way
+        if (globalStore.get(peerListAtom(machine)).live) {
+            catchUpPage(machine);
+        }
     } catch (e) {
         globalStore.set(slot, { key, ...kept, err: String(e), reading: false });
     }

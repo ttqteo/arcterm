@@ -1777,7 +1777,7 @@ function AgentCenterPane({ model, mode }: { model: AgentsViewModel; mode: Exclud
             ) : mode === "review" ? (
                 <ReviewPage model={model} />
             ) : mode === "peer" ? (
-                <PeerPane />
+                <PeerPane model={model} />
             ) : (
                 <HeldPane model={model} />
             )}

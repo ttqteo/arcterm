@@ -683,3 +683,8 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   about?": Claude answers on that drawing with no `wsh board` call. Select a box in Edit and ask about "this one". Ask
   something unrelated: the reply does not bring the board up. Sending feels no slower. Steps 1b, 2 and 3 of
   `chat-board-ref` fail on 9fcc713d5 without this change too (the agent's window does not open over the board).
+- [ ] (arcterm) **Another machine's agents, live** (`pkg/peer/live.go`, `peertree.ts`, `peerpane.tsx`, `peerask.tsx`; Go and
+  unit tests only, the new `peer-tree` scenario has not run, and nothing has crossed a real `tailscale serve`).
+  `task verify:ui -- peer-tree`, then with this version on both machines: a turn that ends over there turns its row idle
+  within a second or two and counts as unread; an `AskUserQuestion` there is answered from the page here and the agent goes
+  on; put that machine to sleep and wake it: the block says offline within a minute, then comes back by itself.

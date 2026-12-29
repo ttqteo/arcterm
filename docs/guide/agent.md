@@ -225,6 +225,15 @@ Thao tác trên hàng:
 - Bấm: chọn terminal và đưa nó vào trung tâm. Kéo hàng thả lên lưới để cho nó một ô. Có phím số `Alt+1`–`9` như hàng agent.
 - Chuột phải: **Open in split**, **Move to the panel**, **Rename**, **Duplicate**, **Copy name**, **Close terminal**.
 
+### Agent ở máy khác
+
+Khi bật `wsh peer on` ở cả hai máy, cuối danh sách có một khối cho mỗi máy khác của bạn trên tailnet.
+
+- **Cây:** mỗi project một thư mục gập được. Worker của run nằm dưới lead, run của conductor nằm dưới conductor, agent do agent khác mở nằm dưới agent đó. Thư mục đang gập vẫn hiện agent đang hỏi bạn. Mỗi thư mục hiện 5 agent ngủ gần nhất, phần còn lại ở **Show N more asleep**.
+- **Tự cập nhật:** máy kia tự gửi mỗi thay đổi, kể cả khi khối đang gập. Agent làm xong một lượt mà bạn chưa xem thì hiện số chưa đọc. Máy kia tắt hoặc ngủ thì khối ghi `offline` và tự nối lại.
+- **Trang của agent:** bấm một hàng để đọc hội thoại, cuộn lên để đọc tin cũ hơn, gõ vào ô dưới để gửi prompt. Agent đang hỏi thì trả lời ngay trong trang. Yêu cầu cấp quyền thì vẫn phải bấm ở terminal bên máy đó.
+- **Máy còn bản cũ:** khối chỉ đọc khi bạn mở nó hoặc bấm nút refresh, và trang có nút **Read again**.
+
 ### Review the sidebar
 
 Khi sidebar chất nhiều agent, **Review** đi qua từng agent một lượt: một model đọc từng cái, viết vài câu tóm tắt nó đã làm gì và còn gì, gợi ý **Close** hay **Keep**, rồi bạn xác nhận hoặc đổi từng cái và đóng hết các cái đã chọn bằng một nút. Mở nó từ panel **Sidebar**: bấm nửa phải của nút project / kiểu danh sách trên app bar (chỉ có trên Agent), rồi **Review sidebar** ở chân panel; trang review mở ở giữa (sidebar không đổi). Panel đó cũng là chỗ chọn **Group by** (Work, None, Project), **Auto sort**, các trường một hàng agent hiện (**Row shows**: Model, Branch, RAM, Tokens, Age) và hiện lại app đã ẩn. Khi trang đang hiện, nút ở chân panel đọc **Close review**; nó, **Cancel** hoặc `Esc` thoát mà không đổi gì. Cũng mở được từ palette bằng lệnh **Review the sidebar** (lệnh này không có phím tắt, vì mỗi lần mở có thể gọi model).

@@ -33,10 +33,24 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- The agents of your other machine keep up by themselves: a state that changes, an answer that ends and a new question
+  show at once, with a count of the turns you have not read. Both machines need this version; an older one is still read
+  when you open its block or press refresh.
+- A question an agent on another machine asks you is answered on its page, with no walk to that machine.
+
+### Changed
+
+- Another machine's agents are listed as this machine's are: a folder per project, and a run's workers, a conductor's runs
+  and the agents another agent started nested under it.
+
 ### Fixed
 
 - The page of an agent on another machine shows each earlier answer whole, where it cut one off at 1,500 characters with
   "…". The other machine needs this version too, since it is the one that sends the messages.
+- An agent of a run started inside a worktree is listed under its project, not under the worktree's folder name.
+- The page of an agent on another machine no longer goes blank when that machine stops answering.
 
 ## 1.20.4 — 2026-12-29
 

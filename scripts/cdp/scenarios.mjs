@@ -147,6 +147,7 @@ import chatCouncilScenarios from "./scenarios-chat-council.mjs";
 import chatNarrowScenarios from "./scenarios-chat-narrow.mjs";
 import chatSuggestCardScenarios from "./scenarios-chat-suggest-card.mjs";
 import sidebarReviewScenarios from "./scenarios-sidebar-review.mjs";
+import peerTreeScenarios from "./scenarios-peer-tree.mjs";
 import studyToggleScenarios from "./scenarios-study-toggle.mjs";
 import studyChatScenarios from "./scenarios-study-chat.mjs";
 import studyRailScenarios from "./scenarios-study-rail.mjs";
@@ -87469,6 +87470,7 @@ export const SCENARIOS = [
     ...chatNarrowScenarios(CR_KIT),
     ...chatSuggestCardScenarios(CR_KIT),
     ...sidebarReviewScenarios(CR_KIT),
+    ...peerTreeScenarios(CR_KIT),
     ...studyToggleScenarios(CR_KIT),
     ...studyChatScenarios(CR_KIT),
     ...studyRailScenarios(CR_KIT),
