@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.7 — 2026-12-30
+
 ### Added
 
 - A right-click on an agent of another machine has a menu: Rename, Mark as read, New agent in its project, Wake or Sleep,
