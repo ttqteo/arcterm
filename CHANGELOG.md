@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- The page of an agent on another machine shows each earlier answer whole, where it cut one off at 1,500 characters with
+  "…". The other machine needs this version too, since it is the one that sends the messages.
+
 ## 1.20.4 — 2026-12-29
 
 ### Added

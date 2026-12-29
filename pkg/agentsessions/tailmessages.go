@@ -41,13 +41,17 @@ func clampPeekCount(n int) int {
 
 // The backward read's bounds: it reads peekChunkSize at a time, skips unparsed a line longer than peekMaxLine (nearly
 // always a tool result, which the Quick look leaves out anyway), scans at most peekScanCap from the file's end, and
-// clips each message at peekMaxText characters.
+// clips each message at peekMaxText characters unless the caller asks for another length.
 const (
 	peekChunkSize = 64 << 10
 	peekMaxLine   = 256 << 10
 	peekScanCap   = 8 << 20
 	peekMaxText   = 1500
 )
+
+// PageFullText is the message length for a page the person reads as the conversation itself (another machine's agent):
+// room for any answer whole, a huge paste still clipped. A full page of them stays far under what a peer may answer with.
+const PageFullText = 32_000
 
 // systemReminderRe is a block the harness adds to a prompt's record; the person did not type it.
 var systemReminderRe = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
@@ -73,7 +77,7 @@ type PeekPage struct {
 // and the answer that closed its turn. capped says the read stopped at its scan limit before finding n messages. A file
 // that cannot be opened returns the error.
 func ClaudeTailMessages(path string, n int) (msgs []PeekMessage, capped bool, err error) {
-	page, err := ClaudeTailPage(path, n, PeekCursor{})
+	page, err := ClaudeTailPage(path, n, PeekCursor{}, peekMaxText)
 	if err != nil {
 		return nil, false, err
 	}
@@ -81,15 +85,18 @@ func ClaudeTailMessages(path string, n int) (msgs []PeekMessage, capped bool, er
 }
 
 // ClaudeTailPage returns the n messages before cur (the last n for a zero cursor), and the cursor that reads on from
-// them toward the file's start.
+// them toward the file's start. Each message is clipped at maxText characters, 0 meaning peekMaxText.
 //
 // It reads the file backwards, one chunk at a time, and stops once it has n messages, so it holds one chunk, the line
 // being put together and the messages' text, never the whole file. Each page scans at most peekScanCap. Read from the
 // file's end, the bytes after the last newline (a line the session is still writing) are left out; a cursor's Before
 // is always a line start, so the byte before it is a newline and nothing is cut. The file only grows at its end, so a
 // cursor stays good while the session writes on.
-func ClaudeTailPage(path string, n int, cur PeekCursor) (PeekPage, error) {
+func ClaudeTailPage(path string, n int, cur PeekCursor, maxText int) (PeekPage, error) {
 	n = clampPeekCount(n)
+	if maxText <= 0 {
+		maxText = peekMaxText
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return PeekPage{}, err
@@ -104,7 +111,7 @@ func ClaudeTailPage(path string, n int, cur PeekCursor) (PeekPage, error) {
 		top = cur.Before
 	}
 	floor := max(top-peekScanCap, 0)
-	t := tailTurns{n: n, answered: cur.Before > 0 && cur.Answered}
+	t := tailTurns{n: n, maxText: maxText, answered: cur.Before > 0 && cur.Answered}
 	buf := make([]byte, peekChunkSize)
 	// carry is the start of the line being put together, read so far; skipping drops bytes up to the next newline to
 	// the left (the unterminated last line, then a line past peekMaxLine), and starts true for that last line
@@ -173,6 +180,7 @@ func ClaudeTailPage(path string, n int, cur PeekCursor) (PeekPage, error) {
 // text-bearing main-chain answer, the narration before it skipped.
 type tailTurns struct {
 	n        int
+	maxText  int // each message is clipped at this many characters
 	msgs     []PeekMessage
 	answered bool // the turn being read already gave its answer
 }
@@ -210,5 +218,5 @@ func (t *tailTurns) line(line []byte) {
 }
 
 func (t *tailTurns) add(role, text, ts string) {
-	t.msgs = append(t.msgs, PeekMessage{Role: role, Text: trimTo(text, peekMaxText), Ts: parseTs(ts)})
+	t.msgs = append(t.msgs, PeekMessage{Role: role, Text: trimTo(text, t.maxText), Ts: parseTs(ts)})
 }

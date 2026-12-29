@@ -103,7 +103,7 @@ func (ws *WshServer) GetSessionPeekCommand(ctx context.Context, data wshrpc.Comm
 		return nil, fmt.Errorf("before must not be negative: %d", data.Before)
 	}
 	page, err := agentsessions.ClaudeTailPage(data.TranscriptPath, data.Count,
-		agentsessions.PeekCursor{Before: data.Before, Answered: data.Answered})
+		agentsessions.PeekCursor{Before: data.Before, Answered: data.Answered}, 0)
 	if err != nil {
 		return nil, fmt.Errorf("reading session peek: %w", err)
 	}

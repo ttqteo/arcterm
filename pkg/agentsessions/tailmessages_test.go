@@ -163,6 +163,25 @@ func TestClaudeTailMessagesClipsALongMessage(t *testing.T) {
 	}
 }
 
+func TestClaudeTailPageKeepsALongMessageWholeAtFullText(t *testing.T) {
+	long := strings.Repeat("một dòng chữ\n", 1000) + "end"
+	huge := strings.Repeat("x", PageFullText+1)
+	path := writePeekFile(t, t.TempDir(), []string{peekPrompt(t, huge), peekAnswer(t, long)}, "")
+	page, err := ClaudeTailPage(path, 5, PeekCursor{}, PageFullText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Messages) != 2 {
+		t.Fatalf("got %d messages", len(page.Messages))
+	}
+	if page.Messages[1].Text != long {
+		t.Fatalf("the answer was changed: %d of %d bytes", len(page.Messages[1].Text), len(long))
+	}
+	if got := []rune(page.Messages[0].Text); len(got) != PageFullText || got[len(got)-1] != '…' {
+		t.Fatalf("the paste was not clipped at %d: %d runes", PageFullText, len(got))
+	}
+}
+
 func TestClaudeTailMessagesIgnoresAnUnterminatedLastLine(t *testing.T) {
 	path := writePeekFile(t, t.TempDir(), []string{peekPrompt(t, "done"), peekAnswer(t, "yes")},
 		peekPrompt(t, "still writing"))
@@ -261,7 +280,7 @@ func readAllPeekPages(t *testing.T, path string, n int) []PeekPage {
 	var pages []PeekPage
 	cur := PeekCursor{}
 	for range 100 {
-		page, err := ClaudeTailPage(path, n, cur)
+		page, err := ClaudeTailPage(path, n, cur, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -114,8 +114,9 @@ export const PEER_PAGE = 20;
 // how close to the top the person scrolls before the page reads the messages before the oldest one shown
 export const PEER_OLDER_EDGE_PX = 160;
 
-/** The page's conversation, oldest first. The machine clips each message it sends; when the newest is an answer, the
- *  full last answer, read with it, stands in for its clipped copy. */
+/** The page's conversation, oldest first. The machine clips a very long message (PageFullText in
+ *  pkg/agentsessions; a build before it, every one past 1,500 characters); when the newest is an answer, the full last
+ *  answer, read with it, stands in for its clipped copy. */
 export function peerConversation(messages: readonly SessionPeekMessage[], answer: string): SessionPeekMessage[] {
     const out = [...messages];
     const last = out.length - 1;
