@@ -114,22 +114,6 @@ describe("noteHold", () => {
         expect({ top: hold.top, height: hold.height, first: hold.first }).toEqual({ top: 530, height: 1000, first: 7 });
     });
 
-    it("does not note a hidden row at the head of the view, nor one between the others", () => {
-        const page = makePage(
-            [
-                { name: "h0", drawn: false },
-                { name: "a1" },
-                { name: "h2", drawn: false },
-                { name: "a3" },
-                { name: "a4" },
-            ],
-            0
-        );
-        const hold = noteHold(page.scroller, page.root, undefined);
-        expect(hold.rows.map((r) => nameOf(r.row))).toEqual(["a1", "a3", "a4"]);
-        expect(hold.first).toBeUndefined();
-    });
-
     it("reads a scaled scroller's distances in layout px (layoutPerScreenPx)", () => {
         // drawn half as tall as it is laid out: 15 screen px are 30 layout px
         const page = makePage(ten(), 530, 2);
@@ -191,7 +175,7 @@ describe("holdScroll", () => {
         const before = page.screenTop(next);
         const hold = noteHold(page.scroller, page.root, 7);
         page.putInFront({ name: "b0", height: 300 });
-        page.row("a5").drawn = false; // a closed fold hides it now: no box, no rects
+        page.row("a5").drawn = false; // no box now, no rects
         holdScroll(page.scroller, hold);
         expect(page.screenTop(next)).toBe(before);
         expect(page.scrollTop()).toBe(730);

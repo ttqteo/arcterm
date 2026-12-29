@@ -20,17 +20,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   that each carries a hat, not where it sits). With the Christmas decor on, open New agent: each agent chip's mark
   wears the hat as the nav rail's icons do, and each footer route wears a small one on its top-left corner, clear of
   its label and not cut off by the footer's edge, at the default width and at 640px.
-- [ ] (arcterm) **A long "Worked for" line opens with only the rows near the view moving** (`chatfoldrun.ts` `moveFolds`,
-  `chatfoldmotion.ts` `foldChoices`, `chatconversation.tsx` `Arriving`; chat-calm-work steps 10 and 11 check the end
-  states and sample every frame, the feel nobody watched). In a long finished turn (dozens of tool lines), scroll the
-  "Worked for …" line to near the top of the view and press it: the first rows under it spring open from nothing, one
-  after another within the screen, and the answer under them slides down once; no row flashes in under the line and
-  slides away, and the line stays where it was. Press it again: the rows in view fold up and the answer slides back,
-  the rest are gone at once. Go to the end of Chat (the pill, or scroll down) and press the line there: the rows nearest
-  the answer open and the answer stays at the bottom of the view; the rows far above are drawn with no motion, out of
-  sight. Press the line twice quickly while it opens: the rows go on from where they were and fold, and no hidden row
-  appears. Scroll down while it opens: the rows still opening finish, and what was waiting is drawn below the view with
-  no flash.
 - [ ] (arcterm) **Show earlier leaves the end of a long Chat still** (`chatarrival.ts` `drawnStill`,
   `chatconversation.tsx`, `chathold.ts`; positions checked in CDP by chat-switch-back, motion not traced; 5e5f24d7b,
   d4302db4c). In a long Chat read to the end, scroll to the top and press Show earlier a few times, then scroll back
@@ -67,13 +56,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
 - [ ] (arcterm) **Copy id is out of More** (`agenttree.tsx` agentRowMenuItems / bubbleMenuItems, `agentrowmodel.ts`):
   right-click an agent in the tree, a board bubble and a rail row. Copy id with its short id shows right above More;
   More holds Duplicate (tree only), Copy name and Delete. Press Copy id and paste: the bare 8-char id.
-- [ ] (arcterm) **A finished Chat turn folds and opens on the spring** (`chatconversation.tsx` with `chatfold.ts`,
-  `workedline.tsx`; the `chat-calm-work` scenario reads the end states and that no node is redrawn, but nobody watched
-  the motion). Watch an agent's Chat while its turn ends: the step lines and short updates close up into one "Worked
-  for …" line with no jump of the answer under it, and the file card arrives softly under the answer. Click the line:
-  the updates and step lines open in order, a little muted, with no flicker, and a second click closes them again;
-  the same on a turn cut by a question card (a line before the card, a line after it). Press the line again mid-motion:
-  it settles on the state you pressed, with no jump.
 - [ ] (arcterm) **Chat text has more room** (`CHAT_PROSE` line 1.65, no `-0.01em` tracking on the conversation or the
   pending bubble; not seen in the app). Open a Chat with a long Vietnamese reply at Ctrl+ zoom: accents no longer
   touch the line above, and a message you send lands with no jump when its bubble turns into the transcript row.
@@ -252,7 +234,7 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   Copy; each does what it says. Right-click off the selection: no menu. Click the Preview, press Ctrl+A: only the
   document is selected, not the tray or the rail; with a comment card in it, Ctrl+C pastes the document without the
   card's note.
-- [ ] (arcterm) **The card of a turn's files in Chat** (`chatturnfiles.tsx`, `turnfilecard.ts`; the `chat-calm-work` and
+- [ ] (arcterm) **The card of a turn's files in Chat** (`chatturnfiles.tsx`, `turnfilecard.ts`; the `chat-finished-turn` and
   `agent-chat` scenarios read its rows and a row's click, not these two). On a finished turn that changed six files or
   more, press "N more files": the rest open on the spring inside the card with no jump of the rows above, and Show fewer
   closes them. Press Open Diff: the Diff opens on that agent's working tree.

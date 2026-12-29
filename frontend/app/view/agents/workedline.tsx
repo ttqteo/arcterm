@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The one line a stretch of the agent's work folds into, as Claude Desktop draws it: "Worked for 3m 12s +225 −118 ›", with
-// "· 1 failed" after the counts when a call failed. Chat's folded turn (chatfold.ts, chatconversation.tsx) and the compact
-// transcript's per-stretch line (compacttranscript.tsx) both draw it, so an old transcript and a finished turn read alike.
-// It is ChatSteps' folded line in the same muted style (chatstepsview.tsx): the failed count is muted too, as a tool that
-// fails mid-turn is mostly the agent's own probe, which it gets past; a failed call keeps its red on its own row.
+// "· 1 failed" after the counts when a call failed. The compact transcript draws it (compacttranscript.tsx); Chat draws its
+// own line per stretch (chatstepsview.tsx), in the same muted style: the failed count is muted too, as a tool that fails
+// mid-turn is mostly the agent's own probe, which it gets past; a failed call keeps its red on its own row.
 
 import { ChevronDown, ChevronRight } from "lucide-react";
 
@@ -25,7 +24,7 @@ export function WorkedLine({
     // the stretch is drawn open: a down chevron, where a folded line has a right one
     open: boolean;
     onToggle: () => void;
-    // the data attributes a caller finds the line by (data-chat-turn-fold, data-fold)
+    // the data attributes a caller finds the line by (data-fold)
     attrs?: Record<string, string>;
 }) {
     const Chevron = open ? ChevronDown : ChevronRight;

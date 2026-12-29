@@ -1,5 +1,8 @@
 # Chat keeps the reader's place over folded rows: a bug pass on Calmer work lines
 
+**The fold is gone (2026-12-29):** Chat no longer folds a finished turn (see the note at the top of
+`2026-12-16-chat-calm-work-design.md`), so what this spec decides about folded rows no longer applies.
+
 Initiative `effort:9e12d56c` chunks 1 and 7, after run 0b3a8217 (spec `2026-12-16-chat-calm-work-design.md`, whose
 Builder decisions 1–16 still hold). Nobody was at the cockpit: the decisions below were made by this run's lead, each
 with why. No fold rule, look or motion changes (the initiative's non-goal).

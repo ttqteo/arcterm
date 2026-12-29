@@ -736,7 +736,7 @@ export default function (kit) {
                     JSON.stringify({ history13, live13, session13, first13, first13b, drawn13a, drawn13b, shown13, fileLines: ctx.lines, heapMbBefore: heap13a, heapMbAfter: heap13b })
                 );
 
-                // 14. a finished stretch's line in the Transcript tab is the one Chat's folded turn draws (workedline.tsx): the
+                // 14. a finished stretch's line in the Transcript tab (workedline.tsx): the
                 // time as "Worked for …", the stretch's +N −N after it where it edited a file, no tool count, and the chevron
                 // after the text. Two stretches are appended to the file: a Read (no counts) and an Edit (+3 −1)
                 await show(h, AGENT);
@@ -776,7 +776,7 @@ export default function (kit) {
                 await polishNap(500);
                 await h.shot("cdp-shots/rail-transcript-tab-worked-line.png");
                 rec(
-                    "14. a finished stretch's line in the Transcript tab reads as Chat's folded turn does: 'Worked for 4s' with '+3 −1' after it where the stretch edited a file, no counts on the stretch that only read, no tool count, no failed count, and the chevron after the text, folded",
+                    "14. a finished stretch's line in the Transcript tab reads 'Worked for 4s' with '+3 −1' after it where the stretch edited a file, no counts on the stretch that only read, no tool count, no failed count, and the chevron after the text, folded",
                     reread14 &&
                         shown14 &&
                         edit14?.time === "Worked for 4s" &&

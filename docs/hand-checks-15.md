@@ -22,7 +22,7 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   Brief). The sheet's header (the run's id and "orchestrator run") is there at once and the body fills in a beat later;
   the launcher ("run this in <project>", the goal field) never shows between them.
 - [ ] (arcterm) **Chat goes back to your place in a part-read unread turn** (`returnsToKeptPlace`, `unreadOpenedAt`;
-  unit tests cover the choice, and `chat-calm-work` step 8 runs it on a fixture whose records carry no ids). Do it once
+  unit tests cover the choice, and `chat-finished-turn` step 5 runs it on a fixture whose records carry no ids). Do it once
   with a Claude agent and once with a Pi or Codex agent, whose records carry no ids. Let an agent finish a long reply
   while you look at another agent. Open it: Chat opens at the "1 new turn" rule. Scroll half way down the reply, switch
   to another agent, then come back: you are where you left off, not at the rule, and the log says `[chat-unread] back

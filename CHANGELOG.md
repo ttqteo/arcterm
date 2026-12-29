@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A finished turn in Chat no longer folds into one "Worked for …" line. Everything the agent said and did stays in view as
+  it was while it worked, also in a turn you cut short with a new message. Each stretch of tools is still one line that opens.
+
 ## 1.20.1 — 2026-12-29
 
 ### Fixed

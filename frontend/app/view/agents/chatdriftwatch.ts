@@ -5,7 +5,7 @@
 // most of a screen with no input just before, logs a `[chat-drift]` line to waveapp.log. The line says how scrollTop, the
 // page's height and the count of rows changed across the move, so it tells a scroll some code wrote (scrollTop moved) from
 // rows drawn in front without the place kept (rows and height grew, scrollTop stayed), and names the rows that headed the
-// view before and after, and which rows changed height or fold across the move (a `^` marks those in front of the row
+// view before and after, and which rows changed height across the move (a `^` marks those in front of the row
 // that headed the view: they are what moved it). Since 2026-12-21 it also gives the column's width, and inside each row
 // that changed its count of elements and the child that moved most: on that day Chat opened on an agent and some 31 rows
 // above the view grew by ~3,100px a frame later, and the line could not tell text wrapping again from parts drawn late.
@@ -23,7 +23,6 @@ import {
     type RowKid,
     type RowSize,
 } from "./chatdrift";
-import { rowDrawn, shownRowBottom } from "./chatrows";
 import { PROMPT_JUMP_EVENT } from "./pinnedprompt";
 import { scrollParent } from "./pinnedpromptbar";
 import { firstItemBelow, layoutPerScreenPx } from "./transcriptplace";
@@ -89,11 +88,7 @@ export function useChatDriftWatch(rootRef: RefObject<HTMLElement | null>, placeI
             }
             const all = root.querySelectorAll<HTMLElement>(ROWS);
             const box = scroller.getBoundingClientRect();
-            let at = firstItemBelow(all.length, (n) => shownRowBottom(all[n]), box.top);
-            while (at < all.length && !rowDrawn(all[at])) {
-                at++;
-            }
-            const row = all[at];
+            const row = all[firstItemBelow(all.length, (n) => all[n].getBoundingClientRect().bottom, box.top)];
             if (row == null) {
                 return null;
             }
@@ -104,12 +99,10 @@ export function useChatDriftWatch(rootRef: RefObject<HTMLElement | null>, placeI
                 height: scroller.scrollHeight,
                 rows: all.length,
                 width: root.clientWidth,
-                // offsetHeight is 0 for a row that draws nothing (a folded one); read after layout, in the frame
+                // read after layout, in the frame
                 sizes: Array.from(all, (el) => ({
                     key: el.dataset.chatItem ?? "?",
                     height: el.offsetHeight,
-                    // Arriving writes a shut fold's display: none on the row itself
-                    folded: el.dataset.chatFolded == null ? undefined : el.style.display === "none" ? "shut" : "open",
                     // what the line names inside a row that moved: more elements is a part drawn late, the same ones
                     // with another column width is text wrapping again
                     nodes: el.getElementsByTagName("*").length,
@@ -126,7 +119,7 @@ export function useChatDriftWatch(rootRef: RefObject<HTMLElement | null>, placeI
             const before = noted;
             const after = noteTop();
             noted = after;
-            if (before == null || after == null || !before.row.isConnected || !rowDrawn(before.row)) {
+            if (before == null || after == null || !before.row.isConnected) {
                 return;
             }
             const box = scroller.getBoundingClientRect();
@@ -153,7 +146,7 @@ export function useChatDriftWatch(rootRef: RefObject<HTMLElement | null>, placeI
             }
         };
         scroller.addEventListener("scroll", schedule, { passive: true });
-        // rows drawn in front, a fold, an image laid out: the view can move with no scroll event
+        // rows drawn in front, a stretch opened, an image laid out: the view can move with no scroll event
         const ro = new ResizeObserver(schedule);
         ro.observe(root, { box: "border-box" });
         ro.observe(scroller);

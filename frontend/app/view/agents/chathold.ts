@@ -9,11 +9,15 @@
 // and again in the render that draws the items, while the page still holds the old rows, so it starts from where the reader
 // is at that moment. No `instanceof`: the test runs in node, on fake rows.
 
-import { rowDrawn, shownRowBottom } from "./chatrows";
 import { firstItemBelow, layoutPerScreenPx } from "./transcriptplace";
 
-// a conversation's rows, as chatrows.ts and the kept place read them
+// a conversation's rows, as the kept place reads them
 const ROWS = ":scope > [data-chat-item]";
+
+// whether a row is on the screen's layout: one that left the page, or a Chat that is hidden whole, has no client rects
+function rowDrawn(row: HTMLElement): boolean {
+    return row.getClientRects().length > 0;
+}
 
 /** A row that was in view, and how far its top stood below the view's top, in layout px. */
 export interface HeldRow {
@@ -31,15 +35,18 @@ export interface Hold {
     rows: HeldRow[];
 }
 
-/** The place now: the drawn rows in view with their tops, which a closed fold's hidden rows are not (no box to put back). */
+/** The place now: the drawn rows in view with their tops. */
 export function noteHold(scroller: HTMLElement, root: HTMLElement, first: number | undefined): Hold {
     const all = root.querySelectorAll<HTMLElement>(ROWS);
     const box = scroller.getBoundingClientRect();
     const scale = layoutPerScreenPx(scroller.offsetHeight, box.height);
     const rows: HeldRow[] = [];
-    // from the row that heads the view (a hidden row's bottom is the one of the drawn row above it, so the bottoms stay in
-    // order for the search); the rows below it down to the foot of the view
-    for (let i = firstItemBelow(all.length, (n) => shownRowBottom(all[n]), box.top); i < all.length; i++) {
+    // from the row that heads the view down to the foot of the view
+    for (
+        let i = firstItemBelow(all.length, (n) => all[n].getBoundingClientRect().bottom, box.top);
+        i < all.length;
+        i++
+    ) {
         const row = all[i];
         if (!rowDrawn(row)) {
             continue;

@@ -2,6 +2,13 @@
 
 Date: 2026-12-16. Brainstorm: `.superpowers/brainstorm/chat-calm-work/brainstorm.json`.
 
+**Taken out on 2026-12-29, the person's call:** the folded turn (sections 1 to 5, and Builder decisions 1 to 7, 9 to 11, 14
+and 15) is gone from Chat. It made replies too short to follow: what the agent had said between its tools was hidden, and
+a turn that a queued message cut short showed nothing but its "Worked for …" line. A finished turn now draws as it did
+while it ran. What stays: the files, boards and canvas peek of a turn under its last agent item (decision 8,
+`chatturnends.ts`), the bordered card of files (section 6 as reversed on 2026-12-17), and the compact transcript's own
+"Worked for" line per stretch (section 7, `workedline.tsx`).
+
 ## Intent
 
 A finished agent turn in Chat is too long. Today each stretch of tool calls is one muted step line ("Edited a.ts, ran

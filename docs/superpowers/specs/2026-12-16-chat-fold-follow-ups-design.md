@@ -1,5 +1,8 @@
 # Two follow-ups on Chat's folded turns: an empty last row, and a long fold that moves whole
 
+**The fold is gone (2026-12-29):** Chat no longer folds a finished turn (see the note at the top of
+`2026-12-16-chat-calm-work-design.md`), so what this spec decides about folded rows no longer applies.
+
 Initiative `effort:9e12d56c` chunks 5 and 6, after run 0b3a8217 (spec `2026-12-16-chat-calm-work-design.md`, "the calm
 spec" below, whose Builder decisions 1–16 still hold) and run 531db0e1 (`2026-12-16-chat-place-over-folds-design.md`).
 Nobody was at the cockpit: run c7647b33's lead made the decisions below, each with why. This is a bug pass: no fold rule,

@@ -41,8 +41,8 @@ describe("keyMayScroll", () => {
 });
 
 describe("rowChanges", () => {
-    const row = (key: string, height: number, folded?: string): RowSize => ({ key, height, folded });
-    const before = [row("you:40", 80), row("agent:41", 0, "shut"), row("agent:44", 600), row("you:48", 90)];
+    const row = (key: string, height: number): RowSize => ({ key, height });
+    const before = [row("you:40", 80), row("agent:41", 0), row("agent:44", 600), row("you:48", 90)];
 
     it("says none when nothing moved past a line wrapping", () => {
         expect(rowChanges(before, before, "you:48")).toBe("none");
@@ -50,16 +50,14 @@ describe("rowChanges", () => {
     });
 
     it("names the rows that grew, biggest first, marking those in front of the top row", () => {
-        const after = [row("you:40", 80), row("agent:41", 1600, "open"), row("agent:44", 620), row("you:48", 90)];
-        expect(rowChanges(before, after, "you:48")).toBe("^agent:41 +1600px (shut -> open), ^agent:44 +20px");
-        expect(rowChanges(before, after, "agent:44")).toBe("^agent:41 +1600px (shut -> open), agent:44 +20px");
+        const after = [row("you:40", 80), row("agent:41", 1600), row("agent:44", 620), row("you:48", 90)];
+        expect(rowChanges(before, after, "you:48")).toBe("^agent:41 +1600px, ^agent:44 +20px");
+        expect(rowChanges(before, after, "agent:44")).toBe("^agent:41 +1600px, agent:44 +20px");
     });
 
-    it("names a fold that flipped with no change in height, and rows that came or went", () => {
-        const after = [row("you:40", 80, "open"), row("agent:41", 0, "shut"), row("you:48", 90), row("agent:49", 200)];
-        expect(rowChanges(before, after, "you:48")).toBe(
-            "^agent:44 gone, agent:49 new 200px, ^you:40 +0px (no fold -> open)"
-        );
+    it("names rows that came or went", () => {
+        const after = [row("you:40", 80), row("agent:41", 0), row("you:48", 90), row("agent:49", 200)];
+        expect(rowChanges(before, after, "you:48")).toBe("^agent:44 gone, agent:49 new 200px");
     });
 
     it("says what changed inside a row it names, when the watch noted it", () => {

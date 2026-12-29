@@ -43,12 +43,10 @@ export const DRIFT_ROW_MIN_PX = 8;
 // at most this many changed rows named in one line, the biggest first
 export const DRIFT_ROWS_NAMED = 5;
 
-/** One row as the watch saw it: its key (data-chat-item), its height in layout px (0 when it draws nothing), and for a
- *  row a fold hides whole (data-chat-folded) whether that fold is "shut" or "open"; undefined for a row in no fold. */
+/** One row as the watch saw it: its key (data-chat-item) and its height in layout px (0 when it draws nothing). */
 export interface RowSize {
     key: string;
     height: number;
-    folded: string | undefined;
     // how many elements the row holds, and its direct children (a name for each, and its height): a row that grew with
     // the same elements and the column's width changed is text wrapping again; one that holds more drew a part late
     nodes?: number;
@@ -58,10 +56,6 @@ export interface RowSize {
 export interface RowKid {
     name: string; // the tag, with the child's first data-* attribute when it has one: "div[data-chat-turn-files]"
     height: number;
-}
-
-function foldName(f: string | undefined): string {
-    return f ?? "no fold";
 }
 
 /** Pure: what changed inside a row that changed height: its count of elements, and the direct child that moved most
@@ -104,7 +98,7 @@ export function widthNote(before: number, after: number): string {
 }
 
 /** Pure: names the rows that changed between two notes, biggest change first, for the `[chat-drift]` line: a row that
- *  grew or shrank by `DRIFT_ROW_MIN_PX` or more, a row whose fold mark flipped, a row that came or went. `above` is the
+ *  grew or shrank by `DRIFT_ROW_MIN_PX` or more, or came or went. `above` is the
  *  key of the row that headed the view before: a row in front of it carries a `^`, since only those move the view.
  *  "none" when nothing changed. */
 export function rowChanges(before: RowSize[], after: RowSize[], above?: string): string {
@@ -126,16 +120,14 @@ export function rowChanges(before: RowSize[], after: RowSize[], above?: string):
             continue;
         }
         const delta = r.height - b.height;
-        const flipped = foldName(b.folded) !== foldName(r.folded);
-        if (Math.abs(delta) < DRIFT_ROW_MIN_PX && !flipped) {
+        if (Math.abs(delta) < DRIFT_ROW_MIN_PX) {
             continue;
         }
         const sign = delta >= 0 ? "+" : "-";
-        const fold = flipped ? ` (${foldName(b.folded)} -> ${foldName(r.folded)})` : "";
         const inside = insideChange(b, r);
         out.push({
             size: Math.abs(delta),
-            text: `${mark}${r.key} ${sign}${Math.round(Math.abs(delta))}px${fold}${inside ? ` [${inside}]` : ""}`,
+            text: `${mark}${r.key} ${sign}${Math.round(Math.abs(delta))}px${inside ? ` [${inside}]` : ""}`,
         });
     }
     for (const b of before) {

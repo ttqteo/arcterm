@@ -10,7 +10,7 @@
 // reach Question 36, and step 4's two reach Question 16): step 4 scrolls to the top by code and presses Show earlier
 // twice, and the turn that headed the view stays where it was, 10 more turns drawn above it; step 5 ends one more turn
 // (Question 102) at the end, and it adds a turn and drops none from the top; step 6 opens a stretch of tools in the first
-// turn drawn (its "Worked for" line, then the stretch's own line) and presses Show earlier once more, which loads 10
+// turn drawn (its line) and presses Show earlier once more, which loads 10
 // whole turns (Questions 6 to 15): the turn that headed the view stays where it was, and the stretch the reader opened
 // is still open, in the same nodes and the same turn, with no other stretch reading open; step 7 presses Show earlier
 // at the top while the stretch of the first turn drawn (Question 6) is still springing open, and scrolls the view 20 px
@@ -99,12 +99,10 @@ const topOf = (id, n) => `(() => {
     return row != null && s != null ? Math.round((row.getBoundingClientRect().top - s.top) * 10) / 10 : null;
 })()`;
 
-// The turns drawn, each named by the "Turn N, point" text of its reply. A finished turn folds its tools under one "Worked
-// for" line (WorkedLine, [data-chat-turn-fold]), the fold shut until it is pressed; the line of the turn's stretch of
-// tools (ChatSteps' [data-fold] in [data-chat-work], the toggle `opened` in chatconversation.tsx holds the press of) is
-// there all the same, with no client rects while the fold is shut. So per turn: whether the Worked line is in view and
-// open, and whether the stretch's line reads open (aria-expanded) and is shown, and the height of its box of rows (the
-// box, [data-chat-tools], is drawn only while the stretch is open: null otherwise)
+// The turns drawn, each named by the "Turn N, point" text of its reply, with the line of its stretch of tools (ChatSteps'
+// [data-fold] in [data-chat-work], the toggle `opened` in chatconversation.tsx holds the press of). So per turn: whether the
+// line is in view, whether it reads open (aria-expanded) and is shown, and the height of its box of rows (the box,
+// [data-chat-tools], is drawn only while the stretch is open: null otherwise)
 const turnsIn = (id) => `(() => {
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
     const layer = ${layerOf(id)};
@@ -114,14 +112,12 @@ const turnsIn = (id) => `(() => {
     for (const el of items) {
         const m = /Turn (\\d+), point/.exec(flat(el));
         if (m == null) continue;
-        const line = el.querySelector("[data-chat-turn-fold]");
         const stretch = el.querySelector("[data-chat-work] [data-fold]");
         const box = el.querySelector("[data-chat-tools]");
-        const r = line?.getBoundingClientRect();
+        const r = stretch?.getBoundingClientRect();
         turns.push({
             turn: Number(m[1]),
             lineInView: r != null && s != null && r.height > 0 && r.top >= s.top && r.bottom <= s.bottom,
-            lineOpen: line?.getAttribute("aria-expanded") === "true",
             stretchOpen: stretch?.getAttribute("aria-expanded") === "true",
             stretchShown: stretch != null && stretch.getClientRects().length > 0,
             stretchHeight: box != null ? Math.round(box.getBoundingClientRect().height * 10) / 10 : null,
@@ -130,8 +126,8 @@ const turnsIn = (id) => `(() => {
     return turns;
 })()`;
 
-// presses the button `selector` finds in turn n's item, unless it already reads open: the Worked line and the stretch's
-// line are both toggles with aria-expanded. null when the turn or the button is not drawn
+// presses the button `selector` finds in turn n's item (a toggle with aria-expanded), unless it already reads open. null
+// when the turn or the button is not drawn
 const openIn = (id, n, selector) => `(() => {
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
     const layer = ${layerOf(id)};
@@ -183,7 +179,7 @@ const stretchNodes = (id, n) => `(() => {
 // `missing` names what is not drawn
 const pressOpeningThenScroll = (id, n, q) => `(async () => {
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
-    // one frame; a page that draws none for a second goes on anyway, as chat-calm-work's does
+    // one frame; a page that draws none for a second goes on anyway
     const frame = () =>
         new Promise((resolve) => {
             const stalled = setTimeout(resolve, 1000);
@@ -493,7 +489,7 @@ export default function (kit) {
                 // after the load its box and its first row are the nodes the reader had open, not new ones springing open
                 // elsewhere. After step 4 the window starts on Question 16, so this press loads 10 whole turns (Questions 6 to
                 // 15) and each raw key names the entry that many turns up: on the old code the stretch that read open was the
-                // one of an earlier turn (behind its shut Worked line), the turn the reader opened read shut, and the view
+                // one of an earlier turn the turn the reader opened read shut, and the view
                 // moved up by the stretch's height (the hold measured the page before the box was drawn again at its height).
                 // So the turn that heads the view is read with the stretch open and the view at the top, and again after the
                 // load, as step 4 does
@@ -512,20 +508,16 @@ export default function (kit) {
                     }
                     const first = (await h.ev(turnsIn(id))).find((t) => t.lineInView);
                     if (first == null) {
-                        rec(name, false, { why: "no drawn turn has its Worked line in view at the top of the window", before });
+                        rec(name, false, { why: "no drawn turn has the line of its stretch in view at the top of the window", before });
                         return;
                     }
                     const n = first.turn;
-                    // the Worked line first: while its fold is shut it hides the stretch's line
-                    await h.ev(openIn(id, n, "[data-chat-turn-fold]"));
-                    const lineUp = await turnsUntil(n, "t.lineOpen && t.stretchShown");
-                    await polishNap(500);
                     await h.ev(openIn(id, n, "[data-chat-work] [data-fold]"));
-                    const opened = lineUp && (await turnsUntil(n, "t.stretchOpen && t.stretchShown"));
+                    const opened = await turnsUntil(n, "t.stretchOpen && t.stretchShown");
                     await polishNap(500);
                     const openBefore = (await h.ev(turnsIn(id))).filter((t) => t.stretchOpen).map((t) => t.turn);
                     if (!opened) {
-                        rec(name, false, { why: `the stretch of Turn ${n} did not read open after the presses (the Worked line opened: ${lineUp})`, turn: n, openBefore });
+                        rec(name, false, { why: `the stretch of Turn ${n} did not read open after the press`, turn: n, openBefore });
                         return;
                     }
                     openedTurn = n;
@@ -618,14 +610,7 @@ export default function (kit) {
                         });
                         return;
                     }
-                    // the first turn drawn is the turn that heads the view: its Worked line first, then it is left to settle
-                    await h.ev(openIn(id, head, "[data-chat-turn-fold]"));
-                    const lineUp = await turnsUntil(head, "t.lineOpen && t.stretchShown");
-                    await polishNap(500);
-                    if (!lineUp) {
-                        rec(name, false, { why: `the Worked line of Turn ${head} (the first turn drawn) is not drawn or did not read open`, turn: head, before });
-                        return;
-                    }
+                    // the first turn drawn is the turn that heads the view
                     await h.ev(RECORD);
                     const pressed = await h.ev(pressOpeningThenScroll(id, head, head));
                     if (pressed == null || pressed.missing != null) {
