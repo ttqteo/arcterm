@@ -87,6 +87,12 @@ func AgentPromptCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentPromptData, o
 	return err
 }
 
+// command "agentpromptdropped", wshserver.AgentPromptDroppedCommand
+func AgentPromptDroppedCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentPromptDroppedData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "agentpromptdropped", data, opts)
+	return err
+}
+
 // command "agentsackorphan", wshserver.AgentsAckOrphanCommand
 func AgentsAckOrphanCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsAckOrphanData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "agentsackorphan", data, opts)

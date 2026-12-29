@@ -897,6 +897,13 @@ declare global {
         text: string;
     };
 
+    // wshrpc.CommandAgentPromptDroppedData
+    type CommandAgentPromptDroppedData = {
+        oref: string;
+        text: string;
+        reason: string;
+    };
+
     // wshrpc.CommandAgentScreenDialogData
     type CommandAgentScreenDialogData = {
         oref: string;
@@ -1039,6 +1046,7 @@ declare global {
         tabid: string;
         sentts: number;
         midturn: boolean;
+        started: boolean;
     };
 
     // wshrpc.CommandAgentsSetModelData

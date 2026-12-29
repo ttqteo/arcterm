@@ -86,9 +86,15 @@ function fileName(path: string): string {
     return path.split(/[/\\]/).pop() || path;
 }
 
+const HOW_TEXT = {
+    started: "started a turn",
+    joined: "joined its turn",
+    unseen: "may not have arrived",
+};
+
 /** The message this agent sent another: who to, what the send did, the text. */
 export function ChatAgentSendCard({ send }: { send: AgentSend }) {
-    const status = send.how === "started" ? "started a turn" : send.how === "joined" ? "joined its turn" : "sending…";
+    const status = send.how == null ? "sending…" : HOW_TEXT[send.how];
     return (
         <div data-chat-agent-send data-send-state={send.failed != null ? "failed" : (send.how ?? "pending")}>
             <AgentMessageCard

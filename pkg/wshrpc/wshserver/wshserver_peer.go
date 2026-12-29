@@ -142,6 +142,7 @@ func personSend(ctx context.Context, rows []agentRow, target *agentRow, text str
 	if text == "" {
 		return nil, errors.New("the message is empty")
 	}
+	typeIfRefused(target.blockId, text)
 	if err := deliverToAgent(ctx, rows, target, text, nil); err != nil {
 		return nil, err
 	}

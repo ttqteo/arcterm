@@ -13,7 +13,16 @@ import { MATH_SECTION, MATH_SECTION_ID, mathContext } from "./chatmath-core";
 import { claudeConfigDir, memoryDir, transcriptFile } from "./claudepaths-core";
 import { claudecmdsArgs, commandsPayload } from "./commands-core";
 import type { McpToggle, Session, SessionMsg, Turn } from "./control-core";
-import { controlMsg, deliver, endTurn, isSessionMsg, steerNotice, takeLines, toggleMcp } from "./control-core";
+import {
+    controlMsg,
+    deliver,
+    dropReason,
+    endTurn,
+    isSessionMsg,
+    steerNotice,
+    takeLines,
+    toggleMcp,
+} from "./control-core";
 import { absolutePath, editTarget, foreignReason, needsAsk, parentDirs, repoKey, repoRoot } from "./foreignrepo-core";
 import { drawGoal } from "./goal-band";
 import { goalState, type GoalEntry, type GoalState } from "./goal-core";
@@ -254,6 +263,19 @@ let mainToolSteps = 0;
 // true while the cockpit's prompt stream is held, so a second session.start (a /clear) opens no second one
 let listening = false;
 
+// submits a prompt the cockpit sent, and tells wavesrv when the session refused it: the sender would read it as
+// delivered. asUser: the model reads the engine's or the person's words bare, not as a note from a plugin
+async function submitForCockpit($: EngineInterface, text: string): Promise<void> {
+    const reason = dropReason(await $.prompt.submit({ text, asUser: true }));
+    if (reason === null) {
+        return;
+    }
+    const ran = await $.process.run([WSH, "agentctl", "--dropped", reason], { stdin: text, timeoutMs: 10_000 });
+    if (ran.exitCode !== 0) {
+        $.ui.log(`arc: wsh agentctl --dropped exited ${ran.exitCode}: ${ran.stderr.trim()}`, { to: "debug" });
+    }
+}
+
 // holds `wsh agentctl` for the session's life and runs each prompt the cockpit sends, so the engine need
 // not type into the terminal. when the stream ends the engine goes back to typing
 async function listenToCockpit($: EngineInterface) {
@@ -262,8 +284,7 @@ async function listenToCockpit($: EngineInterface) {
     }
     listening = true;
     const session = {
-        // asUser: the model reads the engine's or the person's words bare, not as a note from a plugin
-        submit: (text: string) => $.prompt.submit({ text, asUser: true }),
+        submit: (text: string) => submitForCockpit($, text),
         steer: (text: string) => steerTurn($, text),
         command: (name: string, args: string) => $.command.run({ command: name, args }),
         compact: (instructions: string) => $.session.compact({ instructions }),
@@ -1393,11 +1414,9 @@ export const register: Register = (on) => {
             }
         }
         for (const text of e.agentId ? [] : endTurn(turn)) {
-            void $.prompt
-                .submit({ text, asUser: true })
-                .catch((err) =>
-                    $.ui.log(`arc: submitting an unread mid-turn text failed: ${String(err)}`, { to: "debug" })
-                );
+            void submitForCockpit($, text).catch((err) =>
+                $.ui.log(`arc: submitting an unread mid-turn text failed: ${String(err)}`, { to: "debug" })
+            );
         }
         await turnStatus.ended(active ? idleArgs(e, transcriptPath, wasAskInDialog) : null, (args) =>
             reportStatus($, args)

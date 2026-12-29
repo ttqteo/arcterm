@@ -6,6 +6,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -28,7 +29,11 @@ var agentCtlCmd = &cobra.Command{
 	DisableFlagsInUseLine: true,
 }
 
+// agentCtlDropped is the reason the session gave for refusing the prompt on stdin
+var agentCtlDropped string
+
 func init() {
+	agentCtlCmd.Flags().StringVar(&agentCtlDropped, "dropped", "", "report that the session refused the prompt on stdin, for this reason")
 	rootCmd.AddCommand(agentCtlCmd)
 }
 
@@ -40,6 +45,14 @@ func agentCtlRun(cmd *cobra.Command, args []string) error {
 	oref, err := resolveBlockArg()
 	if err != nil {
 		return fmt.Errorf("resolving block: %w", err)
+	}
+	if agentCtlDropped != "" {
+		text, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return fmt.Errorf("reading the refused prompt: %w", err)
+		}
+		data := wshrpc.CommandAgentPromptDroppedData{ORef: oref.String(), Text: string(text), Reason: agentCtlDropped}
+		return wshclient.AgentPromptDroppedCommand(RpcClient, data, &wshrpc.RpcOpts{Timeout: 5000})
 	}
 	msgs := wshclient.AgentControlCommand(RpcClient, wshrpc.CommandAgentControlData{ORef: oref.String()}, &wshrpc.RpcOpts{Timeout: agentCtlTimeout.Milliseconds()})
 	out := json.NewEncoder(os.Stdout)

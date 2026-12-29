@@ -495,9 +495,12 @@ func agentsSendLines(sent *wshrpc.CommandAgentsSendRtnData) []string {
 
 // agentsSendLinesFor is agentsSendLines for a target on machine ("" is this one), named <machine>:<short tab>
 func agentsSendLinesFor(machine string, sent *wshrpc.CommandAgentsSendRtnData) []string {
-	how := "it started a turn"
-	if sent.MidTurn {
+	how := "it has not started a turn yet, so the message may not have reached it"
+	switch {
+	case sent.MidTurn:
 		how = "it joined the turn the agent is running"
+	case sent.Started:
+		how = "it started a turn"
 	}
 	id := agentsPeerId(machine, sent.TabId)
 	return []string{

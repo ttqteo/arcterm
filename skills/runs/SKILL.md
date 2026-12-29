@@ -65,6 +65,8 @@ Message a live agent (claude or pi) with `wsh agents`:
   `wait` take `<machine>:<tab>` wherever they take `<tab>`; a wait that loses the machine for 30 seconds ends saying
   so, never as done: the turn there may still be running, so `wsh agents read <machine>:<tab>` once it is back.
 - `wsh agents send <tab> "<text>"` hands the agent a prompt; `--file <path>` reads the text from a file, `--wait` blocks until it has answered.
+  An agent whose turn the person stopped takes no message from another agent until the person writes to it: the send
+  fails and says so, and asking the person is the way on, not sending again.
   A message that opens with a slash command (`/effort max`, `/clear`) is refused and nothing is sent: an agent never
   runs a command in another's session. Say in words what it should do; set a worker's effort or model when you start
   it (`--effort`, `--model`), and for an agent already running ask the person to.

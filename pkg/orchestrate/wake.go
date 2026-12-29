@@ -1183,6 +1183,11 @@ func SendToSession(blockId, text string) {
 	sendWakeFn(blockId, text)
 }
 
+// TypeToSession types text into an agent's terminal and submits it, whatever stream its mod holds.
+func TypeToSession(blockId, text string) {
+	typeWake(blockId, text)
+}
+
 // sendWake delivers a wake: a session whose mod holds a control stream is not typed into at all.
 func sendWake(blockId, text string) {
 	if overStream(blockId, text, latestAgentState(blockId, "")) {
