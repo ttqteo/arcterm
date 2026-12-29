@@ -21,16 +21,14 @@ type WaitingList struct {
 	VapidPublic string            `json:"vapidpublic"`
 	Questions   []WaitingQuestion `json:"questions"`
 	Shown       []WaitingShown    `json:"shown"`
-	// Handed is filled by the handler from Deps.Handed
-	Handed []HandedAgent `json:"handed"`
-	// Agents is filled by the handler from Deps.Agents: every live roster agent that no run started
+	// Agents is filled by the handler from Deps.Agents: every live or sleeping roster agent that no run started
 	Agents []ListedAgent `json:"agents"`
 	// Runs is filled by the handler from Deps.Agents: the runs that have a live worker, always an array
 	Runs []ListedRun `json:"runs"`
-	// Projects is filled by the handler (BuildList) from Questions, Handed and Agents: the agents grouped by project,
-	// each row with the question its agent is asking, always an array. Questions, Handed and Agents stay as they are.
+	// Projects is filled by the handler (BuildList) from Questions and Agents: the agents grouped by project,
+	// each row with the question its agent is asking, always an array. Questions and Agents stay as they are.
 	Projects []ListProject `json:"projects"`
-	// Orphans is filled by the handler (BuildList): the questions no listed or handed agent owns, always an array
+	// Orphans is filled by the handler (BuildList): the questions no listed agent owns, always an array
 	Orphans []WaitingQuestion `json:"orphans"`
 	// PC is whether the computer's Lock and volume controls work here, set by the handler from its deps
 	PC bool `json:"pc"`

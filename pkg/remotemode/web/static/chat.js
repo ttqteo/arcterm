@@ -1,7 +1,8 @@
-// The phone page's chat with one handed-over agent: streams its transcript over /api/agents/<tab>/stream,
-// pages older lines in from /api/agents/<tab>/transcript, draws them with the cockpit's projectors, and sends,
-// stops, approves, denies and takes back through the action routes. Leaving the chat releases a take the
-// phone never acted on. Every string from the server or the agent goes in as text, never as markup.
+// The phone page's chat with one agent: streams its transcript over /api/agents/<tab>/stream, pages older lines in from
+// /api/agents/<tab>/transcript, draws them with the cockpit's projectors, and sends, stops, approves and denies
+// through the action routes. A past conversation (ui.session) is drawn the same way with no stream: its lines come from
+// /api/sessions/<id>/transcript, and a message opens it as an agent. Every string from the server or the agent goes in
+// as text, never as markup.
 //
 // The items are the desk's own (projectors.js chatItemsFor), built when the lines change; chatsteps.js draws them
 // (replies, folded stretches of tools, commands, dividers) from what chatstepsmodel.js says each holds.
@@ -10,6 +11,7 @@
 // new line keeps the nodes of the items it leaves alone, and a reader's finger on the screen is never moved from
 // under it.
 
+import { openAgentMenu } from "./agentmenu.js";
 import {
     ASK_GONE_NOTICE,
     cachedTree,
@@ -19,11 +21,13 @@ import {
     endedText,
     headerStateLabel,
     liveElapsed,
+    messageArrived,
     permissionCard,
 } from "./chatmodel.js";
 import { stepsView } from "./chatsteps.js";
 import { isBlank, isOpen, itemSignature, itemView, liveAction, stableKeys, tailMode } from "./chatstepsmodel.js";
-import { buildAnswers, splitRecommended } from "./model.js";
+import { manageNotice } from "./managemodel.js";
+import { answerFailNotice, buildAnswers, permissionNotice, splitRecommended } from "./model.js";
 import { chatItemsFor } from "./projectors.js";
 import { allLines, canLoadOlder, createPages, merge, needMore, prependPage } from "./transcriptpages.js";
 
@@ -31,26 +35,34 @@ const HEADER_TICK_MS = 30 * 1000;
 const ELAPSED_TICK_MS = 1000;
 // a little slack so a list a pixel short of the end still follows new lines
 const STICK_PX = 48;
-// the release post may not hold the list up longer than this: the stream died with the tunnel, and a post
-// into the same tunnel never answers
-const RELEASE_TIMEOUT_MS = 2000;
 const MOVED_ON = "The agent moved on; showing it as it is now.";
 const EARLIER_LOADING = "Loading earlier messages";
 const EARLIER_FAILED = "Could not load earlier messages. Scroll up to try again.";
+const PAST_FAILED = "Could not load this conversation.";
+const ICON_MORE = '<path stroke-linecap="round" stroke-width="3" d="M12 5.5h.01M12 12h.01M12 18.5h.01"></path>';
 const ICON_CHEVRON_LEFT = '<path d="M15 6l-6 6 6 6"></path>';
 
 /**
- * Draws the chat for tab into root until the returned close() is called. ui carries the page's own
- * helpers: h, icon, post, onBack (leave the chat for the list) and initial (the list's row for the tab, or
- * null), so the header shows before the stream's first agent event.
- *
- * close() returns a Promise that settles once the release of the take is done (within about 2 s, success or
- * not), and at once for a chat that already ended: the hand-over is gone then, so there is nothing to release.
+ * Draws the chat for tab into root until the returned close() is called. ui carries the page's own helpers: h, icon,
+ * post, onBack (leave the chat for the list), initial (the list's row for the tab, or null), so the header shows before
+ * the stream's first agent event, and draft ({text, error}, or null), a message that did not go with the conversation it
+ * was to continue. For a past conversation tab is null and ui carries session ({id, title, project, lastactive,
+ * resumable}) and onResumed(tab, draft), called once a message opened it as an agent.
  */
 export function openChat(root, tab, ui) {
     const { h, icon, post } = ui;
     const st = {
-        agent: ui.initial ?? null,
+        agent: ui.session
+            ? {
+                  tab: "",
+                  name: ui.session.title || "Past conversation",
+                  project: ui.session.project,
+                  runtime: "claude",
+                  state: "past",
+                  since: ui.session.lastactive ?? 0,
+                  resumable: ui.session.resumable,
+              }
+            : (ui.initial ?? null),
         // the history paged in above the first backlog, and the live tail below it
         pages: createPages(),
         // chat items in the last body drawn: what a page of older lines is measured against
@@ -68,9 +80,9 @@ export function openChat(root, tab, ui) {
         // what the reader opened, key -> true or false (chatstepsmodel.js foldKey, stepKey, cardKey): the key names the
         // item by its stable key, so it holds as lines arrive and pages are prepended, and is gone with the chat
         open: new Map(),
-        // the rows around the items, each { node, sig } or null: "earlier" above the first item, "card" (the
-        // permission or ask card) and "notice" below the last; a row whose sig did not change keeps its node
-        rows: { earlier: null, card: null, notice: null },
+        // the rows around the items, each { node, sig } or null: "earlier" above the first item, "pending"
+        // (the message on its way), "card" (the permission or ask card) and "notice" below the last; a row whose sig did not change keeps its node
+        rows: { earlier: null, pending: null, card: null, notice: null },
         // "", "loading" or "failed": the line above the first message
         earlier: "",
         // a finger is on the body; owed is how far the end moved away under it while it was there
@@ -87,17 +99,19 @@ export function openChat(root, tab, ui) {
         // a failed load waits for the reader to scroll off the top and back before it tries again
         stalled: false,
         notice: "",
-        error: "",
+        error: ui.draft?.error ?? "",
         sending: false,
         closed: false,
-        ended: false,
-        released: null,
-        // the post of the send, stop, approve, deny or take back in flight, if any
-        acting: null,
+        // the message on its way: { text, before (the stable keys held when it was sent), sent }, drawn under the chat
+        // until the transcript holds it
+        pending: null,
+        // closes the agent's menu while it is open
+        menu: null,
         // the call still running at the end of the chat while the agent works (its action), which the elapsed ticks on
         live: null,
     };
-    const base = `/api/agents/${encodeURIComponent(tab)}`;
+    const past = ui.session ?? null;
+    const base = past ? `/api/sessions/${encodeURIComponent(past.id)}` : `/api/agents/${encodeURIComponent(tab)}`;
     const steps = stepsView({
         h,
         icon,
@@ -116,8 +130,7 @@ export function openChat(root, tab, ui) {
         rows: "1",
         autocomplete: "off",
         oninput: () => {
-            box.style.height = "auto";
-            box.style.height = `${box.scrollHeight}px`;
+            sizeBox();
             syncSend();
         },
     });
@@ -141,16 +154,23 @@ export function openChat(root, tab, ui) {
 
     // a reconnect keeps every line: the browser sends the last event's id as Last-Event-ID, and the server
     // resumes the stream at that byte, so what arrives continues the tail with no gap and no repeat
-    const es = new EventSource(`${base}/stream`);
-    es.addEventListener("agent", (e) => {
+    const es = past ? null : new EventSource(`${base}/stream`);
+    es?.addEventListener("agent", (e) => {
+        const was = st.agent?.state;
         st.agent = JSON.parse(e.data);
-        st.notice = "";
+        // a turn that ended without the message showing took it some other way (a command prints no prompt)
+        if (st.pending?.sent && was !== st.agent.state && st.agent.state === "idle") {
+            st.pending = null;
+        }
+        if (was !== st.agent.state) {
+            st.notice = "";
+        }
         // a sent answer reads Sent until the agent says something
         st.answer = "";
         readAsk();
         draw();
     });
-    es.addEventListener("lines", (e) => {
+    es?.addEventListener("lines", (e) => {
         const firstBacklog = st.pages.oldest === null;
         st.pages = merge(st.pages, JSON.parse(e.data));
         drawBody();
@@ -160,8 +180,8 @@ export function openChat(root, tab, ui) {
             fillScreen(st.items);
         }
     });
-    es.addEventListener("ended", (e) => end(JSON.parse(e.data).reason));
-    es.addEventListener("error", () => {
+    es?.addEventListener("ended", () => end());
+    es?.addEventListener("error", () => {
         // closed for good (a refused or redirected answer); the list says whether Arc is reachable
         if (es.readyState === EventSource.CLOSED && !st.closed) {
             ui.onBack();
@@ -175,64 +195,38 @@ export function openChat(root, tab, ui) {
     const tick = setInterval(drawHeader, HEADER_TICK_MS);
     const elapsedTick = setInterval(drawElapsed, ELAPSED_TICK_MS);
 
-    function close() {
-        if (st.closed) {
-            return st.released ?? Promise.resolve();
-        }
-        st.closed = true;
-        es.close();
-        clearInterval(tick);
-        clearInterval(elapsedTick);
-        // a load waiting for a finger to lift has nothing left to draw into
-        st.liftWaiters.splice(0).forEach((resolve) => resolve());
-        // an ended chat has no hand-over left to release
-        st.released = st.ended ? Promise.resolve() : release();
-        return st.released;
+    function sizeBox() {
+        box.style.height = "auto";
+        box.style.height = `${box.scrollHeight}px`;
     }
 
-    // Gives back a take the phone never acted on: the server ends the hand-over only then, and no-ops for a
-    // send, stop, approve or deny made since and for a hand-over made at the desk. An action still in flight
-    // goes first, so a release cannot overtake the send it follows and turn it into a 410. Settles when the
-    // post does or after RELEASE_TIMEOUT_MS from the leave (the wait for that action included), and never
-    // rejects: a failure is logged and the leave goes on.
-    function release() {
-        return new Promise((resolve) => {
-            const ctl = new AbortController();
-            // the timer settles the Promise itself: the wait for an action that never answers has no fetch
-            // to abort. The abort keeps a release that comes late (after that action settles) from going out.
-            const timer = setTimeout(() => {
-                console.warn(`arc remote: release of ${tab} timed out`);
-                ctl.abort();
-                resolve();
-            }, RELEASE_TIMEOUT_MS);
-            (st.acting ?? Promise.resolve())
-                .catch(() => {})
-                .then(() =>
-                    fetch(`${base}/release`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: "{}",
-                        cache: "no-store",
-                        redirect: "manual",
-                        signal: ctl.signal,
-                    })
-                )
-                .then((res) => {
-                    if (!res.ok) {
-                        console.warn(`arc remote: release of ${tab} answered ${res.status || "a redirect"}`);
-                    }
-                })
-                .catch((e) => {
-                    // an abort is the timeout above, already logged
-                    if (e?.name !== "AbortError") {
-                        console.warn(`arc remote: release of ${tab} failed`, e);
-                    }
-                })
-                .finally(() => {
-                    clearTimeout(timer);
-                    resolve();
-                });
-        });
+    function close() {
+        if (st.closed) {
+            return;
+        }
+        st.closed = true;
+        es?.close();
+        clearInterval(tick);
+        clearInterval(elapsedTick);
+        st.menu?.();
+        // a load waiting for a finger to lift has nothing left to draw into
+        st.liftWaiters.splice(0).forEach((resolve) => resolve());
+    }
+
+    // a past conversation's last page, then the screenful above it
+    async function loadPast() {
+        const page = await fetchPage("");
+        if (st.closed) {
+            return;
+        }
+        if (!page) {
+            st.notice = PAST_FAILED;
+            draw();
+            return;
+        }
+        st.pages = merge(st.pages, { ...page, backlog: true });
+        drawBody();
+        fillScreen(st.items);
     }
 
     function name() {
@@ -240,14 +234,7 @@ export function openChat(root, tab, ui) {
     }
 
     function titleBlock() {
-        const a = st.agent;
-        return h(
-            "div",
-            { class: "chat-title" },
-            h("span", { class: "rt-dot", "data-rt": a?.runtime || "none", "aria-hidden": "true" }),
-            h("span", { class: "chat-name" }, a?.name ?? ""),
-            a?.project ? h("span", { class: "meta-project" }, a.project) : null
-        );
+        return h("div", { class: "chat-title" }, h("span", { class: "chat-name" }, st.agent?.name ?? ""));
     }
 
     function backButton() {
@@ -260,7 +247,7 @@ export function openChat(root, tab, ui) {
 
     function drawHeader() {
         const a = st.agent;
-        header.replaceChildren(
+        const parts = [
             backButton(),
             h(
                 "div",
@@ -271,18 +258,48 @@ export function openChat(root, tab, ui) {
                           "div",
                           { class: "state-line", "data-state": a.state, "data-chat-state": true },
                           h("span", { class: "state-dot", "aria-hidden": "true" }),
-                          headerStateLabel(a, Date.now())
+                          h(
+                              "span",
+                              { class: "state-text" },
+                              [a.project, headerStateLabel(a, Date.now())].filter(Boolean).join(" · ")
+                          )
                       )
                     : null
             ),
             // in the header, away from the composer, so a thumb aiming for Send never stops the turn
             stop,
-            h(
-                "button",
-                { type: "button", class: "take-back", "data-chat-takeback": true, onclick: takeBack },
-                "Take back"
-            )
-        );
+            past || !a
+                ? null
+                : h(
+                      "button",
+                      {
+                          type: "button",
+                          class: "icon-btn more",
+                          "aria-label": `Actions for ${name()}`,
+                          "data-chat-menu": true,
+                          onclick: openMenu,
+                      },
+                      icon(ICON_MORE, 18)
+                  ),
+        ];
+        header.replaceChildren(...parts.filter(Boolean));
+    }
+
+    // the acts of the agent's row in the list; its name and state come back with the stream
+    function openMenu() {
+        st.menu = openAgentMenu(st.agent, {
+            h,
+            icon,
+            post,
+            onClosed: () => {
+                st.menu = null;
+            },
+            onDone: (act) => {
+                if (act === "close") {
+                    ui.onBack();
+                }
+            },
+        });
     }
 
     // the running call's elapsed ticks on its own, without redrawing the body
@@ -355,11 +372,17 @@ export function openChat(root, tab, ui) {
                     p.split("\n").flatMap((line, li) => (li ? [h("br"), line] : [line]))
                 )
             ),
+            card.inline ? null : h("div", { class: "perm-note" }, "Answer below, or from its row in the list."),
             sent
                 ? h("div", { class: "perm-note", role: "status", "data-chat-ask-sent": true }, "Sent")
                 : h(
                       "div",
-                      { class: "options", role: "group", "aria-label": question.header || "Options" },
+                      {
+                          class: "options",
+                          role: "group",
+                          "aria-label": question.header || "Options",
+                          hidden: !card.inline,
+                      },
                       (question.options ?? []).map((opt, oi) => {
                           const { label, recommended } = splitRecommended(opt.label);
                           return h(
@@ -369,7 +392,7 @@ export function openChat(root, tab, ui) {
                                   class: recommended ? "option rec" : "option",
                                   disabled: st.answer === "sending",
                                   "data-chat-ask-option": String(oi),
-                                  onclick: () => answerAsk(card, oi),
+                                  onclick: () => answerAsk(card, [oi], ""),
                               },
                               h("span", { class: "option-num" }, String(oi + 1)),
                               h(
@@ -389,9 +412,9 @@ export function openChat(root, tab, ui) {
         );
     }
 
-    // whether the chat answers the asking agent's question itself: the card is up, not the list's link
-    function askInline() {
-        return st.agent?.state === "asking" && st.ask?.inline === true;
+    // the asking agent's question when the chat answers it: a tap on an option, or typed words
+    function askNow() {
+        return st.agent?.state === "asking" && st.ask?.typed ? st.ask : null;
     }
 
     // The agent's question, read from /api/waiting on each agent event that is asking (not on a timer). A read
@@ -417,11 +440,10 @@ export function openChat(root, tab, ui) {
         draw();
     }
 
-    // A tap on an option answers the question. The post is the chat's acting one, so a release cannot overtake
-    // it: the server marks the take acted on once the answer goes through.
-    async function answerAsk(card, optionIndex) {
+    // A tap on an option, or the words typed in the box, answer the question. The box clears only when they went.
+    async function answerAsk(card, picks, text) {
         const q = card.question;
-        const answers = buildAnswers(q.questions, [[optionIndex]], [""], q.prose);
+        const answers = buildAnswers(q.questions, [picks], [text], q.prose);
         if (st.answer || st.closed || !answers) {
             return;
         }
@@ -430,21 +452,19 @@ export function openChat(root, tab, ui) {
         st.notice = "";
         draw();
         let res = null;
-        const posting = post("/api/answer", { oref: q.oref, askid: q.askid, answers });
-        st.acting = posting;
         try {
-            res = await posting;
+            res = await post("/api/answer", { oref: q.oref, askid: q.askid, answers });
         } catch {
             // reported below as not reachable
-        }
-        if (st.acting === posting) {
-            st.acting = null;
         }
         if (st.closed) {
             return;
         }
         if (res?.ok) {
             st.answer = "sent";
+            if (text) {
+                clearBox();
+            }
         } else {
             st.answer = "";
             if (res?.status === 409) {
@@ -452,9 +472,7 @@ export function openChat(root, tab, ui) {
                 st.ask = null;
                 st.notice = ASK_GONE_NOTICE;
             } else {
-                st.error = res
-                    ? `Not sent: arcterm refused the answer (${res.status || "login expired"}). Try again.`
-                    : "Not sent: arcterm is not reachable. Try again.";
+                st.error = answerFailNotice(res ? res.status : null);
             }
         }
         draw();
@@ -475,8 +493,10 @@ export function openChat(root, tab, ui) {
         } else if (name === "earlier") {
             body.prepend(node);
         } else {
-            // the card goes above the notice; the notice is last
-            body.insertBefore(node, name === "card" ? (st.rows.notice?.node ?? null) : null);
+            // below the items: the message on its way, the card, then the notice
+            const after = ["pending", "card", "notice"];
+            const next = after.slice(after.indexOf(name) + 1).find((n) => st.rows[n]);
+            body.insertBefore(node, next ? st.rows[next].node : null);
         }
         st.rows[name] = node ? { node, sig } : null;
     }
@@ -527,6 +547,22 @@ export function openChat(root, tab, ui) {
         drawBody(false, pin);
     }
 
+    function pendingBubble(p) {
+        const words = p.sent
+            ? "Sent"
+            : p.wakes
+              ? "Waking it, then sending…"
+              : past
+                ? "Opening it, then sending…"
+                : "Sending…";
+        return h(
+            "div",
+            { class: "ci ci-you", "data-chat-pending": true },
+            h("div", { class: "bubble pending" }, p.text),
+            h("div", { class: "pending-note", role: "status" }, words)
+        );
+    }
+
     // Draws what changed since the last draw: items whose key matches keep their nodes (chatmodel.js drawPlan),
     // so a new line adds a node, an item that grew or had a fold toggled has only its own node replaced, and an
     // older page goes in above. The rows around them are swapped in place. Never a replaceChildren of the items.
@@ -567,7 +603,7 @@ export function openChat(root, tab, ui) {
               ? anchorNode(head, oldEnd)
               : null;
         const fresh = shown.slice(head, shown.length - tail).map((s) => steps.itemNode(s.item, s.stable, s.mode));
-        const ref = st.nodes[oldEnd] ?? st.rows.card?.node ?? st.rows.notice?.node ?? null;
+        const ref = st.nodes[oldEnd] ?? st.rows.pending?.node ?? st.rows.card?.node ?? st.rows.notice?.node ?? null;
         st.nodes.slice(head, oldEnd).forEach((node) => node.remove());
         fresh.forEach((node) => body.insertBefore(node, ref));
         st.nodes = [...st.nodes.slice(0, head), ...fresh, ...st.nodes.slice(oldEnd)];
@@ -581,7 +617,14 @@ export function openChat(root, tab, ui) {
                 st.earlier === "loading" ? EARLIER_LOADING : EARLIER_FAILED
             )
         );
-        const ask = askInline() ? st.ask : null;
+        if (st.pending && messageArrived(st.pending.text, items, stable, st.pending.before)) {
+            st.pending = null;
+        }
+        const pending = st.pending;
+        syncRow("pending", pending ? `${pending.text}|${pending.sent}|${pending.wakes}` : "", () =>
+            pendingBubble(pending)
+        );
+        const ask = askNow();
         syncRow(
             "card",
             state === "permission"
@@ -681,34 +724,28 @@ export function openChat(root, tab, ui) {
         drawBody(true);
     }
 
-    // asks for the page of lines before the oldest one held and draws it above; false when it did not come
-    async function loadPage() {
+    // asks for a page of lines, null when it did not come; a 410 (the agent is gone) ends the chat
+    async function fetchPage(query) {
         let res = null;
         try {
-            res = await fetch(`${base}/transcript?before=${st.pages.oldest}`, {
-                cache: "no-store",
-                redirect: "manual",
-            });
+            res = await fetch(`${base}/transcript${query}`, { cache: "no-store", redirect: "manual" });
         } catch {
-            // reported by the caller as a failed load
+            return null; // reported by the caller as a failed load
         }
         if (st.closed) {
-            return false;
+            return null;
         }
-        if (res?.status === 410) {
-            end(await goneReason(res));
-            return false;
+        if (res.status === 410 && !past) {
+            end();
+            return null;
         }
-        if (!res?.ok) {
-            return false;
-        }
-        let page = null;
-        try {
-            page = await res.json();
-        } catch {
-            return false;
-        }
-        if (st.closed) {
+        return res.ok ? res.json().catch(() => null) : null;
+    }
+
+    // the page of lines before the oldest one held, drawn above it; false when it did not come
+    async function loadPage() {
+        const page = await fetchPage(`?before=${st.pages.oldest}`);
+        if (!page || st.closed) {
             return false;
         }
         // a page that lands under a finger waits, undrawn, until it lifts: a swipe never has scrollTop set under
@@ -726,12 +763,12 @@ export function openChat(root, tab, ui) {
     }
 
     function composer() {
-        return st.agent ? composerFor(st.agent, { askInline: askInline() }) : null;
+        return st.agent ? composerFor(st.agent, { ask: st.ask }) : null;
     }
 
     function syncSend() {
         const c = composer();
-        send.disabled = !c || c.disabled || st.sending || box.value.trim() === "";
+        send.disabled = !c || c.disabled || st.sending || st.answer !== "" || box.value.trim() === "";
     }
 
     function drawFooter() {
@@ -745,8 +782,8 @@ export function openChat(root, tab, ui) {
             ...(c?.note
                 ? [
                       c.note,
-                      // an ask the chat cannot answer (two questions, a typed answer) is answered in the list
-                      st.agent.state === "asking" && !askInline()
+                      // an ask of several questions is answered in the list
+                      st.agent.state === "asking" && !askNow()
                           ? h("button", { type: "button", class: "link", onclick: ui.onBack }, "Back to the list")
                           : null,
                   ].filter(Boolean)
@@ -778,11 +815,67 @@ export function openChat(root, tab, ui) {
         if (!text) {
             return;
         }
-        if (st.agent?.state === "permission") {
+        const ask = askNow();
+        if (ask) {
+            answerAsk(ask, [], text);
+        } else if (st.agent?.state === "permission") {
             act("deny", { text, permid: st.agent?.permid }, true);
         } else {
-            act("send", { text }, true);
+            sendMessage(text);
         }
+    }
+
+    function clearBox() {
+        box.value = "";
+        box.style.height = "";
+    }
+
+    // Sends the box's text. It leaves the box at once and shows as a bubble on its way, since waking an agent takes a
+    // while; one that did not go is put back.
+    async function sendMessage(text) {
+        if (st.sending) {
+            return;
+        }
+        st.pending = { text, before: new Set(chatNow().stable), sent: false, wakes: st.agent?.state === "asleep" };
+        clearBox();
+        st.sending = true;
+        st.error = "";
+        st.notice = "";
+        body.scrollTop = body.scrollHeight;
+        draw();
+        let res = null;
+        let answer = null;
+        try {
+            res = await post(past ? `${base}/resume` : `${base}/send`, { text });
+            answer = await res.json().catch(() => null);
+        } catch {
+            // worded below as not reachable
+        }
+        st.sending = false;
+        if (st.closed) {
+            return;
+        }
+        if (res?.ok && past) {
+            ui.onResumed(answer?.tab ?? "", answer?.unsent ? { text, error: `Not sent: ${answer.unsent}.` } : null);
+            return;
+        }
+        if (res?.status === 410 && !past) {
+            end();
+            return;
+        }
+        if (res?.ok) {
+            if (st.pending) {
+                st.pending = { ...st.pending, sent: true };
+            }
+        } else {
+            st.pending = null;
+            // what was typed since stays; the text goes back in front of it
+            box.value = [text, box.value.trim()].filter(Boolean).join("\n");
+            sizeBox();
+            const status = res ? res.status : null;
+            st.error = past ? manageNotice(status, answer) : permissionNotice(status, answer);
+        }
+        draw();
     }
 
     // posts one action; the box clears only when Arc took it
@@ -792,15 +885,10 @@ export function openChat(root, tab, ui) {
         st.notice = "";
         draw();
         let res = null;
-        const posting = post(`${base}/${kind}`, payload);
-        st.acting = posting;
         try {
-            res = await posting;
+            res = await post(`${base}/${kind}`, payload);
         } catch {
             // reported below as not reachable
-        }
-        if (st.acting === posting) {
-            st.acting = null;
         }
         st.sending = false;
         if (st.closed) {
@@ -808,15 +896,10 @@ export function openChat(root, tab, ui) {
         }
         if (res?.ok) {
             if (clearsBox) {
-                box.value = "";
-                box.style.height = "";
-            }
-            if (kind === "takeback") {
-                end("taken");
-                return;
+                clearBox();
             }
         } else if (res?.status === 410) {
-            end(await goneReason(res));
+            end();
             return;
         } else if (res?.status === 409) {
             st.notice = MOVED_ON;
@@ -828,15 +911,9 @@ export function openChat(root, tab, ui) {
         draw();
     }
 
-    function takeBack() {
-        act("takeback", {});
-    }
-
-    function end(reason) {
+    function end() {
         const who = name();
         const a = st.agent;
-        // the hand-over is gone, so closing has nothing to release
-        st.ended = true;
         close();
         root.replaceChildren(
             h(
@@ -847,9 +924,9 @@ export function openChat(root, tab, ui) {
             ),
             h(
                 "main",
-                { class: "main main-blank", "data-chat-ended": reason || "taken" },
-                h("div", { class: "blank-title" }, "Back at the desk"),
-                h("div", { class: "blank-text" }, endedText(who, reason)),
+                { class: "main main-blank", "data-chat-ended": true },
+                h("div", { class: "blank-title" }, "This agent is gone"),
+                h("div", { class: "blank-text" }, endedText(who)),
                 h(
                     "button",
                     { type: "button", class: "link", onclick: ui.onBack },
@@ -861,14 +938,13 @@ export function openChat(root, tab, ui) {
     }
 
     root.replaceChildren(header, body, footer);
-    draw();
-    return close;
-}
-
-async function goneReason(res) {
-    try {
-        return (await res.json()).reason;
-    } catch {
-        return "";
+    if (ui.draft?.text) {
+        box.value = ui.draft.text;
+        sizeBox();
     }
+    draw();
+    if (past) {
+        loadPast();
+    }
+    return close;
 }

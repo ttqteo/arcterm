@@ -8,6 +8,8 @@
 //               (it also carries the desk's Chat model, chatItemsFor, and the step helpers)
 //   markdown.js the cockpit's markdown parser (mdast-util-from-markdown with GFM, under remark-gfm),
 //               bundled the same way from frontend/app/view/agents/remotemarkdown.ts
+//   highlight.js the cockpit's code colouring, bundled the same way (minified: it carries the grammars) from
+//               frontend/app/view/agents/remotehighlight.ts
 // The outputs are committed (go build must work in a fresh tree) and never hand-edited.
 //
 // Usage (from the repo root): node scripts/sync-remote-web.mjs
@@ -22,6 +24,8 @@ const PROJECTORS_ENTRY = "frontend/app/view/agents/remoteprojectors.ts";
 const PROJECTORS_OUT = "pkg/remotemode/web/static/projectors.js";
 const MARKDOWN_ENTRY = "frontend/app/view/agents/remotemarkdown.ts";
 const MARKDOWN_OUT = "pkg/remotemode/web/static/markdown.js";
+const HIGHLIGHT_ENTRY = "frontend/app/view/agents/remotehighlight.ts";
+const HIGHLIGHT_OUT = "pkg/remotemode/web/static/highlight.js";
 const CSS_PATH = "frontend/tailwindsetup.css";
 const ICO_PATH = "src-tauri/icons/icon.ico";
 const OUT_DIR = "pkg/remotemode/web/static";
@@ -116,6 +120,8 @@ export const markdownBuildOptions = () => ({
     conditions: ["worker"],
 });
 
+export const highlightBuildOptions = () => ({ ...bundleBuildOptions(HIGHLIGHT_ENTRY, HIGHLIGHT_OUT), minify: true });
+
 // importing this file (the freshness test does) must not write anything
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     const n = writeTokens();
@@ -123,5 +129,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     writeIcon();
     buildSync(projectorsBuildOptions());
     buildSync(markdownBuildOptions());
-    console.log(`ok: ${OUT_DIR}: tokens.css (${n} declarations), ${FONTS.length} fonts, icon.png, projectors.js, markdown.js`);
+    buildSync(highlightBuildOptions());
+    console.log(`ok: ${OUT_DIR}: tokens.css (${n} declarations), ${FONTS.length} fonts, icon.png, projectors.js, markdown.js, highlight.js`);
 }

@@ -35,7 +35,6 @@ func permTestRecordAnswers(t *testing.T, err error) *[]permTestAnswer {
 // their own but a deny's message.
 func TestPermissionActionsAnswerByRequestId(t *testing.T) {
 	handTestEnv(t, agentsTestPermission("tab-perm"))
-	handTestHand(t, "tab-perm")
 	cases := []struct {
 		name  string
 		act   AgentAction
@@ -70,7 +69,6 @@ func TestPermissionActionsAnswerByRequestId(t *testing.T) {
 // A tap the terminal moved past, or one that names no request, is refused as a wrong state and types nothing.
 func TestPermissionActionsRefuseAStalePrompt(t *testing.T) {
 	handTestEnv(t, agentsTestPermission("tab-perm"))
-	handTestHand(t, "tab-perm")
 	cases := []struct {
 		name string
 		act  AgentAction
@@ -95,19 +93,19 @@ func TestPermissionActionsRefuseAStalePrompt(t *testing.T) {
 }
 
 // In the permission state the phone reads the id of the request the terminal shows, the head of the queue.
-func TestHandedAgentNamesTheShownPermission(t *testing.T) {
+func TestChatAgentNamesTheShownPermission(t *testing.T) {
 	oref := "block:blk-tab-perm"
 	agentperm.GlobalRegistry.DropAll(oref)
 	t.Cleanup(func() { agentperm.GlobalRegistry.DropAll(oref) })
-	if got := handedAgent(agentsTestPermission("tab-perm"), 0); got.PermId != "" {
+	if got := chatAgent(agentsTestPermission("tab-perm"), 0); got.PermId != "" {
 		t.Fatalf("no request queued: permid %q, want none", got.PermId)
 	}
 	first := agentperm.GlobalRegistry.Raise(oref, "Bash", []byte(`{"command":"ls"}`), 1)
 	agentperm.GlobalRegistry.Raise(oref, "Bash", []byte(`{"command":"pwd"}`), 2)
-	if got := handedAgent(agentsTestPermission("tab-perm"), 0); got.PermId != first.Id {
+	if got := chatAgent(agentsTestPermission("tab-perm"), 0); got.PermId != first.Id {
 		t.Fatalf("permid %q, want the head %q", got.PermId, first.Id)
 	}
-	if got := handedAgent(handTestClaude("tab-perm"), 0); got.PermId != "" {
+	if got := chatAgent(handTestClaude("tab-perm"), 0); got.PermId != "" {
 		t.Fatalf("an idle agent carries permid %q", got.PermId)
 	}
 }

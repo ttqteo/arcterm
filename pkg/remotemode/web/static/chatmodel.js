@@ -1,4 +1,4 @@
-// Pure logic of the phone page's chat with a handed-over agent, with no DOM, so chatmodel.test.js can cover
+// Pure logic of the phone page's chat with one agent, with no DOM, so chatmodel.test.js can cover
 // it; chat.js draws from it. Entries are the cockpit projectors' AgentEntry values (projectors.js).
 
 import { parseMarkdown } from "./markdown.js";
@@ -7,12 +7,6 @@ import { formatAge } from "./model.js";
 const EDIT_VERBS = new Set(["edited", "wrote"]);
 const SECOND = 1000;
 const HOUR_S = 3600;
-
-const ENDED = {
-    taken: (name) =>
-        `${name} was taken back, here or at the desk, so it no longer takes messages from the phone. Hand it over again from the Agent surface.`,
-    exited: (name) => `${name} exited, so it is off the phone.`,
-};
 
 // the mdast nodes a reply keeps (chat.js draws exactly these) and highlight, for the ==...== marks
 // agents put around the sentences to read; any other node gives way to its children or its text
@@ -219,9 +213,9 @@ export function askInline(question) {
 }
 
 /**
- * The pending question a handed agent is asking, from the /api/waiting answer: the entry whose oref is the
- * agent's block, and whether the chat answers it with a tap (askInline). Any other ask is answered from the
- * list. Null when the agent has no oref or no question waits on it.
+ * The pending question an agent is asking, from the /api/waiting answer: the entry whose oref is the agent's block,
+ * whether the chat answers it with a tap (askInline), and whether typed words answer it (it asks one question). An ask
+ * of several questions is answered from the list. Null when the agent has no oref or no question waits on it.
  */
 export function chatAskCard(waiting, agent) {
     if (!agent?.oref) {
@@ -231,7 +225,7 @@ export function chatAskCard(waiting, agent) {
     if (!question) {
         return null;
     }
-    return { question, inline: askInline(question) };
+    return { question, inline: askInline(question), typed: (question.questions ?? []).length === 1 };
 }
 
 // The same text as GONE_NOTICE in phone.js (the list's answer view shows it on a 409); the page's two scripts
@@ -259,12 +253,12 @@ export function permissionCard(entries, agent) {
 }
 
 /**
- * The message box for the agent's state, with Stop and the permission card when they apply. askInline: the
- * chat draws the asking agent's question as a card (chatAskCard), so the note points up to it.
+ * The message box for the agent's state, with Stop and the permission card when they apply. ask is the asking agent's
+ * card (chatAskCard): typed words answer it when it asks one question.
  */
-export function composerFor(agent, { askInline: inline = false } = {}) {
+export function composerFor(agent, { ask = null } = {}) {
     const message = `Message ${agent.name}`;
-    const base = { label: message, placeholder: message, disabled: false, stop: false, permission: false };
+    const base = { label: message, placeholder: "Message", disabled: false, stop: false, permission: false };
     switch (agent.state) {
         case "working":
             return { ...base, label: "Add to this turn", placeholder: "Add to this turn", stop: true };
@@ -275,14 +269,16 @@ export function composerFor(agent, { askInline: inline = false } = {}) {
                 placeholder: "Deny and say what to do instead",
                 permission: true,
             };
-        case "input":
-            return { ...base, disabled: true, note: "Needs input · answer it at the desk" };
+        case "asleep":
+            return { ...base, placeholder: "Message to wake it" };
         case "asking":
-            return {
-                ...base,
-                disabled: true,
-                note: inline ? "Asking you · pick an answer above" : "Asking you · answer it from its row in the list",
-            };
+            return ask?.typed
+                ? { ...base, label: "Answer in your own words", placeholder: "Or answer in your own words" }
+                : { ...base, disabled: true, note: "Asking you · answer it from its row in the list" };
+        case "past":
+            return agent.resumable === false
+                ? { ...base, disabled: true, note: "This conversation can only be read." }
+                : { ...base, placeholder: "Message to continue it" };
         default:
             return base;
     }
@@ -294,7 +290,7 @@ function ageOf(agent, now) {
 
 const withAge = (word, age, sep = " ") => (age ? `${word}${sep}${age}` : word);
 
-/** An agent row's state chip in the project list: the list holds live agents only, so there is no "exited". */
+/** An agent row's state chip in the project list: one asleep shows how long. */
 export function rowStateLabel(agent, now) {
     switch (agent.state) {
         case "permission":
@@ -320,25 +316,28 @@ export function headerStateLabel(agent, now) {
             return withAge("needs input", age, " · ");
         case "asking":
             return withAge("asking you", age, " · ");
+        case "past":
+            return age ? `last used ${age} ago` : "past conversation";
         default:
             return withAge(agent.state, age);
     }
 }
 
-/** Why a chat ended, for the Back at the desk page. */
-export function endedText(name, reason) {
-    return (ENDED[reason] ?? ENDED.taken)(name);
+/** Why a chat ended. */
+export function endedText(name) {
+    return `${name} exited or its tab was closed. Its conversation is in History, where you can continue it.`;
 }
 
-/** The handed-over tab a "#agent/<tab>" hash opens, else null. */
-export function chatTab(hash) {
-    const m = /^#agent\/(.+)$/.exec(hash ?? "");
-    if (!m) {
-        return null;
-    }
-    try {
-        return decodeURIComponent(m[1]);
-    } catch {
-        return null;
-    }
+/**
+ * Whether the message just sent is in the chat: one of your items that was not there when it was sent (before holds
+ * the stable keys of then) holds its text.
+ */
+export function messageArrived(text, items, stable, before) {
+    const want = text.replace(/\s+/g, " ").trim();
+    return items.some((item, i) => {
+        if (item.kind !== "you" || before.has(stable[i])) {
+            return false;
+        }
+        return (item.text ?? item.command ?? "").replace(/\s+/g, " ").includes(want);
+    });
 }

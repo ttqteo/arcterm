@@ -250,7 +250,7 @@ func TestRemoteAgentsFillsAsk(t *testing.T) {
 		}
 	}
 	// the row's line is then the question (shown by the listing)
-	rows, _ := remotemode.BuildAgentList(agents, nil)
+	rows, _ := remotemode.BuildAgentList(agents)
 	for _, r := range rows {
 		if r.Tab == "t-ask" && r.Line != "Which database should the migration use?" {
 			t.Errorf("the asking row's line = %q, want its question", r.Line)

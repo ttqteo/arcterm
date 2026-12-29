@@ -53,22 +53,24 @@ type Deps struct {
 	Answer      func(ctx context.Context, oref, askID string, answers []baseds.AgentAnswerItem) error
 	Off         func(context.Context) error
 	Subscribe   func(context.Context, PushSubscription) error
-	Handed      func(context.Context) ([]HandedAgent, error)
 	// Agents reads the live roster agents (BuildList's rows) and the runs their workers belong to; a failure leaves
 	// both lists empty rather than failing the page
 	Agents func(context.Context) ([]ListedAgent, []ListedRun, error)
 	// Stream returns a *GoneError when it ends for a reason, and nil when ctx ends. from is the byte offset
 	// the page's Last-Event-ID names, -1 when the request has none or it is malformed.
 	Stream func(ctx context.Context, tab string, from int64, sink StreamSink) error
-	// Act and TakeBack return a *GoneError for a tab not handed over; Act wraps ErrWrongState
-	Act      func(ctx context.Context, tab string, act AgentAction) error
-	TakeBack func(ctx context.Context, tab string) error
-	// Take hands a listed agent to the phone; a refusal wraps ErrRefused. Release gives a take the owner
-	// never acted on back to the desk, and returns nil when there is nothing to release. Transcript gives
-	// the page of lines before a byte offset, and a *GoneError for a tab not handed over.
-	Take       func(ctx context.Context, tab string) error
-	Release    func(ctx context.Context, tab string) error
+	// Act returns a *GoneError for a tab with no agent, and wraps ErrWrongState with the reason for one that cannot
+	// take the action.
+	Act func(ctx context.Context, tab string, act AgentAction) error
+	// Manage renames, wakes, sleeps or closes an agent; a refusal wraps ErrWrongState with the reason.
+	Manage func(ctx context.Context, tab string, req ManageRequest) (ManageResult, error)
+	// Transcript gives the page of lines before a byte offset, with Act's errors.
 	Transcript func(ctx context.Context, tab string, before int64) (TranscriptChunk, error)
+	// Sessions lists past conversations, SessionLines reads one's lines before a byte offset (its end when before is
+	// negative) and SessionResume opens one as an agent. A nil dep answers 501.
+	Sessions      func(ctx context.Context, query, cursor string) (SessionsPage, error)
+	SessionLines  func(ctx context.Context, id string, before int64) (TranscriptChunk, error)
+	SessionResume func(ctx context.Context, id, text string) (SessionResumeResult, error)
 	// PCLock locks the computer, and PCVolume presses one volume key (a pcVolumeSteps value). A nil dep is
 	// a computer that cannot: its route answers 501 and the waiting list's pc flag is false.
 	PCLock   func(ctx context.Context) error
@@ -118,9 +120,12 @@ func NewHandler(d Deps) http.Handler {
 	for _, kind := range []string{ActionSend, ActionStop, ActionApprove, ActionDeny} {
 		mux.Handle("POST /api/agents/{tab}/"+kind, d.handlerPost(d.handleAct(kind)))
 	}
-	mux.Handle("POST /api/agents/{tab}/takeback", d.handlerPost(d.handleTakeBack))
-	mux.Handle("POST /api/agents/{tab}/hand", d.handlerPost(d.handleTake))
-	mux.Handle("POST /api/agents/{tab}/release", d.handlerPost(d.handleRelease))
+	for _, act := range manageActs {
+		mux.Handle("POST /api/agents/{tab}/"+act, d.handlerPost(d.handleManage(act)))
+	}
+	mux.HandleFunc("GET /api/sessions", d.handleSessions)
+	mux.HandleFunc("GET /api/sessions/{id}/transcript", d.handleSessionLines)
+	mux.Handle("POST /api/sessions/{id}/resume", d.handlerPost(d.handleSessionResume))
 	mux.HandleFunc("GET /api/agents/{tab}/transcript", d.handleTranscript)
 	mux.Handle("POST /api/pc/lock", d.handlerPost(d.handlePCLock))
 	mux.Handle("POST /api/pc/volume", d.handlerPost(d.handlePCVolume))
@@ -175,16 +180,6 @@ func (d Deps) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	if list.Shown == nil {
 		list.Shown = []WaitingShown{}
 	}
-	if d.Handed != nil {
-		if list.Handed, err = d.Handed(r.Context()); err != nil {
-			log.Printf("remote mode: handed-over list: %v\n", err)
-			handlerWriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-	}
-	if list.Handed == nil {
-		list.Handed = []HandedAgent{}
-	}
 	if d.Agents != nil {
 		if list.Agents, list.Runs, err = d.Agents(r.Context()); err != nil {
 			log.Printf("remote mode: agents list: %v\n", err)
@@ -198,7 +193,7 @@ func (d Deps) handleWaiting(w http.ResponseWriter, r *http.Request) {
 		list.Runs = []ListedRun{}
 	}
 	// a roster that could not be read leaves no agent to own a question, so every question is an orphan and none is lost
-	list.Projects, list.Orphans = BuildList(list.Questions, list.Handed, list.Agents)
+	list.Projects, list.Orphans = BuildList(list.Questions, list.Agents)
 	list.Build = d.Build
 	list.PC = d.PCLock != nil && d.PCVolume != nil
 	if d.PCLocked != nil {
@@ -218,7 +213,7 @@ type sseSink struct {
 	rc *http.ResponseController
 }
 
-func (s *sseSink) Agent(a HandedAgent) error { return s.event("agent", a) }
+func (s *sseSink) Agent(a ChatAgent) error { return s.event("agent", a) }
 
 // Lines sends the chunk as a lines event whose id is the byte offset after its last line, which the browser
 // returns as Last-Event-ID when it reconnects.
@@ -256,7 +251,7 @@ func (s *sseSink) write(frame string) error {
 	return s.rc.Flush()
 }
 
-// handleStream answers 200 even for a tab not handed over, with one ended event, since EventSource cannot
+// handleStream answers 200 even for a tab with no agent, with one ended event, since EventSource cannot
 // read a 4xx body. A stream that ends without a reason (the phone left, or remote mode stopped) closes
 // without an ended event, so the page's EventSource reconnects. It returns only once Stream has, so no
 // write reaches the sink after the response is done.
@@ -332,28 +327,6 @@ func (d Deps) handleAct(kind string) http.HandlerFunc {
 	}
 }
 
-func (d Deps) handleTakeBack(w http.ResponseWriter, r *http.Request) {
-	handlerAgentResult(w, r, d.TakeBack(r.Context(), r.PathValue("tab")))
-}
-
-// handleTake answers a refused take with 409 and the reason, which the phone shows on the agent's row.
-func (d Deps) handleTake(w http.ResponseWriter, r *http.Request) {
-	if d.Take == nil {
-		handlerUnsupportedResult(w)
-		return
-	}
-	err := d.Take(r.Context(), r.PathValue("tab"))
-	switch {
-	case err == nil:
-		handlerOK(w)
-	case errors.Is(err, ErrRefused):
-		handlerWriteJSON(w, http.StatusConflict, map[string]string{"error": "refused", "reason": handlerReason(err, ErrRefused)})
-	default:
-		log.Printf("remote mode: %s: %v\n", r.URL.Path, err)
-		handlerWriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-	}
-}
-
 // handlerReason is the text a phone shows for err, which wraps sentinel as fmt.Errorf("%w: <reason>"): the
 // reason without the sentinel's own words, or err's whole text when it carries none.
 func handlerReason(err, sentinel error) string {
@@ -387,8 +360,8 @@ func (d Deps) handleProjects(w http.ResponseWriter, r *http.Request) {
 
 // handleNewAgent starts an agent. A blank or over-long goal is refused here, before the dep runs, and so is
 // anything else the phone got wrong (the dep wraps ErrNewAgentInput): 400 with what is wrong. A create that
-// failed is 500 with "not started" and the reason. A tab that was made but not taken is still 200, with
-// taken false, so the phone opens it instead of starting a second one.
+// failed is 500 with "not started" and the reason. A tab that was made but cannot be opened yet is still 200,
+// with ready false, so the phone opens it instead of starting a second one.
 func (d Deps) handleNewAgent(w http.ResponseWriter, r *http.Request) {
 	if d.NewAgent == nil {
 		handlerUnsupportedResult(w)
@@ -420,21 +393,6 @@ func (d Deps) handleNewAgent(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleRelease treats a tab that is no longer handed over as released: the page leaves the agent view
-// whatever became of the take.
-func (d Deps) handleRelease(w http.ResponseWriter, r *http.Request) {
-	if d.Release == nil {
-		handlerUnsupportedResult(w)
-		return
-	}
-	err := d.Release(r.Context(), r.PathValue("tab"))
-	var gone *GoneError
-	if errors.As(err, &gone) {
-		err = nil
-	}
-	handlerAgentResult(w, r, err)
-}
-
 // handleTranscript serves one page of older lines: the byte offset it ends at is the required before.
 func (d Deps) handleTranscript(w http.ResponseWriter, r *http.Request) {
 	if d.Transcript == nil {
@@ -451,6 +409,10 @@ func (d Deps) handleTranscript(w http.ResponseWriter, r *http.Request) {
 		handlerAgentResult(w, r, err)
 		return
 	}
+	handlerWriteLines(w, chunk)
+}
+
+func handlerWriteLines(w http.ResponseWriter, chunk TranscriptChunk) {
 	if chunk.Lines == nil {
 		chunk.Lines = []string{}
 	}
@@ -458,6 +420,87 @@ func (d Deps) handleTranscript(w http.ResponseWriter, r *http.Request) {
 		Lines  []string `json:"lines"`
 		Cursor int64    `json:"cursor"`
 	}{chunk.Lines, chunk.Cursor})
+}
+
+// handleManage answers a refusal with 409 and the reason, which the phone shows on the agent's row.
+func (d Deps) handleManage(act string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if d.Manage == nil {
+			handlerUnsupportedResult(w)
+			return
+		}
+		var req ManageRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			handlerBadRequest(w, "malformed body")
+			return
+		}
+		req.Act = act
+		res, err := d.Manage(r.Context(), r.PathValue("tab"), req)
+		if err != nil {
+			handlerAgentResult(w, r, err)
+			return
+		}
+		handlerWriteJSON(w, http.StatusOK, res)
+	}
+}
+
+func (d Deps) handleSessions(w http.ResponseWriter, r *http.Request) {
+	if d.Sessions == nil {
+		handlerUnsupportedResult(w)
+		return
+	}
+	q := r.URL.Query()
+	page, err := d.Sessions(r.Context(), strings.TrimSpace(q.Get("q")), q.Get("cursor"))
+	if err != nil {
+		log.Printf("remote mode: sessions: %v\n", err)
+		handlerWriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if page.Sessions == nil {
+		page.Sessions = []SessionRow{}
+	}
+	handlerWriteJSON(w, http.StatusOK, page)
+}
+
+// handleSessionLines serves the page of lines that ends at before, or at the end of the conversation with none given.
+func (d Deps) handleSessionLines(w http.ResponseWriter, r *http.Request) {
+	if d.SessionLines == nil {
+		handlerUnsupportedResult(w)
+		return
+	}
+	before := int64(-1)
+	if raw := r.URL.Query().Get("before"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 0 {
+			handlerBadRequest(w, "before must be a byte offset, 0 or more")
+			return
+		}
+		before = n
+	}
+	chunk, err := d.SessionLines(r.Context(), r.PathValue("id"), before)
+	if err != nil {
+		handlerAgentResult(w, r, err)
+		return
+	}
+	handlerWriteLines(w, chunk)
+}
+
+func (d Deps) handleSessionResume(w http.ResponseWriter, r *http.Request) {
+	if d.SessionResume == nil {
+		handlerUnsupportedResult(w)
+		return
+	}
+	var body handlerTextBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		handlerBadRequest(w, "malformed body")
+		return
+	}
+	res, err := d.SessionResume(r.Context(), r.PathValue("id"), strings.TrimSpace(body.Text))
+	if err != nil {
+		handlerAgentResult(w, r, err)
+		return
+	}
+	handlerWriteJSON(w, http.StatusOK, res)
 }
 
 func (d Deps) handlePCLock(w http.ResponseWriter, r *http.Request) {
@@ -502,7 +545,7 @@ func handlerAgentResult(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &gone):
 		handlerWriteJSON(w, http.StatusGone, map[string]string{"error": "gone", "reason": gone.Reason})
 	case errors.Is(err, ErrWrongState):
-		handlerWriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		handlerWriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "reason": handlerReason(err, ErrWrongState)})
 	default:
 		log.Printf("remote mode: %s: %v\n", r.URL.Path, err)
 		handlerWriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

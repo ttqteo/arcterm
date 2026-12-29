@@ -9,9 +9,39 @@
 import { liveElapsed } from "./chatmodel.js";
 import { cardKey, foldKey, isOpen, itemView, stepKey } from "./chatstepsmodel.js";
 
-// a settled row (a call with no result in a stretch that no longer grows) draws an empty mark, which keeps its column
-const MARKS = { ok: "✓", fail: "✗", pending: "·", settled: "" };
-const ICON_CHEVRON = '<path d="M6 9l6 6 6-6"></path>';
+const ICON_CHEVRON = '<path d="M9 6l6 6-6 6"></path>';
+
+const COPIED_MS = 1500;
+
+// The desk's code colouring (highlight.js), loaded when a chat first draws a block that names a language.
+let highlighter = null;
+
+// Colours pre's code in place once the colouring is here; a language it does not know, or a load that failed, leaves
+// the block plain.
+async function colour(pre, code, lang) {
+    if (!lang) {
+        return;
+    }
+    highlighter ??= import("./highlight.js").catch((e) => {
+        console.warn("arc remote: code colouring did not load", e);
+        highlighter = null;
+        return null;
+    });
+    const lines = (await highlighter)?.codeTokens(code, lang);
+    if (!lines) {
+        return;
+    }
+    const nodes = lines.flatMap((tokens, i) => [
+        ...(i ? ["\n"] : []),
+        ...tokens.map((token) => {
+            const span = document.createElement("span");
+            span.className = token.cls;
+            span.textContent = token.t;
+            return span;
+        }),
+    ]);
+    pre.replaceChildren(...nodes);
+}
 
 /**
  * The drawing of one chat. ui carries the page's h and icon; open is the Map of what the reader opened; toggle(key,
@@ -41,7 +71,7 @@ export function stepsView({ h, icon, open, toggle, tree }) {
             case "table":
                 return table(n);
             case "code":
-                return h("pre", { class: "reply-code", "data-lang": n.lang || null }, n.value);
+                return codeBlock(n);
             case "emphasis":
                 return h("em", null, kids());
             case "strong":
@@ -61,13 +91,56 @@ export function stepsView({ h, icon, open, toggle, tree }) {
         }
     }
 
-    // a tight item's paragraph is its text, as the cockpit draws it; a task item leads with its box as written
+    // fenced code: its language and Copy over it, as the desk's block has; one line is a compact row
+    function codeBlock(n) {
+        const lang = n.lang ?? "";
+        const pre = h("pre", { class: "reply-code", "data-lang": lang || null }, n.value);
+        colour(pre, n.value, lang);
+        const copy = copyButton(n.value);
+        if (!n.value.includes("\n")) {
+            return h("div", { class: "code compact" }, pre, copy);
+        }
+        return h(
+            "div",
+            { class: "code" },
+            h("div", { class: "code-head" }, h("span", { class: "code-lang" }, lang), copy),
+            pre
+        );
+    }
+
+    // navigator.clipboard needs https (or loopback), which the page always has
+    function copyButton(text) {
+        const button = h(
+            "button",
+            {
+                type: "button",
+                class: "code-copy",
+                "aria-label": "Copy code",
+                onclick: async () => {
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        button.textContent = "Copied";
+                    } catch {
+                        button.textContent = "Not copied";
+                    }
+                    setTimeout(() => (button.textContent = "Copy"), COPIED_MS);
+                },
+            },
+            "Copy"
+        );
+        return button;
+    }
+
+    // a tight item's paragraph is its text, as the cockpit draws it; a task item leads with its box
     function listItem(n) {
         const kids = n.children.flatMap((c) =>
             c.type === "paragraph" && !n.spread ? c.children.flatMap(mdNode) : mdNode(c)
         );
-        const task = n.checked == null ? null : h("span", { class: "reply-task" }, n.checked ? "[x]" : "[ ]");
-        return h("li", null, task, kids);
+        if (n.checked == null) {
+            return h("li", null, kids);
+        }
+        const box = h("input", { type: "checkbox", disabled: true, checked: n.checked });
+        return h("li", { class: "reply-task" }, box, kids);
     }
 
     function table(n) {
@@ -110,6 +183,12 @@ export function stepsView({ h, icon, open, toggle, tree }) {
 
     const chevron = () => h("span", { class: "chev", "aria-hidden": "true" }, icon(ICON_CHEVRON, 13));
 
+    // a dashed ring whose dashes run round it, as the desk marks a call with no result yet
+    function spinner() {
+        const ring = icon('<circle cx="12" cy="12" r="9" pathLength="60" stroke-dasharray="2 3"></circle>', 13, 2.4);
+        return h("span", { class: "spin", role: "img", "aria-label": "Working" }, ring);
+    }
+
     // ---- steps ----
 
     function actionRow(row, props, children) {
@@ -135,15 +214,15 @@ export function stepsView({ h, icon, open, toggle, tree }) {
                 "data-chat-action": true,
             },
             children: [
+                h("span", { class: "act-verb" }, row.verb),
                 h(
                     "span",
-                    { class: "act-mark", "aria-hidden": "true" },
-                    row.running ? h("span", { class: "live-dot" }) : MARKS[row.mark]
+                    { class: row.code ? "act-target code-target" : row.soft ? "act-target soft" : "act-target" },
+                    row.target
                 ),
-                h("span", { class: "act-verb" }, row.verb),
-                h("span", { class: "act-target" }, row.target),
                 row.count > 1 ? h("span", { class: "act-count" }, `×${row.count}`) : null,
                 tail,
+                row.running ? spinner() : null,
                 children,
             ],
         };
@@ -196,7 +275,7 @@ export function stepsView({ h, icon, open, toggle, tree }) {
             { class: "fold", "data-chat-fold": true, "data-chat-fold-open": String(shown) },
             key,
             part.live,
-            part.live ? h("span", { class: "live-dot", role: "img", "aria-label": "Working" }) : null,
+            part.live ? spinner() : null,
             h("span", { class: "fold-sentence", "data-fold-sentence": true }, text),
             more > 0 ? h("span", { class: "fold-more" }, `+${more}`) : null,
             edits

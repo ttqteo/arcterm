@@ -33,6 +33,19 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- The phone page shows sleeping agents, folded under their project. A message to one wakes it, then is delivered.
+- An agent's ⋯ menu on the phone page renames it, puts it to sleep or wakes it, and closes it.
+- The phone page has History: this computer's past conversations by day, with a search. Open one to read it, and a
+  message continues it in a new agent.
+
+### Changed
+
+- The phone page opens an agent to read and write at once. There is no taking it to the phone first, and leaving its chat
+  gives nothing back.
+- Messages on the phone page look like the desk's Chat, with code in colour.
+
 ## 1.20.8 — 2026-12-30
 
 ### Changed

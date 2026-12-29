@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-    agentProject,
     answerFailNotice,
     answerText,
     base64UrlToBytes,
@@ -16,13 +15,11 @@ import {
     pageOutdated,
     permissionNotice,
     projectTitle,
-    rowAgent,
     rowTabs,
     runCounts,
     runWorkerText,
     shownWord,
     splitRecommended,
-    takeNotice,
     viewState,
 } from "./static/model.js";
 
@@ -39,7 +36,7 @@ describe("viewState", () => {
     const empty = { orphans: [], projects: [], shown: [], runs: [] };
     const group = (project, ...tabs) => ({
         project,
-        rows: tabs.map((tab) => ({ kind: "takeable", agent: { tab, name: tab, project, state: "idle" } })),
+        rows: tabs.map((tab) => ({ agent: { tab, name: tab, project, state: "idle" } })),
     });
 
     it("is unreachable after a fetch error, even with no list", () => {
@@ -57,10 +54,10 @@ describe("viewState", () => {
         expect(viewState({ ...empty, orphans: [{ key: "ask:a" }] }, null)).toBe("main");
     });
 
-    it("is main with only a project group, whether handed over or not", () => {
+    it("is main with only a project group, even one whose agents all sleep", () => {
         expect(viewState({ ...empty, projects: [group("waveterm", "a")] }, null)).toBe("main");
-        const handed = { project: "arc", rows: [{ kind: "handed", handed: { tab: "h", name: "h", state: "idle" } }] };
-        expect(viewState({ ...empty, projects: [handed] }, null)).toBe("main");
+        const sleeping = { project: "arc", rows: [], asleep: [{ agent: { tab: "s", name: "s", state: "asleep" } }] };
+        expect(viewState({ ...empty, projects: [sleeping] }, null)).toBe("main");
     });
 
     it("is main when a shown item waits", () => {
@@ -74,9 +71,9 @@ describe("viewState", () => {
         expect(viewState({ ...empty, pc: true }, null)).toBe("empty");
     });
 
-    it("reads the joined lists, not the flat questions, handed and agents the header counts and chat read", () => {
-        // every question, hand-over and agent also stays in the flat arrays, which draw nothing by themselves
-        const flat = { questions: [{ key: "ask:a" }], handed: [{ tab: "h" }], agents: [{ tab: "a" }] };
+    it("reads the joined lists, not the flat questions and agents the header counts and chat read", () => {
+        // every question and agent also stays in the flat arrays, which draw nothing by themselves
+        const flat = { questions: [{ key: "ask:a" }], agents: [{ tab: "a" }] };
         expect(viewState({ ...empty, ...flat }, null)).toBe("empty");
         expect(viewState({ ...flat, orphans: [], projects: [group("p", "a")], shown: [], runs: [] }, null)).toBe(
             "main"
@@ -84,34 +81,12 @@ describe("viewState", () => {
     });
 });
 
-describe("rowAgent", () => {
-    it("is the handed agent of a handed row and the listed agent of the others", () => {
-        const handed = { tab: "h" };
-        const listed = { tab: "l" };
-        expect(rowAgent({ kind: "handed", handed })).toBe(handed);
-        expect(rowAgent({ kind: "takeable", agent: listed })).toBe(listed);
-        expect(rowAgent({ kind: "listed", agent: listed })).toBe(listed);
-    });
-
-    it("is null for a row with neither, and for nothing", () => {
-        expect(rowAgent({ kind: "listed" })).toBeNull();
-        expect(rowAgent(null)).toBeNull();
-        expect(rowAgent(undefined)).toBeNull();
-    });
-});
-
 describe("rowTabs", () => {
-    it("lists the tab of every row of every project", () => {
+    it("lists the tab of every row of every project, asleep ones too", () => {
         const list = {
             projects: [
-                {
-                    project: "a",
-                    rows: [
-                        { kind: "handed", handed: { tab: "t1" } },
-                        { kind: "listed", agent: { tab: "t2" } },
-                    ],
-                },
-                { project: "b", rows: [{ kind: "takeable", agent: { tab: "t3" } }] },
+                { project: "a", rows: [{ agent: { tab: "t1" } }], asleep: [{ agent: { tab: "t2" } }] },
+                { project: "b", rows: [{ agent: { tab: "t3" } }] },
             ],
         };
         expect([...rowTabs(list)].sort()).toEqual(["t1", "t2", "t3"]);
@@ -121,31 +96,25 @@ describe("rowTabs", () => {
         expect(rowTabs({}).size).toBe(0);
         expect(rowTabs(null).size).toBe(0);
         expect(rowTabs({ projects: [{ project: "a", rows: [] }, { project: "b" }] }).size).toBe(0);
-        expect(rowTabs({ projects: [{ project: "a", rows: [{ kind: "listed" }] }] }).size).toBe(0);
+        expect(rowTabs({ projects: [{ project: "a", rows: [{}] }] }).size).toBe(0);
     });
 });
 
 describe("needsApproval", () => {
-    const handed = (state) => ({ kind: "handed", handed: { tab: "t", state, permid: "p1" } });
+    const row = (over) => ({ agent: { tab: "t", state: "permission", permid: "p1", openable: true, ...over } });
 
-    it("holds for a handed agent in the permission state", () => {
-        expect(needsApproval(handed("permission"))).toBe(true);
+    it("holds for an agent the phone can open with a request it can name", () => {
+        expect(needsApproval(row())).toBe(true);
     });
 
-    it("fails for a handed agent in another state", () => {
-        for (const state of ["asking", "input", "working", "idle"]) {
-            expect(needsApproval(handed(state))).toBe(false);
+    it("fails in another state, for an agent it cannot open, and with no request id", () => {
+        for (const state of ["asking", "input", "working", "idle", "asleep"]) {
+            expect(needsApproval(row({ state }))).toBe(false);
         }
-    });
-
-    it("fails for a takeable or listed agent in the permission state: it is taken first", () => {
-        expect(needsApproval({ kind: "takeable", agent: { tab: "t", state: "permission" } })).toBe(false);
-        expect(needsApproval({ kind: "listed", agent: { tab: "t", state: "permission" } })).toBe(false);
-    });
-
-    it("fails for nothing", () => {
+        expect(needsApproval(row({ openable: false }))).toBe(false);
+        expect(needsApproval(row({ permid: "" }))).toBe(false);
         expect(needsApproval(null)).toBe(false);
-        expect(needsApproval({ kind: "handed" })).toBe(false);
+        expect(needsApproval({})).toBe(false);
     });
 });
 
@@ -189,11 +158,11 @@ describe("permissionNotice", () => {
         expect(permissionNotice(409, { error: "no colon here" })).toBe("Not sent: that request already changed");
     });
 
-    it("says the agent is back at the desk for a 410", () => {
-        expect(permissionNotice(410, { error: "gone", reason: "taken back at the desk" })).toBe(
-            "Not sent: taken back at the desk"
+    it("says the agent is gone for a 410", () => {
+        expect(permissionNotice(410, { error: "gone", reason: "its tab was closed" })).toBe(
+            "Not sent: its tab was closed"
         );
-        expect(permissionNotice(410, null)).toBe("Not sent: the agent is no longer handed to the phone");
+        expect(permissionNotice(410, null)).toBe("Not sent: the agent is gone");
     });
 
     it("words any other failure as failReason does", () => {
@@ -230,31 +199,24 @@ describe("needYouCount", () => {
     it("is zero for nothing, null and an empty list", () => {
         expect(needYouCount(null)).toBe(0);
         expect(needYouCount({})).toBe(0);
-        expect(needYouCount({ questions: [], shown: [], handed: [], agents: [], runs: [] })).toBe(0);
+        expect(needYouCount({ questions: [], shown: [], agents: [], runs: [] })).toBe(0);
     });
 
     it("counts open questions and shown attention items", () => {
         expect(needYouCount({ questions: [{}, {}], shown: [held("a")] })).toBe(3);
     });
 
-    it("counts a handed-over or listed agent that needs approval or input, not one that works or idles", () => {
+    it("counts an agent that needs approval or input, not one that works, idles or sleeps", () => {
         const list = {
-            handed: [agent("h1", "permission", { handed: true }), agent("h2", "working", { handed: true })],
-            agents: [agent("a1", "input"), agent("a2", "idle"), agent("a3", "working")],
+            agents: ["permission", "input", "idle", "working", "asleep"].map((state) => agent(state, state)),
         };
         expect(needYouCount(list)).toBe(2);
-    });
-
-    it("counts a handed agent once although agents repeats it", () => {
-        const handed = agent("h1", "permission", { handed: true });
-        expect(needYouCount({ handed: [handed], agents: [{ ...handed }] })).toBe(1);
     });
 
     it("does not count an asking agent: its question is counted", () => {
         const list = {
             questions: [{ key: "ask:a" }],
-            handed: [agent("h1", "asking", { handed: true })],
-            agents: [agent("h1", "asking", { handed: true }), agent("a2", "asking")],
+            agents: [agent("h1", "asking"), agent("a2", "asking")],
             runs: [run("r", [worker("w1", "asking")])],
         };
         expect(needYouCount(list)).toBe(1);
@@ -275,8 +237,7 @@ describe("needYouCount", () => {
         const list = {
             questions: [{}],
             shown: [held("a"), { kind: "dag-blocked" }],
-            handed: [agent("h", "permission", { handed: true })],
-            agents: [agent("h", "permission", { handed: true }), agent("a", "input")],
+            agents: [agent("h", "permission"), agent("a", "input")],
             runs: [run("r", [worker("w", "permission")])],
         };
         expect(needYouCount(list)).toBe(1 + 2 + 3);
@@ -289,20 +250,6 @@ describe("needYouTitle", () => {
         expect(needYouTitle({ questions: [], shown: [] })).toBe("Nothing waits on you");
         expect(needYouTitle({ questions: [{}] })).toBe("1 needs you");
         expect(needYouTitle({ questions: [{}, {}], shown: [held("a")] })).toBe("3 need you");
-    });
-});
-
-describe("agentProject", () => {
-    it("shows the project only when it differs from the name", () => {
-        expect(agentProject({ name: "arcterm", project: "arcterm" })).toBe("");
-        expect(agentProject({ name: "Arcterm ", project: "arcterm" })).toBe("");
-        expect(agentProject({ name: "bench-runner", project: "arcterm" })).toBe("arcterm");
-    });
-
-    it("shows nothing for an agent with no project", () => {
-        expect(agentProject({ name: "a", project: "" })).toBe("");
-        expect(agentProject({ name: "a" })).toBe("");
-        expect(agentProject(null)).toBe("");
     });
 });
 
@@ -353,21 +300,6 @@ describe("runWorkerText", () => {
     });
 });
 
-describe("takeNotice", () => {
-    it("quotes the reason of a refused take", () => {
-        expect(takeNotice(409, "codex sessions cannot be handed over")).toBe(
-            "Not taken: codex sessions cannot be handed over"
-        );
-    });
-
-    it("says what happened when nothing answered or the answer was not a refusal", () => {
-        expect(takeNotice(null, "")).toBe("Not taken: arcterm is not reachable");
-        expect(takeNotice(0, "")).toBe("Not taken: the login expired, reload the page");
-        expect(takeNotice(500, "disk full")).toBe("Not taken: arcterm answered 500");
-        expect(takeNotice(409, "")).toBe("Not taken: arcterm answered 409");
-    });
-});
-
 describe("failReason", () => {
     it("prefers the server's reason", () => {
         expect(failReason(501, "Not supported on this computer")).toBe("Not supported on this computer");
@@ -390,15 +322,6 @@ describe("countsLine", () => {
         expect(countsLine(list)).toBe("1 run held · 2 other");
     });
 
-    it("puts hand-overs between questions and held runs", () => {
-        const list = { questions: [{}], handed: [{}, {}, {}], shown: [held("a")] };
-        expect(countsLine(list)).toBe("1 question to answer · 3 agents handed over · 1 run held");
-    });
-
-    it("counts one hand-over in the singular", () => {
-        expect(countsLine({ questions: [], handed: [{}], shown: [] })).toBe("1 agent handed over");
-    });
-
     it("says nothing is waiting for an empty list", () => {
         expect(countsLine({ questions: [], shown: [] })).toBe("Nothing waiting");
     });
@@ -417,12 +340,6 @@ describe("countsLine", () => {
         expect(countsLine(list)).toBe("2 need approval · 2 need input");
     });
 
-    it("counts a permission tab once although handed and agents both hold it", () => {
-        const handed = agent("h1", "permission", { handed: true });
-        const list = { handed: [handed], agents: [{ ...handed }] };
-        expect(countsLine(list)).toBe("1 needs approval · 1 agent handed over");
-    });
-
     it("counts a run worker that waits on input", () => {
         const list = { runs: [run("r", [worker("w1", "input"), worker("w2", "working")])] };
         expect(countsLine(list)).toBe("1 needs input");
@@ -431,43 +348,32 @@ describe("countsLine", () => {
     it("adds nothing for an asking agent: its question is the count", () => {
         const list = {
             questions: [{ key: "ask:a" }],
-            handed: [agent("h1", "asking", { handed: true })],
-            agents: [agent("h1", "asking", { handed: true }), agent("a2", "asking")],
+            agents: [agent("h1", "asking"), agent("a2", "asking")],
             runs: [run("r", [worker("w1", "asking")])],
         };
-        expect(countsLine(list)).toBe("1 question to answer · 1 agent handed over");
+        expect(countsLine(list)).toBe("1 question to answer");
     });
 
-    it("orders questions, approval, input, hand-overs, held runs, other", () => {
+    it("orders questions, approval, input, held runs, other", () => {
         const list = {
             questions: [{}],
             shown: [held("a"), { kind: "dag-blocked" }],
-            handed: [agent("h1", "permission", { handed: true }), agent("h2", "working", { handed: true })],
-            agents: [agent("h1", "permission", { handed: true }), agent("a1", "input")],
+            agents: [agent("h1", "permission"), agent("a1", "input")],
             runs: [run("r", [worker("w1", "permission")])],
         };
-        expect(countsLine(list)).toBe(
-            "1 question to answer · 2 need approval · 1 needs input · 2 agents handed over · 1 run held · 1 other"
-        );
+        expect(countsLine(list)).toBe("1 question to answer · 2 need approval · 1 needs input · 1 run held · 1 other");
     });
 
-    // the title's number is the sum of the line's numbers but the hand-overs, which repeat agents already
-    // counted (or work or idle), so the line never reads "Nothing waiting" under "N need you"
+    // the title's number is the sum of the line's numbers, so the line never reads "Nothing waiting" under "N need you"
     describe("against needYouCount", () => {
         const lists = {
             nothing: {},
             onlyPermission: { agents: [agent("a1", "permission")] },
             onlyInput: { runs: [run("r", [worker("w1", "input")])] },
-            handedOnly: { handed: [agent("h1", "working", { handed: true })] },
-            handedAndListed: {
-                handed: [agent("h1", "permission", { handed: true })],
-                agents: [agent("h1", "permission", { handed: true }), agent("a2", "input")],
-            },
             everything: {
                 questions: [{}, {}],
                 shown: [held("a"), held("b"), { kind: "escalation" }],
-                handed: [agent("h1", "permission", { handed: true }), agent("h2", "asking", { handed: true })],
-                agents: [agent("h1", "permission", { handed: true }), agent("a1", "input"), agent("a2", "idle")],
+                agents: [agent("h1", "permission"), agent("h2", "asking"), agent("a1", "input"), agent("a2", "idle")],
                 runs: [
                     run("r1", [worker("w1", "permission"), worker("w2", "input"), worker("w3", "working")]),
                     run("r2", [worker("w1", "permission"), worker("w4", "asking")]),
@@ -478,15 +384,12 @@ describe("countsLine", () => {
         for (const [name, list] of Object.entries(lists)) {
             it(`adds up to needYouCount: ${name}`, () => {
                 const parts = countsLine(list) === "Nothing waiting" ? [] : countsLine(list).split(" · ");
-                const sum = parts
-                    .filter((p) => !p.endsWith("handed over"))
-                    .reduce((total, p) => total + Number.parseInt(p, 10), 0);
+                const sum = parts.reduce((total, p) => total + Number.parseInt(p, 10), 0);
                 expect(sum).toBe(needYouCount(list));
             });
 
-            it(`reads Nothing waiting only with nothing counted and nothing handed over: ${name}`, () => {
-                const nothing = needYouCount(list) === 0 && (list.handed ?? []).length === 0;
-                expect(countsLine(list) === "Nothing waiting").toBe(nothing);
+            it(`reads Nothing waiting only with nothing counted: ${name}`, () => {
+                expect(countsLine(list) === "Nothing waiting").toBe(needYouCount(list) === 0);
             });
         }
     });

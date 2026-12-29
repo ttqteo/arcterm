@@ -12,9 +12,9 @@ import (
 const transcriptPageLines = 200
 
 // remoteTranscriptPage is Deps.Transcript: the page of lines that ends at byte offset before in a
-// handed-over agent's transcript. It returns the *GoneError of a tab that is not handed over.
+// agent's transcript. It returns lookupAgent's error for a tab with no agent to open.
 func remoteTranscriptPage(ctx context.Context, tab string, before int64) (TranscriptChunk, error) {
-	a, _, err := LookupHanded(ctx, tab)
+	a, _, err := lookupAgent(ctx, tab)
 	if err != nil {
 		return TranscriptChunk{}, err
 	}

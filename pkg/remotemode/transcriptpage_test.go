@@ -30,11 +30,10 @@ func transcriptPageTestHook(t *testing.T, result TranscriptChunk, err error) *[]
 	return &calls
 }
 
-func TestRemoteTranscriptPageAsksTheHookForTwoHundredLinesOfTheHandedAgent(t *testing.T) {
+func TestRemoteTranscriptPageAsksTheHookForTwoHundredLinesOfTheAgent(t *testing.T) {
 	a := handTestClaude("tab-a")
 	a.TranscriptPath = "C:/t/session.jsonl"
 	handTestEnv(t, a)
-	handTestHand(t, "tab-a")
 	page := TranscriptChunk{Lines: []string{`{"n":1}`}, Cursor: 123}
 	calls := transcriptPageTestHook(t, page, nil)
 
@@ -51,26 +50,25 @@ func TestRemoteTranscriptPageAsksTheHookForTwoHundredLinesOfTheHandedAgent(t *te
 	}
 }
 
-// a tab that is not handed over answers with the *GoneError, which the handler turns into a 410, and the hook is not asked
-func TestRemoteTranscriptPageOfATabNotHandedOverIsGone(t *testing.T) {
+// a tab with no agent answers with the *GoneError, which the handler turns into a 410, and the hook is not asked
+func TestRemoteTranscriptPageOfATabWithNoAgentIsGone(t *testing.T) {
 	a := handTestClaude("tab-a")
 	a.TranscriptPath = "C:/t/session.jsonl"
 	handTestEnv(t, a)
 	calls := transcriptPageTestHook(t, TranscriptChunk{}, nil)
 
-	_, err := remoteTranscriptPage(context.Background(), "tab-a", 100)
+	_, err := remoteTranscriptPage(context.Background(), "tab-b", 100)
 	var gone *GoneError
 	if !errors.As(err, &gone) {
 		t.Fatalf("err = %v, want a *GoneError", err)
 	}
 	if len(*calls) != 0 {
-		t.Errorf("hook called %d times for a tab that is not handed over", len(*calls))
+		t.Errorf("hook called %d times for a tab with no agent", len(*calls))
 	}
 }
 
 func TestRemoteTranscriptPageOfAnAgentWithNoTranscriptYetIsAnError(t *testing.T) {
 	handTestEnv(t, handTestClaude("tab-a")) // no transcript path yet
-	handTestHand(t, "tab-a")
 	calls := transcriptPageTestHook(t, TranscriptChunk{}, nil)
 	if _, err := remoteTranscriptPage(context.Background(), "tab-a", 100); err == nil || !strings.Contains(err.Error(), "no transcript") {
 		t.Errorf("err = %v, want one saying the agent has no transcript yet", err)
@@ -84,7 +82,6 @@ func TestRemoteTranscriptPageWithNoHookFailsInsteadOfPanicking(t *testing.T) {
 	a := handTestClaude("tab-a")
 	a.TranscriptPath = "C:/t/session.jsonl"
 	handTestEnv(t, a)
-	handTestHand(t, "tab-a")
 	prev := TranscriptPageHook
 	TranscriptPageHook = nil
 	t.Cleanup(func() { TranscriptPageHook = prev })
@@ -98,7 +95,6 @@ func TestRemoteTranscriptPagePassesTheHooksErrorThrough(t *testing.T) {
 	a := handTestClaude("tab-a")
 	a.TranscriptPath = "C:/t/session.jsonl"
 	handTestEnv(t, a)
-	handTestHand(t, "tab-a")
 	boom := errors.New("no transcript file yet")
 	transcriptPageTestHook(t, TranscriptChunk{}, boom)
 	if _, err := remoteTranscriptPage(context.Background(), "tab-a", 100); !errors.Is(err, boom) {

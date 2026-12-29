@@ -5,12 +5,12 @@ package remotemode
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/wavetermdev/waveterm/pkg/agentperm"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
@@ -59,10 +59,10 @@ func handTestScript(t *testing.T, agents ...Agent) *handTestRoster {
 		defer roster.mu.Unlock()
 		return slices.Clone(roster.agents), nil
 	}
-	handReset()
+	handClearOff()
 	t.Cleanup(func() {
 		AgentsHook, handNow = prevHook, prevNow
-		handReset()
+		handClearOff()
 	})
 	return roster
 }
@@ -79,16 +79,6 @@ func handTestPi(tab string) Agent {
 		TabId: tab, BlockId: "blk-" + tab, Name: "agent " + tab, Harness: "pi",
 		Status: baseds.AgentStatusData{State: baseds.AgentState_Idle, Agent: "pi", Ts: handTestTs},
 	}
-}
-
-func handTestGoneReason(t *testing.T, tab string) string {
-	t.Helper()
-	_, _, err := LookupHanded(context.Background(), tab)
-	var gone *GoneError
-	if !errors.As(err, &gone) {
-		t.Fatalf("LookupHanded(%s) = %v, want a *GoneError", tab, err)
-	}
-	return gone.Reason
 }
 
 func handTestHand(t *testing.T, tab string) {
@@ -207,110 +197,18 @@ func TestHandResolvesPrefixAndOwnTab(t *testing.T) {
 	}
 }
 
-func TestTakeBackRecordsTaken(t *testing.T) {
+func TestTakeBack(t *testing.T) {
 	handTestEnv(t, handTestClaude("tab-a"))
 	handTestHand(t, "tab-a")
 	if _, err := TakeBack(context.Background(), wshrpc.CommandRemoteHandData{Tab: "tab-a"}); err != nil {
 		t.Fatalf("TakeBack: %v", err)
 	}
-	if got := handTestGoneReason(t, "tab-a"); got != EndTaken {
-		t.Errorf("after TakeBack the reason = %q, want %q", got, EndTaken)
-	}
 	if got := Status().Handed; len(got) != 0 {
 		t.Errorf("Status().Handed = %v, want none", got)
 	}
 	handTestHand(t, "tab-a")
-	if _, _, err := LookupHanded(context.Background(), "tab-a"); err != nil {
-		t.Errorf("handing over again must clear the reason: %v", err)
-	}
-}
-
-func TestHandFlags(t *testing.T) {
-	ctx := context.Background()
-	handTestEnv(t, handTestClaude("tab-a"), handTestClaude("tab-b"))
-
-	handMarkActed("tab-never") // not handed over: nothing to mark, nothing to panic
-	if _, _, ok := takeTestFlags("tab-never"); ok {
-		t.Fatal("marking an unhanded tab handed it over")
-	}
-
-	handTestHand(t, "tab-a")
-	if phone, acted, ok := takeTestFlags("tab-a"); !ok || phone || acted {
-		t.Errorf("a hand-over made with Hand: phone %v, acted %v, handed %v; want handed, not a phone take, not acted", phone, acted, ok)
-	}
-	handMarkActed("tab-a")
-	if _, acted, _ := takeTestFlags("tab-a"); !acted {
-		t.Error("handMarkActed left a handed tab unmarked")
-	}
-
-	// a take after Take back, or after remote mode went off, is a fresh hand-over: the owner has not acted on it
-	if err := remoteTake(ctx, "tab-b"); err != nil {
-		t.Fatal(err)
-	}
-	handMarkActed("tab-b")
-	if _, err := TakeBack(ctx, wshrpc.CommandRemoteHandData{Tab: "tab-b"}); err != nil {
-		t.Fatalf("TakeBack: %v", err)
-	}
-	if err := remoteTake(ctx, "tab-b"); err != nil {
-		t.Fatal(err)
-	}
-	if phone, acted, ok := takeTestFlags("tab-b"); !ok || !phone || acted {
-		t.Errorf("a take after Take back: phone %v, acted %v, handed %v; want a fresh phone take", phone, acted, ok)
-	}
-	handMarkActed("tab-b")
-	if _, err := Off(); err != nil {
-		t.Fatalf("Off: %v", err)
-	}
-	if err := remoteTake(ctx, "tab-b"); err != nil {
-		t.Fatal(err)
-	}
-	if _, acted, _ := takeTestFlags("tab-b"); acted {
-		t.Error("a take after remote mode went off kept the acted flag of the hand-over Off ended")
-	}
-}
-
-// A desk hand-over of a tab the phone took is the owner's explicit hand at the desk: the phone leaving the agent
-// view no longer ends it, whether or not the owner had acted on the take.
-func TestHandOfAPhoneTakeBecomesADeskHandOver(t *testing.T) {
-	ctx := context.Background()
-	for _, c := range []struct {
-		name  string
-		acted bool
-	}{
-		{"a take nobody acted on", false},
-		{"a take the owner acted on", true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			handTestEnv(t, handTestClaude("tab-a"))
-			if err := remoteTake(ctx, "tab-a"); err != nil {
-				t.Fatal(err)
-			}
-			if c.acted {
-				handMarkActed("tab-a")
-			}
-			if phone, _, ok := takeTestFlags("tab-a"); !ok || !phone {
-				t.Fatalf("setup: tab-a after a take: phone %v, handed %v; want a handed phone take", phone, ok)
-			}
-
-			handTestHand(t, "tab-a")
-			if phone, acted, ok := takeTestFlags("tab-a"); !ok || phone || acted != c.acted {
-				t.Errorf("tab-a after Hand: phone %v, acted %v, handed %v; want a handed desk hand-over, acted %v kept", phone, acted, ok, c.acted)
-			}
-			if err := remoteRelease(ctx, "tab-a"); err != nil {
-				t.Fatalf("remoteRelease: %v", err)
-			}
-			if got := takeTestHanded(t); !slices.Equal(got, []string{"tab-a"}) {
-				t.Errorf("Status().Handed after the phone left a tab the desk handed over = %v, want [tab-a]", got)
-			}
-
-			// a take of it afterwards is a take of a desk hand-over, which stays one
-			if err := remoteTake(ctx, "tab-a"); err != nil {
-				t.Fatal(err)
-			}
-			if phone, _, ok := takeTestFlags("tab-a"); !ok || phone {
-				t.Errorf("a take after the desk hand-over made it a phone take again (phone %v, handed %v)", phone, ok)
-			}
-		})
+	if got := Status().Handed; !slices.Equal(got, []string{"tab-a"}) {
+		t.Errorf("handed over again, Handed = %v, want [tab-a]", got)
 	}
 }
 
@@ -325,9 +223,7 @@ func handTestClock(t *testing.T) func(ms int64) {
 // handTestPastGrace fails the check once, so the grace starts, then moves the clock past it.
 func handTestPastGrace(t *testing.T, step func(int64)) {
 	t.Helper()
-	if _, _, err := ListHanded(context.Background()); err != nil {
-		t.Fatalf("ListHanded: %v", err)
-	}
+	Status()
 	step(handAwayGraceMs)
 }
 
@@ -338,15 +234,8 @@ func TestExitedIsPruned(t *testing.T) {
 	handTestHand(t, "tab-b")
 	roster.set(handTestClaude("tab-b"))
 	handTestPastGrace(t, step)
-	agents, _, err := ListHanded(context.Background())
-	if err != nil {
-		t.Fatalf("ListHanded: %v", err)
-	}
-	if len(agents) != 1 || agents[0].TabId != "tab-b" {
-		t.Errorf("ListHanded = %v, want only tab-b", agents)
-	}
-	if got := handTestGoneReason(t, "tab-a"); got != EndExited {
-		t.Errorf("an agent gone from the roster: reason %q, want %q", got, EndExited)
+	if got := Status().Handed; !slices.Equal(got, []string{"tab-b"}) {
+		t.Errorf("Handed = %v, want only tab-b", got)
 	}
 }
 
@@ -356,9 +245,6 @@ func TestExitedToShellIsPruned(t *testing.T) {
 	handTestHand(t, "tab-a")
 	roster.edit("tab-a", func(a *Agent) { a.HasStream = false })
 	handTestPastGrace(t, step)
-	if got := handTestGoneReason(t, "tab-a"); got != EndExited {
-		t.Errorf("claude exited to its shell: reason %q, want %q", got, EndExited)
-	}
 	if got := Status().Handed; len(got) != 0 {
 		t.Errorf("Status().Handed = %v, want none", got)
 	}
@@ -378,25 +264,14 @@ func TestBriefAbsenceKeepsHandover(t *testing.T) {
 			step := handTestClock(t)
 			handTestHand(t, "tab-a")
 			c.away(roster)
-			agents, _, err := ListHanded(context.Background())
-			if err != nil || len(agents) != 1 || agents[0].TabId != "tab-a" {
-				t.Fatalf("in its grace: ListHanded = %v, %v; want tab-a still listed", agents, err)
-			}
-			rec := agentsTestRecordInput(t)
-			if err := remoteAct(context.Background(), "tab-a", AgentAction{Kind: ActionSend, Text: "ls"}); !errors.Is(err, ErrWrongState) {
-				t.Errorf("a send in the grace = %v, want ErrWrongState", err)
-			}
-			if _, got := rec.get(); len(got) != 0 {
-				t.Errorf("a send in the grace typed %q, want nothing", got)
+			if got := Status().Handed; !slices.Equal(got, []string{"tab-a"}) {
+				t.Fatalf("in its grace: Handed = %v, want tab-a still listed", got)
 			}
 			step(handAwayGraceMs - 1)
 			roster.set(handTestClaude("tab-a"))
 			step(handAwayGraceMs)
-			if _, _, err := LookupHanded(context.Background(), "tab-a"); err != nil {
-				t.Fatalf("back within the grace, then past it: LookupHanded = %v, want still handed", err)
-			}
-			if err := remoteAct(context.Background(), "tab-a", AgentAction{Kind: ActionSend, Text: "ls"}); err != nil {
-				t.Errorf("a send once back = %v, want nil", err)
+			if got := Status().Handed; !slices.Equal(got, []string{"tab-a"}) {
+				t.Fatalf("back within the grace, then past it: Handed = %v, want still handed", got)
 			}
 		})
 	}
@@ -410,9 +285,6 @@ func TestOffClearsHandovers(t *testing.T) {
 	}
 	if got := Status().Handed; len(got) != 0 {
 		t.Errorf("after Off, Handed = %v, want none", got)
-	}
-	if got := handTestGoneReason(t, "tab-a"); got != EndOff {
-		t.Errorf("after Off the reason = %q, want %q", got, EndOff)
 	}
 }
 
@@ -430,22 +302,33 @@ func TestRestartKeepsHandovers(t *testing.T) {
 	}
 }
 
-func TestSinceTracksStateChanges(t *testing.T) {
-	_, roster := handTestEnv(t, handTestClaude("tab-a"))
-	const later = handTestTs + 60_000
-	handNow = func() int64 { return later }
-	handTestHand(t, "tab-a")
-	_, since, err := LookupHanded(context.Background(), "tab-a")
-	if err != nil || since != handTestTs {
-		t.Fatalf("first look: since %d err %v, want Status.Ts %d", since, err, handTestTs)
+func TestOpenable(t *testing.T) {
+	asleep := agentsTestAsleep("t1")
+	for name, a := range map[string]Agent{"live claude": handTestClaude("t1"), "live pi": handTestPi("t1"), "asleep": asleep} {
+		if err := Openable(a); err != nil {
+			t.Errorf("%s: %v, want it openable", name, err)
+		}
 	}
-	roster.edit("tab-a", func(a *Agent) { a.Status.Ts = handTestTs + 5_000 })
-	if _, since, _ = LookupHanded(context.Background(), "tab-a"); since != handTestTs {
-		t.Errorf("same state: since %d, want it kept at %d", since, handTestTs)
+	worker, codex, noBlock, exited := asleep, asleep, asleep, handTestClaude("t1")
+	worker.RunWorker, codex.Harness, noBlock.BlockId, exited.HasStream = true, "codex", "", false
+	for name, a := range map[string]Agent{"a run's worker": worker, "codex": codex, "no block": noBlock, "exited": exited} {
+		if Openable(a) == nil {
+			t.Errorf("%s is openable", name)
+		}
 	}
-	roster.edit("tab-a", func(a *Agent) { a.Status.State = baseds.AgentState_Working })
-	_, sinces, err := ListHanded(context.Background())
-	if err != nil || len(sinces) != 1 || sinces[0] != later {
-		t.Errorf("changed state: since %v err %v, want [%d]", sinces, err, later)
+}
+
+// Claude Code's PermissionRequest hook reports waiting with no notification type: the queued request says what it is
+func TestPhoneStateReadsAQueuedPermission(t *testing.T) {
+	a := agentsTestInput("tab-queued")
+	a.Status.NotificationType = ""
+	oref := "block:blk-tab-queued"
+	t.Cleanup(func() { agentperm.GlobalRegistry.DropAll(oref) })
+	if got := PhoneState(a); got != PhoneInput {
+		t.Fatalf("with nothing queued: %q, want input", got)
+	}
+	agentperm.GlobalRegistry.Raise(oref, "Bash", []byte(`{"command":"ls"}`), 1)
+	if got := PhoneState(a); got != PhonePermission {
+		t.Errorf("with a request queued: %q, want permission", got)
 	}
 }

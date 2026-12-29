@@ -25,8 +25,11 @@ type Agent struct {
 	TabId, BlockId, Name, Project, Harness, TranscriptPath string
 	Status                                                 baseds.AgentStatusData
 	OpenAsk                                                bool
-	HasStream                                              bool // the arc mod's control stream is open (claude's liveness)
-	RunWorker                                              bool
+	// Asleep is an agent put to sleep: its process is gone and its conversation resumes on a wake. SleptAt is when.
+	Asleep    bool
+	SleptAt   int64
+	HasStream bool // the arc mod's control stream is open (claude's liveness)
+	RunWorker bool
 	// RunKey is the group a run worker lists under, RunName the run's name and RunLine the worker's own
 	// line ("Review: <task>", the task's label, "Plan reviewer"); all three are "" for an agent no run
 	// started.
@@ -48,17 +51,15 @@ var (
 	AgentsHook         func(ctx context.Context) ([]Agent, error)
 	TranscriptHook     func(ctx context.Context, path string, from int64, send func(TranscriptChunk) error) error
 	TranscriptPageHook func(path string, before int64, maxLines int) (TranscriptChunk, error)
+	// SendHook hands the person's text to the agent in tab as the desk's Chat does, waking one that sleeps first.
+	SendHook func(ctx context.Context, tab, text string) error
 	// PermissionAnswerHook answers the permission request id of the block oref, allowing its first option or
 	// denying it, as the chat's card does; agentperm.ErrNotPending when it is not the prompt the terminal shows.
 	PermissionAnswerHook func(ctx context.Context, oref, id string, allow bool) error
 )
 
-// why a tab is no longer handed over
-const (
-	EndTaken  = "taken"
-	EndExited = "exited"
-	EndOff    = "off"
-)
+// EndExited is why a tab has no agent the phone can open: it exited, or its tab was closed.
+const EndExited = "exited"
 
 // the phone's states (decision 6 of the plan): the hook's waiting split into a permission prompt and
 // any other input
@@ -68,6 +69,7 @@ const (
 	PhonePermission = "permission"
 	PhoneInput      = "input"
 	PhoneAsking     = "asking"
+	PhoneAsleep     = "asleep"
 )
 
 const (
@@ -86,38 +88,36 @@ const (
 // eligible again moments later. A var so tests can end a hand-over at once.
 var handAwayGraceMs int64 = 15_000
 
-// GoneError is a tab that is not handed over, with why.
+// GoneError is a tab with no agent the phone can open, with why.
 type GoneError struct{ Reason string }
 
 func (e *GoneError) Error() string {
-	return fmt.Sprintf("agent is not handed over (%s)", e.Reason)
+	return fmt.Sprintf("the agent is gone (%s)", e.Reason)
 }
 
-// handover is one handed-over tab: its phone state, when the listener first saw it in that state, the
-// agent as last seen eligible, and since when it has failed the check (0 while it passes).
-//
-// phone is set for a hand-over the phone made by tapping the agent's row (remoteTake), never for one made
-// with Hand: Hand of a tab the phone already took clears it, since the owner's hand at the desk makes it a
-// desk hand-over. acted is set once the owner has sent, stopped, approved or denied from the phone. Only a
-// phone take nobody acted on is ended when the owner leaves the agent view (remoteRelease).
+// handover is one handed-over tab: since when it has failed the check, 0 while it passes.
 type handover struct {
-	state        string
-	since        int64
-	agent        Agent
-	awaySince    int64
-	phone, acted bool
+	awaySince int64
 }
 
 var (
-	// handMu guards the hand-overs and the ended reasons, and is never held across a hook call
-	handMu    sync.Mutex
-	handed    = map[string]*handover{}
-	handEnded = map[string]string{}
+	// handMu guards the hand-overs, and is never held across a hook call
+	handMu sync.Mutex
+	handed = map[string]*handover{}
 
 	handNow = func() int64 { return time.Now().UnixMilli() }
 )
 
-// Eligible is the one rule for what can be handed to the phone: a live claude or pi session in a
+// Openable is the one rule for what the phone can open and drive: a claude or pi session no run started, in a
+// terminal block, that is live or asleep.
+func Openable(a Agent) error {
+	if a.Asleep && !a.RunWorker && a.BlockId != "" && (a.Harness == harnessClaude || a.Harness == harnessPi) {
+		return nil
+	}
+	return Eligible(a)
+}
+
+// Eligible is the one rule for what can be handed to the phone from the desk: a live claude or pi session in a
 // terminal block that no run started.
 func Eligible(a Agent) error {
 	if a.RunWorker {
@@ -148,13 +148,21 @@ func (a Agent) label() string {
 	return "tab " + a.TabId
 }
 
+// PhoneState is the agent's state as the phone words it. A prompt queued in agentperm is a permission wait whichever
+// hook reported it: Claude Code's PermissionRequest hook reports waiting with no notification type.
 func PhoneState(a Agent) string {
+	if a.Asleep {
+		return PhoneAsleep
+	}
 	if a.OpenAsk || a.Status.State == baseds.AgentState_Asking {
 		return PhoneAsking
 	}
 	switch a.Status.State {
 	case baseds.AgentState_Waiting:
 		if a.Status.Hook == baseds.AgentHook_Notification && a.Status.NotificationType == notificationPermissionPrompt {
+			return PhonePermission
+		}
+		if shownPermission(a) != "" {
 			return PhonePermission
 		}
 		return PhoneInput
@@ -204,10 +212,7 @@ func TakeBack(ctx context.Context, data wshrpc.CommandRemoteHandData) (*wshrpc.R
 	}
 	handMu.Lock()
 	_, ok := handed[a.TabId]
-	if ok {
-		delete(handed, a.TabId)
-		handEnded[a.TabId] = EndTaken
-	}
+	delete(handed, a.TabId)
 	handMu.Unlock()
 	if !ok {
 		return nil, fmt.Errorf("%s is not handed to the phone", a.label())
@@ -216,68 +221,50 @@ func TakeBack(ctx context.Context, data wshrpc.CommandRemoteHandData) (*wshrpc.R
 	return Status(), nil
 }
 
-// LookupHanded gives a handed-over, still-eligible agent and when it entered its phone state, or a
-// *GoneError saying why it is not handed over.
-func LookupHanded(ctx context.Context, tab string) (Agent, int64, error) {
-	live, err := handPruneAndPublish(ctx)
+// lookupAgent gives the agent in tab when the phone can open it, and when it entered its state. A tab the roster does
+// not list is a *GoneError; one it lists that cannot be driven right now (its control stream dropped, it exited to its
+// shell) wraps ErrWrongState, since a live session can fail the check for a moment.
+func lookupAgent(ctx context.Context, tab string) (Agent, int64, error) {
+	agents, err := handAgents(ctx)
 	if err != nil {
 		return Agent{}, 0, err
 	}
-	for _, h := range live {
-		if h.agent.TabId == tab {
-			return h.agent, h.since, nil
+	for _, a := range agents {
+		if a.TabId != tab {
+			continue
 		}
+		if err := Openable(a); err != nil {
+			return Agent{}, 0, fmt.Errorf("%w: %s", ErrWrongState, err)
+		}
+		return a, agentSince(a), nil
 	}
-	handMu.Lock()
-	reason := handEnded[tab]
-	handMu.Unlock()
-	if reason == "" {
-		// never handed over in this remote session reads as back at the desk
-		reason = EndTaken
-	}
-	return Agent{}, 0, &GoneError{Reason: reason}
+	return Agent{}, 0, &GoneError{Reason: EndExited}
 }
 
-// ListHanded gives every handed-over, still-eligible agent with its since, sorted by tab id.
-func ListHanded(ctx context.Context) ([]Agent, []int64, error) {
-	live, err := handPruneAndPublish(ctx)
-	if err != nil {
-		return nil, nil, err
+// agentSince is since when the agent waits in the state it shows: its sleep, else its last status report. 0 for one that
+// works, whose reports keep coming.
+func agentSince(a Agent) int64 {
+	switch {
+	case a.Asleep:
+		return a.SleptAt
+	case PhoneState(a) == PhoneWorking:
+		return 0
 	}
-	agents := make([]Agent, len(live))
-	sinces := make([]int64, len(live))
-	for i, h := range live {
-		agents[i], sinces[i] = h.agent, h.since
-	}
-	return agents, sinces, nil
+	return a.Status.Ts
 }
 
-type handLive struct {
-	agent Agent
-	since int64
-}
-
-func handPruneAndPublish(ctx context.Context) ([]handLive, error) {
-	live, dropped, err := handPrune(ctx)
-	if dropped {
-		publishStatus()
-	}
-	return live, err
-}
-
-// handPrune drops every hand-over whose agent has failed the eligibility check for longer than
-// handAwayGraceMs, with reason exited, and moves each live one's since when its phone state changed. One
-// still in its grace stays listed as last seen. It returns the live ones sorted by tab id.
-func handPrune(ctx context.Context) (live []handLive, dropped bool, err error) {
+// handPrune drops every hand-over whose agent has failed the eligibility check for longer than handAwayGraceMs, and
+// returns the tabs still handed over, sorted.
+func handPrune(ctx context.Context) ([]string, error) {
 	handMu.Lock()
 	empty := len(handed) == 0
 	handMu.Unlock()
 	if empty {
-		return nil, false, nil
+		return nil, nil
 	}
 	agents, err := handAgents(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	byTab := make(map[string]Agent, len(agents))
 	for _, a := range agents {
@@ -288,33 +275,21 @@ func handPrune(ctx context.Context) (live []handLive, dropped bool, err error) {
 	defer handMu.Unlock()
 	for tab, h := range handed {
 		a, ok := byTab[tab]
-		if why := handAwayReason(a, ok); why != "" {
-			if h.awaySince == 0 {
-				h.awaySince = now
-				log.Printf("remote mode: hand-over of tab %s: %s; it ends unless the agent is back within %dms\n", tab, why, handAwayGraceMs)
-			}
-			if now-h.awaySince < handAwayGraceMs {
-				live = append(live, handLive{agent: h.agent, since: h.since})
-				continue
-			}
-			log.Printf("remote mode: hand-over of tab %s ended: %s\n", tab, why)
-			delete(handed, tab)
-			handEnded[tab] = EndExited
-			dropped = true
-			continue
-		}
-		if h.awaySince != 0 {
+		why := handAwayReason(a, ok)
+		switch {
+		case why == "" && h.awaySince != 0:
 			log.Printf("remote mode: hand-over of tab %s: the agent is back after %dms\n", tab, now-h.awaySince)
 			h.awaySince = 0
+		case why == "":
+		case h.awaySince == 0 && handAwayGraceMs > 0:
+			h.awaySince = now
+			log.Printf("remote mode: hand-over of tab %s: %s; it ends unless the agent is back within %dms\n", tab, why, handAwayGraceMs)
+		case now-h.awaySince >= handAwayGraceMs:
+			log.Printf("remote mode: hand-over of tab %s ended: %s\n", tab, why)
+			delete(handed, tab)
 		}
-		h.agent = a
-		if state := PhoneState(a); state != h.state {
-			h.state, h.since = state, now
-		}
-		live = append(live, handLive{agent: a, since: h.since})
 	}
-	slices.SortFunc(live, func(x, y handLive) int { return strings.Compare(x.agent.TabId, y.agent.TabId) })
-	return live, dropped, nil
+	return slices.Sorted(maps.Keys(handed)), nil
 }
 
 // handAwayReason says why a handed-over tab fails the check, "" when it passes.
@@ -328,71 +303,31 @@ func handAwayReason(a Agent, inRoster bool) string {
 	return ""
 }
 
-// handAway reports whether a handed-over tab is failing the check and in its grace, so nothing is typed
-// into a terminal whose agent may have exited to its shell.
-func handAway(tab string) bool {
-	handMu.Lock()
-	defer handMu.Unlock()
-	h := handed[tab]
-	return h != nil && h.awaySince != 0
-}
-
 // handStatusTabs is Status's view of the hand-overs: pruned silently, since Status runs inside
 // publishStatus. When the roster cannot be read, the set stands as it is.
 func handStatusTabs() []string {
 	ctx, cancel := context.WithTimeout(context.Background(), handStatusTimeout)
 	defer cancel()
-	live, _, err := handPrune(ctx)
+	tabs, err := handPrune(ctx)
 	if err != nil {
 		handMu.Lock()
 		defer handMu.Unlock()
 		return slices.Sorted(maps.Keys(handed))
 	}
-	var tabs []string
-	for _, h := range live {
-		tabs = append(tabs, h.agent.TabId)
-	}
 	return tabs
 }
 
-// handAdd seeds since from the status time at this first look; handing over again keeps it.
-func handAdd(a Agent) { handAddFrom(a, false) }
-
-// handAddFrom is handAdd with the hand-over's phone flag, which only a new hand-over takes. A tab already
-// handed over keeps its flags, with one exception: a take (phone true) of a desk hand-over does not make the
-// phone own it, and a second take does not forget the owner has acted, but a desk hand-over (phone false)
-// of a tab the phone took clears its phone flag, since the owner's explicit hand at the desk makes it a desk
-// hand-over, which the phone leaving the agent view (remoteRelease) must not end.
-func handAddFrom(a Agent, phone bool) {
+func handAdd(a Agent) {
 	handMu.Lock()
 	defer handMu.Unlock()
-	delete(handEnded, a.TabId)
-	if h, ok := handed[a.TabId]; ok {
-		if !phone {
-			h.phone = false
-		}
-		return
-	}
-	handed[a.TabId] = &handover{state: PhoneState(a), since: a.Status.Ts, agent: a, phone: phone}
+	handed[a.TabId] = &handover{}
 }
 
-// handClearOff ends every hand-over with reason off; reasons from before are dropped with them.
+// handClearOff ends every hand-over.
 func handClearOff() {
 	handMu.Lock()
 	defer handMu.Unlock()
-	handEnded = make(map[string]string, len(handed))
-	for tab := range handed {
-		handEnded[tab] = EndOff
-	}
 	handed = map[string]*handover{}
-}
-
-// handReset forgets every hand-over and reason; tests only.
-func handReset() {
-	handMu.Lock()
-	defer handMu.Unlock()
-	handed = map[string]*handover{}
-	handEnded = map[string]string{}
 }
 
 func handAgents(ctx context.Context) ([]Agent, error) {
