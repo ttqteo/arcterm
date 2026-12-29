@@ -7,6 +7,7 @@
 // presses refresh (peerblockstore.ts).
 
 import { formatAgo } from "./agentsviewmodel";
+import { permissionRowLabel } from "./permissionmodel";
 
 // the asleep agents drawn before "Show N more": the ones that slept last are the likeliest to be opened again
 export const ASLEEP_FIRST = 5;
@@ -67,9 +68,12 @@ export function peerAgentMeta(a: AgentInfo, now: number, projectShown = true): s
     return parts.join(" · ");
 }
 
-/** A row's second line: what a run's worker works on, else the worktree a session works in; "" for a plain agent, whose
+/** A row's second line: what it asks permission for, else what a run's worker works on, else the worktree a session works in; "" for a plain agent, whose
  *  folder and glyph say the rest. */
 export function peerRowNote(a: AgentInfo): string {
+    if (a.perm) {
+        return permissionRowLabel(a.perm).text;
+    }
     if (a.line) {
         return a.line;
     }

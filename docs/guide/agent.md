@@ -231,7 +231,9 @@ Khi bật `wsh peer on` ở cả hai máy, cuối danh sách có một khối ch
 
 - **Cây:** mỗi project một thư mục gập được. Worker của run nằm dưới lead, run của conductor nằm dưới conductor, agent do agent khác mở nằm dưới agent đó. Thư mục đang gập vẫn hiện agent đang hỏi bạn. Mỗi thư mục hiện 5 agent ngủ gần nhất, phần còn lại ở **Show N more asleep**.
 - **Tự cập nhật:** máy kia tự gửi mỗi thay đổi, kể cả khi khối đang gập. Agent làm xong một lượt mà bạn chưa xem thì hiện số chưa đọc. Máy kia tắt hoặc ngủ thì khối ghi `offline` và tự nối lại.
-- **Trang của agent:** bấm một hàng để đọc hội thoại, cuộn lên để đọc tin cũ hơn, gõ vào ô dưới để gửi prompt. Agent đang hỏi thì trả lời ngay trong trang. Yêu cầu cấp quyền thì vẫn phải bấm ở terminal bên máy đó.
+- **Trang của agent:** bấm một hàng để đọc hội thoại, cuộn lên để đọc tin cũ hơn, gõ vào ô dưới để gửi prompt. Agent đang hỏi thì trả lời ngay trong trang.
+- **Xin quyền:** trang hiện lệnh hoặc file agent muốn dùng, với **Allow** (chỉ lần này) và **Deny** (dừng lượt đó). Menu duyệt plan, công cụ MCP và Artifact có lựa chọn riêng nên chỉ cho phép được ở terminal bên máy đó.
+- **Mở agent mới:** bấm **+** trên khối, gõ việc cần làm, chọn project và model rồi bấm **Start**. Chỉ chọn được project máy đó đã biết, và agent là Claude. Trang của nó mở ra khi nó chạy; máy kia phải đang mở cửa sổ arcterm.
 - **Rail bên phải:** chỉ để đọc, có hai tab. **Changes** là các file agent đó đã đổi, bấm một file để xem diff. **Files** là cây file trong thư mục của agent, bấm một file để đọc nội dung (tới 512 KB; ảnh và file nhị phân chỉ hiện dung lượng). Rail tự đọc lại khi agent bắt đầu hoặc xong một lượt; đang giữa lượt thì bấm **Refresh**.
 - **Máy còn bản cũ:** khối chỉ đọc khi bạn mở nó hoặc bấm nút refresh, và trang có nút **Read again**.
 

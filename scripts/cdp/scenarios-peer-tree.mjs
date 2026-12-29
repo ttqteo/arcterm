@@ -4,7 +4,8 @@
 //
 // 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
 // and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 4 the page follows a live answer and clears
-// the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 6 a machine that goes quiet leaves the page up and says so.
+// the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
+// the block and its page opens; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
@@ -101,6 +102,11 @@ export default function (kit) {
                         const R = await mod("app/view/agents/peerrailstore.ts");
                         globalStore.set(R.peerRailOpenAtom, true);
                         globalStore.set(R.peerRailTabAtom, "changes");
+                        window.__peerPermits = [];
+                        RpcApi.PeerAgentsPermitCommand = async (_c, d) => { window.__peerPermits.push(d); };
+                        RpcApi.PeerStartOptionsCommand = async () => ({ projects: [{ name: "SIEM", path: "/fx/SIEM", model: "opus" }], models: [{ id: "opus", label: "Opus" }] });
+                        window.__peerStarts = [];
+                        RpcApi.PeerAgentsStartCommand = async (_c, d) => { window.__peerStarts.push(d); return { tab: "fx-peer-new" }; };
                         RpcApi.PeerAgentsAnswerCommand = async (_c, d) => { window.__peerAnswers.push(d); };
                         globalStore.set(P.peerFoldedAtom, []);
                         globalStore.set(P.peerHiddenAtom, []);
@@ -203,6 +209,36 @@ export default function (kit) {
                     c5.eq("one answer went, to that question", answers, [{ machine: MACHINE, tab: id("worker"), askid: "fx-ask-1", answers: [{ selectedindexes: [1] }] }]);
                     c5.is("the card says it is answered", await h.ev(`document.querySelector('[data-peer-ask="fx-ask-1"]')?.textContent.includes("Answered")`), "Answered");
                     rec("5. A question is answered from this machine", c5, { answers });
+
+                    const perm = { id: "fx-perm-1", toolname: "Bash", summary: "make release", answerable: true, ts: 1 };
+                    const asks = roster({ notes: "idle" }).map((a) => (a.name === "worker" ? { ...a, state: "asking", perm } : a));
+                    await say(h, { agents: asks });
+                    const card = await until(`document.querySelector('[data-peer-perm="fx-perm-1"]')?.textContent.includes("make release")`, 4000);
+                    await polishNap(300);
+                    await shot("5b-permission");
+                    await click(h, "[data-peer-perm-allow]");
+                    await until(`window.__peerPermits.length === 1`, 3000);
+                    const permits = await h.ev(`window.__peerPermits`);
+                    const c5b = checks();
+                    c5b.is("the page shows the command it asks for", card, card);
+                    c5b.eq("one Allow went, to that prompt", permits, [{ machine: MACHINE, tab: id("worker"), id: "fx-perm-1", allow: true }]);
+                    rec("5b. A permission prompt is allowed from this machine", c5b, { permits });
+
+                    await click(h, `[data-peer-new="${MACHINE}"]`);
+                    await until(`document.querySelector('[data-peer-start-pick="project"]')?.textContent.includes("SIEM")`, 4000);
+                    await h.cdp("Input.insertText", { text: "tidy the tests" });
+                    await polishNap(300);
+                    await shot("5c-start");
+                    await click(h, "[data-peer-start-go]");
+                    await until(`window.__peerStarts.length === 1`, 3000);
+                    await say(h, { agents: [...roster({ notes: "idle" }), agent("new", "working")] });
+                    const opened = await until(`document.querySelector('[data-peer-pane="${MACHINE}:fx-peer-new"]') != null`, 4000);
+                    const starts = await h.ev(`window.__peerStarts`);
+                    const c5c = checks();
+                    c5c.eq("one start went, in the project shown", starts, [{ machine: MACHINE, path: "/fx/SIEM", goal: "tidy the tests", model: "" }]);
+                    c5c.is("its page opened once the machine listed it", opened, opened);
+                    c5c.is("the form is gone", await h.ev(`document.querySelector("[data-peer-start]") == null`), "gone");
+                    rec("5c. An agent is started on that machine from its block", c5c, { starts });
 
                     await say(h, { live: false, err: `${MACHINE} could not be reached` });
                     const alert = await until(`document.querySelector("[data-peer-alert]") != null`, 4000);

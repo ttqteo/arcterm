@@ -254,6 +254,14 @@ export async function answerPeerAsk(
     }
 }
 
+/** Allows once, or denies, the permission prompt `id` that a peer agent's terminal shows. */
+export async function permitPeerAgent(machine: string, tab: string, id: string, allow: boolean): Promise<void> {
+    await RpcApi.PeerAgentsPermitCommand(TabRpcClient, { machine, tab, id, allow }, { timeout: READ_TIMEOUT_MS });
+    if (!globalStore.get(peerListAtom(machine)).live) {
+        void readPeerList(machine);
+    }
+}
+
 /** Opens or folds a machine's block; opening it reads the machine. */
 export function togglePeerBlock(machine: string): void {
     const open = new Set(globalStore.get(peerOpenAtom));

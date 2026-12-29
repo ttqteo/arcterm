@@ -12,7 +12,7 @@ import { usePartMotion } from "@/app/element/springbatch";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ChevronDown, Folder, FolderOpen, RotateCw, WifiOff } from "lucide-react";
+import { ChevronDown, Folder, FolderOpen, Plus, RotateCw, WifiOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
 import { centerModeAtom } from "./agentcenter";
@@ -59,6 +59,8 @@ import {
     togglePeerFolder,
     togglePeerShowAll,
 } from "./peerblockstore";
+import { PeerStart } from "./peerstart";
+import { closePeerStart, openPeerStart, peerStartAtom } from "./peerstartstore";
 import { peerTreeRows } from "./peertree";
 import { unreadLabel, unreadTotal } from "./unreadagents";
 
@@ -133,6 +135,7 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
     const now = useAtomValue(model.nowAtom);
     const bodyMotion = usePartMotion(springFoldHeight);
     const project = useAtomValue(peerProjectAtom)[machine] ?? "";
+    const starting = useAtomValue(peerStartAtom(machine)) != null;
     const read = list.readAt > 0;
     const unread = unreadTotal(
         useAtomValue(peerUnreadAtom(machine)),
@@ -169,7 +172,19 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                 <UnreadBadge n={unread} />
             </>
         ) : null
-    ) : list.live ? null : (
+    ) : list.live ? (
+        <button
+            type="button"
+            data-peer-new={machine}
+            aria-label={`New agent on ${machine}`}
+            aria-expanded={starting}
+            title={`New agent on ${machine}`}
+            onClick={() => (starting ? closePeerStart(machine) : void openPeerStart(machine))}
+            className="-my-[2px] -mr-[4px] flex h-[20px] w-[20px] flex-none cursor-pointer items-center justify-center rounded-[4px] text-muted outline-none hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
+        >
+            <Plus size={13} strokeWidth={2} aria-hidden />
+        </button>
+    ) : (
         <button
             type="button"
             data-peer-refresh={machine}
@@ -202,6 +217,7 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
             <AnimatePresence initial={false}>
                 {open ? (
                     <motion.div key="body" {...bodyMotion}>
+                        <PeerStart model={model} machine={machine} />
                         {list.reading && !read ? (
                             <div role="status" className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
                                 Reading {machine}…

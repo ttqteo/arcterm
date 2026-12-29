@@ -36,6 +36,7 @@ import {
     waitPeerAnswer,
     type PeerAnswerState,
 } from "./peerblockstore";
+import { PeerPermission } from "./peerperm";
 import { PeerRail } from "./peerrail";
 
 export function PeerPane({ model }: { model: AgentsViewModel }) {
@@ -301,6 +302,8 @@ function PeerBody({
                     </AnimatePresence>
                     {agent.ask != null && !offline ? (
                         <PeerAsk key={agent.ask.askid} machine={machine} agent={agent} ask={agent.ask} />
+                    ) : agent.perm != null && !offline ? (
+                        <PeerPermission key={agent.perm.id} machine={machine} agent={agent} perm={agent.perm} />
                     ) : agent.state === "asking" && !offline ? (
                         <div data-peer-ask="terminal" className="text-[12px] text-warning">
                             It waits on you in its terminal on {machine}.

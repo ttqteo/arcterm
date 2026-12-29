@@ -33,6 +33,13 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- An agent on another machine that asks for permission is answered on its page: the command or the file it asks for, with
+  Allow for this once and Deny. A plan or an MCP tool is still allowed in its terminal there.
+- The + on another machine's block starts a Claude agent there: write the task, pick one of its projects and a model, and
+  its page opens. Both need this version on that machine.
+
 ## 1.20.5 — 2026-12-30
 
 ### Added
