@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -315,6 +316,10 @@ func buildAgentRoster(facts *agentRosterFacts) []agentRow {
 			row.RunId = run.OID
 			if run.ProjectPath != "" {
 				row.ProjectPath = run.ProjectPath
+				// a run started inside a worktree is still its repository's
+				if filepath.IsAbs(run.ProjectPath) {
+					row.ProjectPath = jarvis.MainCheckoutCached(run.ProjectPath)
+				}
 			}
 		}
 		if ch := wstore.MatchChannelAtPath(facts.Channels, row.ProjectPath); ch != nil {

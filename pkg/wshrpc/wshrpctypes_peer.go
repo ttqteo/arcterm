@@ -3,7 +3,11 @@
 
 package wshrpc
 
-import "context"
+import (
+	"context"
+
+	"github.com/wavetermdev/waveterm/pkg/baseds"
+)
 
 // PeerCommands is the peer port: this machine's agents offered to, and read from, the person's other machines on the
 // same tailnet (pkg/peer). The Agents commands reach another machine through this machine's wavesrv.
@@ -14,6 +18,8 @@ type PeerCommands interface {
 	PeerAgentsListCommand(ctx context.Context, data CommandPeerAgentsListData) (*CommandPeerAgentsListRtnData, error) // the live agents on the other machines, one entry per machine
 	PeerAgentsReadCommand(ctx context.Context, data CommandPeerAgentsReadData) (*CommandAgentsReadRtnData, error)     // a live agent's state and last answer on another machine
 	PeerAgentsSendCommand(ctx context.Context, data CommandPeerAgentsSendData) (*CommandAgentsSendRtnData, error)     // hand a prompt to an agent on another machine
+	PeerAgentsAnswerCommand(ctx context.Context, data CommandPeerAgentsAnswerData) error                              // answer the question an agent on another machine is asking
+	PeerLiveCommand(ctx context.Context) ([]PeerAgents, error)                                                        // the machines this one follows live, as last heard; peer:agents events carry each change after it
 }
 
 // PeerStatusData: Serve is "off", "starting", "up" or "down" (the remotemode.Tunnel* values) for the tailscale serve
@@ -37,6 +43,17 @@ type PeerAgents struct {
 	Machine string      `json:"machine"`
 	Agents  []AgentInfo `json:"agents"`
 	Err     string      `json:"err,omitempty"`
+	// Live is set while the machine sends each change of its agents as it happens (pkg/peer live.go)
+	Live bool `json:"live,omitempty"`
+}
+
+// CommandPeerAgentsAnswerData answers the ask AskId of the agent in Tab: an ask that was answered or replaced meanwhile
+// takes nothing.
+type CommandPeerAgentsAnswerData struct {
+	Machine string                   `json:"machine"`
+	Tab     string                   `json:"tab"`
+	AskId   string                   `json:"askid"`
+	Answers []baseds.AgentAnswerItem `json:"answers"`
 }
 
 type CommandPeerAgentsListRtnData struct {

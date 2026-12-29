@@ -227,3 +227,14 @@ func Send(ctx context.Context, machine string, req SendRequest) (*wshrpc.Command
 	cur.noteKnown(p.Machine())
 	return &out, nil
 }
+
+// Answer answers the ask of an agent on machine. The target's own refusal (the ask was answered meanwhile) comes back as
+// its error text.
+func Answer(ctx context.Context, machine string, req AnswerRequest) error {
+	p, err := target(machine)
+	if err != nil {
+		return err
+	}
+	var out struct{}
+	return unanswered(call(ctx, p, readTimeout, http.MethodPost, PathAnswer, req, &out))
+}

@@ -3,7 +3,11 @@
 
 package wshrpc
 
-import "context"
+import (
+	"context"
+
+	"github.com/wavetermdev/waveterm/pkg/baseds"
+)
 
 type AgentCommands interface {
 	GetSessionGroupCommand(ctx context.Context, data CommandGetSessionGroupData) (*CommandGetSessionGroupRtnData, error)
@@ -86,6 +90,13 @@ type AgentInfo struct {
 	Machine     string `json:"machine,omitempty"`   // the machine the agent runs on, set only on another machine's rows
 	Origin      string `json:"origin,omitempty"`    // the project's normalized git origin, set by the peer that serves the row
 	ParentTab   string `json:"parenttab,omitempty"` // a worker's: the tab id of the agent that started it with `wsh agents start`
+
+	// set only on the rows a machine offers its peers (wshserver.PeerAgents)
+	Under string               `json:"under,omitempty"` // the tab id of the listed agent this one belongs under: its run's lead, its conductor, or who started it
+	Line  string               `json:"line,omitempty"`  // a run's worker: its task's label or its stage's role
+	Quiet bool                 `json:"quiet,omitempty"` // its finished turns are not the person's to read: a run's worker, a lead whose plan runs, a turn Arc's notice started
+	Woken bool                 `json:"woken,omitempty"` // idle: a background task started its last turn (baseds.AgentStatusData.Woken)
+	Ask   *baseds.AgentAskData `json:"ask,omitempty"`   // the question it waits on the person to answer, nil when none (or its lead owns it)
 }
 
 type CommandAgentsListRtnData struct {

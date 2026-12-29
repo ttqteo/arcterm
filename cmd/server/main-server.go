@@ -719,6 +719,11 @@ func main() {
 	peer.ListHook = wshserver.PeerAgents // wshserver imports peer, so peer reads the roster and delivers a peer's send through these; before Restore
 	peer.ReadHook = wshserver.PeerRead
 	peer.ReceiveHook = wshserver.PeerReceive
+	peer.AnswerHook = wshserver.PeerAnswer
+	peer.LiveHook = func(p wshrpc.PeerAgents) {
+		wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_PeerAgents, Data: p})
+	}
+	wps.Observe = wshserver.NotePeerChange
 	if !snapshotSkips("peer.Restore") { // the copied store may hold the peer port on, which would start a tailnet serve
 		go func() {
 			defer func() {

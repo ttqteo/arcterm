@@ -114,6 +114,11 @@ declare global {
         machine?: string;
         origin?: string;
         parenttab?: string;
+        under?: string;
+        line?: string;
+        quiet?: boolean;
+        woken?: boolean;
+        ask?: AgentAskData;
     };
 
     // wshrpc.AgentLiveReplyUpdate
@@ -3193,6 +3198,14 @@ declare global {
         runid: string;
     };
 
+    // wshrpc.CommandPeerAgentsAnswerData
+    type CommandPeerAgentsAnswerData = {
+        machine: string;
+        tab: string;
+        askid: string;
+        answers: AgentAnswerItem[];
+    };
+
     // wshrpc.CommandPeerAgentsListData
     type CommandPeerAgentsListData = {
         machine?: string;
@@ -6080,6 +6093,7 @@ declare global {
         machine: string;
         agents: AgentInfo[];
         err?: string;
+        live?: boolean;
     };
 
     // wshrpc.PeerStatusData

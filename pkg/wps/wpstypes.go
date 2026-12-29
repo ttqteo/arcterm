@@ -81,6 +81,9 @@ const (
 	// English study mode (pkg/study): a part of the study facts changed (state, notes of a session, words, today, overview);
 	// the reader re-reads that part with its StudyCommands command
 	Event_StudyChanged = "study:changed" // type: wshrpc.StudyChangedData
+
+	// another machine's agents (pkg/peer live.go): the machine's whole list, after each change it sent, or why it went quiet
+	Event_PeerAgents = "peer:agents" // type: wshrpc.PeerAgents
 )
 
 var AllEvents []string = []string{
@@ -124,6 +127,7 @@ var AllEvents []string = []string{
 	Event_SessionIdeasChanged,
 	Event_SideChatUpdate,
 	Event_StudyChanged,
+	Event_PeerAgents,
 }
 
 type WaveEvent struct {

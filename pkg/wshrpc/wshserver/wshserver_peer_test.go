@@ -6,12 +6,15 @@ package wshserver
 import (
 	"context"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/agentmsg"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/peer"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -192,6 +195,9 @@ func TestPeerAgentsOrigin(t *testing.T) {
 	c := agentFacts(agentsTabC, "no project", agentsBlockC, "pi", baseds.AgentState_Idle)
 	c.ProjectPath = ""
 	scriptAgents(t, &agentRosterFacts{Tabs: []agentTabFacts{a, b, c}})
+	oldConductors := peerConductors
+	t.Cleanup(func() { peerConductors = oldConductors })
+	peerConductors = func(context.Context) (map[string]string, error) { return nil, nil }
 	rows, err := PeerAgents(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -203,6 +209,97 @@ func TestPeerAgentsOrigin(t *testing.T) {
 	for _, r := range rows {
 		if r.Origin != want[r.TabId] {
 			t.Errorf("tab %s origin = %q, want %q", r.TabId, r.Origin, want[r.TabId])
+		}
+	}
+}
+
+func TestPeerAgentsNestAndAsk(t *testing.T) {
+	oldConductors := peerConductors
+	t.Cleanup(func() { peerConductors = oldConductors })
+	peerConductors = func(context.Context) (map[string]string, error) { return map[string]string{"eff-1": agentsTabC}, nil }
+
+	facts := threeAgents()
+	for i := range facts.Tabs {
+		facts.Tabs[i].ProjectPath = ""
+	}
+	phase := func(tab string) []waveobj.RunPhase { return []waveobj.RunPhase{{WorkerOrefs: []string{"tab:" + tab}}} }
+	facts.Runs = []*waveobj.Run{
+		{OID: "lead", DagORef: "dag-1", ConductorEffort: "eff-1", Phases: phase(agentsTabA)},
+		{OID: "child", DagORef: "dag-1", StageRole: "verifier", Phases: phase(agentsTabB)},
+	}
+	scriptAgents(t, facts)
+	oref := waveobj.MakeORef(waveobj.OType_Block, agentsBlockC).String()
+	questions := []baseds.AgentAskQuestion{{Question: "Which?", Options: []baseds.AgentAskOption{{Label: "a"}, {Label: "b"}}}}
+	agentask.GlobalRegistry.Set(oref, agentask.PendingAsk{AskId: "ask-1", BlockId: agentsBlockC, Questions: questions})
+	t.Cleanup(func() { agentask.GlobalRegistry.Drop(oref) })
+
+	rows, err := PeerAgents(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]wshrpc.AgentInfo{}
+	for _, r := range rows {
+		by[r.TabId] = r
+	}
+	if got := by[agentsTabA]; got.Under != agentsTabC || got.Line != "" || !got.Quiet {
+		t.Errorf("the lead goes under its conductor: %+v", got)
+	}
+	if got := by[agentsTabB]; got.Under != agentsTabA || got.Line != "Verifier" || !got.Quiet {
+		t.Errorf("the verifier goes under its lead: %+v", got)
+	}
+	if got := by[agentsTabC]; got.Under != "" || got.Quiet || got.Ask == nil || got.Ask.AskId != "ask-1" {
+		t.Errorf("the conductor asks at the top: %+v", got)
+	}
+
+	// an answer chosen for a question that is gone takes nothing, and leaves the one open now alone
+	pick := []baseds.AgentAnswerItem{{SelectedIndexes: []int{1}}}
+	if err := PeerAnswer(context.Background(), peer.AnswerRequest{Tab: agentsTabC, AskId: "ask-0", Answers: pick}); err == nil {
+		t.Error("an answer to an older question was taken")
+	}
+	bad := []baseds.AgentAnswerItem{{SelectedIndexes: []int{7}}}
+	if err := PeerAnswer(context.Background(), peer.AnswerRequest{Tab: agentsTabC, AskId: "ask-1", Answers: bad}); err == nil {
+		t.Error("an option that is not there was taken")
+	}
+	if _, open := agentask.GlobalRegistry.Get(oref); !open {
+		t.Fatal("a refused answer closed the question")
+	}
+	waiter := agentask.GlobalRegistry.RegisterWaiter("ask-1")
+	t.Cleanup(func() { agentask.GlobalRegistry.RemoveWaiter("ask-1") })
+	if err := PeerAnswer(context.Background(), peer.AnswerRequest{Tab: agentsTabC, AskId: "ask-1", Answers: pick}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-waiter; len(got.Answers) != 1 || got.Answers[0].SelectedIndexes[0] != 1 {
+		t.Errorf("the agent got %+v", got)
+	}
+
+	// a lead's question to its worker is not the person's
+	agentask.GlobalRegistry.Set(oref, agentask.PendingAsk{AskId: "ask-2", Questions: questions, Owner: agentask.AskOwner_Lead})
+	if peerAsk(agentsBlockC) != nil {
+		t.Error("a question its lead owns was offered to the person")
+	}
+}
+
+// a run started inside a worktree showed the worktree's folder ("e3585c0f-t-8") as its agents' project
+func TestAgentRosterProjectOfARunInAWorktree(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, tree := filepath.Join(root, "SIEM"), filepath.Join(root, "e3585c0f-t-8")
+	for _, args := range [][]string{
+		{"init", "-q", repo},
+		{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"},
+		{"-C", repo, "worktree", "add", "-q", tree},
+	} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	facts := threeAgents()
+	facts.Runs = []*waveobj.Run{{OID: "r", ProjectPath: tree, Phases: []waveobj.RunPhase{{WorkerOrefs: []string{"tab:" + agentsTabA}}}}}
+	for _, row := range buildAgentRoster(facts) {
+		if row.TabId == agentsTabA && (row.Project != "SIEM" || row.ProjectPath != repo) {
+			t.Errorf("project %q at %q, want SIEM at %q", row.Project, row.ProjectPath, repo)
 		}
 	}
 }

@@ -73,6 +73,8 @@ type portState struct {
 
 	// the last tailnet peer list (discoverPeers), so a call to one named machine does not run `tailscale status`
 	// each time; resolveMachine reads it fresh when it misses, and a call that gets no answer drops it
+	live liveState
+
 	peersMu sync.Mutex
 	peers   []tailPeer
 	peersAt time.Time
@@ -114,17 +116,25 @@ func (s *portState) saveLocked() error {
 
 // noteKnown remembers a machine that answered on the peer port.
 func (s *portState) noteKnown(machine string) {
+	if s.addKnown(machine) {
+		s.syncLive()
+	}
+}
+
+// addKnown saves a machine's name and reports whether it was new.
+func (s *portState) addKnown(machine string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
 	if slices.Contains(s.file.Known, machine) {
-		return
+		return false
 	}
 	s.file.Known = append(s.file.Known, machine)
 	slices.Sort(s.file.Known)
 	if err := s.saveLocked(); err != nil {
 		log.Printf("peer: saving %s: %v", peerFilePath(), err)
 	}
+	return true
 }
 
 func (s *portState) isKnown(machine string) bool {
@@ -161,6 +171,14 @@ func (s *portState) onServeState(state, lastErr string) {
 
 // start opens the listener and the serve. persist saves the on flag (On does, Restore finds it already saved).
 func (s *portState) start(persist bool) error {
+	if err := s.startPort(persist); err != nil {
+		return err
+	}
+	s.syncLive()
+	return nil
+}
+
+func (s *portState) startPort(persist bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
@@ -267,6 +285,7 @@ func Off() (*wshrpc.PeerStatusData, error) {
 		saveErr = cur.saveLocked()
 	}
 	cur.mu.Unlock()
+	cur.syncLive()
 	cur.serveMu.Lock()
 	cur.serve, cur.lastErr = remotemode.TunnelOff, ""
 	cur.serveMu.Unlock()

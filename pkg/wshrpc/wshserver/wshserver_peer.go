@@ -7,15 +7,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/agentmsg"
+	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/peer"
 	"github.com/wavetermdev/waveterm/pkg/peerid"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
+	"github.com/wavetermdev/waveterm/pkg/wps"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
 // The peer port: this machine's agents offered to the person's other machines, and theirs reached from here. The
@@ -173,18 +179,149 @@ func projectOrigin(projectPath string) string {
 	return origin
 }
 
-// PeerAgents is peer.ListHook: this machine's roster, each row carrying its project's normalized git origin.
+// peerConductors is the tab of each autonomous initiative's conductor, by the initiative's oid. A var so tests need no
+// store.
+var peerConductors = func(ctx context.Context) (map[string]string, error) {
+	efforts, err := wstore.DBGetAllObjsByTypeShared[*waveobj.Effort](ctx, waveobj.OType_Effort)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, e := range efforts {
+		if e.Conductor != nil && e.Conductor.Tab != "" {
+			out[e.OID] = e.Conductor.Tab
+		}
+	}
+	return out, nil
+}
+
+// PeerAgents is peer.ListHook: this machine's roster, each row carrying its project's normalized git origin, the agent
+// it belongs under, and the question it asks the person.
 func PeerAgents(ctx context.Context) ([]wshrpc.AgentInfo, error) {
 	facts, err := loadAgentRosterFacts(ctx)
 	if err != nil {
 		return nil, err
 	}
+	conductors, err := peerConductors(ctx)
+	if err != nil {
+		log.Printf("peer agents: reading the conductors: %v\n", err)
+	}
 	rows := buildAgentRoster(facts)
-	agents := make([]wshrpc.AgentInfo, 0, len(rows))
+	runs := newRemoteRuns(ctx, facts)
+	listed := make(map[string]bool, len(rows))
 	for _, row := range rows {
+		listed[row.TabId] = true
+	}
+	agents := make([]wshrpc.AgentInfo, 0, len(rows))
+	for i := range rows {
+		row := &rows[i]
 		info := row.AgentInfo
 		info.Origin = projectOrigin(row.ProjectPath)
+		run := ownerRun(facts.Runs, row.TabId)
+		for _, tab := range peerOwners(facts, conductors, row, run) {
+			if tab != row.TabId && listed[tab] {
+				info.Under = tab
+				break
+			}
+		}
+		if isRunWorker(run) {
+			info.Line = runs.workerLine(run)
+		}
+		info.Quiet = row.status.Notice || isRunWorker(run) || (run != nil && run.DagORef != "")
+		info.Woken = row.status.Woken
+		info.Ask = peerAsk(row.blockId)
 		agents = append(agents, info)
 	}
 	return agents, nil
+}
+
+// peerOwners are the tabs a row may belong under, the closest first: the lead of the dag its run works in, the lead that
+// spawned the run, the conductor whose initiative started it, the agent that started it as a worker, the session that
+// started the run.
+func peerOwners(facts *agentRosterFacts, conductors map[string]string, row *agentRow, run *waveobj.Run) []string {
+	var tabs []string
+	if run != nil {
+		if run.DagORef != "" && isRunWorker(run) {
+			for _, r := range facts.Runs {
+				if r.DagORef == run.DagORef && !isRunWorker(r) {
+					// a relaunched lead's tab comes after the one it replaced
+					for _, ph := range slices.Backward(r.Phases) {
+						for _, oref := range slices.Backward(ph.WorkerOrefs) {
+							tabs = append(tabs, strings.TrimPrefix(oref, "tab:"))
+						}
+					}
+				}
+			}
+		}
+		tabs = append(tabs, strings.TrimPrefix(run.ParentLeadORef, "tab:"))
+		if run.ConductorEffort != "" {
+			tabs = append(tabs, conductors[run.ConductorEffort])
+		}
+	}
+	tabs = append(tabs, row.ParentTab)
+	if run != nil {
+		tabs = append(tabs, run.OriginTabId)
+	}
+	return tabs
+}
+
+// peerAsk is the question open on a block that the person is to answer, nil when there is none or a run's lead owns it.
+func peerAsk(blockId string) *baseds.AgentAskData {
+	if blockId == "" {
+		return nil
+	}
+	oref := waveobj.MakeORef(waveobj.OType_Block, blockId).String()
+	pending, ok := agentask.GlobalRegistry.Get(oref)
+	if !ok || len(pending.Questions) == 0 || pending.Owner == agentask.AskOwner_Lead {
+		return nil
+	}
+	return &baseds.AgentAskData{ORef: oref, AskId: pending.AskId, Questions: pending.Questions, Ts: pending.Ts,
+		Prose: pending.Prose, Note: pending.Note, Hold: pending.Hold}
+}
+
+// PeerAnswer is peer.AnswerHook: the person answers, from their other machine, the question an agent here is asking. The
+// ask is claimed by its id, so an answer chosen for one question never lands on the next.
+func PeerAnswer(ctx context.Context, req peer.AnswerRequest) error {
+	facts, err := loadAgentRosterFacts(ctx)
+	if err != nil {
+		return err
+	}
+	target, err := resolveAgentTab(buildAgentRoster(facts), req.Tab)
+	if err != nil {
+		return err
+	}
+	ask := peerAsk(target.blockId)
+	if ask == nil || ask.AskId != req.AskId {
+		return errors.New("that question is no longer open: it was answered or replaced")
+	}
+	// the hold rules, the typing and the clear are the cockpit's own answer path
+	if err := agentask.ValidateAnswers(ask.Questions, req.Answers, ask.Prose); err != nil {
+		return err
+	}
+	_, err = agentask.DeliverAnswer(ask.ORef, ask.AskId, req.Answers)
+	return err
+}
+
+func (ws *WshServer) PeerAgentsAnswerCommand(ctx context.Context, data wshrpc.CommandPeerAgentsAnswerData) error {
+	return peer.AnswerFn(ctx, data.Machine, peer.AnswerRequest{Tab: data.Tab, AskId: data.AskId, Answers: data.Answers})
+}
+
+func (ws *WshServer) PeerLiveCommand(ctx context.Context) ([]wshrpc.PeerAgents, error) {
+	return peer.Live(), nil
+}
+
+// NotePeerChange is wps.Observe: it wakes the machines following this one when an event touches what the roster is made
+// of. It runs inside every publish, so it only looks at the event's kind.
+func NotePeerChange(ev wps.WaveEvent) {
+	switch ev.Event {
+	case wps.Event_AgentStatus, wps.Event_AgentAsk, wps.Event_ControllerStatus:
+		peer.Changed()
+	case wps.Event_WaveObjUpdate:
+		if len(ev.Scopes) == 1 {
+			switch otype, _, _ := strings.Cut(ev.Scopes[0], ":"); otype {
+			case waveobj.OType_Tab, waveobj.OType_Run, waveobj.OType_Effort, waveobj.OType_Block:
+				peer.Changed()
+			}
+		}
+	}
 }

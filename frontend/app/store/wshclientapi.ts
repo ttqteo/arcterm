@@ -1914,6 +1914,12 @@ export class RpcApiType {
         return client.wshRpcCall("pauserun", data, opts);
     }
 
+    // command "peeragentsanswer" [call]
+    PeerAgentsAnswerCommand(client: WshClient, data: CommandPeerAgentsAnswerData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentsanswer", data, opts);
+        return client.wshRpcCall("peeragentsanswer", data, opts);
+    }
+
     // command "peeragentslist" [call]
     PeerAgentsListCommand(client: WshClient, data: CommandPeerAgentsListData, opts?: RpcOpts): Promise<CommandPeerAgentsListRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentslist", data, opts);
@@ -1930,6 +1936,12 @@ export class RpcApiType {
     PeerAgentsSendCommand(client: WshClient, data: CommandPeerAgentsSendData, opts?: RpcOpts): Promise<CommandAgentsSendRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentssend", data, opts);
         return client.wshRpcCall("peeragentssend", data, opts);
+    }
+
+    // command "peerlive" [call]
+    PeerLiveCommand(client: WshClient, opts?: RpcOpts): Promise<PeerAgents[]> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peerlive", null, opts);
+        return client.wshRpcCall("peerlive", null, opts);
     }
 
     // command "peeroff" [call]

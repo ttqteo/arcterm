@@ -223,7 +223,14 @@ func (b *BrokerType) persistEvent(event WaveEvent) {
 	}
 }
 
+// Observe, when set, sees every published event in this process, before the clients do. It runs on the publisher's
+// goroutine, so it must only take note and return. Set once at start.
+var Observe func(event WaveEvent)
+
 func (b *BrokerType) Publish(event WaveEvent) {
+	if Observe != nil {
+		Observe(event)
+	}
 	// log.Printf("BrokerType.Publish: %v\n", event)
 	if event.Persist > 0 {
 		b.persistEvent(event)

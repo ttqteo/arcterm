@@ -14,7 +14,7 @@ import (
 // maxBody bounds a request body: a prompt, a tab id and a sender are far smaller.
 const maxBody = 1 << 20
 
-// Handler serves the three peer paths for machine, the name peers know this machine by. Every request must carry the
+// Handler serves the peer paths for machine, the name peers know this machine by. Every request must carry the
 // owner's Tailscale-User-Login, which `tailscale serve` adds and a device logged in as someone else cannot forge.
 //
 // The listener it sits behind is bound to loopback, so a process on this machine could set that header itself, as it
@@ -25,6 +25,8 @@ func Handler(owner, machine string) http.Handler {
 	mux.HandleFunc(PathAgents, func(w http.ResponseWriter, r *http.Request) { serveAgents(w, r, machine) })
 	mux.HandleFunc(PathRead, serveRead)
 	mux.HandleFunc(PathSend, serveSend)
+	mux.HandleFunc(PathAnswer, serveAnswer)
+	mux.HandleFunc(PathLive, func(w http.ResponseWriter, r *http.Request) { serveLive(w, r, machine) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := verify(r); err != nil {
 			writeJSON(w, http.StatusForbidden, errBody(err.Error()))
@@ -127,4 +129,28 @@ func serveSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func serveAnswer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		wrongMethod(w, http.MethodPost)
+		return
+	}
+	var req AnswerRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.Tab == "" || req.AskId == "" {
+		writeJSON(w, http.StatusBadRequest, errBody("no tab or question named"))
+		return
+	}
+	if AnswerHook == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errBody("this machine's agent roster is not ready"))
+		return
+	}
+	if err := AnswerHook(r.Context(), req); err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, struct{}{})
 }

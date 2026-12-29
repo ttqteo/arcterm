@@ -1,0 +1,195 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package peer
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+)
+
+// followEnv follows machines with short waits and hands each thing they say to the returned channel. The follows are
+// ended, and their goroutines waited out, before newTestEnv puts its fakes back.
+func followEnv(t *testing.T) (*testEnv, chan wshrpc.PeerAgents) {
+	t.Helper()
+	env := newTestEnv(t)
+	said := make(chan wshrpc.PeerAgents, 64)
+	prev := []time.Duration{liveBeat, liveQuiet, liveFirst, liveSettle, liveRetryMin, liveRetryMax, liveOldRetry}
+	liveBeat, liveQuiet, liveFirst, liveSettle = 30*time.Millisecond, 400*time.Millisecond, 400*time.Millisecond, 5*time.Millisecond
+	liveRetryMin, liveRetryMax, liveOldRetry = 10*time.Millisecond, 20*time.Millisecond, 20*time.Millisecond
+	LiveHook = func(p wshrpc.PeerAgents) { said <- p }
+	t.Cleanup(func() {
+		stopFollowing()
+		LiveHook = nil
+		liveBeat, liveQuiet, liveFirst, liveSettle = prev[0], prev[1], prev[2], prev[3]
+		liveRetryMin, liveRetryMax, liveOldRetry = prev[4], prev[5], prev[6]
+	})
+	return env, said
+}
+
+// stopFollowing ends the follows. A test defers it: a httptest server's Close, a cleanup, waits for the live requests.
+func stopFollowing() {
+	Off()
+	cur.live.done.Wait()
+}
+
+func nextSaid(t *testing.T, said chan wshrpc.PeerAgents) wshrpc.PeerAgents {
+	t.Helper()
+	select {
+	case p := <-said:
+		return p
+	case <-time.After(5 * time.Second):
+		t.Fatal("the machine said nothing")
+		return wshrpc.PeerAgents{}
+	}
+}
+
+func TestFollowSendsEachChange(t *testing.T) {
+	env, said := followEnv(t)
+	defer stopFollowing()
+	serverTestHooks(t)
+	var state atomic.Value
+	state.Store(wshrpc.AgentsState_Working)
+	ListHook = func(context.Context) ([]wshrpc.AgentInfo, error) {
+		return []wshrpc.AgentInfo{{TabId: "2e6f935f", State: state.Load().(string)}}, nil
+	}
+	env.urls["desktop-winbox1"] = peerServer(t, "desktop-winbox1").URL
+	env.writeFile(t, peerFile{Known: []string{"desktop-winbox1"}})
+	if _, err := On(); err != nil {
+		t.Fatal(err)
+	}
+	first := nextSaid(t, said)
+	if !first.Live || len(first.Agents) != 1 || first.Agents[0].State != "working" || first.Agents[0].Machine != "desktop-winbox1" {
+		t.Fatalf("first: %+v", first)
+	}
+	// beats pass with nothing changed: nothing is said
+	time.Sleep(4 * liveBeat)
+	if len(said) != 0 {
+		t.Fatalf("said %+v with nothing changed", <-said)
+	}
+	state.Store(wshrpc.AgentsState_Idle)
+	Changed()
+	if p := nextSaid(t, said); p.Agents[0].State != "idle" {
+		t.Fatalf("after the change: %+v", p)
+	}
+	if got := Live(); len(got) != 1 || got[0].Agents[0].State != "idle" {
+		t.Errorf("Live: %+v", got)
+	}
+	Off()
+	if got := Live(); len(got) != 0 {
+		t.Errorf("the port is off and still follows %+v", got)
+	}
+}
+
+func TestFollowSaysOnceThatAMachineIsGoneAndComesBack(t *testing.T) {
+	env, said := followEnv(t)
+	defer stopFollowing()
+	serverTestHooks(t)
+	up := peerServer(t, "desktop-winbox1")
+	var down atomic.Bool
+	down.Store(true)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		r.Header.Set("Tailscale-User-Login", testOwner)
+		up.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+	env.urls["desktop-winbox1"] = front.URL
+	env.writeFile(t, peerFile{Known: []string{"desktop-winbox1"}})
+	if _, err := On(); err != nil {
+		t.Fatal(err)
+	}
+	if p := nextSaid(t, said); p.Live || !strings.Contains(p.Err, "502") {
+		t.Fatalf("gone: %+v", p)
+	}
+	time.Sleep(5 * liveRetryMax)
+	if len(said) != 0 {
+		t.Fatalf("the same failure was said again: %+v", <-said)
+	}
+	down.Store(false)
+	if p := nextSaid(t, said); !p.Live || p.Err != "" {
+		t.Fatalf("back: %+v", p)
+	}
+}
+
+func TestFollowDropsASilentConnection(t *testing.T) {
+	env, said := followEnv(t)
+	defer stopFollowing()
+	var calls atomic.Int32
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(silent.Close)
+	liveFirst = 50 * time.Millisecond
+	env.urls["desktop-winbox1"] = silent.URL
+	env.writeFile(t, peerFile{Known: []string{"desktop-winbox1"}})
+	if _, err := On(); err != nil {
+		t.Fatal(err)
+	}
+	if p := nextSaid(t, said); !strings.Contains(p.Err, "no answer") {
+		t.Fatalf("silent: %+v", p)
+	}
+	for deadline := time.Now().Add(5 * time.Second); calls.Load() < 2; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("it was not tried again")
+		}
+	}
+}
+
+func TestFollowLeavesAnOldBuildToTheReads(t *testing.T) {
+	env, said := followEnv(t)
+	defer stopFollowing()
+	var calls atomic.Int32
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(old.Close)
+	env.urls["desktop-winbox1"] = old.URL
+	env.writeFile(t, peerFile{Known: []string{"desktop-winbox1"}})
+	if _, err := On(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); calls.Load() < 2; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("it was not tried again")
+		}
+	}
+	if len(said) != 0 || len(Live()) != 0 {
+		t.Errorf("an old build is not offline: said %d, live %+v", len(said), Live())
+	}
+}
+
+func TestServerAnswer(t *testing.T) {
+	serverTestHooks(t)
+	prev := AnswerHook
+	t.Cleanup(func() { AnswerHook = prev })
+	var got AnswerRequest
+	AnswerHook = func(_ context.Context, req AnswerRequest) error { got = req; return nil }
+	h := Handler(testOwner, "mac")
+	w := serverRequest(h, http.MethodPost, PathAnswer, testOwner, `{"tab":"t1","askid":"a1","answers":[{"selectedindexes":[1]}]}`)
+	if w.Code != http.StatusOK || got.Tab != "t1" || got.AskId != "a1" || len(got.Answers) != 1 || got.Answers[0].SelectedIndexes[0] != 1 {
+		t.Errorf("answer: %d %+v", w.Code, got)
+	}
+	for _, path := range []string{PathAnswer, PathLive} {
+		if w := serverRequest(h, http.MethodPost, path, "other@example.com", `{"tab":"t1","askid":"a1"}`); w.Code != http.StatusForbidden {
+			t.Errorf("%s as another login: %d", path, w.Code)
+		}
+	}
+	if w := serverRequest(h, http.MethodPost, PathAnswer, testOwner, `{"tab":"t1"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("an answer that names no question: %d", w.Code)
+	}
+}

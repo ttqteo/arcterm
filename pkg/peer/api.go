@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -20,6 +21,8 @@ const (
 	PathAgents = "/peer/v1/agents" // GET: ListResponse
 	PathRead   = "/peer/v1/read"   // POST ReadRequest: wshrpc.CommandAgentsReadRtnData
 	PathSend   = "/peer/v1/send"   // POST SendRequest: wshrpc.CommandAgentsSendRtnData
+	PathLive   = "/peer/v1/live"   // GET: a ListResponse per line, one now and one after each change (live.go)
+	PathAnswer = "/peer/v1/answer" // POST AnswerRequest: {}
 )
 
 // Sender is the agent a send came from: its machine's name, its tab, and its display name.
@@ -42,6 +45,13 @@ type ReadRequest struct {
 	Messages *wshrpc.AgentsMessagesQuery `json:"messages,omitempty"`
 }
 
+// AnswerRequest answers the ask AskId of the agent in Tab.
+type AnswerRequest struct {
+	Tab     string                   `json:"tab"`
+	AskId   string                   `json:"askid"`
+	Answers []baseds.AgentAnswerItem `json:"answers"`
+}
+
 // ListResponse is this machine's live agents, each row carrying its project's Origin.
 type ListResponse struct {
 	Machine string             `json:"machine"`
@@ -56,6 +66,10 @@ var (
 	ReadHook func(ctx context.Context, tab string, msgs *wshrpc.AgentsMessagesQuery) (*wshrpc.CommandAgentsReadRtnData, error)
 	// ReceiveHook hands a prompt that arrived from another machine to the target agent.
 	ReceiveHook func(ctx context.Context, req SendRequest) (*wshrpc.CommandAgentsSendRtnData, error)
+	// AnswerHook answers the question a live agent is asking, as the person would here.
+	AnswerHook func(ctx context.Context, req AnswerRequest) error
+	// LiveHook hears each change of a followed machine's agents. While it is nil no machine is followed.
+	LiveHook func(p wshrpc.PeerAgents)
 )
 
 // ErrOff is what an outgoing call returns while this machine's peer port is off.
@@ -66,6 +80,7 @@ var (
 	ListFn        = List
 	ReadFn        = Read
 	SendFn        = Send
+	AnswerFn      = Answer
 	SelfMachineFn = SelfMachine
 	ListAllFn     = ListAll
 )

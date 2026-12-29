@@ -1909,6 +1909,12 @@ func PauseRunCommand(w *wshutil.WshRpc, data wshrpc.CommandPauseRunData, opts *w
 	return err
 }
 
+// command "peeragentsanswer", wshserver.PeerAgentsAnswerCommand
+func PeerAgentsAnswerCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsAnswerData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "peeragentsanswer", data, opts)
+	return err
+}
+
 // command "peeragentslist", wshserver.PeerAgentsListCommand
 func PeerAgentsListCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsListData, opts *wshrpc.RpcOpts) (*wshrpc.CommandPeerAgentsListRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPeerAgentsListRtnData](w, "peeragentslist", data, opts)
@@ -1924,6 +1930,12 @@ func PeerAgentsReadCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsReadD
 // command "peeragentssend", wshserver.PeerAgentsSendCommand
 func PeerAgentsSendCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsSendData, opts *wshrpc.RpcOpts) (*wshrpc.CommandAgentsSendRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAgentsSendRtnData](w, "peeragentssend", data, opts)
+	return resp, err
+}
+
+// command "peerlive", wshserver.PeerLiveCommand
+func PeerLiveCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) ([]wshrpc.PeerAgents, error) {
+	resp, err := sendRpcRequestCallHelper[[]wshrpc.PeerAgents](w, "peerlive", nil, opts)
 	return resp, err
 }
 
