@@ -116,12 +116,26 @@ export function readPeerChanges(machine: string, agent: AgentInfo, force = false
     });
 }
 
+// the last tree of each folder, by `<machine>:<folder>`: agents of one project share it
+const folderTrees = new Map<string, PeerTree>();
+
 export function readPeerTree(machine: string, agent: AgentInfo, force = false): Promise<void> {
     const slot = peerTreeAtom(peerRailId(machine, agent.tabid));
+    const folder = agent.cwd ? `${machine}:${agent.cwd}` : "";
+    const cur = globalStore.get(slot);
+    const shared = folderTrees.get(folder);
+    if (cur.data == null && shared != null) {
+        // drawn while the agent's own read is on its way
+        globalStore.set(slot, { ...cur, data: shared });
+    }
     return readInto(slot, answerKey(agent), force, true, async () => {
         const { list } = await ask(machine, agent.tabid, "list");
         const files = list?.files ?? [];
-        return { tree: buildTree(files), count: files.length, truncated: list?.truncated === true };
+        const tree = { tree: buildTree(files), count: files.length, truncated: list?.truncated === true };
+        if (folder !== "") {
+            folderTrees.set(folder, tree);
+        }
+        return tree;
     });
 }
 

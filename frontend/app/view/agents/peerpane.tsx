@@ -23,7 +23,15 @@ import type { ShownState } from "./bgactivity";
 import { youBubbleBox } from "./chatconversation";
 import { MarkdownMessage } from "./markdownmessage";
 import { PeerAsk } from "./peerask";
-import { peerAgentName, peerConversation, peerStateWord, peerWantsOlder, sentEndNote, sentNote } from "./peerblock";
+import {
+    peerAgentName,
+    peerConversation,
+    peerGoneAfterMs,
+    peerStateWord,
+    peerWantsOlder,
+    sentEndNote,
+    sentNote,
+} from "./peerblock";
 import {
     notePeerPage,
     peerAnswerAtom,
@@ -47,20 +55,24 @@ export function PeerPane({ model }: { model: AgentsViewModel }) {
     const sel = useAtomValue(peerSelAtom);
     const list = useAtomValue(peerListAtom(sel?.machine ?? ""));
     const listed = sel == null ? null : (list.agents.find((a) => a.tabid === sel.tab) ?? null);
-    // a machine that went quiet lists nobody: the page keeps the agent as it last was
+    // the agent as it was last listed: a machine that went quiet lists nobody, and one waking an agent leaves it out
+    // until it is up
     const last = useRef<AgentInfo | null>(null);
     if (listed != null) {
         last.current = listed;
     }
-    const agent = listed ?? (list.err !== "" && last.current?.tabid === sel?.tab ? last.current : null);
-    // an agent the machine no longer lists (closed there) leaves the centre to the terminal, unless the machine went
-    // quiet: then the page stays and says so
-    const gone = sel == null || (agent == null && list.err === "" && !list.reading);
+    const agent = listed ?? (last.current?.tabid === sel?.tab ? last.current : null);
+    // an agent the machine no longer lists leaves the centre to the terminal after a while (peerGoneAfterMs), unless the
+    // machine went quiet: then the page stays and says so
+    const gone = sel == null || (listed == null && list.err === "" && !list.reading);
+    const goneAfter = agent == null ? 0 : peerGoneAfterMs(agent.state);
     useEffect(() => {
-        if (gone) {
-            showTerminal();
+        if (!gone) {
+            return;
         }
-    }, [gone]);
+        const timer = setTimeout(showTerminal, goneAfter);
+        return () => clearTimeout(timer);
+    }, [gone, goneAfter]);
     // the turns of the agent on screen are read: as the page opens, and as the window or the surface comes back to it
     useEffect(() => {
         const look = () => notePeerPage(shown);

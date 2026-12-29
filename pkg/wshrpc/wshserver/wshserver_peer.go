@@ -221,6 +221,7 @@ func PeerAgents(ctx context.Context) ([]wshrpc.AgentInfo, error) {
 		row := &rows[i]
 		info := row.AgentInfo
 		info.Origin = projectOrigin(row.ProjectPath)
+		info.Label = row.label
 		run := ownerRun(facts.Runs, row.TabId)
 		for _, tab := range peerOwners(facts, conductors, row, run) {
 			if tab != row.TabId && listed[tab] {

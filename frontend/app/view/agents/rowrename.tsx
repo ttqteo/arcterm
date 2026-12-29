@@ -35,8 +35,10 @@ function logRename(tabId: string, outcome: RenameOutcome, draft: string, initial
 // Mounted in place of the row's name while renaming, which is why the seed is read on mount: this component's
 // whole lifetime IS the edit. It opens on the name the row shows (its own label, else the auto name `shown`), all of it
 // selected: typing replaces it, an arrow key edits it, and an emptied box goes back to the auto name.
-export function RenameBox({ tabId, shown }: { tabId: string; shown: string }) {
-    const [initial] = useState(() => sessionCustomLabel(tabId) || shown);
+// `save` is for a row whose tab this machine does not hold (an agent of another machine): `tabId` is then only the key it
+// was started under, and `shown` already its label.
+export function RenameBox({ tabId, shown, save }: { tabId: string; shown: string; save?: (name: string) => void }) {
+    const [initial] = useState(() => (save == null && sessionCustomLabel(tabId)) || shown);
     const [draft, setDraft] = useState(initial);
     // Enter and blur both mean commit and Escape means cancel, but removing a focused input also
     // fires blur — so without this latch, cancelling would immediately commit the draft it discarded.
@@ -44,16 +46,16 @@ export function RenameBox({ tabId, shown }: { tabId: string; shown: string }) {
     // the draft as last typed, for the unmount below, whose closure holds only the first render's
     const draftRef = useRef(draft);
     draftRef.current = draft;
-    const finish = (save: boolean) => {
+    const finish = (keep: boolean) => {
         if (settled.current) {
             return;
         }
         settled.current = true;
         const changed = labelChanged(draft, initial);
-        if (save && changed) {
-            renameSession(tabId, draft);
+        if (keep && changed) {
+            (save ?? ((name: string) => renameSession(tabId, name)))(draft);
         }
-        logRename(tabId, !save ? "cancelled" : changed ? "saved" : "unchanged", draft, initial);
+        logRename(tabId, !keep ? "cancelled" : changed ? "saved" : "unchanged", draft, initial);
         endRowRename(tabId);
     };
     // The row can vanish under an open box — its session closed, the agent exited, or the row moved and remounted —

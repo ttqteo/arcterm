@@ -92,6 +92,7 @@ type AgentInfo struct {
 	ParentTab   string `json:"parenttab,omitempty"` // a worker's: the tab id of the agent that started it with `wsh agents start`
 
 	// set only on the rows a machine offers its peers (wshserver.PeerAgents)
+	Label string               `json:"label,omitempty"` // the name the person gave it, shown ahead of its title
 	Under string               `json:"under,omitempty"` // the tab id of the listed agent this one belongs under: its run's lead, its conductor, or who started it
 	Line  string               `json:"line,omitempty"`  // a run's worker: its task's label or its stage's role
 	Quiet bool                 `json:"quiet,omitempty"` // its finished turns are not the person's to read: a run's worker, a lead whose plan runs, a turn Arc's notice started

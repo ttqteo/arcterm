@@ -4,7 +4,15 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { peerChangesAtom, peerFileAtom, peerFileOf, readPeerChanges, readPeerFile } from "./peerrailstore";
+import {
+    peerChangesAtom,
+    peerFileAtom,
+    peerFileOf,
+    peerTreeAtom,
+    readPeerChanges,
+    readPeerFile,
+    readPeerTree,
+} from "./peerrailstore";
 
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
@@ -72,5 +80,21 @@ describe("peerFileOf", () => {
         expect(peerFileOf({ content: "", isrepo: true, binary: true, size: 9 })).toEqual({ kind: "binary", size: 9 });
         expect(peerFileOf({ content: "", isrepo: true, toolarge: true, size: 9 }).kind).toBe("toolarge");
         expect(peerFileOf(undefined).kind).toBe("missing");
+    });
+});
+
+describe("readPeerTree", () => {
+    it("draws the folder's last tree at once for a second agent in it, and reads its own", async () => {
+        const list = (files: string[]) =>
+            ({ cwd: "/w", list: { files, isrepo: true } }) as CommandPeerAgentsFilesRtnData;
+        const ask = vi.spyOn(RpcApi, "PeerAgentsFilesCommand").mockResolvedValue(list(["a.ts"]));
+        await readPeerTree("mac", { ...agent("t1"), cwd: "/w" });
+        ask.mockResolvedValue(list(["a.ts", "b.ts"]));
+        const second = readPeerTree("mac", { ...agent("t2"), cwd: "/w" });
+        expect(globalStore.get(peerTreeAtom("mac:t2"))).toMatchObject({ reading: true, data: { count: 1 } });
+        await second;
+        expect(globalStore.get(peerTreeAtom("mac:t2")).data?.count).toBe(2);
+        void readPeerTree("mac", { ...agent("t3"), cwd: "/other" });
+        expect(globalStore.get(peerTreeAtom("mac:t3")).data).toBeNull();
     });
 });

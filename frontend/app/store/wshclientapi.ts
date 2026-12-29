@@ -1914,6 +1914,12 @@ export class RpcApiType {
         return client.wshRpcCall("pauserun", data, opts);
     }
 
+    // command "peeragentsact" [call]
+    PeerAgentsActCommand(client: WshClient, data: CommandPeerAgentsActData, opts?: RpcOpts): Promise<CommandPeerAgentsActRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentsact", data, opts);
+        return client.wshRpcCall("peeragentsact", data, opts);
+    }
+
     // command "peeragentsanswer" [call]
     PeerAgentsAnswerCommand(client: WshClient, data: CommandPeerAgentsAnswerData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentsanswer", data, opts);

@@ -5,7 +5,7 @@
 // 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
 // and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
-// the block and its page opens; 5d a page opens where it was left; 5e a working agent's turn shows as it goes; 6 a machine that goes quiet leaves the page up and says so.
+// the block and its page opens; 5d a page opens where it was left; 5e a working agent's turn shows as it goes; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
@@ -288,6 +288,15 @@ export default function (kit) {
                     c5e.is("the finished turn is its answer", finished, await h.ev(LAST));
                     c5e.eq("nothing is followed once it is done", await h.ev(`window.__peerFollows`), 0);
                     rec("5e. A working agent's turn shows as it goes", c5e, { doing });
+
+                    await say(h, { agents: roster({ notes: "sleeping" }) });
+                    await polishNap(200);
+                    await say(h, { agents: roster({ notes: "sleeping" }).filter((a) => a.name !== "notes") });
+                    await polishNap(1000);
+                    const c5f = checks();
+                    c5f.is("the page stays while its machine wakes it", await h.ev(`document.querySelector('[data-peer-pane="${MACHINE}:${id("notes")}"]') != null`), "open");
+                    await say(h, { agents: roster({ notes: "idle" }) });
+                    rec("5f. An agent being woken keeps its page", c5f, {});
 
                     await say(h, { live: false, err: `${MACHINE} could not be reached` });
                     const alert = await until(`document.querySelector("[data-peer-alert]") != null`, 4000);

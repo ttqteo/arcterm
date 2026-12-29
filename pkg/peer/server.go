@@ -4,10 +4,12 @@
 package peer
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/wavetermdev/waveterm/pkg/remotemode"
 )
@@ -29,6 +31,7 @@ func Handler(owner, machine string) http.Handler {
 	mux.HandleFunc(PathAnswer, serveAnswer)
 	mux.HandleFunc(PathFiles, serveFiles)
 	mux.HandleFunc(PathPermit, servePermit)
+	mux.HandleFunc(PathAct, serveAct)
 	mux.HandleFunc(PathStart, serveStart)
 	mux.HandleFunc(PathFollow, serveFollow)
 	mux.HandleFunc(PathLive, func(w http.ResponseWriter, r *http.Request) { serveLive(w, r, machine) })
@@ -47,6 +50,20 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+// writeZipped answers with v, gzipped for a caller that takes it (Go's http client does, and unzips it by itself): a big
+// repository's file list is 1 MB of paths, seconds through a tailscale relay, and a tenth of that zipped.
+func writeZipped(w http.ResponseWriter, r *http.Request, v any) {
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		writeJSON(w, http.StatusOK, v)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Encoding", "gzip")
+	z := gzip.NewWriter(w)
+	defer z.Close()
+	json.NewEncoder(z).Encode(v)
 }
 
 func wrongMethod(w http.ResponseWriter, allow string) {
@@ -182,7 +199,7 @@ func serveFiles(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeZipped(w, r, out)
 }
 
 func servePermit(w http.ResponseWriter, r *http.Request) {
@@ -207,6 +224,32 @@ func servePermit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+func serveAct(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		wrongMethod(w, http.MethodPost)
+		return
+	}
+	var req ActRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.Tab == "" || req.Act == "" {
+		writeJSON(w, http.StatusBadRequest, errBody("no tab or action named"))
+		return
+	}
+	if ActHook == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errBody("this machine's agent roster is not ready"))
+		return
+	}
+	// a caller that gives up must not leave an agent half woken or half closed
+	out, err := ActHook(context.WithoutCancel(r.Context()), req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func serveStart(w http.ResponseWriter, r *http.Request) {

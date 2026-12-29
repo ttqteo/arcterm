@@ -12,7 +12,22 @@ import { usePartMotion } from "@/app/element/springbatch";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ChevronDown, Folder, FolderOpen, Plus, RotateCw, WifiOff } from "lucide-react";
+import {
+    CheckCheck,
+    ChevronDown,
+    Copy,
+    Folder,
+    FolderOpen,
+    Hash,
+    Moon,
+    Pencil,
+    Plus,
+    RotateCw,
+    Sun,
+    TriangleAlert,
+    WifiOff,
+    X,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
 import { centerModeAtom } from "./agentcenter";
@@ -28,13 +43,16 @@ import {
     type DividerBlock,
 } from "./agenttree";
 import type { ShownState } from "./bgactivity";
+import { closePeer, renamePeer, sleepPeer, wakePeer } from "./peeracts";
 import {
     machineShort,
     peerAgentMeta,
     peerAgentName,
+    peerCanSleep,
     peerCountsLine,
     peerInProject,
     peerProjects,
+    peerReadProblem,
     peerRowNote,
     peerStateCounts,
     peerStateWord,
@@ -43,6 +61,7 @@ import {
 } from "./peerblock";
 import {
     loadPeerMachines,
+    markPeerRead,
     peerFoldedAtom,
     peerHiddenAtom,
     peerListAtom,
@@ -62,6 +81,8 @@ import {
 import { PeerStart } from "./peerstart";
 import { closePeerStart, openPeerStart, peerStartAtom } from "./peerstartstore";
 import { peerTreeRows } from "./peertree";
+import { RenameBox, startRowRename } from "./rowrename";
+import { renamingRowAtom } from "./rowrenameatom";
 import { unreadLabel, unreadTotal } from "./unreadagents";
 
 /** The blocks of the person's other machines, less the ones switched off in the Sidebar panel; none while the peer port is
@@ -151,7 +172,7 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
         folded: !open,
     };
     // folded, the divider keeps what the last read saw (the state dots, or "offline"); nothing before the first
-    const note = read && list.err !== "" ? "offline" : undefined;
+    const note = read && list.err !== "" ? (peerReadProblem(list.err) != null ? "not read" : "offline") : undefined;
     // the project is the second step of the divider's path: drawn once the machine was read (its menu lists what the
     // read saw), or before it when a project is picked, so the narrowing always shows
     const pickable = project !== "" || (read && list.err === "");
@@ -223,7 +244,7 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                                 Reading {machine}…
                             </div>
                         ) : list.err !== "" ? (
-                            <Unreachable machine={machine} reading={list.reading} />
+                            <Unreachable machine={machine} err={list.err} reading={list.reading} />
                         ) : read && list.agents.length === 0 ? (
                             <div className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
                                 No agents on {machine}
@@ -318,16 +339,22 @@ function PeerElsewhere({ machine, count }: { machine: string; count: number }) {
 }
 
 // the machine did not answer: the agents it listed before are not drawn, since a stale row would look live
-function Unreachable({ machine, reading }: { machine: string; reading: boolean }) {
+function Unreachable({ machine, err, reading }: { machine: string; err: string; reading: boolean }) {
+    const problem = peerReadProblem(err);
+    const Icon = problem == null ? WifiOff : TriangleAlert;
     return (
         <div data-peer-unreachable={machine} className="flex flex-col gap-[6px] px-[10px] py-[8px]">
             <div className="flex items-center gap-[9px] text-[12px] text-secondary">
                 <Slot>
-                    <WifiOff size={12} strokeWidth={1.8} aria-hidden className="text-muted" />
+                    <Icon size={12} strokeWidth={1.8} aria-hidden className="text-muted" />
                 </Slot>
-                <span className="min-w-0 truncate">Cannot reach {machine}</span>
+                <span className="min-w-0 truncate">
+                    {problem == null ? `Cannot reach ${machine}` : `Could not read ${machine}`}
+                </span>
             </div>
-            <div className="pl-[23px] text-[11px] leading-[1.5] text-muted">Asleep, off, or off the tailnet.</div>
+            <div className="break-words pl-[23px] text-[11px] leading-[1.5] text-muted">
+                {problem ?? "Asleep, off, or off the tailnet."}
+            </div>
             <button
                 type="button"
                 disabled={reading}
@@ -459,6 +486,7 @@ function PeerRow({
     depth: number;
 }) {
     const center = useAtomValue(centerModeAtom);
+    const live = useAtomValue(peerListAtom(machine)).live === true;
     const sel = useAtomValue(peerSelAtom);
     const unread = useAtomValue(peerUnreadAtom(machine)).get(agent.tabid) ?? 0;
     const selected = center === "peer" && sel?.machine === machine && sel.tab === agent.tabid;
@@ -467,6 +495,59 @@ function PeerRow({
     const name = peerAgentName(agent);
     const note = peerRowNote(agent);
     const open = () => showPeerAgent(model, machine, agent);
+    const renameKey = `${machine}:${agent.tabid}`;
+    const renaming = useAtomValue(renamingRowAtom) === renameKey;
+    // the row menu of this machine's agents, less what needs their terminal or transcript here
+    const menu = (e: React.MouseEvent) =>
+        ContextMenuModel.getInstance().showContextMenu(
+            [
+                ...(live
+                    ? [{ label: "Rename", icon: <Pencil size={15} />, click: () => startRowRename(renameKey) }]
+                    : []),
+                ...(unread > 0
+                    ? [
+                          {
+                              label: "Mark as read",
+                              icon: <CheckCheck size={15} />,
+                              click: () => markPeerRead(machine, agent.tabid),
+                          },
+                      ]
+                    : []),
+                ...(live
+                    ? [
+                          {
+                              label: agent.project ? `New agent in ${agent.project}…` : "New agent…",
+                              icon: <Plus size={15} />,
+                              click: () => void openPeerStart(machine, agent.project),
+                          },
+                      ]
+                    : []),
+                { type: "separator" },
+                ...(live && asleep
+                    ? [{ label: "Wake", icon: <Sun size={15} />, click: () => void wakePeer(machine, agent) }]
+                    : []),
+                ...(live && peerCanSleep(agent)
+                    ? [{ label: "Sleep", icon: <Moon size={15} />, click: () => void sleepPeer(machine, agent) }]
+                    : []),
+                {
+                    label: "Copy name",
+                    icon: <Copy size={15} />,
+                    click: () => void navigator.clipboard.writeText(name),
+                },
+                {
+                    label: "Copy id",
+                    icon: <Hash size={15} />,
+                    click: () => void navigator.clipboard.writeText(`${machine}:${agent.tabid}`),
+                },
+                ...(live
+                    ? [
+                          { type: "separator" } as const,
+                          { label: "Close", icon: <X size={15} />, click: () => closePeer(machine, agent) },
+                      ]
+                    : []),
+            ],
+            e
+        );
     return (
         <div
             data-peer-agent={agent.tabid}
@@ -477,7 +558,11 @@ function PeerRow({
             aria-pressed={selected}
             title={`${name} · ${peerStateWord(agent.state)} · ${peerAgentMeta(agent, Date.now())} · on ${machine}`}
             onClick={open}
+            onContextMenu={menu}
             onKeyDown={(e) => {
+                if (renaming) {
+                    return;
+                }
                 if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     open();
@@ -485,7 +570,7 @@ function PeerRow({
             }}
             style={depth > 0 ? { paddingLeft: levelPad(depth) } : undefined}
             className={cn(
-                "relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[6px] outline-none transition-colors duration-[140ms] focus-visible:ring-1 focus-visible:ring-accent",
+                "relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] outline-none transition-colors duration-[140ms] focus-visible:ring-1 focus-visible:ring-accent",
                 selected ? "bg-surface-selected" : "hover:bg-surface-hover"
             )}
         >
@@ -498,15 +583,19 @@ function PeerRow({
                         <RuntimeGlyph runtime={agent.harness} state={agent.state as ShownState} />
                     )}
                 </Slot>
-                <span
-                    className={cn(
-                        "min-w-0 flex-1 truncate text-[12px]",
-                        unread > 0 && "font-semibold",
-                        selected || unread > 0 ? "text-ink-hi" : asleep ? "text-muted" : "text-secondary"
-                    )}
-                >
-                    {name}
-                </span>
+                {renaming ? (
+                    <RenameBox tabId={renameKey} shown={name} save={(next) => void renamePeer(machine, agent, next)} />
+                ) : (
+                    <span
+                        className={cn(
+                            "min-w-0 flex-1 truncate text-[13px]",
+                            unread > 0 && "font-semibold",
+                            selected || unread > 0 ? "text-primary" : asleep ? "text-ink-faint" : "text-secondary"
+                        )}
+                    >
+                        {name}
+                    </span>
+                )}
                 <UnreadBadge n={unread} />
             </div>
             {asking || note !== "" ? (

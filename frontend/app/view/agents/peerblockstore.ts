@@ -26,6 +26,7 @@ import {
     PEER_PAGE,
     PEER_WAIT_MAX_FAILS,
     PEER_WAIT_POLL_MS,
+    peerStillWaking,
     peerWaitStep,
     type PeerWaitEnd,
 } from "./peerblock";
@@ -204,6 +205,17 @@ function pageSeen(): boolean {
     return pageShown && document.hasFocus();
 }
 
+/** Takes a peer agent's finished turns as read. */
+export function markPeerRead(machine: string, tab: string): void {
+    const slot = peerUnreadAtom(machine);
+    const cur = globalStore.get(slot);
+    if (cur.has(tab)) {
+        const next = new Map(cur);
+        next.delete(tab);
+        globalStore.set(slot, next);
+    }
+}
+
 /** The page says whether it is on screen; one that is, in a focused window, reads its agent's turns. */
 export function notePeerPage(shown: boolean): void {
     pageShown = shown;
@@ -211,13 +223,7 @@ export function notePeerPage(shown: boolean): void {
     if (sel == null || !pageSeen()) {
         return;
     }
-    const slot = peerUnreadAtom(sel.machine);
-    const cur = globalStore.get(slot);
-    if (cur.has(sel.tab)) {
-        const next = new Map(cur);
-        next.delete(sel.tab);
-        globalStore.set(slot, next);
-    }
+    markPeerRead(sel.machine, sel.tab);
 }
 
 // reads the open page's agent again when it moved on since the page's last read
@@ -457,7 +463,7 @@ export async function waitPeerAnswer(
                 );
             } catch (e) {
                 console.warn("peer page: a read while waiting for an answer failed", e);
-                if (++fails >= PEER_WAIT_MAX_FAILS) {
+                if (!peerStillWaking(agent.state, Date.now() - start) && ++fails >= PEER_WAIT_MAX_FAILS) {
                     return "unreachable";
                 }
                 continue;

@@ -170,3 +170,28 @@ func TestServerMethodAndBody(t *testing.T) {
 		t.Errorf("a read with no tab: %d", w.Code)
 	}
 }
+
+func TestServerAct(t *testing.T) {
+	prev := ActHook
+	t.Cleanup(func() { ActHook = prev })
+	var got ActRequest
+	ActHook = func(_ context.Context, req ActRequest) (*wshrpc.CommandPeerAgentsActRtnData, error) {
+		got = req
+		return &wshrpc.CommandPeerAgentsActRtnData{Sleep: &wshrpc.CommandAgentsSleepRtnData{Background: []string{"make"}}}, nil
+	}
+	h := Handler(testOwner, "mac")
+	if w := serverRequest(h, http.MethodPost, PathAct, "other@example.com", `{"tab":"x","act":"close"}`); w.Code != http.StatusForbidden || got.Act != "" {
+		t.Errorf("another login: %d, hook got %+v", w.Code, got)
+	}
+	if w := serverRequest(h, http.MethodPost, PathAct, testOwner, `{"tab":"x"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("no action: %d", w.Code)
+	}
+	w := serverRequest(h, http.MethodPost, PathAct, testOwner, `{"tab":"x","act":"sleep","force":true}`)
+	var out wshrpc.CommandPeerAgentsActRtnData
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Sleep == nil || len(out.Sleep.Background) != 1 {
+		t.Errorf("answer: %v %s", err, w.Body)
+	}
+	if want := (ActRequest{Tab: "x", Act: "sleep", Force: true}); got != want {
+		t.Errorf("hook got %+v, want %+v", got, want)
+	}
+}

@@ -33,11 +33,25 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A right-click on an agent of another machine has a menu: Rename, Mark as read, New agent in its project, Wake or Sleep,
+  Copy name, Copy id and Close, which asks first. Rename, Wake, Sleep and Close need this version on that machine too.
+
+### Changed
+
+- An agent of another machine shows the name given to it there, and its row has the text size of this machine's rows.
+
 ### Fixed
 
 - On a Mac, an error inside macOS while the pointer moves (the Writing Tools button over text) no longer closes arcterm.
 - Other machines answer again when arcterm was opened from the Dock or by macOS after a crash: it could not run Tailscale
   then, and said the other machine was asleep. When the trouble is on this machine, the block now says what it is.
+- Folders in the Files list of an agent on another machine have their icons.
+- The Files list of an agent on another machine comes in about a third of the time in a big repository, and at once for a
+  second agent in the same folder. The first needs this version on that machine too.
+- Sending a prompt to an agent asleep on another machine no longer jumps to an agent of this one: its page stays while it
+  wakes.
 
 ## 1.20.6 — 2026-12-30
 
