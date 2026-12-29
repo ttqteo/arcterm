@@ -10,6 +10,8 @@
 //               bundled the same way from frontend/app/view/agents/remotemarkdown.ts
 //   highlight.js the cockpit's code colouring, bundled the same way (minified: it carries the grammars) from
 //               frontend/app/view/agents/remotehighlight.ts
+//   gitview.js  the cockpit's parsers of a git change list and a patch, bundled the same way from
+//               frontend/app/view/agents/remotefiles.ts
 // The outputs are committed (go build must work in a fresh tree) and never hand-edited.
 //
 // Usage (from the repo root): node scripts/sync-remote-web.mjs
@@ -26,6 +28,8 @@ const MARKDOWN_ENTRY = "frontend/app/view/agents/remotemarkdown.ts";
 const MARKDOWN_OUT = "pkg/remotemode/web/static/markdown.js";
 const HIGHLIGHT_ENTRY = "frontend/app/view/agents/remotehighlight.ts";
 const HIGHLIGHT_OUT = "pkg/remotemode/web/static/highlight.js";
+const GITVIEW_ENTRY = "frontend/app/view/agents/remotefiles.ts";
+const GITVIEW_OUT = "pkg/remotemode/web/static/gitview.js";
 const CSS_PATH = "frontend/tailwindsetup.css";
 const ICO_PATH = "src-tauri/icons/icon.ico";
 const OUT_DIR = "pkg/remotemode/web/static";
@@ -122,6 +126,8 @@ export const markdownBuildOptions = () => ({
 
 export const highlightBuildOptions = () => ({ ...bundleBuildOptions(HIGHLIGHT_ENTRY, HIGHLIGHT_OUT), minify: true });
 
+export const gitviewBuildOptions = () => bundleBuildOptions(GITVIEW_ENTRY, GITVIEW_OUT);
+
 // importing this file (the freshness test does) must not write anything
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     const n = writeTokens();
@@ -130,5 +136,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     buildSync(projectorsBuildOptions());
     buildSync(markdownBuildOptions());
     buildSync(highlightBuildOptions());
-    console.log(`ok: ${OUT_DIR}: tokens.css (${n} declarations), ${FONTS.length} fonts, icon.png, projectors.js, markdown.js, highlight.js`);
+    buildSync(gitviewBuildOptions());
+    console.log(`ok: ${OUT_DIR}: tokens.css (${n} declarations), ${FONTS.length} fonts, icon.png, projectors.js, markdown.js, highlight.js, gitview.js`);
 }

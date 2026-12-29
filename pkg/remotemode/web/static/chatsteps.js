@@ -8,13 +8,11 @@
 
 import { liveElapsed } from "./chatmodel.js";
 import { cardKey, foldKey, isOpen, itemView, stepKey } from "./chatstepsmodel.js";
+import { highlighter, lineNodes } from "./colour.js";
 
 const ICON_CHEVRON = '<path d="M9 6l6 6-6 6"></path>';
 
 const COPIED_MS = 1500;
-
-// The desk's code colouring (highlight.js), loaded when a chat first draws a block that names a language.
-let highlighter = null;
 
 // Colours pre's code in place once the colouring is here; a language it does not know, or a load that failed, leaves
 // the block plain.
@@ -22,25 +20,10 @@ async function colour(pre, code, lang) {
     if (!lang) {
         return;
     }
-    highlighter ??= import("./highlight.js").catch((e) => {
-        console.warn("arc remote: code colouring did not load", e);
-        highlighter = null;
-        return null;
-    });
-    const lines = (await highlighter)?.codeTokens(code, lang);
-    if (!lines) {
-        return;
+    const lines = (await highlighter())?.codeTokens(code, lang);
+    if (lines) {
+        pre.replaceChildren(...lineNodes(lines));
     }
-    const nodes = lines.flatMap((tokens, i) => [
-        ...(i ? ["\n"] : []),
-        ...tokens.map((token) => {
-            const span = document.createElement("span");
-            span.className = token.cls;
-            span.textContent = token.t;
-            return span;
-        }),
-    ]);
-    pre.replaceChildren(...nodes);
 }
 
 /**

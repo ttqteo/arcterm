@@ -21,7 +21,7 @@
 // other project makes fx-new-<n>.
 //
 // It prints "REMOTEPREVIEW <url>" once it listens, then one "REMOTEPREVIEW <what> <json>" line for each
-// answer, subscribe, off, agent input, menu act, resume, transcript page, new agent, lock and volume
+// answer, subscribe, off, agent input, menu act, resume, transcript page, folder read, new agent, lock and volume
 // press the page sends, so a driver can check what reached it. A request the preview refuses records nothing. Reading the project list records nothing.
 package main
 
@@ -279,6 +279,10 @@ func (p *preview) handler(origin, vapid string) http.Handler {
 		Act:           p.act,
 		Manage:        p.manage,
 		Transcript:    p.transcript,
+		Changes:       p.changes,
+		Diff:          p.diff,
+		Folder:        p.folder,
+		File:          p.file,
 		PCLock:        p.pcLock,
 		PCVolume:      p.pcVolume,
 		PCLocked:      p.pcLocked,

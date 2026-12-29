@@ -10,7 +10,10 @@
 // The body draws only what changed: every chat item has a key (its stable key and a signature of what it draws), a
 // new line keeps the nodes of the items it leaves alone, and a reader's finger on the screen is never moved from
 // under it.
+//
+// An agent's chat has two more tabs beside it, Changes and Files (agentfiles.js): the composer is the chat's alone.
 
+import { openAgentFiles } from "./agentfiles.js";
 import { openAgentMenu } from "./agentmenu.js";
 import {
     ASK_GONE_NOTICE,
@@ -26,6 +29,7 @@ import {
 } from "./chatmodel.js";
 import { stepsView } from "./chatsteps.js";
 import { isBlank, isOpen, itemSignature, itemView, liveAction, stableKeys, tailMode } from "./chatstepsmodel.js";
+import { CHAT_TABS } from "./filesmodel.js";
 import { manageNotice } from "./managemodel.js";
 import { answerFailNotice, buildAnswers, permissionNotice, splitRecommended } from "./model.js";
 import { chatItemsFor } from "./projectors.js";
@@ -107,6 +111,9 @@ export function openChat(root, tab, ui) {
         pending: null,
         // closes the agent's menu while it is open
         menu: null,
+        // the tab on screen (filesmodel.js CHAT_TABS), and where the chat was left: { top, end } while another tab is
+        tab: "chat",
+        left: null,
         // the call still running at the end of the chat while the agent works (its action), which the elapsed ticks on
         live: null,
     };
@@ -152,6 +159,28 @@ export function openChat(root, tab, ui) {
         errorLine
     );
 
+    const files = past ? null : openAgentFiles(base, { h, icon });
+    const panes = { chat: body, changes: files?.changes, files: files?.files };
+    const tabs = past
+        ? null
+        : h(
+              "div",
+              { class: "chat-tabs", role: "tablist", "aria-label": "Agent" },
+              CHAT_TABS.map(({ key, label }) =>
+                  h(
+                      "button",
+                      {
+                          type: "button",
+                          class: "chat-tab",
+                          role: "tab",
+                          "data-chat-tab": key,
+                          onclick: () => showTab(key),
+                      },
+                      label
+                  )
+              )
+          );
+
     // a reconnect keeps every line: the browser sends the last event's id as Last-Event-ID, and the server
     // resumes the stream at that byte, so what arrives continues the tail with no gap and no repeat
     const es = past ? null : new EventSource(`${base}/stream`);
@@ -195,6 +224,34 @@ export function openChat(root, tab, ui) {
     const tick = setInterval(drawHeader, HEADER_TICK_MS);
     const elapsedTick = setInterval(drawElapsed, ELAPSED_TICK_MS);
 
+    // A pane off screen has no scroll of its own, so the chat's place is kept here: its end when it was at the end.
+    function showTab(key) {
+        if (st.tab === "chat" && key !== "chat") {
+            const end = body.scrollHeight - body.scrollTop - body.clientHeight < STICK_PX;
+            st.left = { top: body.scrollTop, end };
+        }
+        st.tab = key;
+        drawTabs();
+        if (key === "chat" && st.left) {
+            body.scrollTop = st.left.end ? body.scrollHeight : st.left.top;
+            st.left = null;
+        }
+        files.show(key);
+    }
+
+    function drawTabs() {
+        if (past) {
+            return;
+        }
+        for (const node of tabs.children) {
+            node.setAttribute("aria-selected", String(node.dataset.chatTab === st.tab));
+        }
+        for (const [key, pane] of Object.entries(panes)) {
+            pane.hidden = key !== st.tab;
+        }
+        footer.hidden = st.tab !== "chat";
+    }
+
     function sizeBox() {
         box.style.height = "auto";
         box.style.height = `${box.scrollHeight}px`;
@@ -209,6 +266,7 @@ export function openChat(root, tab, ui) {
         clearInterval(tick);
         clearInterval(elapsedTick);
         st.menu?.();
+        files?.close();
         // a load waiting for a finger to lift has nothing left to draw into
         st.liftWaiters.splice(0).forEach((resolve) => resolve());
     }
@@ -938,7 +996,8 @@ export function openChat(root, tab, ui) {
         );
     }
 
-    root.replaceChildren(header, body, footer);
+    root.replaceChildren(...[header, tabs, body, files?.changes, files?.files, footer].filter(Boolean));
+    drawTabs();
     if (ui.draft?.text) {
         box.value = ui.draft.text;
         sizeBox();

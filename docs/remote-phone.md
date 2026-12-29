@@ -238,9 +238,9 @@ slash command or a skill is a chip with its arguments, and a `!` command is a ca
 Arc typed into the agent is an outlined card of Arc's, not your bubble. A stretch of tool calls is one folded row with
 the desk's summary ("Edited 3 files, ran a command, read 6 files") and its time; tap it for its steps. The stretch the
 agent is working in is open, and its last step shows as running with its elapsed time. Edits, reads and searches stay
-one line each, with no diff and no file contents. A command (Bash or PowerShell) is the one step that opens, to its
-output; a subagent step names the subagent and what it was asked. A compaction, an interrupt and a finished subagent
-task are one-line dividers and rows. Code in a reply is coloured as at the desk (`highlight.js`, bundled from
+one line each, with no diff and no file contents (**Changes** and **Files** below have those). A command (Bash or
+PowerShell) is the one step that opens, to its output; a subagent step names the subagent and what it was asked. A
+compaction, an interrupt and a finished subagent task are one-line dividers and rows. Code in a reply is coloured as at the desk (`highlight.js`, bundled from
 `frontend/app/view/agents/remotehighlight.ts`). What you open stays open while new lines arrive, and opening or closing
 a fold above where you are reading does not move what you read.
 
@@ -260,6 +260,23 @@ a fold above where you are reading does not move what you read.
 - **When the agent goes.** Once its session exits or its tab closes, the chat says "This agent is gone". This lands about
   15 seconds later: an agent that drops out for less (seen once on a live claude session) keeps its chat, and the
   phone's sends and presses are refused until it is back.
+
+### Changes and Files
+
+An agent's chat has three tabs under its header: **Chat**, **Changes** and **Files**. The ⋯ and **Stop** stay in the
+header on each, and the message box is on **Chat** alone, which keeps its place while another tab is open. Both read the
+folder the agent works in, live or asleep, and neither can change anything in it (`pkg/remotemode/files.go`,
+`agentfiles.js`). Nothing is read by a clock: a tab reads when you open it, a folder, a file or a diff when you tap it,
+and **Refresh** reads again.
+
+- **Changes** (`GET /api/agents/<tab>/changes`) is what is not committed in that folder: the branch and the count ("main ·
+  3 files not committed"), then a row per file with its folder and its added and removed lines. Tap a row to open its
+  diff under it (`GET /api/agents/<tab>/diff?path=…`). The list is the folder's: with several agents in one checkout it
+  holds what each of them changed, where the desk's rail lists a Claude agent's own edits.
+- **Files** (`GET /api/agents/<tab>/folder?path=…`) shows one folder at a time, folders first, with its path and an **Up**
+  row. What git ignores is counted, not listed. Tap a file for its text (`GET /api/agents/<tab>/file?path=…`, at most
+  512 KB, its first 1000 lines until you ask for the rest). A path that leaves the agent's folder, by `..` or through a
+  link, reads as missing.
 
 ## Hand to phone, at the desk
 

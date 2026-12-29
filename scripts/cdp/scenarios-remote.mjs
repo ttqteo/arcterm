@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Remote mode's scenarios, ported from the kael fork: remote-switch (Settings > Remote and the app bar's warning chip,
-// the only thing that shows of Remote on the bar) and remote-phone (the phone page, served by cmd/remotepreview, in a phone-sized headless browser), with its two
+// the only thing that shows of Remote on the bar) and remote-phone (the phone page, served by cmd/remotepreview, in a phone-sized headless browser), with its
 // follow-ups on the same preview: remote-phone-new (the New agent sheet), remote-phone-stream (the chat that
 // draws only what changed, pages older messages in by itself and answers asks) and remote-chat-steps (the chat drawn as
-// the desk's Chat draws it: folded stretches of calls, commands, chips, dividers). scenarios.mjs passes the helpers it
+// the desk's Chat draws it: folded stretches of calls, commands, chips, dividers) and remote-phone-files (the chat's
+// Changes and Files tabs). scenarios.mjs passes the helpers it
 // keeps to itself (lookEval, polishNap, polishWaitFor) as a kit.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -3139,6 +3140,250 @@ const remoteChatSteps = {
     },
 };
 
+// --- remote-phone-files: the Changes and Files tabs of the phone's chat ------------------------------------------
+// The same preview and phone-sized headless browser on the main fixture, whose agents work in the folder of
+// cmd/remotepreview/files.go. The preview records every read of it (`read` lines), so the steps can say that a tab
+// reads only when it is opened, and one level at a time.
+const PHONE_FILES_READ = `(() => {
+    const text = (el) => (el?.textContent || "").trim();
+    const shown = (el) => el != null && el.getClientRects().length > 0;
+    const pane = [...document.querySelectorAll("[data-chat-pane]")].find(shown);
+    const box = document.querySelector("#chat-msg");
+    const body = pane?.querySelector("[data-file-body]");
+    return {
+        tabs: [...document.querySelectorAll("[data-chat-tab]")].map((t) => [text(t), t.getAttribute("aria-selected")]),
+        pane: pane?.dataset.chatPane ?? "",
+        chat: shown(document.querySelector("[data-chat-body]")),
+        composer: shown(box),
+        header: [shown(document.querySelector("[data-chat-menu]")), shown(document.querySelector("[data-chat-stop]"))],
+        line: text(pane?.querySelector("[data-files-line]")),
+        error: text(pane?.querySelector("[data-files-error]")),
+        changes: [...(pane?.querySelectorAll("[data-change-row]") ?? [])].map((r) => [
+            text(r.querySelector(".file-name")),
+            text(r.querySelector(".file-where")),
+            text(r.querySelector(".file-counts")),
+            r.getAttribute("aria-expanded"),
+        ]),
+        diffs: [...(pane?.querySelectorAll("[data-change-diff]") ?? [])].map((d) => ({
+            path: d.dataset.changeDiff,
+            // under its own row: the row is what comes right before it
+            under: d.previousElementSibling?.dataset.changeRow ?? "",
+            at: [...d.querySelectorAll(".diff-at")].map(text),
+            rows: [...d.querySelectorAll(".diff-row")].map((r) => (r.dataset.sign ?? " ") + r.querySelector(".diff-text").textContent),
+            coloured: d.querySelectorAll(".diff-text > .text-syntax-keyword").length,
+            note: text(d.querySelector(".blank-text")),
+        })),
+        up: text(pane?.querySelector("[data-files-up] .file-where")),
+        rows: [...(pane?.querySelectorAll("[data-folder-row], [data-file-row]") ?? [])].map(
+            (r) => text(r) + (r.dataset.folderRow != null ? "/" : "")
+        ),
+        note: text(pane?.querySelector("[data-folder-note], [data-file-note]")),
+        file: body ? { path: body.dataset.fileBody, lines: body.textContent.split("\\n").length, text: body.textContent.slice(0, 200), coloured: body.querySelectorAll(".text-syntax-keyword").length } : null,
+        more: text(pane?.querySelector("[data-files-more]")),
+        // a press target under 44 px, or text under 10.5 px, on the pane or the tabs
+        small: [...document.querySelectorAll("[data-chat-tab], [data-chat-pane] button")]
+            .filter(shown)
+            .filter((b) => b.getBoundingClientRect().height < 44)
+            .map(text),
+        tiny: [...(pane?.querySelectorAll("*") ?? [])].filter((e) => e.childElementCount === 0 && text(e) && parseFloat(getComputedStyle(e).fontSize) < 10.5).length,
+        wide: pane ? pane.scrollWidth - pane.clientWidth : 0,
+    };
+})()`;
+
+const remotePhoneFiles = {
+    name: "remote-phone-files",
+    surface: "cockpit",
+    async arrange() {
+        return phoneArrange();
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail: JSON.stringify(detail) });
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        const reads = () => ctx.records.filter((r) => r.what === "read").map((r) => `${r.data.what} ${r.data.path}`.trim());
+
+        await phoneStartPreview(ctx, "main");
+        const page = (ctx.page = await phoneLaunchBrowser(ctx, h.shots));
+        const shot = (n) => page.shot(`cdp-shots/remote-phone-files-${n}.png`);
+        const read = () => page.ev(PHONE_FILES_READ);
+        const until = (expr) => polishWaitFor(page, expr, PHONE_WAIT_MS);
+        const tap = async (selector, ready) => {
+            await page.ev(phoneClick(selector));
+            await until(ready);
+            await polishNap(200);
+        };
+        const tab = (key) => `[data-chat-tab="${key}"]`;
+        const has = (selector) => `document.querySelector('${selector}') != null`;
+        const lineIs = (text) => `document.querySelector('[data-chat-pane]:not([hidden]) [data-files-line]')?.textContent === ${JSON.stringify(text)} && document.querySelector('[data-chat-pane]:not([hidden]) [data-files-refresh]')?.disabled === false`;
+        const openAgent = async (agent) => {
+            await page.ev(`(location.hash = "#agent/${agent}", true)`);
+            await until(`document.querySelector("[data-chat-state]") != null && ${PHONE_CHAT_DRAWN}`);
+            await polishNap(300);
+        };
+        await phoneLoad(page, ctx.url);
+        await openAgent("fx-phone-chat");
+
+        // 1. the chat as before, with two tabs beside it that have read nothing
+        const chat1 = await read();
+        await shot("1-chat");
+        rec(
+            "1. A chat opens on Chat with Changes and Files beside it, the composer under it, and nothing read of the folder",
+            same(chat1.tabs, [["Chat", "true"], ["Changes", "false"], ["Files", "false"]]) && chat1.chat && chat1.composer && chat1.pane === "" && reads().length === 0,
+            { chat1, reads: reads() }
+        );
+
+        // 2. Changes
+        await tap(tab("changes"), lineIs("main · 3 files not committed"));
+        const ch2 = await read();
+        await shot("2-changes");
+        rec(
+            "2. Changes: the line, a row per file with its folder and counts, one read; the menu and Stop stay, the composer goes",
+            ch2.pane === "changes" &&
+                !ch2.chat &&
+                !ch2.composer &&
+                same(ch2.header, [true, true]) &&
+                same(ch2.changes, [
+                    ["handler.go", "pkg/remotemode", "+4 −2", "false"],
+                    ["icon.png", "web · binary", "", "false"],
+                    ["phone-notes.md", "docs · new", "+2 −0", "false"],
+                ]) &&
+                same(reads(), ["changes"]),
+            { ch2, reads: reads() }
+        );
+
+        // 3. a tap opens that file's diff under its row, coloured; another closes it
+        await tap('[data-change-row="pkg/remotemode/handler.go"]', `document.querySelectorAll(".diff-text > .text-syntax-keyword").length > 0`);
+        const ch3 = await read();
+        await shot("3-diff");
+        const d3 = ch3.diffs[0];
+        // the What's new picture: the file's row and the head of its open diff
+        let picture;
+        try {
+            picture = await captureWhatsnewShot(page, "phone-changes", { selector: '[data-chat-pane="changes"] .file-item', pad: 0, align: "top", root: PHONE_REPO });
+        } catch (e) {
+            picture = { error: String(e?.message ?? e) };
+        }
+        rec("3a. The What's new picture of Changes is captured, under 120 KB", picture.file != null, picture);
+        await tap('[data-change-row="pkg/remotemode/handler.go"]', `document.querySelector("[data-change-diff]") == null`);
+        const closed3 = await read();
+        rec(
+            "3. A tap on handler.go opens its diff alone under its row, both hunks with the line they start at, in colour; a second tap closes it",
+            ch3.diffs.length === 1 &&
+                d3.under === "pkg/remotemode/handler.go" &&
+                same(d3.at, ["Line 90", "Line 255"]) &&
+                d3.rows.includes("-var remoteStreamHeartbeat = 100 * time.Second") &&
+                d3.rows.includes("+var remoteStreamHeartbeat = 25 * time.Second") &&
+                d3.rows.includes("+\tdefer beat.Stop()") &&
+                d3.coloured > 0 &&
+                same(reads(), ["changes", "diff pkg/remotemode/handler.go"]) &&
+                closed3.diffs.length === 0,
+            { diffs: ch3.diffs, reads: reads() }
+        );
+
+        // 4. a binary file says so
+        await tap('[data-change-row="web/icon.png"]', `document.querySelector("[data-change-diff] .blank-text")?.textContent === "Binary file."`);
+        const ch4 = await read();
+        rec("4. A binary file's diff says it is one", ch4.diffs.length === 1 && ch4.diffs[0].note === "Binary file.", ch4.diffs);
+
+        // 5. Files: the top of the folder
+        const reads5 = reads().length;
+        await tap(tab("files"), has("[data-folder-row]"));
+        const fl5 = await read();
+        await shot("5-files");
+        rec(
+            "5. Files: the agent's folder, folders first, then files, with what git ignores counted and no Up; one read of one level",
+            fl5.pane === "files" &&
+                !fl5.composer &&
+                same(fl5.rows, ["docs/", "pkg/", "web/", ".gitignore", "README.md"]) &&
+                fl5.note === "2 entries git ignores are not listed." &&
+                fl5.up === "" &&
+                same(reads().slice(reads5), ["folder"]),
+            { fl5, reads: reads().slice(reads5) }
+        );
+
+        // 6. down two folders to a file, and up again
+        await tap('[data-folder-row="pkg"]', has('[data-folder-row="pkg/remotemode"]'));
+        await tap('[data-folder-row="pkg/remotemode"]', has('[data-file-row="pkg/remotemode/handler.go"]'));
+        const fl6 = await read();
+        await shot("6-folder");
+        await tap('[data-file-row="pkg/remotemode/handler.go"]', `document.querySelectorAll("[data-file-body] .text-syntax-keyword").length > 0`);
+        const file6 = await read();
+        await shot("6-file");
+        await tap("[data-files-up]", has('[data-file-row="pkg/remotemode/handler.go"]'));
+        const back6 = await read();
+        await tap("[data-files-up]", has('[data-folder-row="pkg/remotemode"]'));
+        await tap("[data-files-up]", has('[data-folder-row="pkg"]'));
+        const top6 = await read();
+        rec(
+            "6. Folders open one at a time with their path and an Up row; a file shows its text in colour; Up goes back to its folder and on to the top",
+            fl6.line === "pkg/remotemode" &&
+                fl6.up === "pkg" &&
+                same(fl6.rows, ["handler.go", "handler_test.go"]) &&
+                file6.line === "pkg/remotemode/handler.go" &&
+                file6.file?.text.startsWith("package remotemode") &&
+                file6.file.coloured > 0 &&
+                file6.up === "pkg/remotemode" &&
+                same(back6.rows, fl6.rows) &&
+                same(top6.rows, fl5.rows) &&
+                top6.up === "",
+            { fl6, file6, back: back6.rows, top: top6.rows }
+        );
+
+        // 7. a long file, cut until asked for
+        await tap('[data-folder-row="docs"]', has('[data-file-row="docs/long.txt"]'));
+        await tap('[data-file-row="docs/long.txt"]', has("[data-file-body]"));
+        const long7 = await read();
+        await tap("[data-files-more]", `document.querySelector("[data-files-more]") == null`);
+        const all7 = await read();
+        rec(
+            "7. A file of 1200 lines shows its first 1000, then the rest when asked",
+            long7.file?.lines === 1000 && long7.more === "Show 200 more lines" && all7.file?.lines === 1200,
+            { long7: long7.file, more: long7.more, all: all7.file?.lines }
+        );
+
+        // 8. from halfway up a long chat to Files and back: the chat where it was left, and no read made by a clock
+        await openAgent("fx-lab-notes");
+        const place = await page.ev(`(() => { const b = ${PHONE_CHAT_BODY}; b.scrollTop = Math.round((b.scrollHeight - b.clientHeight) / 2); return b.scrollTop; })()`);
+        await tap(tab("files"), has("[data-folder-row]"));
+        const reads8 = reads().length;
+        await tap(tab("chat"), `document.querySelector("#chat-msg")?.getClientRects().length > 0`);
+        const chat8 = await read();
+        const top8 = await page.ev(`${PHONE_CHAT_BODY}.scrollTop`);
+        await polishNap(2500);
+        rec(
+            "8. Chat again, left halfway up: its place and the composer are as they were, and nothing was read meanwhile",
+            place > 500 && chat8.chat && chat8.composer && chat8.pane === "" && Math.abs(top8 - place) <= 1 && reads().length === reads8,
+            { place, top8, reads: reads().length - reads8 }
+        );
+
+        // 9. every press is a finger's size, no text is under 10.5 px and no pane scrolls sideways
+        const all = { ch2, ch3, fl5, fl6, file6, long7 };
+        rec(
+            "9. Every tab, row and button is at least 44 px tall, no text under 10.5 px, no pane wider than the phone",
+            Object.values(all).every((r) => r.small.length === 0 && r.tiny === 0 && r.wide <= 0),
+            Object.fromEntries(Object.entries(all).map(([k, r]) => [k, [r.small, r.tiny, r.wide]]))
+        );
+
+        // 10. nothing uncommitted, and a folder that cannot be read
+        await openAgent("fx-vault-sync");
+        await tap(tab("changes"), lineIs("main · nothing uncommitted"));
+        const clean = await read();
+        await openAgent("fx-siem-deploy");
+        await tap(tab("files"), has("[data-files-error]"));
+        const refused = await read();
+        await shot("10-refused");
+        rec(
+            "10. A clean checkout says nothing is uncommitted, and a folder that cannot be read says why",
+            clean.changes.length === 0 && refused.error === "Not loaded: its folder is not known yet." && refused.rows.length === 0,
+            { line: clean.line, changes: clean.changes, error: refused.error }
+        );
+        return steps;
+    },
+    async teardown(_h, ctx) {
+        await phoneTeardown(ctx);
+    },
+};
+
 // --- remote-hand: Hand to phone in the Agent header's ⋯ menu (its More submenu), and the On phone pill ---------------------------
 // A dev roster (devMockAgentsAtom) holds one plain claude agent. Its block is not a real one, so the pane's start error
 // is cleared once it has tried. Step 2 sets a handed-over status into remoteStatusAtom; step 3 picks Hand to phone
@@ -3324,5 +3569,5 @@ const remoteHand = {
 
 export default function remoteScenarios(kit) {
     ({ lookEval, polishNap, polishWaitFor } = kit);
-    return [remoteSwitchScenario, remotePhone, remotePhoneNew, remotePhoneStream, remoteChatSteps, remoteHand];
+    return [remoteSwitchScenario, remotePhone, remotePhoneNew, remotePhoneStream, remoteChatSteps, remotePhoneFiles, remoteHand];
 }

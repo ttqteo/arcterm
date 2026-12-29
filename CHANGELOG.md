@@ -39,6 +39,8 @@ and a picture given to a line that is not big.
 - An agent's ⋯ menu on the phone page renames it, puts it to sleep or wakes it, and closes it.
 - The phone page has History: this computer's past conversations by day, with a search. Open one to read it, and a
   message continues it in a new agent.
+- An agent's chat on the phone page has two more tabs. Changes lists the files not committed in its folder, and a tap
+  opens a file's diff. Files goes through the folder one level at a time and shows a file's text. <!-- big --> <!-- shot: 1.21.0-phone-changes.webp -->
 
 ### Changed
 
@@ -52,9 +54,6 @@ and a picture given to a line that is not big.
 
 - A message to an agent whose turn you had stopped was lost while its sender read it as sent. Your own message now gets
   there, from another machine too, and another agent's is refused with the reason.
-
-### Fixed
-
 - On the phone page, Send no longer stays off after you answer a question the agent had already gone on from.
 
 ## 1.20.8 — 2026-12-30
