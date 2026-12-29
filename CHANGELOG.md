@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.4 — 2026-12-29
+
 ### Added
 
 - A Word document (`.docx`) opens as its pages in the File tab, the file window, Code and Code's side column, with zoom, links and selectable text. It used to say "Binary file". <!-- big --> <!-- shot: 1.21.0-docx-view.webp -->
