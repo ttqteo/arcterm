@@ -72,17 +72,22 @@ body > div.marpit > * { display: block; width: 100%; height: auto; margin: 0 0 1
 // deckScript takes the slides the app drew (frontend deckframe.tsx) in an arc-deck message: their markup, one string a
 // slide, the deck's CSS, and Marp's own helper script (headings fitted to the slide), run once. The page stays loaded
 // while the deck is edited and only the slides that changed are swapped, so the reader keeps their place and the other
-// slides' images do not blink. A link in a slide would load over the page, so it goes to the app as arc-deck-link.
+// slides' images do not blink. The message carries the app's zoom too: on a Mac, Marp's script scales each slide itself
+// (WebKit does not) by its svg's currentScale, which WebKit leaves at 1 in a zoomed webview, so the slides came out
+// smaller than their boxes; the page answers with the app's zoom instead. A link in a slide would load over the page, so
+// it goes to the app as arc-deck-link.
 const deckScript = `<script>(function () {
   var p = window.parent;
   if (p === window) return;
   var nonce = document.currentScript.nonce;
   var box = document.querySelector("div.marpit");
   var css = document.head.appendChild(document.createElement("style"));
-  var shown = [], helped = false;
+  var shown = [], helped = false, zoom = 1;
+  Object.defineProperty(SVGSVGElement.prototype, "currentScale", { configurable: true, get: function () { return zoom; } });
   addEventListener("message", function (e) {
     var d = e.data;
     if (e.source !== p || !d || d.type !== "arc-deck" || !Array.isArray(d.slides)) return;
+    if (d.zoom > 0) zoom = d.zoom;
     if (!helped && d.script) {
       helped = true;
       var s = document.createElement("script");

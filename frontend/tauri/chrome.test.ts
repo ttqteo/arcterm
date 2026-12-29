@@ -93,16 +93,22 @@ describe("zoom persistence", () => {
         const win = new EventTarget();
         vi.stubGlobal("window", win);
         store.set("cockpit.zoom.v2", "1.3");
+        const told = vi.fn();
+        const off = chrome.onZoomFactorChange(told);
         chrome.followZoom();
         expect(h.setZoom).toHaveBeenLastCalledWith(1.3);
         // the main window zooms in: its save reaches this page as a storage event
         store.set("cockpit.zoom.v2", "1.4");
         win.dispatchEvent(Object.assign(new Event("storage"), { key: "cockpit.zoom.v2" }));
         expect(h.setZoom).toHaveBeenLastCalledWith(1.4);
+        // what is drawn by the zoom (a Marp deck) hears it here too, until it lets go
+        expect(told).toHaveBeenLastCalledWith(1.4);
+        off();
         // a webview that missed the event catches up when it comes to the front; an unchanged zoom is not set again
         store.set("cockpit.zoom.v2", "1.2");
         win.dispatchEvent(new Event("focus"));
         expect(h.setZoom).toHaveBeenLastCalledWith(1.2);
+        expect(told).not.toHaveBeenCalledWith(1.2);
         h.setZoom.mockClear();
         win.dispatchEvent(new Event("focus"));
         expect(h.setZoom).not.toHaveBeenCalled();

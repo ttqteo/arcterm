@@ -104,7 +104,7 @@ describe("phase-2 chrome methods", () => {
         installTauriApi(INIT);
         const api = (window as any).api;
         expect(api.onFullScreenChange(() => {})).toBeUndefined();
-        expect(api.onZoomFactorChange(() => {})).toBeUndefined();
+        expect(api.onZoomFactorChange(() => {})).toBeTypeOf("function");
         expect(api.onControlShiftStateUpdate(() => {})).toBeUndefined();
     });
 });

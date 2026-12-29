@@ -79,7 +79,7 @@ declare global {
         revealPath: (path: string) => void; // selects a file or folder in Finder / Explorer
         openPath: (path: string) => void; // opens a document or media file in the OS's default app (commands.rs allowlist)
         onFullScreenChange: (callback: (isFullScreen: boolean) => void) => void;
-        onZoomFactorChange: (callback: (zoomFactor: number) => void) => void;
+        onZoomFactorChange: (callback: (zoomFactor: number) => void) => () => void;
         onControlShiftStateUpdate: (callback: (state: boolean) => void) => void;
         setWindowInitStatus: (status: "ready" | "wave-ready") => void;
         onWaveInit: (callback: (initOpts: WaveInitOpts) => void) => void;

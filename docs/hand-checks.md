@@ -69,8 +69,9 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   scenario, step 5b of `md-comments` and step 7 of `file-window` ran on the dev app on Windows; no installed build and
   no Mac). On an installed build open a deck with math and an image beside it: the slides draw (Marp's package loads
   under the release CSP). Click a web link in a slide: it opens in the browser and the slides stay. Open the deck to the
-  side and type in Source: the slides follow and keep their place. On a Mac: the slides are drawn at the right size
-  (Marp's own script patches WebKit's SVG scaling) and the frame's background is the app's.
+  side and type in Source: the slides follow and keep their place. On a Mac: the slides fill their frames, also after
+  Cmd + and Cmd - and in a file window (1.20.2 drew them at 1/zoom of the size; the fix was seen in a bare WKWebView, not in
+  the app), and the frame's background is the app's.
 - [ ] (arcterm) **A `.sql` file opens as text** (`TEXTISH_MIME` in `codeclassify.ts`; only unit tests saw it). In the Agent
   panel's file tree open `supabase/seed_java_core.sql` (228 KB): its SQL shows, coloured, not "Binary file". Open in Code
   shows the same.

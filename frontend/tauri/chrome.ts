@@ -11,7 +11,7 @@ const ZoomDelta = 0.1;
 export const DefaultZoom = 1.1;
 
 let zoomFactor = 1;
-const zoomSubs: ((f: number) => void)[] = [];
+const zoomSubs = new Set<(f: number) => void>();
 const fsSubs: ((b: boolean) => void)[] = [];
 const csSubs: ((b: boolean) => void)[] = [];
 let ctrlShift = false;
@@ -22,8 +22,9 @@ const noop = () => {};
 export function getZoomFactor(): number {
     return zoomFactor;
 }
-export function onZoomFactorChange(cb: (f: number) => void) {
-    zoomSubs.push(cb);
+export function onZoomFactorChange(cb: (f: number) => void): () => void {
+    zoomSubs.add(cb);
+    return () => zoomSubs.delete(cb);
 }
 // the zoom is kept in localStorage like the theme (themestore.ts), so it survives a restart and a reinstall.
 const ZoomStorageKey = "cockpit.zoom.v2";
@@ -80,6 +81,7 @@ export function followZoom() {
         shown = f;
         zoomFactor = f;
         getCurrentWebview().setZoom(f).catch(noop);
+        for (const cb of zoomSubs) cb(f);
     };
     sync();
     window.addEventListener("storage", (e) => {

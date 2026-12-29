@@ -331,6 +331,10 @@ func TestRegisterServesADeckPageForAMarkdownFile(t *testing.T) {
 	if strings.Contains(string(body), "marp: true") || !strings.Contains(string(body), "arc-deck") {
 		t.Errorf("GET deck page: body %q", body)
 	}
+	// WebKit draws the slides at the wrong size without the app's zoom (deckScript)
+	if !strings.Contains(string(body), "currentScale") {
+		t.Errorf("the deck page does not answer with the app's zoom: body %q", body)
+	}
 	b := p[:strings.LastIndex(p, "/")]
 	if res := get(t, http.MethodGet, b+"/a.png"); res.StatusCode != http.StatusOK {
 		t.Errorf("GET the deck's image: status %d", res.StatusCode)
