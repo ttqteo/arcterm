@@ -93,6 +93,9 @@ func (w *WindowReader) read(path string, now, cutoff time.Time) []Record {
 	info, err := os.Stat(path)
 	if err == nil {
 		switch {
+		case f.offset == 0 && f.size == 0 && info.ModTime().Before(cutoff):
+			// never read, and not written since the window began: it holds no record inside it. A sleeping agent's
+			// transcript can be 150 MB, and the Consumers panel's first reading asks for every one of them
 		case isPiTranscriptPath(path):
 			if info.Size() != f.size {
 				f.records = nil

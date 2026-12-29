@@ -161,6 +161,34 @@ func TestWindowOfAMissingFileIsNotRead(t *testing.T) {
 	}
 }
 
+// a sleeping agent's transcript can be 150 MB and holds nothing the window counts: its first read must not parse it,
+// and must still count what the agent adds once it wakes
+func TestWindowLeavesAFileUntouchedSinceTheWindowUnread(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	appendLines(t, path, usageLine("old", windowNow.Add(-time.Hour), "claude-opus-4-8", 1000))
+	touch := func(at time.Time) {
+		t.Helper()
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	touch(windowNow.Add(-time.Hour))
+	w := NewWindowReader()
+	got, ok := w.Window(path, windowNow, 10*time.Minute)
+	if !ok || outputOf(got) != 0 {
+		t.Fatalf("window = %v, %v; want read, with no tokens", got, ok)
+	}
+	if n := w.files[path].offset; n != 0 {
+		t.Fatalf("read %d bytes of a file last written before the window, want 0", n)
+	}
+	appendLines(t, path, usageLine("new", windowNow.Add(time.Minute), "claude-opus-4-8", 40))
+	touch(windowNow.Add(time.Minute))
+	got, ok = w.Window(path, windowNow.Add(2*time.Minute), 10*time.Minute)
+	if !ok || outputOf(got) != 40 {
+		t.Fatalf("window after it woke = %v, %v; want the 40 output tokens", got, ok)
+	}
+}
+
 func TestForgetDropsFilesNobodyAskedAbout(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	appendLines(t, path, usageLine("a", windowNow, "claude-opus-4-8", 10))

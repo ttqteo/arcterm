@@ -36,6 +36,7 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - A diff no longer shows a thin dark line between two added or removed lines now and then. It was a gap a pixel high that came and went with the zoom and the scroll position.
+- The Usage & RAM panel opens faster the first time after arcterm starts: it no longer reads the whole conversation of every sleeping agent, only of those that did something in the last 10 minutes.
 
 ## 1.20.0 — 2026-12-29
 
