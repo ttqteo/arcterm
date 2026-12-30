@@ -5636,11 +5636,11 @@ function BlockMark({ source }: { source: DividerBlock["source"] }) {
         case "machine":
             return (
                 <Monitor
-                    size={10}
+                    size={13}
                     strokeWidth={2}
                     aria-hidden
                     data-block-icon="machine"
-                    className="flex-none text-ink-faint"
+                    className="flex-none text-secondary"
                 />
             );
         default:
@@ -5804,6 +5804,9 @@ export function BlockDivider({
     const open = block.folded !== true;
     const asleep = block.asleep ?? 0;
     const paused = block.paused ?? 0;
+    // another machine stands a level above the folders: a line across the whole rail (out over the scroller's 8px
+    // padding), a larger name, and no rule after it, since that rule is what a folder's row looks like
+    const machine = block.source === "machine";
     const identity = {
         [block.source === "boards"
             ? "data-boards-divider"
@@ -5825,7 +5828,10 @@ export function BlockDivider({
             // a label block takes the keyboard focus, so Shift+F10 (or the menu key) raises its menu without the pointer
             tabIndex={onMenu != null ? 0 : undefined}
             className={cn(
-                "relative flex items-center gap-[6px] px-[10px] pb-[3px] pt-[8px]",
+                "relative flex items-center gap-[6px]",
+                machine
+                    ? "-mx-[8px] mt-[14px] border-t border-edge-strong px-[18px] pb-[3px] pt-[9px]"
+                    : "px-[10px] pb-[3px] pt-[8px]",
                 onMenu != null && "rounded-[6px] outline-none focus-visible:bg-surface-hover"
             )}
         >
@@ -5851,7 +5857,12 @@ export function BlockDivider({
                     <span
                         data-block-label
                         title={labelTitle ?? block.label}
-                        className="min-w-0 truncate text-[11px] font-medium text-secondary"
+                        className={cn(
+                            "min-w-0 truncate",
+                            machine
+                                ? "text-[13px] font-semibold text-primary"
+                                : "text-[11px] font-medium text-secondary"
+                        )}
                     >
                         {block.label}
                     </span>
@@ -5906,7 +5917,11 @@ export function BlockDivider({
                     </motion.span>
                 ) : null}
             </AnimatePresence>
-            <span aria-hidden data-block-rule className="h-px min-w-[8px] flex-1 bg-border" />
+            {machine ? (
+                <span aria-hidden className="min-w-[8px] flex-1" />
+            ) : (
+                <span aria-hidden data-block-rule className="h-px min-w-[8px] flex-1 bg-border" />
+            )}
             {trailing}
             {into}
         </div>

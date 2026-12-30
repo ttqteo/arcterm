@@ -152,6 +152,20 @@ export default function (kit) {
                     const c1 = checks();
                     c1.eq("a folder per project, the worker under its lead", rows, ["/SIEM", "0 lead", "1 worker", "0 old", "/thesis", "0 notes"]);
                     c1.eq("a machine that is live has no refresh", refresh, false);
+                    const head = await h.ev(`(() => {
+                        const block = document.querySelector('[data-peer-block="${MACHINE}"]');
+                        const div = block.querySelector("[data-peer-divider]");
+                        const px = (el) => parseFloat(getComputedStyle(el).fontSize);
+                        const scroll = div.closest("[data-agent-scroll]");
+                        return {
+                            line: parseFloat(getComputedStyle(div).borderTopWidth) > 0,
+                            wide: Math.abs(div.getBoundingClientRect().width - scroll.clientWidth) <= 1,
+                            sideways: scroll.scrollWidth > scroll.clientWidth,
+                            larger: px(div.querySelector("[data-block-label]")) > px(block.querySelector("[data-peer-folder] span")),
+                            rule: div.querySelector("[data-block-rule]") != null,
+                        };
+                    })()`);
+                    c1.eq("the machine stands a level above its folders", head, { line: true, wide: true, sideways: false, larger: true, rule: false });
                     rec("1. The block is a tree: folders, and a run's worker under its lead", c1, { rows, refresh });
 
                     await say(h, { agents: roster({ notes: "idle" }) });
