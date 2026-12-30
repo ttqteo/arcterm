@@ -7,7 +7,7 @@
 // Nothing here reads on a timer. Which machines get a block is the peer port's known list (PeerStatusCommand, a read
 // of this machine's own file: no tailnet call), read when the tree mounts. A machine's agents are read when its block is
 // opened and when the person presses its refresh; an agent's last answer and its last PEER_PAGE messages when its page
-// opens and on Read again (an answer read before stands while the agent is in the same state, answerKey), and the
+// opens and on Read again (an answer read before stands until the agent moves on, answerKey), and the
 // messages before those only when the person scrolls up to them (readPeerOlder). After the person sends from the page,
 // it looks at that agent every few seconds until it has answered (waitPeerAnswer): bounded, started by the send, and
 // stopped when the page closes.

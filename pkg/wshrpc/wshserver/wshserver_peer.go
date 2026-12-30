@@ -235,6 +235,10 @@ func PeerAgents(ctx context.Context) ([]wshrpc.AgentInfo, error) {
 		}
 		info.Quiet = row.status.Notice || isRunWorker(run) || (run != nil && run.DagORef != "")
 		info.Woken = row.status.Woken
+		if row.State == wshrpc.AgentsState_Idle {
+			// not while it works: each tool's report would send every machine the roster again
+			info.TurnTs = row.status.Ts
+		}
 		info.Ask = peerAsk(row.blockId)
 		if row.State == wshrpc.AgentsState_Working || row.State == wshrpc.AgentsState_Asking {
 			// an idle or asleep agent's queue is one its process left behind (permissionmodel.ts cardShown)

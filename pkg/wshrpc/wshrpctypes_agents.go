@@ -101,6 +101,8 @@ type AgentInfo struct {
 	Ask   *baseds.AgentAskData `json:"ask,omitempty"`   // the question it waits on the person to answer, nil when none (or its lead owns it)
 	// Perm is the permission prompt its terminal shows
 	Perm *baseds.AgentPermissionRequest `json:"perm,omitempty"`
+	// TurnTs (idle) is when its last turn ended, UnixMilli: it tells this idle from one before a turn nobody watched
+	TurnTs int64 `json:"turnts,omitempty"`
 }
 
 type CommandAgentsListRtnData struct {

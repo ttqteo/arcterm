@@ -213,6 +213,31 @@ func TestPeerAgentsOrigin(t *testing.T) {
 	}
 }
 
+// An idle row says when its last turn ended, so another machine tells two idles with a turn between them apart; a
+// working one says nothing that changes with each tool it runs.
+func TestPeerAgentsSayWhenTheTurnEnded(t *testing.T) {
+	oldConductors := peerConductors
+	t.Cleanup(func() { peerConductors = oldConductors })
+	peerConductors = func(context.Context) (map[string]string, error) { return nil, nil }
+	idle := agentFacts(agentsTabA, "idle", agentsBlockA, "claude", baseds.AgentState_Idle)
+	working := agentFacts(agentsTabB, "working", agentsBlockB, "claude", baseds.AgentState_Working)
+	for _, f := range []*agentTabFacts{&idle, &working} {
+		f.ProjectPath, f.Status.Ts = "", 1234
+	}
+	scriptAgents(t, &agentRosterFacts{Tabs: []agentTabFacts{idle, working}})
+	rows, err := PeerAgents(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, r := range rows {
+		got[r.TabId] = r.TurnTs
+	}
+	if len(got) != 2 || got[agentsTabA] != 1234 || got[agentsTabB] != 0 {
+		t.Errorf("turn ends = %v, want 1234 on the idle row alone", got)
+	}
+}
+
 func TestPeerAgentsNestAndAsk(t *testing.T) {
 	oldConductors := peerConductors
 	t.Cleanup(func() { peerConductors = oldConductors })

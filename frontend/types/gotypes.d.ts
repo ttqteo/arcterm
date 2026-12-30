@@ -121,6 +121,7 @@ declare global {
         woken?: boolean;
         ask?: AgentAskData;
         perm?: AgentPermissionRequest;
+        turnts?: number;
     };
 
     // wshrpc.AgentLiveReplyUpdate

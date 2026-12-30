@@ -40,6 +40,8 @@ and a picture given to a line that is not big.
 - The page of an agent on another machine, and Quick look, keep every answer: when a background task's end or another
   agent's message started a new turn, the answer before it went missing. The other machine needs this version too, since
   it is the one that sends the messages.
+- Going back to the page of an agent on another machine shows what it answered meanwhile: the page kept what it had read
+  when the agent had worked and was idle again, also after this machine slept. The other machine needs this version too.
 
 ## 1.20.10 — 2026-12-30
 

@@ -127,9 +127,11 @@ export function peerStateWord(state: string): string {
 }
 
 /** The key an answer read from an agent is kept under: an asleep agent's answer cannot change until it wakes, so it
- *  stands while the agent sleeps on from the same moment; an awake one's stands until its state changes. */
-export function answerKey(a: Pick<AgentInfo, "tabid" | "state" | "sleptat">): string {
-    return `${a.tabid}|${a.state}|${a.state === SLEEPING ? (a.sleptat ?? 0) : ""}`;
+ *  stands while the agent sleeps on from the same moment; an idle one's stands until another turn ends (a machine whose
+ *  build does not say when leaves it standing while the agent is idle); any other's until its state changes. */
+export function answerKey(a: Pick<AgentInfo, "tabid" | "state" | "sleptat" | "turnts">): string {
+    const since = a.state === SLEEPING ? a.sleptat : a.state === "idle" ? a.turnts : undefined;
+    return `${a.tabid}|${a.state}|${since ?? ""}`;
 }
 
 // how many messages the page reads at once: the last ones when it opens, then a page before them each time the person

@@ -120,6 +120,11 @@ describe("answerKey", () => {
         expect(answerKey(asleep)).not.toBe(answerKey({ ...asleep, sleptat: 90 }));
         expect(answerKey(agent("t", "working"))).not.toBe(answerKey(agent("t", "idle")));
     });
+    it("tells an idle agent from the same one idle again after a turn nobody watched", () => {
+        const idle = agent("t", "idle", { turnts: 50 });
+        expect(answerKey(idle)).toBe(answerKey({ ...idle }));
+        expect(answerKey(idle)).not.toBe(answerKey({ ...idle, turnts: 90 }));
+    });
 });
 
 describe("the project picker", () => {
