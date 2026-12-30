@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.9 — 2026-12-30
+
 ### Added
 
 - The phone page shows sleeping agents, folded under their project. A message to one wakes it, then is delivered.
