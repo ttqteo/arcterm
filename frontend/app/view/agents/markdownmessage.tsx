@@ -48,8 +48,8 @@ import { guardDollars } from "./mathdollars";
 import { PageLinkContext } from "./pagelinkcontext";
 import { allowedPageUrl, pageClickTarget, pageClickTip } from "./pagemodel";
 import { JUDGE_LANG, PAIR_LANG } from "./pairblocks";
-import { PathLink } from "./pathlinkcontext";
-import { inlinePathOf } from "./pathlinks";
+import { CODE_LINK_AT_REST, PathLink } from "./pathlinkcontext";
+import { inlinePathOf, inlineWebAddress } from "./pathlinks";
 import { MathToken } from "./prosetokens";
 import { codeRef } from "./refbadge";
 import type { RefKind } from "./refmention";
@@ -93,7 +93,7 @@ function DisplayMath({ tex }: { tex: string }) {
 // line, only the gap over it, and showing it moves no word. It is drawn as a reply's Copy is (small, muted, on the
 // surface). The anchor sits in the link's hover group and the button's foot overlaps the link's top, so moving onto it
 // keeps it shown. Not selectable: a selection over the line neither paints nor copies it.
-function MdLink({ href, children }: { href?: string; children?: ReactNode }) {
+function MdLink({ href, className, children }: { href?: string; className?: string; children?: ReactNode }) {
     const openPage = useContext(PageLinkContext);
     // a reply's link to shapes of the board beside the Chat (boards/boardphrase.tsx), never a page to open
     if (href?.startsWith(SHAPE_LINK)) {
@@ -114,7 +114,7 @@ function MdLink({ href, children }: { href?: string; children?: ReactNode }) {
                     openLink(href!);
                 }
             }}
-            className="cursor-pointer text-accent hover:underline"
+            className={cn("cursor-pointer text-accent hover:underline", className)}
         >
             {children}
         </a>
@@ -201,6 +201,15 @@ function InlineCode({ className, children }: { className?: string; children?: Re
     // Run (▷) after it, the same Run a command block carries (coderunaction.tsx)
     if (commands && className == null && text != null && isInlineCommand(text)) {
         return <InlineCommand code={text}>{children}</InlineCommand>;
+    }
+    // a site's page written without its scheme opens in the browser, as a link with one does
+    const web = className == null && text != null ? inlineWebAddress(text) : null;
+    if (web != null) {
+        return (
+            <MdLink href={web} className={CODE_LINK_AT_REST}>
+                <code>{children}</code>
+            </MdLink>
+        );
     }
     const found = className == null && text != null ? inlinePathOf(text) : null;
     if (found == null) {

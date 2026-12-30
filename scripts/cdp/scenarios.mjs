@@ -56219,11 +56219,12 @@ const CQ_QUESTIONS = ["is the oracle checked by hand?", "how do I check it by ha
 const CQ_REPLIES = [
     // its first paragraph runs long enough to wrap, which step 8 selects across
     "Not yet. Every number rests on it, so it is the one real gate: a wrong oracle passes a wrong fix and fails a right one, and no amount of later testing finds it, because every later test is scored against that same oracle.\n\nThe rest can wait.",
-    // its last paragraph holds two code spans, of which step 9 selects the first
-    "Pick thirty cases at random and rerun each in a clean tree.\n\nThe steps are at https://example.com/oracle-check.\n\nRun `make check` there, then `make report`.",
+    // its third paragraph holds two code spans, of which step 9 selects the first; its last a web address in code, step 7b's
+    "Pick thirty cases at random and rerun each in a clean tree.\n\nThe steps are at https://example.com/oracle-check.\n\nRun `make check` there, then `make report`.\n\nAsk at `example.com/contact`.",
 ];
 const CQ_PASSAGE = "Every number rests on it";
 const CQ_LINK = "https://example.com/oracle-check";
+const CQ_CODE_LINK = "https://example.com/contact";
 // the fixture transcript's stem (quote-source.jsonl): the conversation id Add note keeps in the note's frontmatter
 const CQ_SESSION = "quote-source";
 
@@ -56662,6 +56663,52 @@ const chatQuote = {
                 "7. hovering a link shows its copy button (hidden before) on the link's top-right corner, over no word of its line, and pressing it copies the link's url",
                 hidden7 === "hidden" && shown7 && place7.corner && Math.abs(place7.btnLeft - place7.linkRight) <= 4 && copied7 && wrote7 === CQ_LINK,
                 { hidden7, shown7, place7, wrote7 }
+            );
+
+            // 7b. a web address in inline code, written without its scheme, opens in the browser: it is no file path. The
+            // stub takes the click, so the machine opens nothing
+            await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+            const link7b = `document.querySelector('[data-agent-chat="${A}"] [data-chat-prose] a[href=${JSON.stringify(CQ_CODE_LINK)}]')`;
+            const look7b = await h.ev(`(() => {
+                const a = ${link7b};
+                if (!a) return null;
+                a.scrollIntoView({ block: "center" });
+                const s = getComputedStyle(a);
+                return { text: a.textContent, code: a.querySelector("code") != null, line: s.textDecorationLine, style: s.textDecorationStyle, path: a.closest("[data-path-link]") != null };
+            })()`);
+            await polishNap(300);
+            await h.shot("cdp-shots/chat-quote-7b-code-link.png");
+            await h.ev(`(() => {
+                window.__cqOpenExternal = window.api.openExternal;
+                window.__cqOpened = [];
+                window.api.openExternal = (url) => { window.__cqOpened.push(url); };
+                return true;
+            })()`);
+            let opened7b = null;
+            let toast7b = null;
+            try {
+                const at7b = await h.ev(caCenter(link7b));
+                for (const type of at7b == null ? [] : ["mouseMoved", "mousePressed", "mouseReleased"]) {
+                    await h.cdp("Input.dispatchMouseEvent", { type, x: Math.round(at7b.x), y: Math.round(at7b.y), button: "left", clickCount: 1 });
+                }
+                await polishWaitFor(h, `window.__cqOpened.length > 0`, 3000);
+                opened7b = await h.ev(`window.__cqOpened`);
+                toast7b = await h.ev(
+                    `[...document.querySelectorAll("[data-notification-toast]")].some((t) => (t.textContent || "").includes("File not found"))`
+                );
+            } finally {
+                await h.ev(`(() => { window.api.openExternal = window.__cqOpenExternal; return true; })()`);
+            }
+            rec(
+                "7b. a web address in inline code (example.com/contact) is a dotted link, not a file link, and a click opens its https address once with no File not found",
+                look7b?.text === "example.com/contact" &&
+                    look7b.code &&
+                    look7b.line === "underline" &&
+                    look7b.style === "dotted" &&
+                    !look7b.path &&
+                    JSON.stringify(opened7b) === JSON.stringify([CQ_CODE_LINK]) &&
+                    toast7b === false,
+                { look7b, opened7b, toast7b }
             );
 
             // 8. a selection over a wrapped paragraph paints its lines as one shape: square corners where lines meet

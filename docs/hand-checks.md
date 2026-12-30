@@ -29,6 +29,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2026-12-30
 
+- [ ] (arcterm) **A web address in inline code opens in the browser** (Chat; `inlineWebAddress` in `pathlinks.ts`). In a
+  reply that names a page without its scheme in code, such as `example.com/contact`: the code has a dotted underline,
+  hovering it shows the https address, and a click opens the browser with no "File not found". A file in code, such as
+  `docs/README.md`, still opens beside the agent. The `chat-quote` scenario's step 7b tests it and has not been run.
 - [ ] (arcterm) **Write a real project's first ledger** (`arc:research` skill, `pkg/research`; Research hub run; the three
   lines below need it). In a research repo, ask an agent to write `.arc/research.yaml`: its signed sections, each with
   `signed` and its rule, and a few results with no rule; `papers` lists the drafts, `registers` the preregistration. Open

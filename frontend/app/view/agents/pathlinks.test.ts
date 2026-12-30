@@ -6,6 +6,7 @@ import {
     findPathCandidates,
     findSpanningPaths,
     inlinePathOf,
+    inlineWebAddress,
     isBareName,
     knownPathMatches,
     linkGesture,
@@ -201,6 +202,45 @@ describe("inlinePathOf", () => {
         expect(inlinePathOf("console.log")).toBeNull();
         expect(inlinePathOf("npm run dev")).toBeNull();
         expect(inlinePathOf("const x = 1")).toBeNull();
+    });
+
+    it("refuses a web address written without its scheme", () => {
+        expect(inlinePathOf("example.com/contact")).toBeNull();
+        expect(inlinePathOf("github.com/ttqteo/arcterm")).toBeNull();
+    });
+});
+
+describe("inlineWebAddress", () => {
+    it("reads a site's page written without its scheme as its https address", () => {
+        expect(inlineWebAddress("example.com/contact")).toBe("https://example.com/contact");
+        expect(inlineWebAddress("github.com/ttqteo/arcterm")).toBe("https://github.com/ttqteo/arcterm");
+        expect(inlineWebAddress("example.com/")).toBe("https://example.com/");
+        expect(inlineWebAddress("example.com:8443/a?q=1&r=a%20b#top")).toBe(
+            "https://example.com:8443/a?q=1&r=a%20b#top"
+        );
+    });
+
+    it("leaves a file path to the path link", () => {
+        for (const path of [
+            "frontend/util/fontutil.ts",
+            "docs/example.com/page",
+            "ttqteo.github.io/index.html",
+            "example.com/a.js:12",
+            "example.com/a:12",
+            "arcterm.app/Contents/MacOS",
+            "next.js/packages",
+            "./example.com/contact",
+            "example.com\\contact",
+        ]) {
+            expect(inlineWebAddress(path), path).toBeNull();
+            expect(inlinePathOf(path)?.text, path).toBe(path);
+        }
+    });
+
+    it("refuses a bare domain, an address cut short, a placeholder and prose", () => {
+        for (const text of ["example.net", "@example.com", "example.com/.../x", "example.com/{id}", "see a.com/b"]) {
+            expect(inlineWebAddress(text), text).toBeNull();
+        }
     });
 });
 

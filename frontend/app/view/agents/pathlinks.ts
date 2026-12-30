@@ -423,14 +423,33 @@ export function transcriptCwds(lines: readonly string[], cwd: string | null): st
     return out;
 }
 
+function hasSourceExt(path: string): boolean {
+    return INLINE_EXTS.has(/\.([A-Za-z0-9]+)$/.exec(path)?.[1]?.toLowerCase() ?? "");
+}
+
+// a site's page written without its scheme ("example.com/contact"): a host on a common web ending, then a path. The
+// endings are few, since a folder can carry one too: ".app" is a Mac bundle and ".js" a package's folder. No ":" past
+// the port, so a file with a line ("example.com/a.js:12") is not one
+const WEB_ADDRESS_RE =
+    /^(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|co|edu|gov|vn|me|xyz|info)(?::\d+)?\/[\w.~%+,;=@&/?#-]*$/i;
+
+/** Pure: the https address inline code names without its scheme, or null. One ending in a source file's extension stays
+ *  a path: a site's own repo folder is named by its host ("me.github.io/index.html"). */
+export function inlineWebAddress(code: string): string | null {
+    const text = code.trim();
+    return WEB_ADDRESS_RE.test(text) && !text.includes("...") && !hasSourceExt(text) ? `https://${text}` : null;
+}
+
 // inline code that is exactly one path: with a separator, a line, or a source file's extension
 export function inlinePathOf(code: string): PathCandidate | null {
     const text = code.trim();
+    if (inlineWebAddress(text) != null) {
+        return null;
+    }
     const all = findPathCandidates(text);
     if (all.length !== 1 || all[0].start !== 0 || all[0].end !== text.length) {
         return null;
     }
     const c = all[0];
-    const ext = /\.([A-Za-z0-9]+)$/.exec(c.path)?.[1]?.toLowerCase() ?? "";
-    return SEP_RE.test(c.path) || c.line != null || INLINE_EXTS.has(ext) ? c : null;
+    return SEP_RE.test(c.path) || c.line != null || hasSourceExt(c.path) ? c : null;
 }

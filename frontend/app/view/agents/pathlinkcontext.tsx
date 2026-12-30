@@ -52,6 +52,9 @@ export function selectingInto(el: Element): boolean {
     return sel != null && !sel.isCollapsed && sel.containsNode(el, true);
 }
 
+// how inline code that opens something looks before hover, so it reads apart from code that does not
+export const CODE_LINK_AT_REST = "underline decoration-dotted decoration-muted underline-offset-[3px]";
+
 // a path as a link when an agent is in context, else its children as they are. Its right-click menu, in place of the
 // message's: open it beside the agent, show it in the file manager, copy the path as written. A span acting as a button,
 // not a <button>: WebKit selects no text in a <button>, so a path drawn as one dropped out of every drag-select and copy
@@ -131,7 +134,7 @@ export function PathLink({
                 showAtRest
                     ? look === "opened"
                         ? "underline decoration-solid decoration-accent underline-offset-[3px]"
-                        : "underline decoration-dotted decoration-muted underline-offset-[3px]"
+                        : CODE_LINK_AT_REST
                     : "hover:underline",
                 className
             )}
