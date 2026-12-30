@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.11 — 2026-12-30
+
 ### Added
 
 - The page of an agent on another machine shows Chat's TASK row where a background task's end started a new turn, so two
