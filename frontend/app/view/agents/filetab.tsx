@@ -10,7 +10,7 @@
 // way to an agent's Diff.
 
 import { globalStore } from "@/app/store/jotaiStore";
-import { isHtmlPath, isMarkdownPath, languageForPath } from "@/app/view/code/codeclassify";
+import { hasPreview, isHtmlPath, isMarkdownPath, languageForPath } from "@/app/view/code/codeclassify";
 import { isPinned } from "@/app/view/code/codepins";
 import { codePinsAtom } from "@/app/view/code/codepinsstore";
 import { toggleCodePinIn } from "@/app/view/code/codestore";
@@ -26,6 +26,8 @@ import {
 import { isMarpDoc } from "@/app/view/code/marpdeck";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { fileWindowMenuItems, fileWindowTargetOfRef } from "@/app/view/filewindow/openfilewindow";
+import { isLedgerPath, ledgerRoot } from "@/app/view/research/ledgerpath";
+import { LedgerView } from "@/app/view/research/ledgerview";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { ChevronLeft, ChevronRight, FileCode2 } from "lucide-react";
@@ -35,11 +37,14 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEven
 import { agentDiffScope, openDiff } from "./agentdiffnav";
 import {
     closeRailFile,
+    openFileInPanel,
     openRefInCode,
     railDiffOnAtom,
     railFileBack,
     railFileForward,
     railMdModeAtom,
+    railOpenViewsAtom,
+    setRailOpenView,
 } from "./agentrailstore";
 import {
     currentFileView,
@@ -47,8 +52,10 @@ import {
     filePinTarget,
     fileRel,
     fileViews,
+    openMode,
     quotePath,
     type FileHistory,
+    type FileRef,
 } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
@@ -163,6 +170,9 @@ export function FileTab({
     const ref = file.current;
     const [state, setState] = useState<PanelFile>({ kind: "loading" });
     const [mdMode, setMdMode] = useAtom(railMdModeAtom);
+    const openViews = useAtomValue(railOpenViewsAtom);
+    // Preview or Source for the file on show: a ledger's own, else the saved markdown choice (openMode)
+    const mode = ref == null ? mdMode : openMode(ref, openViews.of.get(ref), mdMode);
     const [diffOn, setDiffOn] = useAtom(railDiffOnAtom);
     const drafts = useAtomValue(mdCommentAtom(owner));
     const pins = useAtomValue(codePinsAtom);
@@ -239,17 +249,20 @@ export function FileTab({
         };
     }, [ref?.abs, ref?.live, following]);
     // the bar finds in one file's Preview: another file or view closes it
-    useEffect(() => setFindOpen(false), [ref?.abs, mdMode, diffOn]);
+    useEffect(() => setFindOpen(false), [ref?.abs, mode, diffOn]);
     if (ref == null) {
         return null;
     }
     const markdown = isMarkdownPath(ref.abs);
     const html = isHtmlPath(ref.abs);
+    const ledger = isLedgerPath(ref.abs);
+    const previewable = hasPreview(ref.abs);
     const diff = ref.diff;
-    // a web page has a Preview too, and shares markdown's choice between Preview and Source
+    // a web page has a Preview too, and shares markdown's choice between Preview and Source; a ledger's Preview is the
+    // ledger, chosen per open
     // a deck has its slides, a Word document its pages, and neither another view
-    const views = state.kind === "pptx" || state.kind === "docx" ? [] : fileViews(markdown || html, diff != null);
-    const view = currentFileView(markdown || html, diff != null, mdMode, diffOn);
+    const views = state.kind === "pptx" || state.kind === "docx" ? [] : fileViews(previewable, diff != null);
+    const view = currentFileView(previewable, diff != null, mode, diffOn);
     const preview = view === "preview";
     // a Marp deck's Preview is its slides, in a frame: no document to find in or comment on
     const deck = preview && state.kind === "text" && isMarpDoc(ref.abs, state.text);
@@ -260,6 +273,15 @@ export function FileTab({
     const pin = filePinTarget(ref, cwd);
     const pinned = pin != null && isPinned(pins, pin.folder, pin.rel);
     const openCode = () => fireAndForget(() => openRefInCode(model, ref));
+    // a file the ledger names opens in this tab, with Back to return; at a line in Source, a paper included, leaving the
+    // saved choice as it was
+    const openFromLedger = (abs: string, line?: number) => {
+        const next: FileRef = { abs, root: ref.root ?? ledgerRoot(ref.abs), ...(line != null ? { line } : {}) };
+        if (line != null) {
+            setRailOpenView(next, "source");
+        }
+        openFileInPanel(model, owner, next, true);
+    };
     const openWholeDiff = (rel?: string) => {
         if (agent == null) {
             return;
@@ -273,7 +295,7 @@ export function FileTab({
     const finding = findOpen && findable;
     const mdDoc = () => bodyRef.current?.querySelector<HTMLElement>("[data-md-doc]") ?? null;
     // a Preview's Top button: Source and Diff have Monaco's Ctrl+Home
-    const topable = preview && (state.kind === "text" || (html && state.kind === "toolarge"));
+    const topable = preview && !ledger && (state.kind === "text" || (html && state.kind === "toolarge"));
     const toTop = () => {
         const frame = bodyRef.current?.querySelector<HTMLIFrameElement>("iframe[data-file-html]");
         if (frame != null) {
@@ -439,6 +461,12 @@ export function FileTab({
                 version={state.kind === "text" ? state.stamp : state.size}
                 title={name}
             />
+        );
+    } else if (ledger && preview && state.kind === "text") {
+        body = (
+            <div data-file-ledger={ref.abs} className="flex min-h-0 flex-1 flex-col">
+                <LedgerView key={ref.abs} root={ledgerRoot(ref.abs)} onOpenFile={openFromLedger} />
+            </div>
         );
     } else if (deck && state.kind === "text") {
         body = <DeckFrame data-file-html={ref.abs} path={ref.abs} text={state.text} title={name} />;
@@ -647,9 +675,16 @@ export function FileTab({
                             attrs: { "data-file-view": m, "data-md-mode": m === "diff" ? undefined : m },
                         }))}
                         current={view}
+                        ledger={ledger}
                         onPick={(m) => {
                             setDiffOn(m === "diff");
-                            if (m !== "diff" && (markdown || html)) {
+                            if (m === "diff" || !previewable) {
+                                return;
+                            }
+                            // a ledger's pick holds for this open alone; any other is the saved choice, which a paper
+                            // opened at a line takes up again
+                            setRailOpenView(ref, ledger ? (m as "preview" | "source") : null);
+                            if (!ledger) {
                                 setMdMode(m as "preview" | "source");
                             }
                         }}

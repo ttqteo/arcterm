@@ -341,7 +341,7 @@ func TestFixtureAgents(t *testing.T) {
 		{"fx-siem-deploy", "siem-deploy", "siem", "claude", remotemode.PhonePermission, true},
 		{"fx-bench-runner", "bench-runner", "waveterm", "pi", remotemode.PhoneWorking, true},
 		{"fx-phone-chat", "phone-chat", "waveterm", "claude", remotemode.PhoneWorking, true},
-		{"fx-lab-notes", "lab-notes", "lab-report", "claude", remotemode.PhoneIdle, true},
+		{"fx-lab-notes", "lab-notes", "lab-site", "claude", remotemode.PhoneIdle, true},
 		{"fx-codex-scan", "codex-scan", "waveterm", "codex", remotemode.PhoneIdle, false},
 		{"fx-refused", "refused", "waveterm", "claude", remotemode.PhoneAsleep, true},
 		{"fx-push-notes", "push-notes", "waveterm", "claude", remotemode.PhoneAsleep, true},
@@ -1027,7 +1027,7 @@ func TestFixtureFlags(t *testing.T) {
 	if err == nil {
 		t.Fatal("an unknown fixture must fail")
 	}
-	for _, name := range []string{fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined, fixtureChat} {
+	for _, name := range []string{fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined, fixtureChat, fixtureMachines} {
 		if !strings.Contains(err.Error(), name) {
 			t.Fatalf("the error for an unknown fixture must name %s: %v", name, err)
 		}

@@ -249,6 +249,18 @@ describe("brainstormAttentionItems", () => {
         expect(brainstormAttentionItems([agent({})], { a1: state({ sent }) })).toEqual([]);
     });
 
+    it("lists no design to confirm while a builder reads it, and lists it once the builder is done", () => {
+        const f = file({
+            question: null,
+            done: true,
+            parts: [{ id: "a", title: "A", state: "guess", body: "b", was: "x" }],
+        });
+        const at = (check: AgentVM["builderCheck"]) =>
+            brainstormAttentionItems([agent({ builderCheck: check })], { a1: state({ file: f, modifiedMs: 3000 }) });
+        expect(at({ state: "reading", ts: 2000 })).toEqual([]);
+        expect(at({ state: "answered", ts: 2000 }).map((i) => i.key)).toEqual(["brainstorm:a1:review"]);
+    });
+
     it("keeps the roster's order and skips the agents that have no brainstorm", () => {
         const items = brainstormAttentionItems(
             [agent({ id: "a2", name: "Second" }), agent({ id: "a3", name: "Third" }), agent({})],

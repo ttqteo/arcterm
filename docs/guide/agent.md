@@ -341,6 +341,8 @@ Bấm tên một thư mục project trong cây (hoặc chuột phải → **Open
 
 - **Needs you**: những gì trong project đang chờ bạn; từ ba mục cùng loại trở lên thì gấp thành một hàng.
 - **Running now**: các run của project, worker được đếm như trong cây.
+- **Research**: chỉ có khi project có `.arc/research.yaml`. Số thí nghiệm, số câu nói quá ở lần kiểm bài báo gần nhất,
+  kết quả đã cũ hay chưa, và **Open the ledger**. Xem [Research](research.md).
 - **Branches**: các commit mới nhất của mọi branch vẽ trên đồ thị commit, thay đổi chưa commit nằm trên cùng.
 - **Activity**: lịch hoạt động cả năm theo màu của theme (`Tab` vào lưới, `←` / `→` đổi tuần, `↑` / `↓` đổi ngày).
 - **History**: các phiên, council và run, có tìm kiếm (`/`) và tải thêm khi cuộn. Mỗi phiên ghi model của nó và liệt kê các
@@ -387,6 +389,7 @@ Cây mở tới đâu và vùng chọn được giữ riêng cho từng agent kh
 **File đang mở.** Một file mở ở tab Files khi bạn bấm nó trong cây, bấm một file trong **Files changed**, một output trong **Background tasks**/**Servers**, hoặc một đường dẫn trong terminal hay Chat; file tự cập nhật khi thay đổi trên đĩa. Các file đang mở là một hàng tab phía trên file, tối đa 5 (tab xem trước tính là một; mở file thứ sáu thì tab mở lâu nhất đóng lại), và biểu tượng Files trên thanh tab của rail hiện số file đang mở. Mở lại một file đã có tab thì tab đó hiện lên; mở từ Chat hay **Files changed** một file đang ở tab xem trước thì tab đó thành tab thường. Bấm một link tới file markdown khác ngay trong file đang xem thì đi tiếp trong chính tab đó (tab xem trước thành tab thường), và nút Back/Forward của tab đưa bạn quay lại. Nút **×** (hoặc bấm chuột giữa) đóng một tab; đóng tab đang xem thì tab bên phải (không có thì bên trái) hiện lên; đóng tab cuối thì rail vẫn ở Files, cạnh cây. Mỗi file có công cụ tùy loại:
 
 - File HTML: **Preview** (chính trang đó, kèm ảnh và CSS cạnh nó) / **Source**.
+- `.arc/research.yaml`: **Ledger** (sổ thí nghiệm, xem [Research](research.md)) / **Source**.
 - Deck Marp (file markdown có `marp: true` trong front matter): **Preview** hiện các slide xếp dọc / **Source**. Preview này không có comment và **Find**.
 - File PowerPoint (`.pptx`, `.ppsx`, tới 100 MB): các slide xếp dọc, chỉ để xem, nên không có **Preview** / **Source** / **Diff**. Phía trên có số slide đang xem, nút thu phóng (hoặc `Ctrl` + lăn chuột, trên Mac là `Cmd`; bấm vào số phần trăm để về vừa khung) và **Open** để mở bằng ứng dụng mặc định của máy. Link và chọn chữ dùng được. Slide nào có phần arcterm không vẽ được thì dưới slide đó có một dòng báo. Mở lại file thì về đúng slide và mức thu phóng bạn đã để.
 - File Word (`.docx`, tới 100 MB): các trang xếp dọc, chỉ để xem, nên không có **Preview** / **Source** / **Diff**. Trang hiện đúng cỡ, hoặc thu lại cho vừa khung hẹp. Nút thu phóng và **Open** giống file PowerPoint; link web mở trong trình duyệt, link trong tài liệu (như mục lục) nhảy tới chỗ của nó, và chọn chữ được. Chỗ ngắt trang có thể lệch Word vài dòng, nên số trang ở đầu và chân trang được để trống. Biểu đồ, SmartArt và đối tượng nhúng không vẽ được: khi tài liệu có chúng, thanh phía trên có một dòng báo. File `.doc` đời cũ vẫn mở bằng ứng dụng của máy.

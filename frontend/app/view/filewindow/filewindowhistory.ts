@@ -6,7 +6,8 @@
 // the reader left it at. Pure: the page (filewindowapp.tsx) holds the state, this decides.
 
 import { fileViews, type FileRef } from "@/app/view/agents/agentrailtabs";
-import { isHtmlPath, isMarkdownPath } from "@/app/view/code/codeclassify";
+import { hasPreview } from "@/app/view/code/codeclassify";
+import { isLedgerPath } from "@/app/view/research/ledgerpath";
 import { normalizeRepoPath } from "@/util/paths";
 import type { FileWindowDiff, FileWindowTarget, FileWindowView } from "./filewindowquery";
 
@@ -30,15 +31,23 @@ export function entryOfTarget(t: FileWindowTarget): FileEntry {
     return { ref, view: t.view, ...(t.diff != null ? { diff: t.diff } : {}) };
 }
 
-/** The view a followed link opens: Preview for a markdown or HTML file, Source for any other (spec decision 16). An
+/** The view a followed link opens: Preview for a markdown, HTML or ledger file, Source for any other (spec decision 16). An
  *  image, a PDF or a binary file shows its frame or its state block whatever this says. */
 export function linkView(abs: string): FileWindowView {
-    return isMarkdownPath(abs) || isHtmlPath(abs) ? "preview" : "source";
+    return hasPreview(abs) ? "preview" : "source";
 }
 
-/** The entry a followed link opens, with the window's current `root` and the link's line. */
+/** The entry a followed link opens, with the window's current `root` and the link's line. A ledger at a line opens in
+ *  Source, where the line is. */
 export function linkEntry(abs: string, root: string | null, line: number | null): FileEntry {
-    return { ref: { abs, root, ...(line != null ? { line } : {}) }, view: linkView(abs) };
+    const view = line != null && isLedgerPath(abs) ? "source" : linkView(abs);
+    return { ref: { abs, root, ...(line != null ? { line } : {}) }, view };
+}
+
+/** The entry for a file the ledger asked for: at a line it is in Source, a paper that renders included. */
+export function openedEntry(abs: string, root: string | null, line?: number): FileEntry {
+    const entry = linkEntry(abs, root, line ?? null);
+    return line != null ? { ...entry, view: "source" } : entry;
 }
 
 export function startHistory(entry: FileEntry): FileHistory {
@@ -118,17 +127,17 @@ export function needsGitProbe(entry: FileEntry): boolean {
     return diffSource(entry, null) == null;
 }
 
-/** The views the switch offers: a markdown or HTML file renders (Preview) or not (Source), and a file with a base adds Diff.
+/** The views the switch offers: a markdown, HTML or ledger file renders (Preview) or not (Source), and a file with a base adds Diff.
  *  Any other file has nothing to choose between. */
 export function windowViews(abs: string, diffable: boolean): FileWindowView[] {
-    return fileViews(isMarkdownPath(abs) || isHtmlPath(abs), diffable);
+    return fileViews(hasPreview(abs), diffable);
 }
 
 /** The view that shows for what the entry asked: Diff only for a file that has one (while that is not known yet it is held,
  *  so the body waits rather than flashing Source); Preview only for a file that renders; else what the entry holds. A frame
  *  or a state block replaces the view whatever this answers. */
 export function shownView(asked: FileWindowView, abs: string, diff: "yes" | "no" | "pending"): FileWindowView {
-    const previewable = isMarkdownPath(abs) || isHtmlPath(abs);
+    const previewable = hasPreview(abs);
     if (asked === "diff") {
         return diff !== "no" ? "diff" : previewable ? "preview" : "source";
     }

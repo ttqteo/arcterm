@@ -21,7 +21,7 @@ const (
 	testStatusJSON = `{"BackendState":"Running","Self":{"DNSName":"Mac.tail1.ts.net.","UserID":42},
 		"User":{"42":{"LoginName":"me@example.com"},"7":{"LoginName":"other@example.com"}},
 		"Peer":{
-			"nodekey:aaa":{"DNSName":"desktop-winbox1.tail1.ts.net.","Online":true,"UserID":42},
+			"nodekey:aaa":{"DNSName":"desktop-winbox1.tail1.ts.net.","OS":"windows","Online":true,"UserID":42},
 			"nodekey:bbb":{"DNSName":"iphone.tail1.ts.net.","Online":false,"UserID":42},
 			"nodekey:ccc":{"DNSName":"guest-laptop.tail1.ts.net.","Online":true,"UserID":7}}}`
 )

@@ -35,6 +35,8 @@ import {
 } from "@/app/view/code/fileheader";
 import { isMarpDoc } from "@/app/view/code/marpdeck";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
+import { isLedgerPath, ledgerRoot } from "@/app/view/research/ledgerpath";
+import { LedgerView } from "@/app/view/research/ledgerview";
 import { cn, fireAndForget } from "@/util/util";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -49,6 +51,7 @@ import {
     goForward,
     linkEntry,
     needsGitProbe,
+    openedEntry,
     setView,
     shownView,
     splitAbs,
@@ -209,6 +212,7 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
     const abs = ref.abs;
     const markdown = isMarkdownPath(abs);
     const html = isHtmlPath(abs);
+    const ledger = isLedgerPath(abs);
     const { state, reread } = useFileState(ref);
     const gitTree = useGitTree(entry);
     const diff = diffSource(entry, gitTree);
@@ -270,7 +274,14 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
         [ref.abs, ref.root]
     );
 
-    const topable = (text && view !== "diff") || diffShown || (html && view === "preview" && state.kind === "toolarge");
+    // a file the ledger names opens in this window
+    const openFromLedger = (to: string, line?: number) =>
+        setHistory((h) => follow(h, openedEntry(to, ref.root ?? ledgerRoot(abs), line)));
+
+    const topable =
+        (text && view !== "diff" && !(ledger && view === "preview")) ||
+        diffShown ||
+        (html && view === "preview" && state.kind === "toolarge");
     const toTop = () => {
         const frame = bodyRef.current?.querySelector<HTMLIFrameElement>("iframe[data-file-html]");
         if (frame != null) {
@@ -333,6 +344,12 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
                 version={state.kind === "text" ? state.stamp : state.size}
                 title={name}
             />
+        );
+    } else if (ledger && view === "preview" && state.kind === "text") {
+        body = (
+            <div data-file-ledger={abs} className="flex min-h-0 flex-1 flex-col">
+                <LedgerView key={abs} root={ledgerRoot(abs)} onOpenFile={openFromLedger} />
+            </div>
         );
     } else if (deck && state.kind === "text") {
         body = <DeckFrame data-file-html={abs} path={abs} text={state.text} title={name} />;
@@ -414,6 +431,7 @@ export function FileWindowApp({ target, pinned, mac }: { target: FileWindowTarge
                             attrs: { "data-file-view": m, "data-md-mode": m === "diff" ? undefined : m },
                         }))}
                         current={view}
+                        ledger={ledger}
                         onPick={(m) => setHistory((h) => setView(h, m as FileWindowView))}
                     />
                 ) : null}

@@ -11,6 +11,7 @@ import { sameRepoPath } from "@/util/paths";
 import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { atomFamily } from "jotai/utils";
 import type { AgentsViewModel } from "./agents";
+import type { AgentVM } from "./agentsviewmodel";
 import {
     boardNames,
     brainstormBandModel,
@@ -23,12 +24,14 @@ import {
 } from "./brainstormband";
 import {
     brainstormFilePath,
+    builderCheckView,
     gapFile,
     inTalkGap,
     seenMark,
     shownFile,
     withStartingRun,
     type BrainstormFile,
+    type BuilderCheckView,
     type SeenMark,
     type SentLine,
     type StartingRunMark,
@@ -101,6 +104,17 @@ export function shownBrainstormFile(s: BrainstormState | null | undefined): Brai
     return s.saved != null && k.run == null && k.starting !== true && k.queued !== true && k.kickoff == null
         ? { ...k, saved: true }
         : k;
+}
+
+/** The builder check of an agent's brainstorm as the pane shows it (builderCheckView), for the roster, the tree line and
+ *  the taskbar's list: they ask nothing of the user while it locks the design. */
+export function builderCheckOf(
+    s: BrainstormState | null | undefined,
+    agent: Pick<AgentVM, "state" | "idleSince" | "builderCheck">
+): BuilderCheckView {
+    return s == null
+        ? { kind: "none" }
+        : builderCheckView(agent.builderCheck, s.sentCheckAt, s.file, s.modifiedMs, agent);
 }
 
 // Hand off went through, for the brainstorm at `path` only

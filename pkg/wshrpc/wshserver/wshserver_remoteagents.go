@@ -52,6 +52,7 @@ func RemoteAgents(ctx context.Context) ([]remotemode.Agent, error) {
 			Project:        row.Project,
 			Harness:        row.Harness,
 			TranscriptPath: tpath,
+			Cwd:            row.Cwd,
 			Status:         row.status,
 			OpenAsk:        row.openAsk,
 			Ask:            remoteAskText(row.blockId),

@@ -460,19 +460,30 @@ func remoteDeps(cfg Config, runCtx context.Context) Deps {
 	if cfg.ActiveProvider() == ProviderCloudflare {
 		verify = NewAccessVerifier(TeamCertsURL(cfg.Team), TeamIssuer(cfg.Team), cfg.Aud, cfg.Email, remoteAccessClient).Verify
 	}
-	d := Deps{
-		Static:      web.FS,
-		Build:       wavebase.WaveVersion + "+" + wavebase.BuildTime,
-		Verify:      verify,
-		Origin:      "https://" + cfg.Host(),
-		VapidPublic: cfg.VapidPublic,
-		Waiting:     remoteWaitingList,
-		Answer:      remoteAnswer,
-		Off:         func(context.Context) error { return remoteTurnOff() },
-		Subscribe: func(_ context.Context, sub PushSubscription) error {
-			return remoteSubscribe(sub)
-		},
-		Agents: remoteAgentList,
+	d := remoteAgentDeps(runCtx)
+	d.Static = web.FS
+	d.Build = wavebase.WaveVersion + "+" + wavebase.BuildTime
+	d.Verify = verify
+	d.Origin = "https://" + cfg.Host()
+	d.VapidPublic = cfg.VapidPublic
+	d.Off = func(context.Context) error { return remoteTurnOff() }
+	d.Subscribe = func(_ context.Context, sub PushSubscription) error { return remoteSubscribe(sub) }
+	d.Machines, d.Machine = remoteMachines, remoteMachineProxy
+	// a platform without the controls leaves them nil: their routes answer 501 and the waiting list's pc is false
+	if pcSupported {
+		d.PCLock, d.PCVolume = pcLock, pcVolume
+	}
+	// nil outside Windows: the waiting list's locked stays null
+	d.PCLocked = pcLocked
+	return d
+}
+
+// remoteAgentDeps are the deps of agentRoutes. A stream ends with runCtx.
+func remoteAgentDeps(runCtx context.Context) Deps {
+	return Deps{
+		Waiting: remoteWaitingList,
+		Answer:  remoteAnswer,
+		Agents:  remoteAgentList,
 		Stream: func(ctx context.Context, tab string, from int64, sink StreamSink) error {
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
@@ -482,19 +493,16 @@ func remoteDeps(cfg Config, runCtx context.Context) Deps {
 		Act:           remoteAct,
 		Manage:        remoteManage,
 		Transcript:    remoteTranscriptPage,
+		Changes:       remoteChanges,
+		Diff:          remoteDiff,
+		Folder:        remoteFolder,
+		File:          remoteFile,
 		Projects:      remoteProjects,
 		NewAgent:      remoteNewAgent,
 		Sessions:      remoteSessions,
 		SessionLines:  remoteSessionLines,
 		SessionResume: remoteSessionResume,
 	}
-	// a platform without the controls leaves them nil: their routes answer 501 and the waiting list's pc is false
-	if pcSupported {
-		d.PCLock, d.PCVolume = pcLock, pcVolume
-	}
-	// nil outside Windows: the waiting list's locked stays null
-	d.PCLocked = pcLocked
-	return d
 }
 
 func remoteGatherWaiting(ctx context.Context) (WaitingList, error) {

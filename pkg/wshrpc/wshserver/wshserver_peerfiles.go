@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/wavetermdev/waveterm/pkg/gitinfo"
 	"github.com/wavetermdev/waveterm/pkg/peer"
@@ -86,21 +85,12 @@ func peerChanges(ctx context.Context, row *agentRow) (*wshrpc.CommandGitChangesR
 
 // peerFile reads one file under cwd. A path that leaves it, by .. or through a link, reads as missing.
 func peerFile(ctx context.Context, cwd, path string) (*wshrpc.CommandGitFileAtRefRtnData, error) {
-	missing := &wshrpc.CommandGitFileAtRefRtnData{IsRepo: true, Missing: true}
-	local := filepath.FromSlash(path)
-	if !filepath.IsLocal(local) {
-		return missing, nil
-	}
-	root, err := filepath.EvalSymlinks(cwd)
+	real, ok, err := gitinfo.ResolveUnder(cwd, path)
 	if err != nil {
 		return nil, err
 	}
-	real, err := filepath.EvalSymlinks(filepath.Join(root, local))
-	if err != nil {
-		return missing, nil
-	}
-	if rel, err := filepath.Rel(root, real); err != nil || !filepath.IsLocal(rel) {
-		return missing, nil
+	if !ok {
+		return &wshrpc.CommandGitFileAtRefRtnData{IsRepo: true, Missing: true}, nil
 	}
 	fc, err := gitinfo.ReadLocalFile(real, peerFileMax)
 	if err != nil {

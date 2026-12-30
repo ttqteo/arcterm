@@ -10,7 +10,10 @@
 // The body draws only what changed: every chat item has a key (its stable key and a signature of what it draws), a
 // new line keeps the nodes of the items it leaves alone, and a reader's finger on the screen is never moved from
 // under it.
+//
+// An agent's chat has two more tabs beside it, Changes and Files (agentfiles.js): the composer is the chat's alone.
 
+import { openAgentFiles } from "./agentfiles.js";
 import { openAgentMenu } from "./agentmenu.js";
 import {
     ASK_GONE_NOTICE,
@@ -26,8 +29,9 @@ import {
 } from "./chatmodel.js";
 import { stepsView } from "./chatsteps.js";
 import { isBlank, isOpen, itemSignature, itemView, liveAction, stableKeys, tailMode } from "./chatstepsmodel.js";
+import { CHAT_TABS } from "./filesmodel.js";
 import { manageNotice } from "./managemodel.js";
-import { answerFailNotice, buildAnswers, permissionNotice, splitRecommended } from "./model.js";
+import { answerFailNotice, buildAnswers, failReason, permissionNotice, splitRecommended } from "./model.js";
 import { chatItemsFor } from "./projectors.js";
 import { allLines, canLoadOlder, createPages, merge, needMore, prependPage } from "./transcriptpages.js";
 
@@ -44,7 +48,8 @@ const ICON_CHEVRON_LEFT = '<path d="M15 6l-6 6 6 6"></path>';
 
 /**
  * Draws the chat for tab into root until the returned close() is called. ui carries the page's own helpers: h, icon,
- * post, onBack (leave the chat for the list), initial (the list's row for the tab, or null), so the header shows before
+ * post, api (where the agent's machine is asked), where (that machine's name, "" for the page's own), onBack (leave the
+ * chat for the list), initial (the list's row for the tab, or null), so the header shows before
  * the stream's first agent event, and draft ({text, error}, or null), a message that did not go with the conversation it
  * was to continue. For a past conversation tab is null and ui carries session ({id, title, project, lastactive,
  * resumable}) and onResumed(tab, draft), called once a message opened it as an agent.
@@ -107,11 +112,16 @@ export function openChat(root, tab, ui) {
         pending: null,
         // closes the agent's menu while it is open
         menu: null,
+        // the tab on screen (filesmodel.js CHAT_TABS), and where the chat was left: { top, end } while another tab is
+        tab: "chat",
+        left: null,
         // the call still running at the end of the chat while the agent works (its action), which the elapsed ticks on
         live: null,
     };
     const past = ui.session ?? null;
-    const base = past ? `/api/sessions/${encodeURIComponent(past.id)}` : `/api/agents/${encodeURIComponent(tab)}`;
+    const base = past
+        ? `${ui.api}/sessions/${encodeURIComponent(past.id)}`
+        : `${ui.api}/agents/${encodeURIComponent(tab)}`;
     const steps = stepsView({
         h,
         icon,
@@ -151,6 +161,28 @@ export function openChat(root, tab, ui) {
         h("div", { class: "composer" }, boxLabel, box, send),
         errorLine
     );
+
+    const files = past ? null : openAgentFiles(base, { h, icon });
+    const panes = { chat: body, changes: files?.changes, files: files?.files };
+    const tabs = past
+        ? null
+        : h(
+              "div",
+              { class: "chat-tabs", role: "tablist", "aria-label": "Agent" },
+              CHAT_TABS.map(({ key, label }) =>
+                  h(
+                      "button",
+                      {
+                          type: "button",
+                          class: "chat-tab",
+                          role: "tab",
+                          "data-chat-tab": key,
+                          onclick: () => showTab(key),
+                      },
+                      label
+                  )
+              )
+          );
 
     // a reconnect keeps every line: the browser sends the last event's id as Last-Event-ID, and the server
     // resumes the stream at that byte, so what arrives continues the tail with no gap and no repeat
@@ -195,6 +227,34 @@ export function openChat(root, tab, ui) {
     const tick = setInterval(drawHeader, HEADER_TICK_MS);
     const elapsedTick = setInterval(drawElapsed, ELAPSED_TICK_MS);
 
+    // A pane off screen has no scroll of its own, so the chat's place is kept here: its end when it was at the end.
+    function showTab(key) {
+        if (st.tab === "chat" && key !== "chat") {
+            const end = body.scrollHeight - body.scrollTop - body.clientHeight < STICK_PX;
+            st.left = { top: body.scrollTop, end };
+        }
+        st.tab = key;
+        drawTabs();
+        if (key === "chat" && st.left) {
+            body.scrollTop = st.left.end ? body.scrollHeight : st.left.top;
+            st.left = null;
+        }
+        files.show(key);
+    }
+
+    function drawTabs() {
+        if (past) {
+            return;
+        }
+        for (const node of tabs.children) {
+            node.setAttribute("aria-selected", String(node.dataset.chatTab === st.tab));
+        }
+        for (const [key, pane] of Object.entries(panes)) {
+            pane.hidden = key !== st.tab;
+        }
+        footer.hidden = st.tab !== "chat";
+    }
+
     function sizeBox() {
         box.style.height = "auto";
         box.style.height = `${box.scrollHeight}px`;
@@ -209,6 +269,7 @@ export function openChat(root, tab, ui) {
         clearInterval(tick);
         clearInterval(elapsedTick);
         st.menu?.();
+        files?.close();
         // a load waiting for a finger to lift has nothing left to draw into
         st.liftWaiters.splice(0).forEach((resolve) => resolve());
     }
@@ -261,7 +322,7 @@ export function openChat(root, tab, ui) {
                           h(
                               "span",
                               { class: "state-text" },
-                              [a.project, headerStateLabel(a, Date.now())].filter(Boolean).join(" · ")
+                              [ui.where, a.project, headerStateLabel(a, Date.now())].filter(Boolean).join(" · ")
                           )
                       )
                     : null
@@ -291,6 +352,7 @@ export function openChat(root, tab, ui) {
             h,
             icon,
             post,
+            api: ui.api,
             onClosed: () => {
                 st.menu = null;
             },
@@ -427,7 +489,7 @@ export function openChat(root, tab, ui) {
         }
         let waiting = null;
         try {
-            const res = await fetch("/api/waiting", { cache: "no-store", redirect: "manual" });
+            const res = await fetch(`${ui.api}/waiting`, { cache: "no-store", redirect: "manual" });
             waiting = res.ok ? await res.json() : null;
         } catch {
             // no card: the list is where the question is answered
@@ -453,7 +515,7 @@ export function openChat(root, tab, ui) {
         draw();
         let res = null;
         try {
-            res = await post("/api/answer", { oref: q.oref, askid: q.askid, answers });
+            res = await post(`${ui.api}/answer`, { oref: q.oref, askid: q.askid, answers });
         } catch {
             // reported below as not reachable
         }
@@ -461,7 +523,8 @@ export function openChat(root, tab, ui) {
             return;
         }
         if (res?.ok) {
-            st.answer = "sent";
+            // the agent may have worked on before this answer came back: its card is gone, and Sent would hold the box
+            st.answer = st.agent?.state === "asking" ? "sent" : "";
             if (text) {
                 clearBox();
             }
@@ -904,9 +967,7 @@ export function openChat(root, tab, ui) {
         } else if (res?.status === 409) {
             st.notice = MOVED_ON;
         } else {
-            st.error = res
-                ? `Not sent: arcterm refused it (${res.status || "login expired"}). Try again.`
-                : "Not sent: arcterm is not reachable. Try again.";
+            st.error = `Not sent: ${failReason(res ? res.status : null, "")}. Try again.`;
         }
         draw();
     }
@@ -937,7 +998,8 @@ export function openChat(root, tab, ui) {
         );
     }
 
-    root.replaceChildren(header, body, footer);
+    root.replaceChildren(...[header, tabs, body, files?.changes, files?.files, footer].filter(Boolean));
+    drawTabs();
     if (ui.draft?.text) {
         box.value = ui.draft.text;
         sizeBox();

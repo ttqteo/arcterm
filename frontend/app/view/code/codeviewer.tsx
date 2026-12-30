@@ -10,6 +10,7 @@
 // This is also the only module that touches Monaco directly. The store publishes a pending line and
 // a handoff asks for the current selection; both are served here so codestore.ts stays IO-and-atoms.
 
+import { openFileInCode } from "@/app/cockpit/openfilestore";
 import { ImageZoom, type ZoomImage } from "@/app/element/imagezoom";
 import { Markdown } from "@/app/element/markdown";
 import { openLink } from "@/app/store/global";
@@ -23,6 +24,8 @@ import { PdfFrame } from "@/app/view/agents/pdfframe";
 import { PptxFrame } from "@/app/view/agents/pptxframe";
 import { SurfaceEmptyState } from "@/app/view/agents/surfacescaffold";
 import { CodeEditor } from "@/app/view/codeeditor/codeeditor";
+import { isLedgerPath, ledgerRoot } from "@/app/view/research/ledgerpath";
+import { LedgerView } from "@/app/view/research/ledgerview";
 import { formatChordString } from "@/util/keysym";
 import { joinRepoPath } from "@/util/paths";
 import { fireAndForget } from "@/util/util";
@@ -785,6 +788,18 @@ export function CodeViewer({ model }: { model: AgentsViewModel }) {
                         text={draft?.text ?? file.text}
                         wrap={wrap}
                     />
+                );
+            }
+            // a project's experiment ledger, from the files on disk; a file it names opens in this column
+            if (isLedgerPath(file.path) && mode === "preview") {
+                return (
+                    <div data-code-ledger={abs} className="flex h-full min-h-0 flex-col">
+                        <LedgerView
+                            key={abs}
+                            root={ledgerRoot(abs)}
+                            onOpenFile={(path, line) => fireAndForget(() => openFileInCode(model, path, false, line))}
+                        />
+                    </div>
                 );
             }
             // the PDF last built from this .tex file's root, never compiled for the view, so its line says how old

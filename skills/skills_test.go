@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // frontmatterName returns the `name:` value of a SKILL.md's leading --- block.
@@ -125,6 +127,78 @@ func TestStudySkill(t *testing.T) {
 		if !strings.Contains(string(doc), want) {
 			t.Errorf("study/SKILL.md does not mention %q", want)
 		}
+	}
+}
+
+// yamlBlock matches a fenced yaml block of a SKILL.md.
+var yamlBlock = regexp.MustCompile("(?s)```yaml\n(.*?)```")
+
+// TestResearchSkill pins what the research skill teaches an agent to do with a project's .arc/research.yaml: the file's
+// spelling (pkg/research reads these exact words), one example of each kind of entry, and the rules that keep the ledger
+// honest. The example stays valid YAML, so an agent copying it writes a file arcterm can read.
+func TestResearchSkill(t *testing.T) {
+	doc, err := fs.ReadFile(FS, "research/SKILL.md")
+	if err != nil {
+		t.Fatalf("research/SKILL.md is not embedded: %v", err)
+	}
+	text := strings.ReplaceAll(string(doc), "\r\n", "\n")
+	if got := frontmatterName(t, text); got != "research" {
+		t.Errorf("research frontmatter name = %q, want research", got)
+	}
+	desc := frontmatterDescription(text)
+	for _, want := range []string{".arc/research.yaml", "rule", "result", "experiment ledger"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("research's description does not mention %q", want)
+		}
+	}
+	if n := len([]rune(desc)); n > maxDescription {
+		t.Errorf("research's description is %d characters, over the %d a harness loads", n, maxDescription)
+	}
+	for _, want := range []string{
+		"experiments", "papers", "registers", "watch",
+		"conclusion", "questions", "limits", "signed", "forbidden", "read_on", "results", "labels",
+		"pending | met | not_met | described", "numbers", "allowed", "applies_to",
+		"{ commit", "{ file", "section", "part", "quote", "heading", "ignore",
+		"same commit", "next commit", "word for word", "Never reword a signed passage", "only when the person asks",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("research/SKILL.md does not mention %q", want)
+		}
+	}
+
+	m := yamlBlock.FindStringSubmatch(text)
+	if m == nil {
+		t.Fatalf("research/SKILL.md has no ```yaml example")
+	}
+	var ledger struct {
+		Experiments []struct {
+			Signed     string `yaml:"signed"`
+			Conclusion any    `yaml:"conclusion"`
+			Questions  []struct {
+				Result string `yaml:"result"`
+			} `yaml:"questions"`
+		} `yaml:"experiments"`
+	}
+	if err := yaml.Unmarshal([]byte(m[1]), &ledger); err != nil {
+		t.Fatalf("the yaml example in research/SKILL.md does not parse: %v", err)
+	}
+	var signed, unsigned, pending int
+	for _, e := range ledger.Experiments {
+		isPending := len(e.Questions) > 0
+		for _, q := range e.Questions {
+			isPending = isPending && q.Result == "pending"
+		}
+		switch {
+		case isPending:
+			pending++
+		case e.Signed != "":
+			signed++
+		default:
+			unsigned++
+		}
+	}
+	if signed == 0 || unsigned == 0 || pending == 0 {
+		t.Errorf("the example has %d signed, %d unsigned and %d pending entries, want one of each at least", signed, unsigned, pending)
 	}
 }
 

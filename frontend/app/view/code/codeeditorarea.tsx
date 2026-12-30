@@ -147,7 +147,7 @@ export function CodeEditorArea({ model }: { model: AgentsViewModel }) {
                     >
                         <span className="h-full w-px bg-edge-mid group-hover:bg-accent" />
                     </div>
-                    <CodeSidePane project={project} side={side} />
+                    <CodeSidePane model={model} project={project} side={side} />
                 </>
             ) : null}
             {overlay ? (

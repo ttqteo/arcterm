@@ -24,19 +24,22 @@ export function manageNotice(status, body) {
     return `Not done: ${reason}${/[.!?]$/.test(reason) ? "" : "."}`;
 }
 
-/** The tab, or past conversation, a hash names: {kind: "agent", tab}, {kind: "session", id}, {kind: "history"} or null. */
+/**
+ * The tab, or past conversation, a hash names: {kind: "agent", tab}, {kind: "session", id}, {kind: "history"} or null,
+ * with the machine it is on when that is another one than the page's (machinesmodel.js hashOf writes them).
+ */
 export function routeOf(hash) {
-    const h = hash ?? "";
-    if (h === "#history") {
-        return { kind: "history" };
-    }
-    const m = /^#(agent|session)\/(.+)$/.exec(h);
+    const m = /^#(?:m\/([^/]+)\/)?(?:(history)|(agent|session)\/(.+))$/.exec(hash ?? "");
     if (!m) {
         return null;
     }
     try {
-        const id = decodeURIComponent(m[2]);
-        return m[1] === "agent" ? { kind: "agent", tab: id } : { kind: "session", id };
+        const on = m[1] ? { machine: decodeURIComponent(m[1]) } : {};
+        if (m[2]) {
+            return { kind: "history", ...on };
+        }
+        const id = decodeURIComponent(m[4]);
+        return m[3] === "agent" ? { kind: "agent", tab: id, ...on } : { kind: "session", id, ...on };
     } catch {
         return null;
     }

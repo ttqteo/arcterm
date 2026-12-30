@@ -7,10 +7,12 @@
 // when both show the same file, so a preview follows the typing. Editing is the main column's: "Open in main". Its keys in
 // codescroll.ts are its own ("side-…"), so one file read in both columns keeps a place in each.
 
+import { openFileInCode } from "@/app/cockpit/openfilestore";
 import { Markdown } from "@/app/element/markdown";
 import { openLink } from "@/app/store/global";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { DeckFrame } from "@/app/view/agents/deckframe";
 import { DocxFrame } from "@/app/view/agents/docxframe";
 import { formatSize, readPanelFile, type PanelFile } from "@/app/view/agents/filetabload";
@@ -19,6 +21,8 @@ import { ImageFrame } from "@/app/view/agents/imageframe";
 import { PdfFrame } from "@/app/view/agents/pdfframe";
 import { PptxFrame } from "@/app/view/agents/pptxframe";
 import { SurfaceEmptyState } from "@/app/view/agents/surfacescaffold";
+import { isLedgerPath, ledgerRoot } from "@/app/view/research/ledgerpath";
+import { LedgerView } from "@/app/view/research/ledgerview";
 import { formatChordString } from "@/util/keysym";
 import { joinRepoPath } from "@/util/paths";
 import { cn, fireAndForget } from "@/util/util";
@@ -130,7 +134,15 @@ function useSidePdf(abs: string, tex: boolean, stamp: string | undefined): Comma
     return found;
 }
 
-export function CodeSidePane({ project, side }: { project: CodeProject; side: CodeSide }) {
+export function CodeSidePane({
+    model,
+    project,
+    side,
+}: {
+    model: AgentsViewModel;
+    project: CodeProject;
+    side: CodeSide;
+}) {
     const abs = joinRepoPath(project.path, side.rel);
     const file = useSideFile(abs);
     const drafts = useAtomValue(codeDraftsAtom);
@@ -221,6 +233,17 @@ export function CodeSidePane({ project, side }: { project: CodeProject; side: Co
                         </div>
                     </>
                 );
+            } else if (mode === "preview" && isLedgerPath(side.rel)) {
+                // a file the ledger names opens in the main column, at its line in Source
+                body = (
+                    <div data-code-side-ledger={abs} className="flex min-h-0 flex-1 flex-col">
+                        <LedgerView
+                            key={abs}
+                            root={ledgerRoot(abs)}
+                            onOpenFile={(path, line) => fireAndForget(() => openFileInCode(model, path, false, line))}
+                        />
+                    </div>
+                );
             } else if (mode === "preview" && tex) {
                 body = (
                     <KeptScroll key={abs} id={scrollKey("side-tex", abs)}>
@@ -294,7 +317,7 @@ export function CodeSidePane({ project, side }: { project: CodeProject; side: Co
                                     m === mode ? "bg-accent/10 text-accent-soft" : "text-muted hover:text-primary"
                                 )}
                             >
-                                {m === "pdf" ? "PDF" : m}
+                                {m === "pdf" ? "PDF" : m === "preview" && isLedgerPath(side.rel) ? "Ledger" : m}
                             </button>
                         ))}
                     </div>

@@ -439,6 +439,11 @@ func decodeReply(reply, what string, v any) error {
 	return nil
 }
 
+// DecodeReply is decodeReply for a caller outside the council that asks a model for JSON (the research paper check).
+func DecodeReply(reply, what string, v any) error {
+	return decodeReply(reply, what, v)
+}
+
 func parseStance(word string) (CouncilStance, error) {
 	switch s := CouncilStance(strings.ToLower(strings.TrimSpace(word))); s {
 	case StanceAccept, StanceChallenge, StanceOppose:

@@ -23,7 +23,7 @@ import {
 } from "./agentsviewmodel";
 import { answerAgentAsk } from "./askanswer";
 import { withBrainstorm } from "./brainstormmodel";
-import { brainstormsAtom, shownBrainstormFile } from "./brainstormstore";
+import { brainstormsAtom, builderCheckOf, shownBrainstormFile } from "./brainstormstore";
 import { withExitedBeforeSession } from "./chatempty";
 import { hiddenTabsAtom } from "./closingstore";
 import { CockpitSurface } from "./cockpitsurface";
@@ -203,7 +203,8 @@ export class AgentsViewModel implements ViewModel {
                           )
                         : agent,
                     shownBrainstormFile(brainstorms[agent.id]),
-                    now
+                    now,
+                    builderCheckOf(brainstorms[agent.id], agent)
                 )
             );
         });

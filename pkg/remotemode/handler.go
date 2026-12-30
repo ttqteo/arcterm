@@ -66,6 +66,11 @@ type Deps struct {
 	Manage func(ctx context.Context, tab string, req ManageRequest) (ManageResult, error)
 	// Transcript gives the page of lines before a byte offset, with Act's errors.
 	Transcript func(ctx context.Context, tab string, before int64) (TranscriptChunk, error)
+	// Changes, Diff, Folder and File read the folder the agent works in, with Act's errors. A nil dep answers 501.
+	Changes func(ctx context.Context, tab string) (AgentChanges, error)
+	Diff    func(ctx context.Context, tab, path string) (AgentDiff, error)
+	Folder  func(ctx context.Context, tab, path string) (AgentFolder, error)
+	File    func(ctx context.Context, tab, path string) (AgentFile, error)
 	// Sessions lists past conversations, SessionLines reads one's lines before a byte offset (its end when before is
 	// negative) and SessionResume opens one as an agent. A nil dep answers 501.
 	Sessions      func(ctx context.Context, query, cursor string) (SessionsPage, error)
@@ -81,9 +86,13 @@ type Deps struct {
 	// Projects reads what the New agent sheet lists: the projects, the models and the quota line. A nil dep is
 	// a computer that cannot start an agent: its route answers 501.
 	Projects func(ctx context.Context) (NewAgentOptions, error)
-	// NewAgent starts an agent in a listed project and takes it to the phone when it can; a request the phone
+	// NewAgent starts an agent in a listed project and waits until the phone can open it; a request the phone
 	// got wrong wraps ErrNewAgentInput, and any other error is a failed create. A nil dep answers 501.
 	NewAgent func(ctx context.Context, req NewAgentRequest) (NewAgentResult, error)
+	// Machines names the person's other machines, nil with none, and Machine serves a request from one of them, path
+	// being what follows "/api/" there. A nil Machine answers 501.
+	Machines func() *MachineList
+	Machine  func(w http.ResponseWriter, r *http.Request, machine, path string)
 }
 
 // handlerUnsupported is what a route answers when its dep is nil.
@@ -112,25 +121,12 @@ type handlerStepBody struct {
 // any request carrying the owner's cookie, a cross-site form post included.
 func NewHandler(d Deps) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/waiting", d.handleWaiting)
-	mux.Handle("POST /api/answer", d.handlerPost(d.handleAnswer))
+	d.agentRoutes(mux)
+	d.machineRoutes(mux)
 	mux.Handle("POST /api/off", d.handlerPost(d.handleOff))
 	mux.Handle("POST /api/subscribe", d.handlerPost(d.handleSubscribe))
-	mux.HandleFunc("GET /api/agents/{tab}/stream", d.handleStream)
-	for _, kind := range []string{ActionSend, ActionStop, ActionApprove, ActionDeny} {
-		mux.Handle("POST /api/agents/{tab}/"+kind, d.handlerPost(d.handleAct(kind)))
-	}
-	for _, act := range manageActs {
-		mux.Handle("POST /api/agents/{tab}/"+act, d.handlerPost(d.handleManage(act)))
-	}
-	mux.HandleFunc("GET /api/sessions", d.handleSessions)
-	mux.HandleFunc("GET /api/sessions/{id}/transcript", d.handleSessionLines)
-	mux.Handle("POST /api/sessions/{id}/resume", d.handlerPost(d.handleSessionResume))
-	mux.HandleFunc("GET /api/agents/{tab}/transcript", d.handleTranscript)
 	mux.Handle("POST /api/pc/lock", d.handlerPost(d.handlePCLock))
 	mux.Handle("POST /api/pc/volume", d.handlerPost(d.handlePCVolume))
-	mux.HandleFunc("GET /api/projects", d.handleProjects)
-	mux.Handle("POST /api/agents/new", d.handlerPost(d.handleNewAgent))
 	static := http.FileServerFS(d.Static)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if ct, ok := handlerStaticTypes[path.Ext(r.URL.Path)]; ok {
@@ -148,6 +144,30 @@ func NewHandler(d Deps) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// agentRoutes are the routes of the agents and the past conversations, which another machine's page is served too
+// (MachineAPI).
+func (d Deps) agentRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/waiting", d.handleWaiting)
+	mux.Handle("POST /api/answer", d.handlerPost(d.handleAnswer))
+	mux.HandleFunc("GET /api/agents/{tab}/stream", d.handleStream)
+	for _, kind := range []string{ActionSend, ActionStop, ActionApprove, ActionDeny} {
+		mux.Handle("POST /api/agents/{tab}/"+kind, d.handlerPost(d.handleAct(kind)))
+	}
+	for _, act := range manageActs {
+		mux.Handle("POST /api/agents/{tab}/"+act, d.handlerPost(d.handleManage(act)))
+	}
+	mux.HandleFunc("GET /api/agents/{tab}/transcript", d.handleTranscript)
+	mux.HandleFunc("GET /api/agents/{tab}/changes", d.handleChanges)
+	mux.HandleFunc("GET /api/agents/{tab}/diff", handlerPathRead(d.Diff, true))
+	mux.HandleFunc("GET /api/agents/{tab}/folder", handlerPathRead(d.Folder, false))
+	mux.HandleFunc("GET /api/agents/{tab}/file", handlerPathRead(d.File, true))
+	mux.HandleFunc("GET /api/sessions", d.handleSessions)
+	mux.HandleFunc("GET /api/sessions/{id}/transcript", d.handleSessionLines)
+	mux.Handle("POST /api/sessions/{id}/resume", d.handlerPost(d.handleSessionResume))
+	mux.HandleFunc("GET /api/projects", d.handleProjects)
+	mux.Handle("POST /api/agents/new", d.handlerPost(d.handleNewAgent))
 }
 
 func (d Deps) handlerPost(next http.HandlerFunc) http.Handler {
@@ -196,6 +216,9 @@ func (d Deps) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	list.Projects, list.Orphans = BuildList(list.Questions, list.Agents)
 	list.Build = d.Build
 	list.PC = d.PCLock != nil && d.PCVolume != nil
+	if d.Machines != nil {
+		list.Machines = d.Machines()
+	}
 	if d.PCLocked != nil {
 		if locked, err := d.PCLocked(r.Context()); err != nil {
 			log.Printf("remote mode: lock state: %v\n", err)
@@ -410,6 +433,41 @@ func (d Deps) handleTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	handlerWriteLines(w, chunk)
+}
+
+func (d Deps) handleChanges(w http.ResponseWriter, r *http.Request) {
+	if d.Changes == nil {
+		handlerUnsupportedResult(w)
+		return
+	}
+	ch, err := d.Changes(r.Context(), r.PathValue("tab"))
+	if err != nil {
+		handlerAgentResult(w, r, err)
+		return
+	}
+	handlerWriteJSON(w, http.StatusOK, ch)
+}
+
+// handlerPathRead serves a read of ?path= in the agent's folder; needed is whether the path may not be empty (the
+// folder itself).
+func handlerPathRead[T any](read func(ctx context.Context, tab, path string) (T, error), needed bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if read == nil {
+			handlerUnsupportedResult(w)
+			return
+		}
+		path := r.URL.Query().Get("path")
+		if path == "" && needed {
+			handlerBadRequest(w, "path is required")
+			return
+		}
+		out, err := read(r.Context(), r.PathValue("tab"), path)
+		if err != nil {
+			handlerAgentResult(w, r, err)
+			return
+		}
+		handlerWriteJSON(w, http.StatusOK, out)
+	}
 }
 
 func handlerWriteLines(w http.ResponseWriter, chunk TranscriptChunk) {

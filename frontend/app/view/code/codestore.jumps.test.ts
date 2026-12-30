@@ -6,11 +6,12 @@
 // waits for a slow read. Its own file: these need a stat and a read the test can answer per case, which
 // codestore.test.ts's fixed RPC stand-ins do not give.
 
+import { openFileInCode } from "@/app/cockpit/openfilestore";
 import { globalStore } from "@/app/store/jotaiStore";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { atom } from "jotai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EMPTY_HISTORY } from "./codehistory";
+import { currentEntry, EMPTY_HISTORY } from "./codehistory";
 import { codeSearchModeAtom } from "./codesearchstore";
 import {
     codeCursorAtom,
@@ -21,9 +22,13 @@ import {
     codePendingJumpAtom,
     codePendingLineAtom,
     codeProjectAtom,
+    codeViewModeAtom,
+    goBack,
+    goForward,
     goToLine,
     openInCode,
     openPath,
+    setCaretLineReader,
 } from "./codestore";
 
 const rpc = vi.hoisted(() => ({
@@ -204,5 +209,211 @@ describe("the Opening… placeholder", () => {
         // with one token per path, the first showed its text and the second's placeholder then covered it: text, loading, text
         expect(seen).toEqual(["loading", "text"]);
         expect(globalStore.get(codeFileAtom)).toMatchObject({ kind: "text", path: "src/b.ts" });
+    });
+});
+
+describe("a ledger in Code", () => {
+    const LEDGER = ".arc/research.yaml";
+    const abs = (rel: string) => `${PROJECT.path}/${rel}`;
+
+    // the editor is mounted, its caret on line 1, whenever the file showing is not the ledger's Preview
+    beforeEach(() => {
+        // openFileInCode tells a folder from a file by the stat's dir and path
+        rpc.fileInfo = async (path) => ({ path, dir: PROJECT.path, size: 2, mimetype: "text/plain", modtime: 2 });
+        setCaretLineReader(() => {
+            const file = globalStore.get(codeFileAtom);
+            const onLedger =
+                file.kind !== "none" && file.path === LEDGER && globalStore.get(codeViewModeAtom) === "preview";
+            return onLedger ? null : 1;
+        });
+    });
+    afterEach(() => setCaretLineReader(() => null));
+
+    it("comes Back on Ledger after a paper was opened from it at a line", async () => {
+        seed([LEDGER, "paper.tex"]);
+        await openPath(LEDGER);
+
+        await openFileInCode(model, abs("paper.tex"), false, 12);
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+        await goBack();
+
+        expect(globalStore.get(codeFileAtom)).toMatchObject({ path: LEDGER });
+        expect(globalStore.get(codeViewModeAtom)).toBe("preview");
+    });
+
+    it("keeps its view while the file opened from it is being read", async () => {
+        seed([LEDGER, "paper.tex"]);
+        await openPath(LEDGER);
+        let answer: (v: unknown) => void;
+        rpc.fileRead = () => new Promise((resolve) => (answer = resolve));
+
+        const opening = openFileInCode(model, abs("paper.tex"), false, 12);
+        await vi.waitFor(() => expect(answer).toBeDefined());
+        expect(globalStore.get(codeViewModeAtom)).toBe("preview");
+        answer({ data64: btoa("x\n") });
+        await opening;
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+    });
+
+    it("opens in Source when asked for editing", async () => {
+        seed([LEDGER]);
+
+        await openFileInCode(model, abs(LEDGER), true);
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+    });
+
+    // codeviewer.tsx's jump effect over a rendered page: a line meant for the file showing is dropped
+    function dropJumpsInPreview(): () => void {
+        const run = () => {
+            const jump = globalStore.get(codePendingJumpAtom);
+            const file = globalStore.get(codeFileAtom);
+            const shown = file.kind === "text" && jump?.path === file.path;
+            if (shown && globalStore.get(codeViewModeAtom) === "preview") {
+                globalStore.set(codePendingJumpAtom, null);
+            }
+        };
+        const unsubs = [codePendingJumpAtom, codeFileAtom, codeViewModeAtom].map((a) => globalStore.sub(a, run));
+        return () => unsubs.forEach((unsub) => unsub());
+    }
+
+    it("keeps the line of an open of the paper already showing in Preview", async () => {
+        seed(["paper.html"], "paper.html");
+        globalStore.set(codeViewModeAtom, "preview");
+        const unsub = dropJumpsInPreview();
+
+        await openFileInCode(model, abs("paper.html"), false, 12);
+        unsub();
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+        expect(globalStore.get(codePendingJumpAtom)).toEqual({ path: "paper.html", line: 12 });
+    });
+
+    it("shows Source for a search hit in the ledger showing as Ledger", async () => {
+        seed([LEDGER], LEDGER);
+        globalStore.set(codeViewModeAtom, "preview");
+        const unsub = dropJumpsInPreview();
+
+        await openInCode(model, { projectPath: PROJECT.path, rel: LEDGER, line: 7 });
+        unsub();
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+        expect(globalStore.get(codePendingJumpAtom)).toEqual({ path: LEDGER, line: 7 });
+    });
+
+    it("comes Back on Ledger after it was opened at a line and switched to Ledger", async () => {
+        seed([LEDGER, "paper.tex"]);
+        await openPath(LEDGER, { line: 7 });
+        globalStore.set(codeViewModeAtom, "preview");
+
+        await openFileInCode(model, abs("paper.tex"), false, 12);
+        await goBack();
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("preview");
+        expect(globalStore.get(codePendingJumpAtom)).toBeNull();
+    });
+
+    it("comes Back in Source at its line when it was left in Source", async () => {
+        seed([LEDGER, "paper.tex"]);
+        await openPath(LEDGER);
+        globalStore.set(codeViewModeAtom, "source");
+
+        await openFileInCode(model, abs("paper.tex"), false, 12);
+        await goBack();
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+        expect(globalStore.get(codePendingJumpAtom)).toEqual({ path: LEDGER, line: 1 });
+    });
+
+    it("walks Back to the ledger's own Ledger entry from a line in it, and Forward to the line", async () => {
+        seed([LEDGER]);
+        await openPath(LEDGER);
+        await openInCode(model, { projectPath: PROJECT.path, rel: LEDGER, line: 7 });
+        // the jump leaves the caret on its line
+        setCaretLineReader(() => 7);
+
+        await goBack();
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("preview");
+        expect(globalStore.get(codePendingJumpAtom)).toBeNull();
+        expect(currentEntry(globalStore.get(codeHistoryAtom))).toEqual({ path: LEDGER, line: null });
+
+        await goForward();
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+        expect(globalStore.get(codePendingJumpAtom)).toEqual({ path: LEDGER, line: 7 });
+    });
+
+    it("comes Forward to a paper opened from it in Source at its line", async () => {
+        seed([LEDGER, "paper.html"]);
+        await openPath(LEDGER);
+        await openFileInCode(model, abs("paper.html"), false, 12);
+        // the jump leaves the caret on its line
+        setCaretLineReader(() => (globalStore.get(codeViewModeAtom) === "source" ? 12 : null));
+
+        await goBack();
+        expect(globalStore.get(codeViewModeAtom)).toBe("preview");
+        await goForward();
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+        expect(globalStore.get(codePendingJumpAtom)).toEqual({ path: "paper.html", line: 12 });
+    });
+});
+
+describe("the view Back and Forward return to", () => {
+    const LEDGER = ".arc/research.yaml";
+
+    it.each(["notes.md", "page.html"])("comes Back to %s left in Source after a ledger", async (path) => {
+        seed([path, LEDGER]);
+        await openPath(path);
+        globalStore.set(codeViewModeAtom, "source");
+
+        await openPath(LEDGER);
+        expect(globalStore.get(codeViewModeAtom)).toBe("preview");
+        await goBack();
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+    });
+
+    it("comes Back in Preview after the next file was switched to Source", async () => {
+        seed(["a.md", "b.md"]);
+        globalStore.set(codeViewModeAtom, "preview");
+        await openPath("a.md");
+        await openPath("b.md");
+        globalStore.set(codeViewModeAtom, "source");
+
+        await goBack();
+
+        expect(globalStore.get(codeViewModeAtom)).toBe("preview");
+    });
+
+    it("leaves the view alone when walking to a file with no Preview", async () => {
+        seed(["a.go", "b.md"]);
+        globalStore.set(codeViewModeAtom, "preview");
+        await openPath("a.go");
+        await openPath("b.md");
+        globalStore.set(codeViewModeAtom, "source");
+
+        await goBack();
+
+        expect(currentEntry(globalStore.get(codeHistoryAtom))?.view).toBeUndefined();
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+    });
+
+    it("gives an entry whose file never landed no view", async () => {
+        seed(["a.md", "b.md"]);
+        await openPath("a.md");
+        globalStore.set(codeViewModeAtom, "source");
+        rpc.fileRead = () => new Promise(() => {});
+        void openPath("b.md");
+        await vi.waitFor(() => expect(globalStore.get(codeHistoryAtom).stack).toHaveLength(2));
+        textFile("x\n");
+
+        await goBack();
+
+        const [, unlanded] = globalStore.get(codeHistoryAtom).stack;
+        expect(unlanded.path).toBe("b.md");
+        expect(unlanded.view).toBeUndefined();
     });
 });

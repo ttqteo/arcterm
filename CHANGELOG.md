@@ -41,13 +41,20 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- A research project that has `.arc/research.yaml` opens it as an experiment ledger: each experiment's conclusion, its limits and whether the rule you signed before the run has changed since. Check the paper lists the sentences that say more than the ledger allows. <!-- big --> <!-- shot: none -->
 - The phone page shows sleeping agents, folded under their project. A message to one wakes it, then is delivered.
 - An agent's ⋯ menu on the phone page renames it, puts it to sleep or wakes it, and closes it.
 - The phone page has History: this computer's past conversations by day, with a search. Open one to read it, and a
   message continues it in a new agent.
+- An agent's chat on the phone page has two more tabs. Changes lists the files not committed in its folder, and a tap
+  opens a file's diff. Files goes through the folder one level at a time and shows a file's text. <!-- big --> <!-- shot: 1.21.0-phone-changes.webp -->
+- The phone page lists the agents of your other computers too, a group per computer, and opens them as it opens this
+  one's: chat, changes, files, menu and History. One that is asleep or closed says so. Both need this version and
+  `wsh peer on`. <!-- big --> <!-- shot: 1.21.0-phone-two-computers.webp -->
 
 ### Changed
 
+- In Code, Back and Forward return a file that has a Preview in the view you left it in.
 - The phone page opens an agent to read and write at once. There is no taking it to the phone first, and leaving its chat
   gives nothing back.
 - Messages on the phone page look like the desk's Chat, with code in colour.
@@ -58,6 +65,7 @@ and a picture given to a line that is not big.
 
 - A message to an agent whose turn you had stopped was lost while its sender read it as sent. Your own message now gets
   there, from another machine too, and another agent's is refused with the reason.
+- On the phone page, Send no longer stays off after you answer a question the agent had already gone on from.
 
 ## 1.20.8 — 2026-12-30
 
@@ -96,6 +104,10 @@ and a picture given to a line that is not big.
   second agent in the same folder. The first needs this version on that machine too.
 - Sending a prompt to an agent asleep on another machine no longer jumps to an agent of this one: its page stays while it
   wakes.
+- A brainstorm whose agent asked you something instead of starting the builder check shows the decisions to confirm, where
+  it showed "The builder check did not finish" with a Try again that sent a builder a design you had not confirmed.
+- While a builder reads a brainstorm's design, the agent's row reads "builder check" and does not count as asking you,
+  where it could read "confirm 5 decisions" with every button for them locked.
 
 ## 1.20.6 — 2026-12-30
 

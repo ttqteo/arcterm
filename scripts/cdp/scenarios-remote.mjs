@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Remote mode's scenarios, ported from the kael fork: remote-switch (Settings > Remote and the app bar's warning chip,
-// the only thing that shows of Remote on the bar) and remote-phone (the phone page, served by cmd/remotepreview, in a phone-sized headless browser), with its two
+// the only thing that shows of Remote on the bar) and remote-phone (the phone page, served by cmd/remotepreview, in a phone-sized headless browser), with its
 // follow-ups on the same preview: remote-phone-new (the New agent sheet), remote-phone-stream (the chat that
 // draws only what changed, pages older messages in by itself and answers asks) and remote-chat-steps (the chat drawn as
-// the desk's Chat draws it: folded stretches of calls, commands, chips, dividers). scenarios.mjs passes the helpers it
+// the desk's Chat draws it: folded stretches of calls, commands, chips, dividers), remote-phone-files (the chat's
+// Changes and Files tabs) and remote-phone-machines (another computer's agents on the page). scenarios.mjs passes the helpers it
 // keeps to itself (lookEval, polishNap, polishWaitFor) as a kit.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -464,6 +465,7 @@ const PHONE_READ = `(() => {
             rows: [...s.querySelectorAll(".row")].map(rowOf),
         })),
         chip: text(document.querySelector(".chip")),
+        history: text(document.querySelector("[data-open-history]")),
         title: text(document.querySelector(".head h1")),
         sub: text(document.querySelector(".head-sub")),
         sections: [...document.querySelectorAll("section h2")].map(text),
@@ -522,7 +524,7 @@ const PHONE_REFUSED_TEXT = "Not done: its session did not come back within 60 s.
 const PHONE_MUTE_REFUSAL = "This computer has no mute key";
 const PHONE_LAB_FILE = "cmd/remotepreview/testdata/lab-notes.jsonl";
 const PHONE_LAB_BACKLOG = 200;
-const PHONE_LAB_FIRST = "Start a notes file for the thesis lab meeting: agenda, who presents, open questions.";
+const PHONE_LAB_FIRST = "Start a notes file for the weekly lab meeting: agenda, who presents, open questions.";
 const PHONE_LAB_BACKLOG_TOP = "Add week 15's meeting to notes/lab-meeting.md: we talked about the supervisor's request for a second dataset.";
 const PHONE_LAB_LINE = "Rewrote the related-work paragraph and added the two missing citations.";
 
@@ -539,10 +541,7 @@ const PHONE_CHAT_READ = `(() => {
         actions: [...document.querySelectorAll("[data-chat-action]")].map((a) => ({
             mark: a.dataset.mark,
             verb: text(a.querySelector(".act-verb")),
-            markBox: (() => {
-                const r = a.querySelector(".act-mark")?.getBoundingClientRect();
-                return r ? { left: r.left, width: r.width } : null;
-            })(),
+            spin: a.querySelector(".spin") != null,
             target: text(a.querySelector(".act-target")),
             tail: text(a.querySelector(".act-tail")),
             live: a.classList.contains("live"),
@@ -583,7 +582,7 @@ const PHONE_CHAT_READ = `(() => {
         approve: q("[data-chat-approve]") != null,
         deny: q("[data-chat-deny]") != null,
         error: text(q(".send-error")),
-        ended: q("[data-chat-ended]")?.dataset.chatEnded ?? "",
+        ended: q("[data-chat-ended]") != null,
         endedTitle: text(q("[data-chat-ended] .blank-title")),
         endedText: text(q("[data-chat-ended] .blank-text")),
     };
@@ -763,15 +762,15 @@ const remotePhone = {
         // it) and the run worker that waits on one; the sub-line names those two as "2 need approval" (it adds up to
         // the h1: 3 questions + 2 need approval + 2 held runs = 7)
         // main's three questions are no listed agent's, so all stay in Questions; the groups come in the server's order
-        // (the group whose first row leads: siem asks approval, waveterm works, then lab-report and arc_vault idle)
+        // (the group whose first row leads: siem asks approval, waveterm works, then lab-site and arc_vault idle)
         rec(
             "1. Main: the h1 counting what needs you, Questions, the project groups in the server's order with each awake agent once in its own project, the two sleeping ones folded, Held runs, Runs, Computer, the counts line, the off footer and Turn on notifications",
-            main.chip === "Remote on" &&
+            main.history === "History" &&
                 main.title === "7 need you" &&
                 main.sub === "3 questions to answer · 2 need approval · 2 runs held" &&
                 JSON.stringify(main.sections) ===
                     JSON.stringify(["Questions", ...list.projects.map((g) => g.project), "Held runs", "Runs", "Computer"]) &&
-                JSON.stringify(list.projects.map((g) => g.project)) === JSON.stringify(["siem", "waveterm", "lab-report", "arc_vault"]) &&
+                JSON.stringify(list.projects.map((g) => g.project)) === JSON.stringify(["siem", "waveterm", "lab-site", "arc_vault"]) &&
                 JSON.stringify(main.projects.map((g) => [g.heading, g.label])) ===
                     JSON.stringify(list.projects.map((g) => [g.project, g.project])) &&
                 JSON.stringify(drawnGroups) === JSON.stringify(wantGroups) &&
@@ -848,7 +847,7 @@ const remotePhone = {
             "1c. Open: tapping lab-notes opens its chat ready to type in, Back lists it as before, and nothing was asked of the computer",
             labHash === "#agent/fx-lab-notes" &&
                 labChat.name === "lab-notes" &&
-                labChat.state.startsWith("idle") &&
+                labChat.state.startsWith("lab-site · idle") &&
                 labChat.users.length > 0 &&
                 labChat.boxDisabled === false &&
                 listedAgain.agents.find((a) => a.tab === "fx-lab-notes")?.state === "idle" &&
@@ -894,7 +893,7 @@ const remotePhone = {
                 waking.includes("Waking it, then sending") &&
                 woke &&
                 same(records("input")[inputs1e].data, { tab: "fx-push-notes", action: "send", text: "send them again" }) &&
-                wokenChat.state.startsWith("working"),
+                wokenChat.state.startsWith("waveterm · working"),
             JSON.stringify({ asleepRows, asleepItems, wakeError, placeholder: asleepChat.placeholder, waking, state: wokenChat.state })
         );
         await page.ev(phoneClick('[aria-label="Back to the list"]'));
@@ -1139,10 +1138,10 @@ const remotePhone = {
         await shot("5-empty");
         const empty = await read();
         rec(
-            "5. the empty fixture: Empty with the h1 Nothing waits on you, still on, the Computer section and the off button",
+            "5. the empty fixture: Empty with the h1 Nothing waits on you, History in the header, the Computer section and the off button",
             empty.blank === "Nothing is waiting on you." &&
                 empty.title === "Nothing waits on you" &&
-                empty.chip === "Remote on" &&
+                empty.history === "History" &&
                 empty.sub === "Nothing waiting" &&
                 empty.computer?.heading === "Computer" &&
                 empty.computer.state === "Unlocked" &&
@@ -1173,7 +1172,7 @@ const remotePhone = {
         // 7. turn off from the phone
         await phoneStartPreview(ctx, "main");
         await phoneLoad(page, ctx.url);
-        await polishWaitFor(page, `document.querySelector(".chip-on") != null && document.querySelectorAll(".card").length > 0`, PHONE_WAIT_MS);
+        await polishWaitFor(page, `document.querySelector("[data-open-history]") != null && document.querySelectorAll(".card").length > 0`, PHONE_WAIT_MS);
         await page.ev(phoneClickButton("Turn off remote mode"));
         await polishNap(200);
         await shot("7-confirm-off");
@@ -1237,7 +1236,7 @@ const remotePhone = {
         rec(
             "8. Chat (vault-sync, idle): the user bubble, its two stretches of calls as folded rows (no step row drawn) that a tap opens to their step lines (Searched, Read, then the two commands with git push last), the marks of the four lines settled, settled, ok, ok (pi gives a read and a grep no outcome, and a finished chat has nothing running: no · left), the reply's markdown (bold, italic, inline code, list, link, highlight; no raw marks) and its mono code block, Message vault-sync; Send is recorded",
             chat.name === "vault-sync" &&
-                chat.state.startsWith("idle") &&
+                chat.state.startsWith("arc_vault · idle") &&
                 JSON.stringify(chat.users) === JSON.stringify(["archive the inbox notes marked stale and push"]) &&
                 JSON.stringify(folded8.folds.map((f) => [f.summary, f.open])) ===
                     JSON.stringify([["Read 2026-09-02 cdp ports.md and searched", false], ["Ran 2 commands", false]]) &&
@@ -1249,14 +1248,8 @@ const remotePhone = {
                 chat.actions[3]?.target === "git push" &&
                 // pi sets an outcome only on a command: its finished read and grep are settled (an empty mark), the commands ok
                 JSON.stringify(chat.actions.map((a) => a.mark)) === JSON.stringify(["settled", "settled", "ok", "ok"]) &&
-                // the empty mark keeps its column: a settled row's mark box is as wide as an ok row's, at the same x
-                chat.actions.every(
-                    (a) =>
-                        a.markBox != null &&
-                        a.markBox.width > 0 &&
-                        Math.abs(a.markBox.width - chat.actions[3].markBox.width) < 0.5 &&
-                        Math.abs(a.markBox.left - chat.actions[3].markBox.left) < 0.5
-                ) &&
+                // only a call still running turns its ring
+                chat.actions.every((a) => !a.spin) &&
                 chat.replies.length === 2 &&
                 chat.replies[1] === "Moved the 3 stale notes to archive/ and pushed. Anything else?" &&
                 chat.code.length === 1 &&
@@ -1285,7 +1278,7 @@ const remotePhone = {
         const live = working.actions.at(-1);
         rec(
             "9. ChatWorking (phone-chat): working, the finished stretch folded and the live one open with its Running fold row and the command's line with its elapsed, Add to this turn and Stop in the header; Stop is recorded",
-            working.state.startsWith("working") &&
+            working.state.startsWith("waveterm · working") &&
                 JSON.stringify(working.folds.map((f) => [f.summary, f.open])) ===
                     JSON.stringify([
                         ["Edited handler.go, ran a command, read handler.go and searched", false],
@@ -1293,6 +1286,7 @@ const remotePhone = {
                     ]) &&
                 working.actions.length === 3 &&
                 live?.live === true &&
+                JSON.stringify(working.actions.map((a) => a.spin)) === JSON.stringify([false, false, true]) &&
                 live.mark === "pending" &&
                 live.target === "node scripts/cdp/verify.mjs remote-phone" &&
                 /^\d+[hms]/.test(live.tail) &&
@@ -1316,7 +1310,11 @@ const remotePhone = {
         const perm = await chatRead();
         await page.ev(phoneClick("[data-chat-approve]"));
         const approved = await recorded("input", inputs8 + 3);
-        await polishWaitFor(page, `document.querySelector("[data-chat-approve]")?.disabled === false`, PHONE_WAIT_MS);
+        // the approved agent works on and its card goes, so the deny is of a fresh one
+        const worksOn = await polishWaitFor(page, `document.querySelector("[data-chat-permission]") == null && document.querySelector("[data-chat-state]")?.dataset.state === "working"`, PHONE_WAIT_MS);
+        await restartOn("main");
+        await page.ev(`(location.hash = "#agent/fx-siem-deploy", true)`);
+        await polishWaitFor(page, `document.querySelector("[data-chat-permission]") != null`, PHONE_WAIT_MS);
         const reason = "restart it after 18:00, the night shift is still ingesting";
         await page.ev(phoneType(reason));
         await page.ev(phoneClick("[data-chat-send]"));
@@ -1325,7 +1323,7 @@ const remotePhone = {
         await shot("10-chat-denied");
         const restartCmd = "ssh deploy@siem-236 'sudo systemctl restart ingest'";
         rec(
-            "10. ChatPermission (siem-deploy): the card with Bash, the whole command, Approve and Deny, the deny box, and no step line with that command in the stretch opened above it; Approve then a typed deny are recorded",
+            "10. ChatPermission (siem-deploy): the card with Bash, the whole command, Approve and Deny, the deny box, and no step line with that command in the stretch opened above it; Approve is recorded and the agent works on, and a typed deny of a fresh card is recorded",
             perm.permission?.tool === "Bash" &&
                 perm.permission.ask === "Wants to run a command" &&
                 perm.permission.target === restartCmd &&
@@ -1340,6 +1338,7 @@ const remotePhone = {
                 perm.placeholder === "Deny and say what to do instead" &&
                 perm.label === "Deny and tell siem-deploy why" &&
                 approved &&
+                worksOn &&
                 denied &&
                 JSON.stringify(inputs().slice(2)) ===
                     JSON.stringify([
@@ -1374,7 +1373,7 @@ const remotePhone = {
         const exited = await chatRead();
         rec(
             "12b. ChatEnded: #agent/fx-exited says the agent is gone and where its conversation is",
-            exited.ended !== "" && exited.endedTitle === "This agent is gone" && exited.endedText === PHONE_EXITED_TEXT,
+            exited.ended && exited.endedTitle === "This agent is gone" && exited.endedText === PHONE_EXITED_TEXT,
             JSON.stringify(exited)
         );
 
@@ -1515,7 +1514,7 @@ const remotePhone = {
         const joinedList = await (await fetch(`${ctx.url}api/waiting`)).json();
         const joined = await read();
         const portRow = await rowNow("fx-remote-port");
-        const wantJoined = ["waveterm", "arc_vault", "siem", "lab-report"];
+        const wantJoined = ["waveterm", "arc_vault", "siem", "lab-site"];
         const owners = [
             ["fx-remote-port", "waveterm", portQ],
             ["fx-remote-checks", "waveterm", checksQ],
@@ -2283,7 +2282,7 @@ const remotePhoneNew = {
 // fx-asking-gone are agents in state asking a Token burn question; the second's answer always reports gone.
 // A delivered answer is consumed, so step 8 restarts the preview to have fx-asking's question again.
 const PHONE_ASK_GONE_TEXT = "That question was already answered or withdrawn, so nothing was sent.";
-const PHONE_ASK_NOTE = "Asking you · pick an answer above";
+const PHONE_ASK_BOX = "Or answer in your own words";
 const PHONE_ASK_OPTIONS = ["Allow", "Allow this turn", "Allow this session", "Don't spawn"];
 const PHONE_STREAM_HELD = 12;
 const PHONE_STREAM_TAB = "fx-stream";
@@ -2293,6 +2292,20 @@ const PHONE_CHAT_ITEMS = `document.querySelectorAll("[data-chat-body] > [data-ch
 const PHONE_CHAT_BODY = `document.querySelector("[data-chat-body]")`;
 // how far the body's end lies below the reader
 const PHONE_CHAT_GAP = `(() => { const b = ${PHONE_CHAT_BODY}; return b.scrollHeight - b.scrollTop - b.clientHeight; })()`;
+
+// Notes in the page that the ask card read Sent (PHONE_ASK_READ's sentSeen): the preview's agent works on within 300 ms of
+// its answer, which takes the card away, sooner than a poll from here would look.
+const PHONE_WATCH_SENT = `(() => {
+    window.__askSent = "";
+    window.__askWatch?.disconnect();
+    window.__askWatch = new MutationObserver(() => {
+        const sent = document.querySelector("[data-chat-ask-sent]");
+        if (sent) window.__askSent = sent.textContent.trim();
+    });
+    window.__askWatch.observe(document.body, { childList: true, subtree: true });
+})()`;
+// the answered agent works on: its card is gone and the box takes a message again
+const PHONE_ASK_DONE = `document.querySelector("[data-chat-ask]") == null && document.querySelector("[data-chat-state]")?.dataset.state === "working"`;
 
 const PHONE_ASK_READ = `(() => {
     const text = (el) => (el?.textContent || "").trim();
@@ -2309,7 +2322,8 @@ const PHONE_ASK_READ = `(() => {
         })),
         sent: text(card?.querySelector("[data-chat-ask-sent]")),
         note: note && !note.hidden ? text(note) : "",
-        noteButtons: note?.querySelectorAll("button").length ?? 0,
+        box: q("#chat-msg")?.disabled ? "" : (q("#chat-msg")?.placeholder ?? ""),
+        sentSeen: window.__askSent ?? "",
         notice: text(q("[data-chat-body] .notice")),
         error: err && !err.hidden ? text(err) : "",
         state: text(q("[data-chat-state]")),
@@ -2492,37 +2506,40 @@ const remotePhoneStream = {
         await shot("5-ask-card");
         const ask5 = await askRead();
         rec(
-            "5. fx-asking: the card with the Token burn header and its four options, and the composer note Asking you · pick an answer above with no button in it",
+            "5. fx-asking: the card with the Token burn header and its four options, and the box taking an answer in your own words, with no note",
             ask5.card &&
                 ask5.header === "Token burn" &&
                 same(ask5.options.map((o) => o.label), PHONE_ASK_OPTIONS) &&
                 ask5.options.every((o) => !o.disabled) &&
                 ask5.sent === "" &&
-                ask5.note === PHONE_ASK_NOTE &&
-                ask5.noteButtons === 0 &&
-                ask5.state.startsWith("asking"),
+                ask5.note === "" &&
+                ask5.box === PHONE_ASK_BOX &&
+                ask5.state.startsWith("waveterm · asking you"),
             JSON.stringify(ask5)
         );
 
         // 6. Allow
         const answers0 = records("answer").length;
+        await page.ev(PHONE_WATCH_SENT);
         await page.ev(phoneClick('[data-chat-ask-option="0"]'));
         const answered6 = await recorded("answer", answers0 + 1);
-        await polishWaitFor(page, `document.querySelector("[data-chat-ask-sent]") != null`, PHONE_WAIT_MS);
+        await polishWaitFor(page, PHONE_ASK_DONE, PHONE_WAIT_MS);
         await polishNap(300);
-        await shot("6-ask-sent");
+        await shot("6-ask-answered");
         const ask6 = await askRead();
         const sent6 = records("answer")[answers0]?.data;
         rec(
-            "6. Allow: one answer record with index 0 for block:fx-asking, and the card reads Sent with the options gone",
+            "6. Allow: one answer record with index 0 for block:fx-asking, the card read Sent, and it is gone once the agent works on, with the box ready for a message",
             answered6 &&
                 records("answer").length === answers0 + 1 &&
                 sent6?.oref === "block:fx-asking" &&
                 sent6.askid === "fx-ask-burn" &&
                 JSON.stringify(sent6.answers) === JSON.stringify([{ selectedindexes: [0] }]) &&
-                ask6.sent === "Sent" &&
-                ask6.options.length === 0,
-            JSON.stringify({ record: sent6, sent: ask6.sent, options: ask6.options.length })
+                ask6.sentSeen === "Sent" &&
+                !ask6.card &&
+                ask6.box === "Add to this turn" &&
+                ask6.state.startsWith("waveterm · working"),
+            JSON.stringify({ record: sent6, ask6 })
         );
 
         // 7. fx-asking-gone: answered at the desk meanwhile
@@ -2561,12 +2578,13 @@ const remotePhoneStream = {
             await phoneOffline(page, false);
         }
         // back online, the same tap goes through
+        await page.ev(PHONE_WATCH_SENT);
         await page.ev(phoneClick('[data-chat-ask-option="0"]'));
         const answered8 = await recorded("answer", answers8 + 1);
-        await polishWaitFor(page, `document.querySelector("[data-chat-ask-sent]") != null`, PHONE_WAIT_MS);
+        await polishWaitFor(page, PHONE_ASK_DONE, PHONE_WAIT_MS);
         ask8Back = await askRead();
         rec(
-            "8. fx-asking again with the page offline, Allow: the send-error line shows and the options come back; back online the same tap is recorded and the card reads Sent",
+            "8. fx-asking again with the page offline, Allow: the send-error line shows and the options come back; back online the same tap is recorded and the card read Sent",
             ask8.error === "Not sent: arcterm is not reachable. Try again." &&
                 ask8.card &&
                 ask8.options.length === 4 &&
@@ -2575,9 +2593,9 @@ const remotePhoneStream = {
                 answered8 &&
                 records("answer").length === answers8 + 1 &&
                 records("answer")[answers8].data?.oref === "block:fx-asking" &&
-                ask8Back.sent === "Sent" &&
+                ask8Back.sentSeen === "Sent" &&
                 ask8Back.error === "",
-            JSON.stringify({ offline: { error: ask8.error, options: ask8.options.length }, back: { sent: ask8Back.sent, error: ask8Back.error }, answers: records("answer").slice(answers8) })
+            JSON.stringify({ offline: { error: ask8.error, options: ask8.options.length }, back: { sent: ask8Back.sentSeen, error: ask8Back.error }, answers: records("answer").slice(answers8) })
         );
         return steps;
     },
@@ -3092,7 +3110,7 @@ const remoteChatSteps = {
                 before,
                 after: card.querySelector("button.cmd-head").getBoundingClientRect().top - ${edge},
                 expanded: card.querySelector("button.cmd-head").getAttribute("aria-expanded"),
-                output: (card.querySelector("[data-chat-bang-output] .cmd-output")?.textContent || "").split("\n").map((l) => l.trim()),
+                output: (card.querySelector("[data-chat-bang-output] .cmd-output")?.textContent || "").split("\\n").map((l) => l.trim()),
             };
         })()`);
         await polishNap(200);
@@ -3115,6 +3133,455 @@ const remoteChatSteps = {
                 Math.abs(tap9.after - tap9.before) <= 1,
             JSON.stringify({ read9, tap9 })
         );
+        return steps;
+    },
+    async teardown(_h, ctx) {
+        await phoneTeardown(ctx);
+    },
+};
+
+// --- remote-phone-files: the Changes and Files tabs of the phone's chat ------------------------------------------
+// The same preview and phone-sized headless browser on the main fixture, whose agents work in the folder of
+// cmd/remotepreview/files.go. The preview records every read of it (`read` lines), so the steps can say that a tab
+// reads only when it is opened, and one level at a time.
+const PHONE_FILES_READ = `(() => {
+    const text = (el) => (el?.textContent || "").trim();
+    const shown = (el) => el != null && el.getClientRects().length > 0;
+    const pane = [...document.querySelectorAll("[data-chat-pane]")].find(shown);
+    const box = document.querySelector("#chat-msg");
+    const body = pane?.querySelector("[data-file-body]");
+    return {
+        tabs: [...document.querySelectorAll("[data-chat-tab]")].map((t) => [text(t), t.getAttribute("aria-selected")]),
+        pane: pane?.dataset.chatPane ?? "",
+        chat: shown(document.querySelector("[data-chat-body]")),
+        composer: shown(box),
+        header: [shown(document.querySelector("[data-chat-menu]")), shown(document.querySelector("[data-chat-stop]"))],
+        line: text(pane?.querySelector("[data-files-line]")),
+        error: text(pane?.querySelector("[data-files-error]")),
+        changes: [...(pane?.querySelectorAll("[data-change-row]") ?? [])].map((r) => [
+            text(r.querySelector(".file-name")),
+            text(r.querySelector(".file-where")),
+            text(r.querySelector(".file-counts")),
+            r.getAttribute("aria-expanded"),
+        ]),
+        diffs: [...(pane?.querySelectorAll("[data-change-diff]") ?? [])].map((d) => ({
+            path: d.dataset.changeDiff,
+            // under its own row: the row is what comes right before it
+            under: d.previousElementSibling?.dataset.changeRow ?? "",
+            at: [...d.querySelectorAll(".diff-at")].map(text),
+            rows: [...d.querySelectorAll(".diff-row")].map((r) => (r.dataset.sign ?? " ") + r.querySelector(".diff-text").textContent),
+            coloured: d.querySelectorAll(".diff-text > .text-syntax-keyword").length,
+            note: text(d.querySelector(".blank-text")),
+        })),
+        up: text(pane?.querySelector("[data-files-up] .file-where")),
+        rows: [...(pane?.querySelectorAll("[data-folder-row], [data-file-row]") ?? [])].map(
+            (r) => text(r) + (r.dataset.folderRow != null ? "/" : "")
+        ),
+        note: text(pane?.querySelector("[data-folder-note], [data-file-note]")),
+        file: body ? { path: body.dataset.fileBody, lines: body.textContent.split("\\n").length, text: body.textContent.slice(0, 200), coloured: body.querySelectorAll(".text-syntax-keyword").length } : null,
+        more: text(pane?.querySelector("[data-files-more]")),
+        // a press target under 44 px, or text under 10.5 px, on the pane or the tabs
+        small: [...document.querySelectorAll("[data-chat-tab], [data-chat-pane] button")]
+            .filter(shown)
+            .filter((b) => b.getBoundingClientRect().height < 44)
+            .map(text),
+        tiny: [...(pane?.querySelectorAll("*") ?? [])].filter((e) => e.childElementCount === 0 && text(e) && parseFloat(getComputedStyle(e).fontSize) < 10.5).length,
+        wide: pane ? pane.scrollWidth - pane.clientWidth : 0,
+    };
+})()`;
+
+const remotePhoneFiles = {
+    name: "remote-phone-files",
+    surface: "cockpit",
+    async arrange() {
+        return phoneArrange();
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail: JSON.stringify(detail) });
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        const reads = () => ctx.records.filter((r) => r.what === "read").map((r) => `${r.data.what} ${r.data.path}`.trim());
+
+        await phoneStartPreview(ctx, "main");
+        const page = (ctx.page = await phoneLaunchBrowser(ctx, h.shots));
+        const shot = (n) => page.shot(`cdp-shots/remote-phone-files-${n}.png`);
+        const read = () => page.ev(PHONE_FILES_READ);
+        const until = (expr) => polishWaitFor(page, expr, PHONE_WAIT_MS);
+        const tap = async (selector, ready) => {
+            await page.ev(phoneClick(selector));
+            await until(ready);
+            await polishNap(200);
+        };
+        const tab = (key) => `[data-chat-tab="${key}"]`;
+        const has = (selector) => `document.querySelector('${selector}') != null`;
+        const lineIs = (text) => `document.querySelector('[data-chat-pane]:not([hidden]) [data-files-line]')?.textContent === ${JSON.stringify(text)} && document.querySelector('[data-chat-pane]:not([hidden]) [data-files-refresh]')?.disabled === false`;
+        const openAgent = async (agent) => {
+            await page.ev(`(location.hash = "#agent/${agent}", true)`);
+            await until(`document.querySelector("[data-chat-state]") != null && ${PHONE_CHAT_DRAWN}`);
+            await polishNap(300);
+        };
+        await phoneLoad(page, ctx.url);
+        await openAgent("fx-phone-chat");
+
+        // 1. the chat as before, with two tabs beside it that have read nothing
+        const chat1 = await read();
+        await shot("1-chat");
+        rec(
+            "1. A chat opens on Chat with Changes and Files beside it, the composer under it, and nothing read of the folder",
+            same(chat1.tabs, [["Chat", "true"], ["Changes", "false"], ["Files", "false"]]) && chat1.chat && chat1.composer && chat1.pane === "" && reads().length === 0,
+            { chat1, reads: reads() }
+        );
+
+        // 2. Changes
+        await tap(tab("changes"), lineIs("main · 3 files not committed"));
+        const ch2 = await read();
+        await shot("2-changes");
+        rec(
+            "2. Changes: the line, a row per file with its folder and counts, one read; the menu and Stop stay, the composer goes",
+            ch2.pane === "changes" &&
+                !ch2.chat &&
+                !ch2.composer &&
+                same(ch2.header, [true, true]) &&
+                same(ch2.changes, [
+                    ["handler.go", "pkg/remotemode", "+4 −2", "false"],
+                    ["icon.png", "web · binary", "", "false"],
+                    ["phone-notes.md", "docs · new", "+2 −0", "false"],
+                ]) &&
+                same(reads(), ["changes"]),
+            { ch2, reads: reads() }
+        );
+
+        // 3. a tap opens that file's diff under its row, coloured; another closes it
+        await tap('[data-change-row="pkg/remotemode/handler.go"]', `document.querySelectorAll(".diff-text > .text-syntax-keyword").length > 0`);
+        const ch3 = await read();
+        await shot("3-diff");
+        const d3 = ch3.diffs[0];
+        // the What's new picture: the file's row and the head of its open diff
+        let picture;
+        try {
+            picture = await captureWhatsnewShot(page, "phone-changes", { selector: '[data-chat-pane="changes"] .file-item', pad: 0, align: "top", root: PHONE_REPO });
+        } catch (e) {
+            picture = { error: String(e?.message ?? e) };
+        }
+        rec("3a. The What's new picture of Changes is captured, under 120 KB", picture.file != null, picture);
+        await tap('[data-change-row="pkg/remotemode/handler.go"]', `document.querySelector("[data-change-diff]") == null`);
+        const closed3 = await read();
+        rec(
+            "3. A tap on handler.go opens its diff alone under its row, both hunks with the line they start at, in colour; a second tap closes it",
+            ch3.diffs.length === 1 &&
+                d3.under === "pkg/remotemode/handler.go" &&
+                same(d3.at, ["Line 90", "Line 255"]) &&
+                d3.rows.includes("-var remoteStreamHeartbeat = 100 * time.Second") &&
+                d3.rows.includes("+var remoteStreamHeartbeat = 25 * time.Second") &&
+                d3.rows.includes("+\tdefer beat.Stop()") &&
+                d3.coloured > 0 &&
+                same(reads(), ["changes", "diff pkg/remotemode/handler.go"]) &&
+                closed3.diffs.length === 0,
+            { diffs: ch3.diffs, reads: reads() }
+        );
+
+        // 4. a binary file says so
+        await tap('[data-change-row="web/icon.png"]', `document.querySelector("[data-change-diff] .blank-text")?.textContent === "Binary file."`);
+        const ch4 = await read();
+        rec("4. A binary file's diff says it is one", ch4.diffs.length === 1 && ch4.diffs[0].note === "Binary file.", ch4.diffs);
+
+        // 5. Files: the top of the folder
+        const reads5 = reads().length;
+        await tap(tab("files"), has("[data-folder-row]"));
+        const fl5 = await read();
+        await shot("5-files");
+        rec(
+            "5. Files: the agent's folder, folders first, then files, with what git ignores counted and no Up; one read of one level",
+            fl5.pane === "files" &&
+                !fl5.composer &&
+                same(fl5.rows, ["docs/", "pkg/", "web/", ".gitignore", "README.md"]) &&
+                fl5.note === "2 entries git ignores are not listed." &&
+                fl5.up === "" &&
+                same(reads().slice(reads5), ["folder"]),
+            { fl5, reads: reads().slice(reads5) }
+        );
+
+        // 6. down two folders to a file, and up again
+        await tap('[data-folder-row="pkg"]', has('[data-folder-row="pkg/remotemode"]'));
+        await tap('[data-folder-row="pkg/remotemode"]', has('[data-file-row="pkg/remotemode/handler.go"]'));
+        const fl6 = await read();
+        await shot("6-folder");
+        await tap('[data-file-row="pkg/remotemode/handler.go"]', `document.querySelectorAll("[data-file-body] .text-syntax-keyword").length > 0`);
+        const file6 = await read();
+        await shot("6-file");
+        await tap("[data-files-up]", has('[data-file-row="pkg/remotemode/handler.go"]'));
+        const back6 = await read();
+        await tap("[data-files-up]", has('[data-folder-row="pkg/remotemode"]'));
+        await tap("[data-files-up]", has('[data-folder-row="pkg"]'));
+        const top6 = await read();
+        rec(
+            "6. Folders open one at a time with their path and an Up row; a file shows its text in colour; Up goes back to its folder and on to the top",
+            fl6.line === "pkg/remotemode" &&
+                fl6.up === "pkg" &&
+                same(fl6.rows, ["handler.go", "handler_test.go"]) &&
+                file6.line === "pkg/remotemode/handler.go" &&
+                file6.file?.text.startsWith("package remotemode") &&
+                file6.file.coloured > 0 &&
+                file6.up === "pkg/remotemode" &&
+                same(back6.rows, fl6.rows) &&
+                same(top6.rows, fl5.rows) &&
+                top6.up === "",
+            { fl6, file6, back: back6.rows, top: top6.rows }
+        );
+
+        // 7. a long file, cut until asked for
+        await tap('[data-folder-row="docs"]', has('[data-file-row="docs/long.txt"]'));
+        await tap('[data-file-row="docs/long.txt"]', has("[data-file-body]"));
+        const long7 = await read();
+        await tap("[data-files-more]", `document.querySelector("[data-files-more]") == null`);
+        const all7 = await read();
+        rec(
+            "7. A file of 1200 lines shows its first 1000, then the rest when asked",
+            long7.file?.lines === 1000 && long7.more === "Show 200 more lines" && all7.file?.lines === 1200,
+            { long7: long7.file, more: long7.more, all: all7.file?.lines }
+        );
+
+        // 8. from halfway up a long chat to Files and back: the chat where it was left, and no read made by a clock
+        await openAgent("fx-lab-notes");
+        const place = await page.ev(`(() => { const b = ${PHONE_CHAT_BODY}; b.scrollTop = Math.round((b.scrollHeight - b.clientHeight) / 2); return b.scrollTop; })()`);
+        await tap(tab("files"), has("[data-folder-row]"));
+        const reads8 = reads().length;
+        await tap(tab("chat"), `document.querySelector("#chat-msg")?.getClientRects().length > 0`);
+        const chat8 = await read();
+        const top8 = await page.ev(`${PHONE_CHAT_BODY}.scrollTop`);
+        await polishNap(2500);
+        rec(
+            "8. Chat again, left halfway up: its place and the composer are as they were, and nothing was read meanwhile",
+            place > 500 && chat8.chat && chat8.composer && chat8.pane === "" && Math.abs(top8 - place) <= 1 && reads().length === reads8,
+            { place, top8, reads: reads().length - reads8 }
+        );
+
+        // 9. every press is a finger's size, no text is under 10.5 px and no pane scrolls sideways
+        const all = { ch2, ch3, fl5, fl6, file6, long7 };
+        rec(
+            "9. Every tab, row and button is at least 44 px tall, no text under 10.5 px, no pane wider than the phone",
+            Object.values(all).every((r) => r.small.length === 0 && r.tiny === 0 && r.wide <= 0),
+            Object.fromEntries(Object.entries(all).map(([k, r]) => [k, [r.small, r.tiny, r.wide]]))
+        );
+
+        // 10. nothing uncommitted, and a folder that cannot be read
+        await openAgent("fx-vault-sync");
+        await tap(tab("changes"), lineIs("main · nothing uncommitted"));
+        const clean = await read();
+        await openAgent("fx-siem-deploy");
+        await tap(tab("files"), has("[data-files-error]"));
+        const refused = await read();
+        await shot("10-refused");
+        rec(
+            "10. A clean checkout says nothing is uncommitted, and a folder that cannot be read says why",
+            clean.changes.length === 0 && refused.error === "Not loaded: its folder is not known yet." && refused.rows.length === 0,
+            { line: clean.line, changes: clean.changes, error: refused.error }
+        );
+        return steps;
+    },
+    async teardown(_h, ctx) {
+        await phoneTeardown(ctx);
+    },
+};
+
+// --- remote-phone-machines: another computer's agents on the same page --------------------------------------------
+// Fixture `machines` of cmd/remotepreview: this computer is a Mac with one agent, and winbox, on Windows, is the main
+// fixture. winbox does not answer the first ask for its list. What reaches it is recorded as "winbox:<what>".
+const PHONE_MACHINES_READ = `(() => {
+    const text = (el) => (el?.textContent || "").trim();
+    return {
+        title: text(document.querySelector(".head h1")),
+        sub: text(document.querySelector(".head-sub")),
+        headHistory: document.querySelector(".head [data-open-history]") != null,
+        machines: [...document.querySelectorAll("[data-machine]")].map((m) => ({
+            name: m.dataset.machine,
+            title: text(m.querySelector(".machine-title")),
+            where: text(m.querySelector(".machine-where")),
+            history: m.querySelector("[data-open-history]")?.getAttribute("href") ?? "",
+            down: text(m.querySelector("[data-machine-down] .blank-text")),
+            retry: text(m.querySelector("[data-machine-retry]")),
+            projects: [...m.querySelectorAll("[data-phone-project]")].map((p) => [p.dataset.phoneProject, p.querySelectorAll("[data-agent-row]").length, text(p.querySelector("[data-asleep-fold]"))]),
+            agents: [...m.querySelectorAll("[data-agent-row]")].map((r) => r.dataset.agentRow),
+            sections: [...m.querySelectorAll("section h2")].map(text),
+            cards: [...m.querySelectorAll(".card .meta-agent")].map(text),
+        })),
+        newAgent: text(document.querySelector("[data-new-agent]")),
+        computer: document.querySelectorAll('section[aria-label="Computer"]').length,
+        small: [...document.querySelectorAll("[data-machine] :is(button, a)")].filter((b) => b.getClientRects().length > 0 && b.getBoundingClientRect().height < 44).map(text),
+        wide: (() => { const m = document.querySelector(".main"); return m ? m.scrollWidth - m.clientWidth : 0; })(),
+    };
+})()`;
+
+const remotePhoneMachines = {
+    name: "remote-phone-machines",
+    surface: "cockpit",
+    async arrange() {
+        return phoneArrange();
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail: JSON.stringify(detail) });
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        const records = (what) => ctx.records.filter((r) => r.what === what).map((r) => r.data);
+        const recorded = async (what, n = 1) => {
+            for (const start = Date.now(); records(what).length < n && Date.now() - start < PHONE_WAIT_MS; ) await polishNap(200);
+            return records(what).length >= n;
+        };
+
+        await phoneStartPreview(ctx, "machines");
+        const page = (ctx.page = await phoneLaunchBrowser(ctx, h.shots));
+        const shot = (n) => page.shot(`cdp-shots/remote-phone-machines-${n}.png`);
+        const read = () => page.ev(PHONE_MACHINES_READ);
+        const until = (expr) => polishWaitFor(page, expr, PHONE_WAIT_MS);
+        const other = (selector) => `[data-machine="winbox"] ${selector}`;
+        const there = (selector) => `document.querySelector('${selector}') != null`;
+        const top = (selector) => page.ev(`document.querySelector('${selector}')?.scrollIntoView({ block: "start" })`);
+        const back = async () => {
+            await page.ev(phoneClick('[aria-label="Back to the list"]'));
+            await until(there('[data-agent-row="fx-vault-sync"]'));
+            await polishNap(300);
+        };
+
+        // 1. the other computer is asleep: it says so, and this one's list is whole
+        await phoneLoad(page, ctx.url);
+        await until(there("[data-machine-retry]:not([disabled])"));
+        await polishNap(300);
+        const down = await read();
+        await shot("1-down");
+        const [self1, other1] = down.machines;
+        rec(
+            "1. A group per machine: this Mac with its agent, and Windows saying it is not reachable, with Try again",
+            down.machines.length === 2 &&
+                same([self1.name, self1.title, self1.where], ["", "Mac", "this page runs here"]) &&
+                same(self1.agents, ["fx-docs-worker"]) &&
+                same([other1.name, other1.title, other1.where], ["winbox", "Windows", "over Tailscale"]) &&
+                other1.down === "Not reachable. It may be asleep, or arcterm is closed there." &&
+                other1.retry === "Try again" &&
+                other1.agents.length === 0 &&
+                down.title === "1 needs you" &&
+                down.newAgent === "New agent on Mac" &&
+                down.computer === 1,
+            down
+        );
+
+        // 2. Try again: its list, with its projects, its sleeping agents folded, its questions and runs
+        await page.ev(phoneClick("[data-machine-retry]"));
+        await until(there(other('[data-agent-row="fx-vault-sync"]')));
+        await polishNap(300);
+        const up = await read();
+        await shot("2-both");
+        // the What's new picture: an agent of this Mac, and Windows under it
+        let picture;
+        try {
+            picture = await captureWhatsnewShot(page, "phone-two-computers", { selector: '[data-machine="winbox"] .machine-head', pad: 16, root: PHONE_REPO });
+        } catch (e) {
+            picture = { error: String(e?.message ?? e) };
+        }
+        rec("2a. The What's new picture of both is captured, under 120 KB", picture.file != null, picture);
+        await top('[data-machine="winbox"]');
+        await polishNap(200);
+        await shot("2-windows");
+        const [self2, other2] = up.machines;
+        rec(
+            "2. Try again brings its list: questions, projects with the sleeping agents folded, held runs and runs; the header counts both, and each machine has its own History",
+            same(self2, self1) &&
+                other2.down === "" &&
+                other2.agents.length === 6 &&
+                other2.projects.some(([p, , fold]) => p === "waveterm" && fold === "2 asleep") &&
+                other2.cards.length === 3 &&
+                other2.sections.includes("Questions") &&
+                other2.sections.includes("Held runs") &&
+                other2.sections.includes("Runs") &&
+                up.title === "8 need you" &&
+                !up.headHistory &&
+                same([self2.history, other2.history], ["#history", "#m/winbox/history"]),
+            up
+        );
+
+        // 3. a press in a row goes to the row's machine
+        await page.ev(phoneClick(other('[data-row-permission="fx-siem-deploy"] [data-row-approve]')));
+        const approved = await recorded("winbox:input");
+        await until(`document.querySelector('${other('[data-agent-row="fx-siem-deploy"] .state-chip')}')?.dataset.state === "working"`);
+        const after3 = await read();
+        rec(
+            "3. Approve on a row of Windows reaches Windows alone, and the row and the count follow at once",
+            approved && same(records("winbox:input"), [{ tab: "fx-siem-deploy", action: "approve", text: "" }]) && records("input").length === 0 && after3.title === "7 need you",
+            { got: ctx.records, title: after3.title }
+        );
+
+        // 4. an agent of it opens as one of this machine does: read, write, Changes
+        await page.ev(phoneClick(other('[data-agent-row="fx-vault-sync"]')));
+        await until(PHONE_CHAT_DRAWN);
+        await polishNap(300);
+        const chat = await page.ev(PHONE_CHAT_READ);
+        const hash = await page.ev("location.hash");
+        await shot("4-chat");
+        await page.ev(phoneType("archive the drafts too"));
+        await page.ev(phoneClick("[data-chat-send]"));
+        const sent = await recorded("winbox:input", 2);
+        await page.ev(phoneClick('[data-chat-tab="changes"]'));
+        await until(`document.querySelector("[data-files-line]")?.textContent === "main · nothing uncommitted"`);
+        rec(
+            "4. Its agent opens at #m/winbox/agent/…, the header saying Windows; a message and the Changes tab reach it there",
+            hash === "#m/winbox/agent/fx-vault-sync" &&
+                chat.state.startsWith("Windows · arc_vault · idle") &&
+                chat.users.length > 0 &&
+                sent &&
+                same(records("winbox:input")[1], { tab: "fx-vault-sync", action: "send", text: "archive the drafts too" }) &&
+                same(records("winbox:read"), [{ tab: "fx-vault-sync", what: "changes", path: "" }]) &&
+                records("read").length === 0,
+            { hash, state: chat.state, got: ctx.records }
+        );
+
+        // 5. the same address after a reload
+        await phoneLoad(page, `${ctx.url}?again#m/winbox/agent/fx-lab-notes`);
+        await until(PHONE_CHAT_DRAWN);
+        await polishNap(300);
+        const deep = await page.ev(PHONE_CHAT_READ);
+        rec("5. Its address opened by itself shows the same chat", deep.name === "lab-notes" && deep.state.includes("lab-site") && deep.users.length > 0, { name: deep.name, state: deep.state });
+        await back();
+
+        // 6. a question of it, on the answer page
+        await page.ev(phoneClick(other(".card")));
+        await until(there(".qblock"));
+        const blocks = await page.ev(`document.querySelectorAll(".qblock").length`);
+        for (let i = 0; i < blocks; i++) await page.ev(phonePick(i, 0));
+        await page.ev(phoneClickButton("Send answer"));
+        const answered = await recorded("winbox:answer");
+        await until(there(".sent"));
+        rec("6. A question of Windows is answered there", answered && records("answer").length === 0, records("winbox:answer"));
+        await page.ev(phoneClickButton("Back to what is waiting"));
+        await until(there(other('[data-agent-row="fx-vault-sync"]')));
+
+        // 7. its agent's menu
+        await phoneOpenMenu(page, "fx-vault-sync");
+        await page.ev(phoneClick('[data-menu-item="sleep"]'));
+        const slept = await recorded("winbox:manage");
+        await until(`document.querySelector('${other('[data-phone-project="arc_vault"] [data-asleep-fold]')}')?.textContent === "1 asleep"`);
+        const after7 = await read();
+        rec(
+            "7. Sleep in its menu reaches it, and the agent folds under its project there",
+            slept && records("winbox:manage")[0].act === "sleep" && records("manage").length === 0 && after7.machines[1].projects.some(([p, rows, fold]) => p === "arc_vault" && rows === 0 && fold === "1 asleep"),
+            { got: records("winbox:manage"), projects: after7.machines[1].projects }
+        );
+
+        // 8. its History, and the way back
+        await page.ev(`document.querySelector('${other("[data-open-history]")}')?.click()`);
+        await until(there("[data-history-row]"));
+        const hist = await page.ev(`({ head: document.querySelector(".history-head")?.textContent, rows: document.querySelectorAll("[data-history-row]").length })`);
+        await shot("8-history");
+        await page.ev(`document.querySelectorAll("[data-history-row]")[1]?.click()`);
+        await until(PHONE_CHAT_DRAWN);
+        const pastHash = await page.ev("location.hash");
+        await page.ev(phoneClick('[aria-label="Back to the list"]'));
+        await until(there("[data-history-row]"));
+        const backHash = await page.ev("location.hash");
+        rec(
+            "8. History of Windows says so, a conversation in it opens to read, and Back returns to it",
+            hist.head === "History · Windows" && hist.rows > 1 && pastHash.startsWith("#m/winbox/session/") && backHash === "#m/winbox/history",
+            { hist, pastHash, backHash }
+        );
+        rec("9. Every button of a machine's group is a finger's size, and nothing is wider than the phone", [down, up].every((r) => r.small.length === 0 && r.wide <= 0), [down, up].map((r) => [r.small, r.wide]));
         return steps;
     },
     async teardown(_h, ctx) {
@@ -3307,5 +3774,5 @@ const remoteHand = {
 
 export default function remoteScenarios(kit) {
     ({ lookEval, polishNap, polishWaitFor } = kit);
-    return [remoteSwitchScenario, remotePhone, remotePhoneNew, remotePhoneStream, remoteChatSteps, remoteHand];
+    return [remoteSwitchScenario, remotePhone, remotePhoneNew, remotePhoneStream, remoteChatSteps, remotePhoneFiles, remotePhoneMachines, remoteHand];
 }

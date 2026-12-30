@@ -2148,6 +2148,30 @@ export class RpcApiType {
         return client.wshRpcCall("rescanstorage", null, opts);
     }
 
+    // command "researchcheckstart" [call]
+    ResearchCheckStartCommand(client: WshClient, data: CommandResearchCheckData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "researchcheckstart", data, opts);
+        return client.wshRpcCall("researchcheckstart", data, opts);
+    }
+
+    // command "researchcheckstop" [call]
+    ResearchCheckStopCommand(client: WshClient, data: CommandResearchCheckData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "researchcheckstop", data, opts);
+        return client.wshRpcCall("researchcheckstop", data, opts);
+    }
+
+    // command "researchignore" [call]
+    ResearchIgnoreCommand(client: WshClient, data: CommandResearchIgnoreData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "researchignore", data, opts);
+        return client.wshRpcCall("researchignore", data, opts);
+    }
+
+    // command "researchledger" [call]
+    ResearchLedgerCommand(client: WshClient, data: CommandResearchLedgerData, opts?: RpcOpts): Promise<ResearchLedger> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "researchledger", data, opts);
+        return client.wshRpcCall("researchledger", data, opts);
+    }
+
     // command "resmonendapp" [call]
     ResMonEndAppCommand(client: WshClient, data: CommandResMonEndAppData, opts?: RpcOpts): Promise<ResMonKillRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "resmonendapp", data, opts);

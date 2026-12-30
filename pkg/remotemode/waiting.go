@@ -37,6 +37,9 @@ type WaitingList struct {
 	Locked *bool `json:"locked"`
 	// Build is the wavesrv build serving the page, set by the handler from Deps.Build ("" in a test)
 	Build string `json:"build"`
+	// Machines is the person's computers the page can ask, set by the handler from Deps.Machines; left out when this is
+	// the only one
+	Machines *MachineList `json:"machines,omitempty"`
 }
 
 // WaitingQuestion is an agent question the phone can answer.

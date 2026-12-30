@@ -345,7 +345,7 @@ tasks:
             - pi/themes/arc.json
 
     sync:remoteweb:
-        desc: Write the phone page's generated assets under pkg/remotemode/web/static (tokens.css from the @theme block, the woff2 fonts, the 256 px icon, projectors.js bundled from the cockpit's claude and pi projectors and its Chat model, markdown.js bundled from the cockpit's markdown parser) from their single sources (generated, never hand-edited).
+        desc: Write the phone page's generated assets under pkg/remotemode/web/static (tokens.css from the @theme block, the woff2 fonts, the 256 px icon, projectors.js bundled from the cockpit's claude and pi projectors and its Chat model, markdown.js bundled from the cockpit's markdown parser, highlight.js bundled from the cockpit's code colouring, gitview.js bundled from the cockpit's git parsers) from their single sources (generated, never hand-edited).
         run: once
         cmds:
             - cmd: node scripts/sync-remote-web.mjs
@@ -422,12 +422,23 @@ tasks:
             - frontend/util/platformutil.ts
             # markdown.js: its other inputs are node_modules packages
             - frontend/app/view/agents/remotemarkdown.ts
+            # highlight.js: its other inputs are node_modules packages; pkg/remotemode/web/highlight.test.js fails on
+            # a module of the repo missing here
+            - frontend/app/view/agents/highlight.ts
+            - frontend/app/view/agents/remotehighlight.ts
+            - frontend/app/view/agents/shellhighlight.ts
+            # gitview.js, checked by gitview.test.js
+            - frontend/app/view/agents/gitstatus.ts
+            - frontend/app/view/agents/remotefiles.ts
+            - frontend/app/view/agents/unifieddiff.ts
         generates:
             - pkg/remotemode/web/static/tokens.css
             - pkg/remotemode/web/static/fonts/*.woff2
             - pkg/remotemode/web/static/icon.png
             - pkg/remotemode/web/static/projectors.js
             - pkg/remotemode/web/static/markdown.js
+            - pkg/remotemode/web/static/highlight.js
+            - pkg/remotemode/web/static/gitview.js
 
     sync:piartifacts:
         desc: Copy authored pi/ artifacts into their go:embed locations under cmd/wsh/cmd (generated, never hand-edited).

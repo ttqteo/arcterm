@@ -231,11 +231,18 @@ import {
     withSubagents,
     type ShownState,
 } from "./bgactivity";
-import { treeLine, treeLineAsks, waitsOnUser, type BrainstormFile, type BuilderCheckRecord } from "./brainstormmodel";
+import {
+    treeLine,
+    treeLineAsks,
+    waitsOnUser,
+    type BrainstormFile,
+    type BuilderCheckRecord,
+    type BuilderCheckView,
+} from "./brainstormmodel";
 import { showBrainstorm } from "./brainstormroute";
 import { BrainstormRowLine } from "./brainstormrowline";
 import { runStepView, runTreeText } from "./brainstormrunmodel";
-import { brainstormAtom, shownBrainstormFile } from "./brainstormstore";
+import { brainstormAtom, builderCheckOf, shownBrainstormFile } from "./brainstormstore";
 import { isUnseen } from "./canvasmodel";
 import { canvasStateAtom } from "./canvasstore";
 import { bubbleOpenAtom, toggleBubble } from "./chatbubblestore";
@@ -1089,11 +1096,13 @@ function PaneTag({ model, id }: { model: AgentsViewModel; id: string }) {
 function BrainstormTreeLine({
     model,
     f,
+    check,
     asking,
     originLink,
 }: {
     model: AgentsViewModel;
     f: BrainstormFile;
+    check: BuilderCheckView;
     asking: boolean;
     originLink: OriginLink | null;
 }) {
@@ -1102,7 +1111,7 @@ function BrainstormTreeLine({
     if (brainstormRunSuperseded(f.run ?? undefined, info.run?.status, originLink)) {
         return null;
     }
-    const line = treeLine(f, asking, view ? runTreeText(f.run!, view) : undefined);
+    const line = treeLine(f, asking, view ? runTreeText(f.run!, view) : undefined, check);
     return (
         <span data-brainstorm-tree-line className="flex min-w-0 items-baseline">
             {line.runId != null ? (
@@ -2670,6 +2679,7 @@ function ParentRow({
                             <BrainstormTreeLine
                                 model={model}
                                 f={brainstormFile}
+                                check={builderCheckOf(brainstorm, agent)}
                                 asking={asking && waitsOnUser(brainstormFile)}
                                 originLink={originLink}
                             />

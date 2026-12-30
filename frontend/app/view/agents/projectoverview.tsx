@@ -4,13 +4,14 @@
 // A project's Overview, the Agent surface's `project` centre mode (agentcenter.ts): the header with the buttons that
 // start an agent or a terminal there (a run or a council is started by an agent's session, never on its own) and the
 // Activity card (projectactivitycard.tsx: its tokens per day over a year) across the top, then two columns sharing the
-// width at 2:3: on the left Now (projectnow.tsx: what waits on you, what runs, what finished unread) with the Branches
-// card under it (projectgraphcard.tsx: the newest commits of every branch over the commit graph), on the right History
+// width at 2:3: on the left Now (projectnow.tsx: what waits on you, what runs, what finished unread), the Research card
+// for a project with an experiment ledger (projectresearchcard.tsx) and the Branches
+// card (projectgraphcard.tsx: the newest commits of every branch over the commit graph), on the right History
 // (projecthistory.tsx: its sessions of the last 7 days, with the runs and councils each started, loaded a page at a
 // time as it scrolls). The page fills the centre pane, with no width cap. From 1000px wide it fits the pane: the header
 // and Activity stay put and each column scrolls on its own (the page itself scrolls only when the pane is too short to
 // give the columns 320px). It reads the Needs you items (needsyou.ts, scoped to this project) and the project's history
-// once and hands them down. Under 1000px wide the columns stack in the order Now, Branches, History and the page
+// once and hands them down. Under 1000px wide the columns stack in the order Now, Research, Branches, History and the page
 // scrolls as one; with no project path there is no History and the left column takes the row.
 
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -32,6 +33,7 @@ import { HistoryColumn } from "./projecthistory";
 import { useProjectHistory } from "./projecthistorystore";
 import { NowColumn } from "./projectnow";
 import { activeSessionCount, changesLabel } from "./projectoverviewmodel";
+import { ResearchCard } from "./projectresearchcard";
 import { projectsAtom } from "./projectsstore";
 
 type ProjectGit = { branch: string; files: number; adds: number; dels: number };
@@ -139,6 +141,7 @@ export function ProjectOverview({ model }: { model: AgentsViewModel }) {
                         className="flex w-full min-w-0 flex-col gap-[22px] @min-[1000px]:flex-[2] @min-[1000px]:overflow-y-auto"
                     >
                         <NowColumn model={model} project={project} ny={ny} />
+                        {path ? <ResearchCard model={model} project={project} path={path} /> : null}
                         {path && git != null ? (
                             <GraphCard model={model} project={project} path={path} dirty={git.files} />
                         ) : null}

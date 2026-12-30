@@ -4,6 +4,7 @@ package gitinfo
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -202,6 +203,38 @@ func TestCommitBefore(t *testing.T) {
 	}
 	if got, err := CommitBefore(context.Background(), t.TempDir(), "HEAD", 4000); err != nil || got != "" {
 		t.Fatalf("non-repo = %q, err %v; want empty,nil", got, err)
+	}
+}
+
+func TestReadCommit(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	git(t, dir, "init", "-b", "main")
+	sha := commitAt(t, dir, "a.txt", "1\n", 2000)
+	got, err := ReadCommit(ctx, dir, sha[:9])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Hash != sha || got.Time.Unix() != 2000 || got.Message != "c" {
+		t.Fatalf("ReadCommit = %+v", got)
+	}
+	out := filepath.Join(t.TempDir(), "out")
+	for _, rev := range []string{"", "--output=" + out, "-1", "0123456789"} {
+		if _, err := ReadCommit(ctx, dir, rev); err == nil {
+			t.Errorf("ReadCommit(%q) gave no error", rev)
+		}
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("a revision reached git as an option")
+	}
+	for _, rev := range []string{"deadbeef", strings.Repeat("e", 40)} {
+		if _, err := ReadCommit(ctx, dir, rev); !errors.Is(err, ErrNoCommit) {
+			t.Errorf("ReadCommit(%q) = %v, want ErrNoCommit", rev, err)
+		}
+	}
+	// a folder that is no repository says nothing about the commit
+	if _, err := ReadCommit(ctx, t.TempDir(), "deadbeef"); err == nil || errors.Is(err, ErrNoCommit) {
+		t.Errorf("no repository: %v", err)
 	}
 }
 

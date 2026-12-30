@@ -25,6 +25,13 @@ thì bấm số phiên bản ở góc dưới bên phải (**What's new**), nút
   gallery** (`Ctrl+G` `v`); mở một canvas ở đó có **Resume** về đúng phiên đã vẽ nó. → [Agent → Canvas](agent.md#canvas)
 - **Outline**: nút liệt kê các heading của tài liệu trong Spec / Plan review và trong Preview Markdown / LaTeX của Code.
 
+## Khi làm nghiên cứu
+
+- **Sổ thí nghiệm**: project có `.arc/research.yaml` thì mở file đó ra là danh sách thí nghiệm, kết luận, giới hạn và quy
+  tắc đã ký còn nguyên hay không. Bảo agent lập sổ nếu chưa có. → [Research](research.md)
+- **Câu nào trong bài báo nói quá**: nút **Check the paper** trong sổ.
+  → [Research → Kiểm bài báo](research.md#kiểm-bài-báo)
+
 ## Khi làm việc với agent
 
 - **Mở lại agent vừa đóng**: `Ctrl+Shift+T`, như mở lại tab trình duyệt. Hội thoại quay lại ở trạng thái ngủ, chưa tốn

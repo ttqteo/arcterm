@@ -5,6 +5,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 const HELD_KIND = "run-land-held";
+// this machine's arcterm answered, and the other one it asked did not
+const BAD_GATEWAY = 502;
 const SHOWN_WORDS = {
     "run-land-held": "Held",
     "dag-blocked": "Blocked",
@@ -143,6 +145,9 @@ export function failReason(status, reason) {
     if (status == null) {
         return "arcterm is not reachable";
     }
+    if (status === BAD_GATEWAY) {
+        return "that computer is not reachable";
+    }
     return status === 0 ? "the login expired, reload the page" : `arcterm answered ${status}`;
 }
 
@@ -167,6 +172,9 @@ function errorDetail(error) {
 
 /** The line under an answer that was refused or did not arrive (a 409 has its own words, the gone notice). */
 export function answerFailNotice(status) {
+    if (status === BAD_GATEWAY) {
+        return "Not sent: that computer is not reachable. Try again.";
+    }
     return status == null
         ? "Not sent: arcterm is not reachable. Try again."
         : `Not sent: arcterm refused the answer (${status || "login expired"}). Try again.`;

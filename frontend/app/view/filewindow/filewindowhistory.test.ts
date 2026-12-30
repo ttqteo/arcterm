@@ -11,6 +11,7 @@ import {
     linkEntry,
     linkView,
     needsGitProbe,
+    openedEntry,
     setView,
     shownView,
     splitAbs,
@@ -231,5 +232,30 @@ describe("windowViews and shownView", () => {
 
     it("holds Diff while it is not known whether the file has one", () => {
         expect(shownView("diff", "/repo/a.ts", "pending")).toBe("diff");
+    });
+});
+
+describe("a ledger in the file window", () => {
+    const abs = "/repo/.arc/research.yaml";
+
+    it("opens on Ledger from a link, and on Source from a link to a line", () => {
+        expect(linkEntry(abs, root, null).view).toBe("preview");
+        expect(linkEntry(abs, root, 4).view).toBe("source");
+        expect(linkEntry("/repo/ci/research.yaml", root, null).view).toBe("source");
+    });
+
+    it("offers Ledger and Source, and Diff with a base", () => {
+        expect(windowViews(abs, false)).toEqual(["preview", "source"]);
+        expect(windowViews(abs, true)).toEqual(["preview", "source", "diff"]);
+        expect(shownView("preview", abs, "no")).toBe("preview");
+        expect(shownView("preview", "/repo/ci/research.yaml", "no")).toBe("source");
+    });
+
+    it("opens a paper the ledger names at a line in Source", () => {
+        for (const paper of ["/repo/p.md", "/repo/p.html", "/repo/p.tex"]) {
+            expect(openedEntry(paper, root, 12).view).toBe("source");
+            expect(openedEntry(paper, root, 12).ref.line).toBe(12);
+        }
+        expect(openedEntry("/repo/p.md", root).view).toBe("preview");
     });
 });

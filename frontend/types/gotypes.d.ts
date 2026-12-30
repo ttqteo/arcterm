@@ -3422,6 +3422,26 @@ declare global {
         others?: boolean;
     };
 
+    // wshrpc.CommandResearchCheckData
+    type CommandResearchCheckData = {
+        root: string;
+        paper: string;
+    };
+
+    // wshrpc.CommandResearchIgnoreData
+    type CommandResearchIgnoreData = {
+        root: string;
+        paper: string;
+        key: string;
+        ignore: boolean;
+    };
+
+    // wshrpc.CommandResearchLedgerData
+    type CommandResearchLedgerData = {
+        root: string;
+        since: string;
+    };
+
     // wshrpc.CommandResolveAmbientRtnData
     type CommandResolveAmbientRtnData = {
         tasks: AmbientTask[];
@@ -6432,6 +6452,130 @@ declare global {
         others?: ResMonOther[];
         othersmin?: number;
         machine?: ResMonMachine;
+    };
+
+    // wshrpc.ResearchCheckResult
+    type ResearchCheckResult = {
+        startts: number;
+        endts: number;
+        model: string;
+        changed: string[];
+        sentences: ResearchSentence[];
+        leftout: number;
+        notread: string[];
+        skipped: string[];
+    };
+
+    // wshrpc.ResearchCommit
+    type ResearchCommit = {
+        hash: string;
+        subject?: string;
+        ts: number;
+    };
+
+    // wshrpc.ResearchExperiment
+    type ResearchExperiment = {
+        id: string;
+        title: string;
+        pending?: boolean;
+        questions: ResearchQuestion[];
+        limits: ResearchLimit[];
+        conclusion: ResearchPassage[];
+        rule: ResearchPassage[];
+        forbidden: ResearchPassage[];
+        signed?: ResearchCommit;
+        rulecheck?: string;
+        readon?: string;
+        dayts?: number;
+        results?: ResearchLink;
+        labels?: ResearchLink;
+        errors: string[];
+    };
+
+    // wshrpc.ResearchGap
+    type ResearchGap = {
+        id: string;
+        title: string;
+        file: string;
+        line: number;
+    };
+
+    // wshrpc.ResearchLedger
+    type ResearchLedger = {
+        root: string;
+        file: string;
+        missing?: boolean;
+        unchanged?: boolean;
+        stamp: string;
+        error?: string;
+        errorline?: number;
+        experiments: ResearchExperiment[];
+        gaps: ResearchGap[];
+        problems: string[];
+        papers: ResearchPaper[];
+    };
+
+    // wshrpc.ResearchLimit
+    type ResearchLimit = {
+        text: string;
+        from?: string;
+        appliesto: string[];
+    };
+
+    // wshrpc.ResearchLink
+    type ResearchLink = {
+        path: string;
+        abs: string;
+        missing?: boolean;
+    };
+
+    // wshrpc.ResearchPaper
+    type ResearchPaper = {
+        path: string;
+        abs: string;
+        error?: string;
+        running?: boolean;
+        startts?: number;
+        lastend?: string;
+        lasterror?: string;
+        lastendts?: number;
+        result?: ResearchCheckResult;
+    };
+
+    // wshrpc.ResearchPassage
+    type ResearchPassage = {
+        where: string;
+        file?: string;
+        line?: number;
+        endline?: number;
+        commit?: string;
+        text: string;
+        signedtext?: string;
+        error?: string;
+    };
+
+    // wshrpc.ResearchQuestion
+    type ResearchQuestion = {
+        ask: string;
+        result: string;
+        numbers?: string;
+        rule?: string;
+        allowed?: string;
+        errors: string[];
+    };
+
+    // wshrpc.ResearchSentence
+    type ResearchSentence = {
+        key: string;
+        quote: string;
+        line: number;
+        fine?: boolean;
+        restson: string;
+        breaks?: string;
+        againstkind?: string;
+        against?: string;
+        missing?: string;
+        ignored?: boolean;
     };
 
     // wshrpc.ResumeCardData

@@ -275,7 +275,7 @@ export function settleBrainstorm(
     const starting = file?.run != null ? null : (cur.starting ?? null);
     return {
         sent,
-        sentCheckAt: nextSentCheckAt(cur.sentCheckAt, cur.sent, settled, agent?.builderCheck),
+        sentCheckAt: nextSentCheckAt(cur.sentCheckAt, cur.sent, settled, agent?.builderCheck, file),
         starting,
         // the gap after an answer counts as the talk phase only while the agent is at work (inTalkGap)
         gap: file != null && agent?.state === "working" && inTalkGap(file),

@@ -25,6 +25,8 @@ type Agent struct {
 	TabId, BlockId, Name, Project, Harness, TranscriptPath string
 	Status                                                 baseds.AgentStatusData
 	OpenAsk                                                bool
+	// Cwd is the folder the agent works in, "" while it is not known.
+	Cwd string
 	// Asleep is an agent put to sleep: its process is gone and its conversation resumes on a wake. SleptAt is when.
 	Asleep    bool
 	SleptAt   int64

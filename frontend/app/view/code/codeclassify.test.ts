@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
     classifyFile,
     hasNulByte,
+    hasPreview,
     HEAD_BINARY,
     HEAD_TOOLARGE,
     isHtmlPath,
@@ -324,5 +325,17 @@ describe("view modes for a file with nothing to preview", () => {
 
     it("keeps Preview when there is something to read", () => {
         expect(resolveViewMode("main.tex", "preview", false, true)).toBe("preview");
+    });
+});
+
+describe("a ledger's views", () => {
+    it("has a Preview, as a web page does, while a .yaml of another name is plain Source", () => {
+        expect(viewModesFor(".arc/research.yaml", false)).toEqual(["preview", "source", "diff"]);
+        expect(viewModesFor("C:\\repo\\.arc\\research.yaml", false)).toEqual(["preview", "source", "diff"]);
+        expect(viewModesFor("research.yaml", false)).toEqual(["source", "diff"]);
+        expect(viewModesFor(".arc/other.yaml", false)).toEqual(["source", "diff"]);
+        expect(resolveViewMode("docs/research.yaml", "preview", false)).toBe("source");
+        expect(hasPreview(".arc/research.yaml")).toBe(true);
+        expect(hasPreview("paper.tex")).toBe(false);
     });
 });

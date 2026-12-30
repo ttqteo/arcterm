@@ -18,6 +18,7 @@ Mới bắt đầu thì đọc [Bắt đầu với arcterm](getting-started.md):
 | [Agent pair](agent-pair.md) | Ghép một agent làm việc với một judge: hai bên nói chuyện trực tiếp, tab Decided, khối `arc-pair` / `arc-judge`, khi nào dừng, giữ lệnh nặng và Run now, Unpair |
 | [Usage](usage.md) | Quota 5 giờ và tuần, token, chi phí ước tính, hàng đợi lệnh nặng |
 | [Code](code.md) | Duyệt và sửa file của project, xem Markdown |
+| [Research](research.md) | Sổ thí nghiệm của project (`.arc/research.yaml`), thẻ Research trên Overview, và kiểm câu nào trong bài báo nói quá kết quả |
 | [Diff](diff.md) | Lịch sử git, file đã đổi, diff, đánh dấu đã review, comment từng dòng, commit và sync, so sánh hai ref |
 | [Setup](setup.md) | Instructions và skills dùng chung cho mọi harness |
 | [Settings](settings.md) | Tài khoản Claude, route của run, giao diện, terminal, thông báo |

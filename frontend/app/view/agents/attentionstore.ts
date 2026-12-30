@@ -12,7 +12,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
 import type { AgentVM } from "./agentsviewmodel";
 import { asksUser, brainstormAttention } from "./brainstormmodel";
-import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
+import { builderCheckOf, shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { needsHuman } from "./jarvisderive";
 import { keepSameData } from "./rostershare";
 
@@ -63,7 +63,8 @@ export function cockpitWaitingCount(cockpit: AttentionItem[], agents: AgentVM[],
 // no such item: a brainstorm's question lives in the agent's file, which the frontend reads. An agent asks when its file
 // shows a question (a line Arc sent and the agent has not taken counts as it writing) and its turn ended. `roster` is the
 // un-overlaid one: the overlay (withBrainstorm) already reads an asking brainstorm as state "asking", which asksUser
-// would refuse. Roster order, one item per question: a new question number is a new key.
+// would refuse. A design a builder is reading is not listed: its confirms are locked until the builder is done. Roster
+// order, one item per question: a new question number is a new key.
 export function brainstormAttentionItems(
     roster: readonly AgentVM[],
     brainstorms: Readonly<Record<string, BrainstormState>>
@@ -72,7 +73,7 @@ export function brainstormAttentionItems(
     for (const agent of roster) {
         const b = brainstorms[agent.id];
         const f = shownBrainstormFile(b);
-        if (f != null && asksUser(f, agent)) {
+        if (f != null && asksUser(f, agent, builderCheckOf(b, agent))) {
             items.push(brainstormAttention({ agentId: agent.id, agentName: agent.name, topic: b.topic }, f));
         }
     }
