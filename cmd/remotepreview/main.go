@@ -546,7 +546,7 @@ func (p *preview) manage(_ context.Context, tab string, req remotemode.ManageReq
 func fixtureSessions(now time.Time) []remotemode.SessionRow {
 	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
 	return []remotemode.SessionRow{
-		{Id: sessionId(1), Title: "Rewrite the related-work paragraph", Project: "lab-report", LastActive: ago(25 * time.Minute), Tab: "fx-lab-notes", Resumable: true},
+		{Id: sessionId(1), Title: "Rewrite the related-work paragraph", Project: "lab-site", LastActive: ago(25 * time.Minute), Tab: "fx-lab-notes", Resumable: true},
 		{Id: sessionId(2), Title: "Fix the push notes that arrive twice", Project: "waveterm", LastActive: ago(3 * time.Hour), Resumable: true},
 		{Id: sessionId(3), Title: "Why does the nightly backup skip /var/lib?", Project: "siem", LastActive: ago(26 * time.Hour), Resumable: true},
 		{Id: sessionId(4), Title: "Move the stale notes to the archive", Project: "arc_vault", LastActive: ago(3 * 24 * time.Hour)},
@@ -962,7 +962,7 @@ func fixtureRoster(name string, now time.Time) []remotemode.ListedAgent {
 			core[0],
 			core[1],
 			{
-				Tab: streamTab, Name: "lab-notes", Project: "lab-report", Runtime: "claude",
+				Tab: streamTab, Name: "lab-notes", Project: "lab-site", Runtime: "claude",
 				State: remotemode.PhoneIdle, Since: ago(25 * time.Minute), Openable: true, Line: "Rewrote the related-work paragraph and added the two missing citations.",
 			},
 			{
@@ -985,7 +985,7 @@ func fixtureRoster(name string, now time.Time) []remotemode.ListedAgent {
 		},
 		chat,
 		{
-			Tab: "fx-lab-notes", Name: "lab-notes", Project: "lab-report", Runtime: "claude",
+			Tab: "fx-lab-notes", Name: "lab-notes", Project: "lab-site", Runtime: "claude",
 			State: remotemode.PhoneIdle, Since: ago(25 * time.Minute), Openable: true,
 			Line: "Rewrote the related-work paragraph and added the two missing citations.",
 		},

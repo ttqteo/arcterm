@@ -341,7 +341,7 @@ func TestFixtureAgents(t *testing.T) {
 		{"fx-siem-deploy", "siem-deploy", "siem", "claude", remotemode.PhonePermission, true},
 		{"fx-bench-runner", "bench-runner", "waveterm", "pi", remotemode.PhoneWorking, true},
 		{"fx-phone-chat", "phone-chat", "waveterm", "claude", remotemode.PhoneWorking, true},
-		{"fx-lab-notes", "lab-notes", "lab-report", "claude", remotemode.PhoneIdle, true},
+		{"fx-lab-notes", "lab-notes", "lab-site", "claude", remotemode.PhoneIdle, true},
 		{"fx-codex-scan", "codex-scan", "waveterm", "codex", remotemode.PhoneIdle, false},
 		{"fx-refused", "refused", "waveterm", "claude", remotemode.PhoneAsleep, true},
 		{"fx-push-notes", "push-notes", "waveterm", "claude", remotemode.PhoneAsleep, true},

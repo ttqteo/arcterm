@@ -524,7 +524,7 @@ const PHONE_REFUSED_TEXT = "Not done: its session did not come back within 60 s.
 const PHONE_MUTE_REFUSAL = "This computer has no mute key";
 const PHONE_LAB_FILE = "cmd/remotepreview/testdata/lab-notes.jsonl";
 const PHONE_LAB_BACKLOG = 200;
-const PHONE_LAB_FIRST = "Start a notes file for the thesis lab meeting: agenda, who presents, open questions.";
+const PHONE_LAB_FIRST = "Start a notes file for the weekly lab meeting: agenda, who presents, open questions.";
 const PHONE_LAB_BACKLOG_TOP = "Add week 15's meeting to notes/lab-meeting.md: we talked about the supervisor's request for a second dataset.";
 const PHONE_LAB_LINE = "Rewrote the related-work paragraph and added the two missing citations.";
 
@@ -762,7 +762,7 @@ const remotePhone = {
         // it) and the run worker that waits on one; the sub-line names those two as "2 need approval" (it adds up to
         // the h1: 3 questions + 2 need approval + 2 held runs = 7)
         // main's three questions are no listed agent's, so all stay in Questions; the groups come in the server's order
-        // (the group whose first row leads: siem asks approval, waveterm works, then lab-report and arc_vault idle)
+        // (the group whose first row leads: siem asks approval, waveterm works, then lab-site and arc_vault idle)
         rec(
             "1. Main: the h1 counting what needs you, Questions, the project groups in the server's order with each awake agent once in its own project, the two sleeping ones folded, Held runs, Runs, Computer, the counts line, the off footer and Turn on notifications",
             main.history === "History" &&
@@ -770,7 +770,7 @@ const remotePhone = {
                 main.sub === "3 questions to answer · 2 need approval · 2 runs held" &&
                 JSON.stringify(main.sections) ===
                     JSON.stringify(["Questions", ...list.projects.map((g) => g.project), "Held runs", "Runs", "Computer"]) &&
-                JSON.stringify(list.projects.map((g) => g.project)) === JSON.stringify(["siem", "waveterm", "lab-report", "arc_vault"]) &&
+                JSON.stringify(list.projects.map((g) => g.project)) === JSON.stringify(["siem", "waveterm", "lab-site", "arc_vault"]) &&
                 JSON.stringify(main.projects.map((g) => [g.heading, g.label])) ===
                     JSON.stringify(list.projects.map((g) => [g.project, g.project])) &&
                 JSON.stringify(drawnGroups) === JSON.stringify(wantGroups) &&
@@ -847,7 +847,7 @@ const remotePhone = {
             "1c. Open: tapping lab-notes opens its chat ready to type in, Back lists it as before, and nothing was asked of the computer",
             labHash === "#agent/fx-lab-notes" &&
                 labChat.name === "lab-notes" &&
-                labChat.state.startsWith("lab-report · idle") &&
+                labChat.state.startsWith("lab-site · idle") &&
                 labChat.users.length > 0 &&
                 labChat.boxDisabled === false &&
                 listedAgain.agents.find((a) => a.tab === "fx-lab-notes")?.state === "idle" &&
@@ -1514,7 +1514,7 @@ const remotePhone = {
         const joinedList = await (await fetch(`${ctx.url}api/waiting`)).json();
         const joined = await read();
         const portRow = await rowNow("fx-remote-port");
-        const wantJoined = ["waveterm", "arc_vault", "siem", "lab-report"];
+        const wantJoined = ["waveterm", "arc_vault", "siem", "lab-site"];
         const owners = [
             ["fx-remote-port", "waveterm", portQ],
             ["fx-remote-checks", "waveterm", checksQ],
@@ -3538,7 +3538,7 @@ const remotePhoneMachines = {
         await until(PHONE_CHAT_DRAWN);
         await polishNap(300);
         const deep = await page.ev(PHONE_CHAT_READ);
-        rec("5. Its address opened by itself shows the same chat", deep.name === "lab-notes" && deep.state.includes("lab-report") && deep.users.length > 0, { name: deep.name, state: deep.state });
+        rec("5. Its address opened by itself shows the same chat", deep.name === "lab-notes" && deep.state.includes("lab-site") && deep.users.length > 0, { name: deep.name, state: deep.state });
         await back();
 
         // 6. a question of it, on the answer page
