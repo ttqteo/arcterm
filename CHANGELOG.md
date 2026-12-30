@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.10 — 2026-12-30
+
 ### Changed
 
 - Another machine in the Agent list stands apart from the folders: a line across the list above it, and a larger name.
