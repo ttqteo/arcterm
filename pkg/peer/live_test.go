@@ -5,9 +5,11 @@ package peer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -120,6 +122,53 @@ func TestFollowSaysOnceThatAMachineIsGoneAndComesBack(t *testing.T) {
 	down.Store(false)
 	if p := nextSaid(t, said); !p.Live || p.Err != "" {
 		t.Fatalf("back: %+v", p)
+	}
+}
+
+// A read that got no answer leaves an open page on its failure, and a machine whose agents did not change has nothing
+// new to say: its next line, an empty beat too, says its roster again, once, so the page reads again.
+func TestFollowSaysItAgainAfterAReadGotNoAnswer(t *testing.T) {
+	env, said := followEnv(t)
+	defer stopFollowing()
+	serverTestHooks(t)
+	var stalled, refuses atomic.Bool
+	ReadHook = func(ctx context.Context, tab string, _ *wshrpc.AgentsMessagesQuery) (*wshrpc.CommandAgentsReadRtnData, error) {
+		if stalled.Load() {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		if refuses.Load() {
+			return nil, errors.New("no agent " + tab)
+		}
+		return &wshrpc.CommandAgentsReadRtnData{TabId: tab, Answer: "42"}, nil
+	}
+	env.urls["desktop-winbox1"] = peerServer(t, "desktop-winbox1").URL
+	env.writeFile(t, peerFile{Known: []string{"desktop-winbox1"}})
+	if _, err := On(); err != nil {
+		t.Fatal(err)
+	}
+	first := nextSaid(t, said)
+
+	refuses.Store(true)
+	if _, err := Read(context.Background(), "desktop-winbox1", "2e6f935f", nil); err == nil || !strings.Contains(err.Error(), "no agent") {
+		t.Fatalf("a refusal: %v", err)
+	}
+	time.Sleep(4 * liveBeat)
+	if len(said) != 0 {
+		t.Fatalf("a refusal is an answer, and it said %+v again", <-said)
+	}
+
+	readTimeout = 20 * time.Millisecond
+	stalled.Store(true)
+	if _, err := Read(context.Background(), "desktop-winbox1", "2e6f935f", nil); err == nil || !strings.Contains(err.Error(), "could not be reached") {
+		t.Fatalf("a read with no answer: %v", err)
+	}
+	if p := nextSaid(t, said); !p.Live || !reflect.DeepEqual(p, first) {
+		t.Fatalf("after the read: %+v, want %+v", p, first)
+	}
+	time.Sleep(4 * liveBeat)
+	if len(said) != 0 {
+		t.Fatalf("one failed read, and it said %+v a second time", <-said)
 	}
 }
 

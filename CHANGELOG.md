@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- The page of another machine's agent recovers when the connection drops for a moment: it reads again once that machine
+  is heard from, offers Read again, and no longer says "It has not answered yet." after a read that failed.
+
 ## 1.20.10 — 2026-12-30
 
 ### Changed

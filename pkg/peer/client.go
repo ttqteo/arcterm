@@ -213,6 +213,10 @@ func Read(ctx context.Context, machine, tab string, msgs *wshrpc.AgentsMessagesQ
 	}
 	var out wshrpc.CommandAgentsReadRtnData
 	if err := call(ctx, p, readTimeout, http.MethodPost, PathRead, ReadRequest{Tab: tab, Messages: msgs}, &out); err != nil {
+		var u *unreachable
+		if errors.As(err, &u) {
+			cur.noteMissed(p.Machine())
+		}
 		return nil, unanswered(err)
 	}
 	cur.noteKnown(p.Machine())

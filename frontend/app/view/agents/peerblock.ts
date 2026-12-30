@@ -59,6 +59,29 @@ export function peerReadProblem(err: string): string | null {
     return text === "" || /could not be reached|timed? ?out|deadline exceeded/i.test(text) ? null : text;
 }
 
+/** The words of a page whose read failed. A machine that sends its changes is read again as soon as it is heard from
+ *  (pkg/peer sayAgain), so a call it did not answer says that; any other failure gives its reason as it came. */
+export function peerReadFailure(machine: string, err: string, live: boolean): string {
+    const text = err.replace(/^(Error:\s*)+/, "").trim();
+    if (!live || !text.includes("could not be reached")) {
+        return `Could not read it: ${text}`;
+    }
+    const waited = /\(no answer( in \S+?)\)/.exec(text)?.[1] ?? "";
+    return `${machine} did not answer${waited}. Its connection may have dropped for a moment. This page reads again when it is back.`;
+}
+
+/** What a page may show around its messages. `failed`: the last read did not come back. `canReread`: Read again is
+ *  offered, always by a machine that does not send its changes, and by one that does once a read failed.
+ *  `knowsAnswer`: a read came back, so an empty page means the agent has not answered yet. */
+export function peerReadView(o: { err: string; reading: boolean; live: boolean; offline: boolean }): {
+    failed: boolean;
+    canReread: boolean;
+    knowsAnswer: boolean;
+} {
+    const failed = o.err !== "" && !o.reading;
+    return { failed, canReread: !o.live || failed, knowsAnswer: !failed && !o.offline };
+}
+
 /** A peer agent's name in its row: the name the person gave it, else its task title, else its tab's name, else its id. */
 export function peerAgentName(a: AgentInfo): string {
     return (a.label ?? "").trim() || (a.title ?? "").trim() || a.name.trim() || a.tabid.slice(0, 8);

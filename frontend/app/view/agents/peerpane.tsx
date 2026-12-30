@@ -4,8 +4,10 @@
 // The page of an agent on the person's other machine, in the Agent surface's centre (`peer` mode, agentcenter.ts). Its
 // terminal stays on that machine: the page shows the agent's last few prompts and answers (its last answer alone from a
 // harness or build that sends none), read when the page opens (unless one read in the same state stands), when a
-// machine that sends its changes says the agent moved on, and on Read again from one that does not, reads the ones before them when the person scrolls up to the oldest, and sends it the person's prompt as typed
-// there, then waits for its answer while the page stays open (peerblockstore.ts).
+// machine that sends its changes says the agent moved on or is heard from after a read it did not answer, and on Read
+// again (from a machine that does not send its changes, and after a read that failed). It reads the ones before them
+// when the person scrolls up to the oldest, and sends it the person's prompt as typed there, then waits for its answer
+// while the page stays open (peerblockstore.ts).
 
 import { MOTION, sentRise, springFoldHeight } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
@@ -25,6 +27,8 @@ import {
     peerAgentName,
     peerConversation,
     peerGoneAfterMs,
+    peerReadFailure,
+    peerReadView,
     peerStateWord,
     peerWantsOlder,
     sentEndNote,
@@ -171,7 +175,7 @@ function PeerBody({
         }
     };
     const reading = answer == null || answer.reading;
-    const failed = answer != null && answer.err !== "" && !answer.reading;
+    const { failed, canReread, knowsAnswer } = peerReadView({ err: answer?.err ?? "", reading, live, offline });
     const read = peerConversation(answer?.messages ?? [], answer?.answer ?? "");
     // its turn as it goes, from a machine that sends its changes; it stands until the read of the finished turn lands
     const inTurn = agent.state === "working" || agent.state === "asking";
@@ -215,7 +219,7 @@ function PeerBody({
                     {machine} · {offline ? "offline" : peerStateWord(agent.state)}
                 </span>
                 <span className="flex-1" />
-                {live ? null : (
+                {canReread ? (
                     <button
                         type="button"
                         data-peer-reread
@@ -227,7 +231,7 @@ function PeerBody({
                         <RotateCw size={12} strokeWidth={1.8} aria-hidden />
                         Read again
                     </button>
-                )}
+                ) : null}
             </div>
 
             <div
@@ -323,9 +327,9 @@ function PeerBody({
                                         </div>
                                     ) : (answer?.answer ?? "") !== "" ? (
                                         <PeerProse text={answer?.answer ?? ""} />
-                                    ) : (
+                                    ) : knowsAnswer ? (
                                         <div className="text-[13px] text-muted">It has not answered yet.</div>
-                                    )}
+                                    ) : null}
                                 </PeerMessagesHost>
                             </motion.div>
                         </>
@@ -341,7 +345,7 @@ function PeerBody({
                                     <span>
                                         {offline
                                             ? `${machine} stopped answering. Its turn may still be running there.`
-                                            : `Could not read it: ${answer?.err.replace(/^Error:\s*/, "")}`}
+                                            : peerReadFailure(machine, answer?.err ?? "", live)}
                                     </span>
                                 </div>
                             </motion.div>

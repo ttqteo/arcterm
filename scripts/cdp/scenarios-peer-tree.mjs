@@ -88,6 +88,7 @@ export default function (kit) {
                         window.__peerTurn = { messages: [] };
                         window.__peerSaid = [{ role: "user", text: "write it up", ts: 1 }, { role: "assistant", text: "First answer.", ts: 2 }];
                         RpcApi.PeerAgentsReadCommand = async (_c, d) => {
+                            if (window.__peerLost) throw new Error("${MACHINE} could not be reached (no answer in 10s): it may be asleep, off, or have its peer port off");
                             const said = window.__peerSaid;
                             const last = said.at(-1);
                             return { tabid: d.tab, state: "idle", answer: last.role === "assistant" ? last.text : "", answerts: last.ts, messages: { messages: said, capped: false, before: 0, answered: false } };
@@ -352,6 +353,24 @@ export default function (kit) {
                     c5f.is("the page stays while its machine wakes it", await h.ev(`document.querySelector('[data-peer-pane="${MACHINE}:${id("notes")}"]') != null`), "open");
                     await say(h, { agents: roster({ notes: "idle" }) });
                     rec("5f. An agent being woken keeps its page", c5f, {});
+
+                    // the machine still sends its changes, but a read of an agent never read before gets no answer
+                    await h.ev(`window.__peerLost = true`);
+                    await click(h, `[data-peer-agent="${id("lead")}"]`);
+                    const lostAlert = await until(`document.querySelector('[data-peer-pane="${MACHINE}:${id("lead")}"] [data-peer-alert]') != null`, 4000);
+                    await polishNap(400);
+                    await shot("5g-read-lost");
+                    const c5g = checks();
+                    const lostText = await h.ev(`document.querySelector('[data-peer-pane="${MACHINE}:${id("lead")}"]')?.textContent ?? ""`);
+                    c5g.is("the page says the machine did not answer", lostAlert && lostText.includes(`${MACHINE} did not answer in 10s.`), lostText.slice(0, 300));
+                    c5g.is("it does not say the agent has not answered", !lostText.includes("It has not answered yet"), lostText.slice(0, 300));
+                    c5g.is("Read again is offered", await h.ev(`document.querySelector("[data-peer-reread]") != null`), "offered");
+                    await h.ev(`window.__peerLost = false`);
+                    await say(h, { agents: roster({ notes: "idle" }) });
+                    const readBack = await until(`document.querySelector("[data-peer-alert]") == null && document.querySelector("[data-peer-answer] [data-peer-msg]") != null`, 4000);
+                    c5g.is("the same roster said again reads the page", readBack, readBack);
+                    c5g.is("Read again is gone", await h.ev(`document.querySelector("[data-peer-reread]") == null`), "gone");
+                    rec("5g. A read that got no answer says so, and is made again when the machine is heard from", c5g, { lostText: lostText.slice(0, 300) });
 
                     await say(h, { live: false, err: `${MACHINE} could not be reached` });
                     const alert = await until(`document.querySelector("[data-peer-alert]") != null`, 4000);

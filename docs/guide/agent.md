@@ -236,7 +236,8 @@ Khi bật `wsh peer on` ở cả hai máy, cuối danh sách có một khối ch
 - **Xin quyền:** trang hiện lệnh hoặc file agent muốn dùng, với **Allow** (chỉ lần này) và **Deny** (dừng lượt đó). Menu duyệt plan, công cụ MCP và Artifact có lựa chọn riêng nên chỉ cho phép được ở terminal bên máy đó.
 - **Mở agent mới:** bấm **+** trên khối, gõ việc cần làm, chọn project và model rồi bấm **Start**. Chỉ chọn được project máy đó đã biết, và agent là Claude. Trang của nó mở ra khi nó chạy; máy kia phải đang mở cửa sổ arcterm.
 - **Rail bên phải:** chỉ để đọc, có hai tab. **Changes** là các file agent đó đã đổi, bấm một file để xem diff. **Files** là cây file trong thư mục của agent, bấm một file để đọc nội dung (tới 512 KB; ảnh và file nhị phân chỉ hiện dung lượng). Rail tự đọc lại khi agent bắt đầu hoặc xong một lượt; đang giữa lượt thì bấm **Refresh**.
-- **Máy còn bản cũ:** khối chỉ đọc khi bạn mở nó hoặc bấm nút refresh, và trang có nút **Read again**.
+- **Đọc lỗi:** mạng rớt giữa chừng thì trang ghi máy kia không trả lời, có nút **Read again**, và tự đọc lại khi máy kia có tín hiệu trở lại.
+- **Máy còn bản cũ:** khối chỉ đọc khi bạn mở nó hoặc bấm nút refresh, và trang luôn có nút **Read again**.
 
 ### Review the sidebar
 

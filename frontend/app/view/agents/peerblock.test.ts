@@ -16,7 +16,9 @@ import {
     peerGoneAfterMs,
     peerInProject,
     peerProjects,
+    peerReadFailure,
     peerReadProblem,
+    peerReadView,
     peerRowNote,
     peerStateCounts,
     peerStateWord,
@@ -258,5 +260,43 @@ describe("peerReadProblem", () => {
         expect(peerReadProblem("win could not be reached (no answer in 4s): it may be asleep, off")).toBeNull();
         expect(peerReadProblem("Error: timeout waiting for response: EC-TIME timed out")).toBeNull();
         expect(peerReadProblem("")).toBeNull();
+    });
+});
+
+describe("peerReadFailure", () => {
+    const lost = "Error: win could not be reached (no answer in 10s): it may be asleep, off, or have its peer port off";
+
+    it("says a machine that sends its changes will be read again by itself", () => {
+        expect(peerReadFailure("win", lost, true)).toBe(
+            "win did not answer in 10s. Its connection may have dropped for a moment. This page reads again when it is back."
+        );
+        expect(
+            peerReadFailure("win", "Error: win could not be reached (connection refused): it may be off", true)
+        ).toBe(
+            "win did not answer. Its connection may have dropped for a moment. This page reads again when it is back."
+        );
+    });
+
+    it("gives the reason as it came from a machine nothing reads again, and for a refusal", () => {
+        expect(peerReadFailure("win", lost, false)).toBe(`Could not read it: ${lost.slice("Error: ".length)}`);
+        expect(peerReadFailure("win", "Error: no agent 2e6f935f", true)).toBe("Could not read it: no agent 2e6f935f");
+    });
+});
+
+describe("peerReadView", () => {
+    const at = (o: Partial<Parameters<typeof peerReadView>[0]> = {}) =>
+        peerReadView({ err: "", reading: false, live: true, offline: false, ...o });
+
+    it("offers Read again after a failed read, also from a machine that sends its changes", () => {
+        expect(at({ err: "no answer" })).toMatchObject({ failed: true, canReread: true });
+        expect(at()).toMatchObject({ failed: false, canReread: false });
+        expect(at({ live: false })).toMatchObject({ failed: false, canReread: true });
+        expect(at({ err: "no answer", reading: true })).toMatchObject({ failed: false, canReread: false });
+    });
+
+    it("says the agent has not answered yet only when a read came back", () => {
+        expect(at().knowsAnswer).toBe(true);
+        expect(at({ err: "no answer" }).knowsAnswer).toBe(false);
+        expect(at({ live: false, offline: true }).knowsAnswer).toBe(false);
     });
 });

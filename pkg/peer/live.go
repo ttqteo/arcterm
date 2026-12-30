@@ -146,7 +146,9 @@ type liveState struct {
 	mu   sync.Mutex
 	stop map[string]context.CancelFunc
 	last map[string]wshrpc.PeerAgents
-	done sync.WaitGroup // the follows still running
+	// missed is the followed machines a read got no answer from: the next line says the roster again (sayAgain)
+	missed map[string]bool
+	done   sync.WaitGroup // the follows still running
 }
 
 // syncLive follows every known machine while the peer port is on, and none while it is off.
@@ -162,12 +164,14 @@ func (s *portState) syncLive() {
 	defer s.live.mu.Unlock()
 	if s.live.stop == nil {
 		s.live.stop, s.live.last = map[string]context.CancelFunc{}, map[string]wshrpc.PeerAgents{}
+		s.live.missed = map[string]bool{}
 	}
 	for m, stop := range s.live.stop {
 		if !slices.Contains(want, m) {
 			stop()
 			delete(s.live.stop, m)
 			delete(s.live.last, m)
+			delete(s.live.missed, m)
 		}
 	}
 	for _, m := range want {
@@ -252,6 +256,7 @@ func (s *portState) followOnce(ctx context.Context, machine string) (heard bool,
 	for lines.Scan() {
 		quiet.Reset(liveQuiet)
 		if len(lines.Bytes()) == 0 {
+			s.sayAgain(ctx, machine)
 			continue
 		}
 		var list ListResponse
@@ -285,6 +290,32 @@ func (s *portState) noteLive(ctx context.Context, p wshrpc.PeerAgents) {
 		return
 	}
 	s.live.last[p.Machine] = p
+	if p.Live {
+		delete(s.live.missed, p.Machine)
+	}
+	LiveHook(p)
+}
+
+// noteMissed remembers that a read of a followed machine got no answer. A path that stalls for less than liveQuiet
+// leaves the live request up, and with no agent changed nothing would tell the page that shows the failure to read again.
+func (s *portState) noteMissed(machine string) {
+	s.live.mu.Lock()
+	defer s.live.mu.Unlock()
+	if s.live.stop[machine] != nil {
+		s.live.missed[machine] = true
+	}
+}
+
+// sayAgain tells LiveHook what machine last said once more, when a read of it got no answer since: it is heard from
+// again. Once for each failed read, so a page whose read fails again is told on the next line.
+func (s *portState) sayAgain(ctx context.Context, machine string) {
+	s.live.mu.Lock()
+	defer s.live.mu.Unlock()
+	p, ok := s.live.last[machine]
+	if ctx.Err() != nil || !s.live.missed[machine] || !ok || !p.Live {
+		return
+	}
+	delete(s.live.missed, machine)
 	LiveHook(p)
 }
 
