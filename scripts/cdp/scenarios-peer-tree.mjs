@@ -5,7 +5,7 @@
 // 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
 // and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
-// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
+// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
@@ -34,7 +34,7 @@ const ASK = {
     questions: [{ question: "Which index do I drop?", options: [{ label: "The old one" }, { label: "Neither" }] }],
 };
 const roster = (over = {}) => [
-    agent("notes", over.notes ?? "working", { project: "thesis" }),
+    agent("notes", over.notes ?? "working", { project: "thesis", turnts: over.turnts }),
     agent("lead", "idle", { runid: "e3585c0f-1" }),
     agent("worker", over.worker ?? "working", {
         runid: "f7de45d5-1",
@@ -109,17 +109,25 @@ export default function (kit) {
                         RpcApi.PeerStartOptionsCommand = async () => ({ projects: [{ name: "SIEM", path: "/fx/SIEM", model: "opus" }], models: [{ id: "opus", label: "Opus" }] });
                         window.__peerStarts = [];
                         window.__peerFollows = 0;
-                        RpcApi.PeerAgentsFollowCommand = async function* () {
+                        RpcApi.PeerAgentsFollowCommand = () => {
                             window.__peerFollows++;
-                            try {
+                            let open = true;
+                            const gen = (async function* () {
                                 let sent = null;
-                                for (;;) {
+                                while (open) {
                                     if (window.__peerTurn !== sent) yield (sent = window.__peerTurn);
                                     await new Promise((r) => setTimeout(r, 50));
                                 }
-                            } finally {
-                                window.__peerFollows--;
-                            }
+                            })();
+                            // a return ends the request at once, as a real stream's does (wshrpcutil-base.ts): the generator's own waits
+                            // for its next message
+                            const back = gen.return.bind(gen);
+                            gen.return = (v) => {
+                                if (open) window.__peerFollows--;
+                                open = false;
+                                return back(v);
+                            };
+                            return gen;
                         };
                         RpcApi.PeerAgentsStartCommand = async (_c, d) => { window.__peerStarts.push(d); return { tab: "fx-peer-new" }; };
                         RpcApi.PeerAgentsAnswerCommand = async (_c, d) => { window.__peerAnswers.push(d); };
@@ -332,6 +340,20 @@ export default function (kit) {
                     c5e1.is("the task's row stands between the answers", taskRow, await h.ev(LAST));
                     c5e1.is("it says what ended and how", taskText.includes('"Build" completed') && /completed$/.test(taskText), taskText);
                     rec("5e1. A background task's end between two answers", c5e1, {});
+
+                    // a turn that began and ended while another page was open: both times the machine said idle
+                    await say(h, { agents: roster({ notes: "idle", turnts: 1 }) });
+                    await polishNap(300);
+                    await click(h, `[data-peer-agent="${id("worker")}"]`);
+                    await until(`document.querySelector('[data-peer-pane="${MACHINE}:${id("worker")}"]') != null`, 4000);
+                    await polishNap(300);
+                    await h.ev(`window.__peerSaid = [...window.__peerSaid, { role: "user", text: "and the tests?", ts: 394 }, { role: "assistant", text: "They pass.", ts: 395 }]; true`);
+                    await say(h, { agents: roster({ notes: "idle", turnts: 2 }) });
+                    await click(h, `[data-peer-agent="${id("notes")}"]`);
+                    const caughtUp = await until(`document.querySelector('[data-peer-pane="${MACHINE}:${id("notes")}"]') != null && ${LAST}.join("|") === "and the tests?|They pass."`, 4000);
+                    const c5e3 = checks();
+                    c5e3.is("the answer given meanwhile is drawn", caughtUp, await h.ev(LAST));
+                    rec("5e3. A page reopened after a turn nobody watched reads again", c5e3, {});
 
                     const fence = (lang, body) => "```" + lang + "\n" + body + "\n```";
                     const rich = [
