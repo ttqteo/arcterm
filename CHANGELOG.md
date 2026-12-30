@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.9 — 2026-12-30
+
 ### Added
 
 - A research project that has `.arc/research.yaml` opens it as an experiment ledger: each experiment's conclusion, its limits and whether the rule you signed before the run has changed since. Check the paper lists the sentences that say more than the ledger allows. <!-- big --> <!-- shot: none -->
