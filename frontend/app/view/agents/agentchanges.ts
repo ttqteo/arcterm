@@ -7,7 +7,8 @@
 
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { editsApply } from "./agentedits";
+import { editsApply, shellEditsOf, type ShellEdits } from "./agentedits";
+import { parseGitChanges } from "./gitstatus";
 import { HISTORY_RPC_TIMEOUT_MS } from "./historyquery";
 
 export interface AgentChanges {
@@ -15,6 +16,8 @@ export interface AgentChanges {
     // the list is the agent's own edits, ch.ref..end ("" end: none yet)
     edits: boolean;
     end: string;
+    // what the agent's shell calls may have changed beside that list
+    shell?: ShellEdits;
 }
 
 type AgentRef = { transcriptPath?: string; runtime?: string };
@@ -82,10 +85,15 @@ async function readEdits(cwd: string, agent: AgentRef, startTs: number | null): 
     if (!r.base) {
         // no edits of its own yet: the checkout's read supplies the branch, whether this is a repository and the
         // session-start commit (`ref`, which the rail's Commits section lists from); its files are not the agent's, so
-        // they are dropped
+        // they are dropped. Their count stays when a shell call may have made some of them
         const { ch } = await readCheckout(cwd, startTs);
-        return { ch: { ...ch, statusz: "", numstat: "", numstaterror: undefined }, edits: true, end: "" };
+        const calls = r.bashcalls ?? 0;
+        const shell =
+            calls > 0 && ch.isrepo
+                ? shellEditsOf(calls, parseGitChanges(ch.statusz, ch.numstat).files.length)
+                : undefined;
+        return { ch: { ...ch, statusz: "", numstat: "", numstaterror: undefined }, edits: true, end: "", shell };
     }
     const ch = await RpcApi.GitChangesCommand(TabRpcClient, { cwd, ref: r.base, end: r.end });
-    return { ch, edits: true, end: r.end };
+    return { ch, edits: true, end: r.end, shell: shellEditsOf(r.bashcalls ?? 0) };
 }

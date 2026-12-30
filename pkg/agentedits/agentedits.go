@@ -41,10 +41,11 @@ const (
 	subagentsDir  = "subagents"
 	historyDir    = "file-history"
 
-	toolEdit      = "Edit"
-	toolWrite     = "Write"
-	toolMultiEdit = "MultiEdit"
-	toolBash      = "Bash"
+	toolEdit       = "Edit"
+	toolWrite      = "Write"
+	toolMultiEdit  = "MultiEdit"
+	toolBash       = "Bash"
+	toolPowerShell = "PowerShell"
 )
 
 // Log is one transcript plus its subagent transcripts.
@@ -52,7 +53,7 @@ type Log struct {
 	SessionStart int64  // unix seconds of the first timestamped record; 0 = none
 	SessionCwd   string // the cwd the transcript records
 	EditCalls    int    // successful Edit/Write/MultiEdit calls
-	BashCalls    int
+	BashCalls    int    // shell calls, Bash and PowerShell: what they changed is not in the transcript
 
 	backupDir string            // <file-history>/<sessionId>
 	calls     []editCall        // successful calls, in timestamp order
@@ -453,9 +454,9 @@ func resolve(backupDir string, files []*fileState) *Log {
 			}
 		}
 	}
-	// a Bash call counts even when it failed or is still running: either may have changed files
+	// a shell call counts even when it failed or is still running: either may have changed files
 	for _, u := range uses {
-		if u.name == toolBash {
+		if u.name == toolBash || u.name == toolPowerShell {
 			l.BashCalls++
 		}
 	}

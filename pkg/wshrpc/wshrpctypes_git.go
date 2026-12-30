@@ -364,6 +364,6 @@ type CommandGitAgentEditsRtnData struct {
 	Base      string             `json:"base"`
 	End       string             `json:"end"`
 	Files     []GitAgentEditFile `json:"files"`
-	BashCalls int                `json:"bashcalls"`
+	BashCalls int                `json:"bashcalls"` // Bash and PowerShell calls, whose changes no transcript records
 	Reason    string             `json:"reason,omitempty"`
 }

@@ -100,13 +100,13 @@ mà chính agent đó đã đổi, với diff của đúng phần nó đổi.
   đầu. Tam giác cảnh báo (**Changed outside this agent between its edits**): file bị đổi bởi chỗ khác giữa các lần sửa
   của agent nên một lần sửa không áp lại được; arcterm lấy nội dung hiện có trên đĩa, nên diff có thể lẫn cả phần đổi
   ấy. Rê chuột vào dấu để đọc lại câu này.
-- **Lệnh Bash**: arcterm không biết một lệnh Bash đã đổi file nào. Khi agent có gọi Bash, dòng chú thích thêm
-  `· 2 Bash calls may have changed files not shown`: có thể còn file đổi mà danh sách không có, và **Since session
+- **Lệnh shell**: arcterm không biết một lệnh Bash hay PowerShell đã đổi file nào. Khi agent có gọi, dòng chú thích thêm
+  `· 2 shell calls may have changed files not shown`: có thể còn file đổi mà danh sách không có, và **Since session
   start** là nơi tìm chúng.
 
 Chip số thay đổi trên thẻ agent trong Cockpit, mục **Files changed** của rail chi tiết trong tab Agent và danh sách
 **Changed files** của peek trên Hub đếm theo cách này, nên cả ba khớp với Diff của agent. Agent Claude chưa sửa file nào thì không hiện file lẫn chip số
-thay đổi.
+thay đổi; nếu nó có chạy lệnh shell và thư mục có file đổi từ đầu phiên, rail nói rõ điều đó và dẫn tới các file ấy.
 
 ## Tab Log: lịch sử
 

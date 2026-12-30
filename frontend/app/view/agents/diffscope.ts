@@ -8,7 +8,7 @@
 // stores ask about scope is answered by a function in this file.
 
 import { normalizeRepoPath, sameRepoPath } from "@/util/paths";
-import { editsApply } from "./agentedits";
+import { editsApply, shellCallsMayHaveChanged } from "./agentedits";
 import type { CompareForm } from "./diffcontent";
 import type { HistoryFilters } from "./historyquery";
 
@@ -183,16 +183,14 @@ export function measuredAgainst(i: { range: DiffRange; commit: string | null }):
     }
 }
 
-// The Agent's edits caption under the scope's own row: how many files, and the Bash calls the rebuild cannot see into.
+// The Agent's edits caption under the scope's own row: how many files, and the shell calls the rebuild cannot see into.
 // With no base there is nothing to count, and the backend's own reason says why.
 export function editsCaption(i: { files: number; bashcalls: number; reason: string; hasBase: boolean }): string {
     if (!i.hasBase) {
         return i.reason || "no edits to show";
     }
     const files = `${i.files} ${i.files === 1 ? "file" : "files"} by this agent`;
-    return i.bashcalls > 0
-        ? `${files} · ${i.bashcalls} Bash ${i.bashcalls === 1 ? "call" : "calls"} may have changed files not shown`
-        : files;
+    return i.bashcalls > 0 ? `${files} · ${shellCallsMayHaveChanged(i.bashcalls)} not shown` : files;
 }
 
 // The registered project a scope belongs to, for finding the agents that work on it. A run's (or a

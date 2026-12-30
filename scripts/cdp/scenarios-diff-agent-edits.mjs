@@ -25,6 +25,7 @@ const UNRELATED = "unrelated.txt";
 const AGENT_FILES = [CREATED, OUTSIDE, APPROX];
 const EDITS_AGENT = { id: "fx-diff-agent-edits", name: "agent-edits-writer", blockId: "fx-blk-diff-agent-edits" };
 const QUIET_AGENT = { id: "fx-diff-agent-quiet", name: "agent-edits-quiet", blockId: "fx-blk-diff-agent-quiet" };
+const SHELL_AGENT = { id: "fx-diff-agent-shell", name: "agent-edits-shell", blockId: "fx-blk-diff-agent-shell" };
 const PI_AGENT = { id: "fx-diff-agent-pi", name: "agent-edits-pi", blockId: "fx-blk-diff-agent-pi" };
 const LOAD_MS = 20_000;
 // the transcript's records sit a minute after the seed commit, so the session-start anchor is that commit whatever the
@@ -235,6 +236,20 @@ export default function (kits) {
         ]);
     }
 
+    // an agent that works only through its shells: one Bash and one PowerShell call, no Edit or Write
+    function seedShellTranscript(base, dir) {
+        const t0 = Date.now() + AHEAD_MS;
+        let n = 0;
+        const at = () => ({ cwd: dir, ts: new Date(t0 + n++ * 1000).toISOString() });
+        const call = (id, name, command) => [toolUse(id, name, { command }, at()), toolResult(id, "ok", at())];
+        return writeTranscript(join(base, "transcripts"), "shell-session", [
+            userText("Fix the fixture files with a script.", at()),
+            ...call("tu-shell-bash", "Bash", "python fix.py"),
+            ...call("tu-shell-ps", "PowerShell", "Set-Content edited.txt two"),
+            assistantText("Done.", at()),
+        ]);
+    }
+
     const rosterAgent = (a, transcriptPath, extra = {}) => ({
         id: a.id,
         name: a.name,
@@ -268,6 +283,7 @@ export default function (kits) {
                 seedRepo(dir);
                 ctx.editsTranscript = seedEditsTranscript(base, dir);
                 ctx.quietTranscript = seedQuietTranscript(base, dir, "quiet-session");
+                ctx.shellTranscript = seedShellTranscript(base, dir);
                 ctx.piTranscript = seedQuietTranscript(base, dir, "pi-session");
                 await h.rpc("createproject", { name: PROJECT, path: dir });
                 ctx.project = PROJECT;
@@ -279,6 +295,7 @@ export default function (kits) {
                         [
                             rosterAgent(EDITS_AGENT, ctx.editsTranscript),
                             rosterAgent(QUIET_AGENT, ctx.quietTranscript),
+                            rosterAgent(SHELL_AGENT, ctx.shellTranscript),
                             rosterAgent(PI_AGENT, ctx.piTranscript, { agent: "pi" }),
                         ],
                         null,
@@ -328,7 +345,7 @@ export default function (kits) {
                     picture = { error: String(e?.message ?? e) };
                 }
                 rec(
-                    "1. an agent's Diff opens on Agent's edits: the edits button is pressed, the list is exactly its three files (not the unrelated one), the approximate and the outside rows are flagged, the caption says 3 files and 1 Bash call, the commit pane's label reads Agent's edits, the open file's diff has drawn, and the What's new picture was taken of it",
+                    "1. an agent's Diff opens on Agent's edits: the edits button is pressed, the list is exactly its three files (not the unrelated one), the approximate and the outside rows are flagged, the caption says 3 files and 1 shell call, the commit pane's label reads Agent's edits, the open file's diff has drawn, and the What's new picture was taken of it",
                     listed &&
                         paneUp &&
                         diffDrawn &&
@@ -340,7 +357,7 @@ export default function (kits) {
                         flags[APPROX] === "approximate" &&
                         flags[OUTSIDE] === "outside" &&
                         /^3 files by this agent\b/.test(summary) &&
-                        /\b1 Bash call\b/.test(summary) &&
+                        /\b1 shell call\b/.test(summary) &&
                         // innerText of the label is drawn uppercase by its CSS
                         /agent's edits/i.test(pane) &&
                         !/working tree/i.test(pane),
@@ -473,6 +490,66 @@ export default function (kits) {
                     "7. the edits agent's details rail lists exactly its three files, not the unrelated one",
                     railListed && JSON.stringify(railRows) === wantRows,
                     { railListed, railRows }
+                );
+
+                // 7b. under them, that its one Bash call may have changed files the list misses
+                const SHELL_LINE = 'aside[aria-label="Agent details"] [data-rail-shell-edits]';
+                const ownNote = await text(h, SHELL_LINE);
+                rec(
+                    "7b. under the edits agent's list one line says its shell call may have changed files not shown",
+                    ownNote === "1 shell call may have changed files not shown",
+                    { ownNote }
+                );
+
+                // 7c. an agent with only shell calls: Files changed lists with no number and says so, on Overview and on
+                // Changes; the agent with no call at all shows neither
+                const WORKING_TREE = [...AGENT_FILES, UNRELATED].sort();
+                const wantNote = "2 shell calls may have changed files. arcterm can't tell which are this agent's.";
+                const wantLink = `${WORKING_TREE.length} files changed since session start`;
+                const SECTION = '[data-rail-section="files"]';
+                await focusAgent(h, SHELL_AGENT.id);
+                const noted = await until(h, `(${q(SHELL_LINE)}?.innerText ?? "").includes(${JSON.stringify(wantNote)})`, LOAD_MS);
+                const noteText = await text(h, SHELL_LINE);
+                const heading = await text(h, `${SECTION} h3`);
+                const shellRows = await h.ev(RAIL_ROWS);
+                const tabCount = await h.ev(`${q("[data-rail-changes-count]")}?.textContent ?? null`);
+                await h.shot("cdp-shots/diff-agent-edits-shell.png");
+                const onChanges = await click(h, '[data-rail-tab="changes"]');
+                const changesNoted =
+                    onChanges &&
+                    (await until(h, `!!${q("[data-rail-files-header]")} && (${q(SHELL_LINE)}?.innerText ?? "").includes(${JSON.stringify(wantNote)})`, LOAD_MS));
+                const changesHeader = await text(h, "[data-rail-files-header]");
+                await h.shot("cdp-shots/diff-agent-edits-shell-changes.png");
+                await click(h, '[data-rail-tab="overview"]');
+                await focusAgent(h, QUIET_AGENT.id);
+                await sleep(2500);
+                const quietNote = await h.ev(`!!${q(SHELL_LINE)} || !!${q(SECTION)}`);
+                rec(
+                    "7c. an agent with only shell calls lists Files changed with no number and no file, says 2 shell calls may have changed files, and links the 4 files changed since the session started; its Changes tab says the same with no 0; an agent with no shell call shows no Files changed",
+                    noted &&
+                        noteText.includes(wantLink) &&
+                        heading === "Files changed" &&
+                        shellRows.length === 0 &&
+                        tabCount == null &&
+                        changesNoted &&
+                        changesHeader === "Files" &&
+                        !quietNote,
+                    { noted, noteText, heading, shellRows, tabCount, onChanges, changesNoted, changesHeader, quietNote }
+                );
+
+                // 7d. its link opens the Diff on Since session start, with every file the working tree changed
+                await focusAgent(h, SHELL_AGENT.id);
+                const linkUp = await until(h, `!!${q("[data-rail-shell-session]")}`, LOAD_MS);
+                const linked = linkUp && (await click(h, "[data-rail-shell-session]"));
+                const sessionOpen =
+                    linked &&
+                    (await until(h, `${pressed("session")} && JSON.stringify(${FILE_ROWS}) === ${JSON.stringify(JSON.stringify(WORKING_TREE))}`, LOAD_MS));
+                const linkedRows = await h.ev(FILE_ROWS);
+                await h.shot("cdp-shots/diff-agent-edits-shell-diff.png");
+                rec(
+                    "7d. that link opens the agent's Diff on Since session start, listing the working tree's four files",
+                    sessionOpen,
+                    { linkUp, linked, sessionOpen, linkedRows }
                 );
 
                 // 8. the Hub peek counts the same three files

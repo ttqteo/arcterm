@@ -41,6 +41,8 @@ and a picture given to a line that is not big.
 
 - A web address in inline code in Chat opens in the browser: `example.com/contact` said File not found, and
   `https://example.com` was plain text.
+- An agent that changed files only through Bash or PowerShell showed no Files changed at all. Its panel now says its shell
+  calls may have changed files, and opens every file changed since the session started.
 
 ## 1.20.9 — 2026-12-30
 
