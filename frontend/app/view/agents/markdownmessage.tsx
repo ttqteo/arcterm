@@ -202,7 +202,7 @@ function InlineCode({ className, children }: { className?: string; children?: Re
     if (commands && className == null && text != null && isInlineCommand(text)) {
         return <InlineCommand code={text}>{children}</InlineCommand>;
     }
-    // a site's page written without its scheme opens in the browser, as a link with one does
+    // a web address opens as a link in the prose does, with its scheme or without
     const web = className == null && text != null ? inlineWebAddress(text) : null;
     if (web != null) {
         return (

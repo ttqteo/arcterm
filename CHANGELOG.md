@@ -39,7 +39,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
-- A web address in inline code in Chat, such as `example.com/contact`, opens in the browser instead of saying File not found.
+- A web address in inline code in Chat opens in the browser: `example.com/contact` said File not found, and
+  `https://example.com` was plain text.
 
 ## 1.20.9 — 2026-12-30
 

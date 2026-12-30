@@ -4,6 +4,8 @@
 // File paths in plain text: what the terminal's path links, the transcript's inline-code links and the File tab
 // resolve. Pure: no React, no Wave runtime.
 
+import { findUrls } from "./composerurls";
+
 export interface PathCandidate {
     text: string; // what the link covers, suffix included: "src/a.ts:12:5"
     start: number; // offset of text in the line
@@ -433,11 +435,31 @@ function hasSourceExt(path: string): boolean {
 const WEB_ADDRESS_RE =
     /^(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|co|edu|gov|vn|me|xyz|info)(?::\d+)?\/[\w.~%+,;=@&/?#-]*$/i;
 
-/** Pure: the https address inline code names without its scheme, or null. One ending in a source file's extension stays
- *  a path: a site's own repo folder is named by its host ("me.github.io/index.html"). */
+// an address with a part to fill in ("https://example.com/{id}", "https://*.example.com") or cut short opens no page
+const UNFINISHED_ADDRESS_RE = /[{}*…]|\.{3}/;
+
+// URL.canParse is not in the webview of a Mac before macOS 14
+function parsesAsUrl(text: string): boolean {
+    try {
+        new URL(text);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** Pure: the web address inline code is, or null: a full http(s) one as written, else one without its scheme as https.
+ *  Without a scheme, one ending in a source file's extension stays a path: a site's own repo folder is named by its host
+ *  ("me.github.io/index.html"). */
 export function inlineWebAddress(code: string): string | null {
     const text = code.trim();
-    return WEB_ADDRESS_RE.test(text) && !text.includes("...") && !hasSourceExt(text) ? `https://${text}` : null;
+    if (UNFINISHED_ADDRESS_RE.test(text)) {
+        return null;
+    }
+    if (findUrls(text)[0]?.url === text) {
+        return parsesAsUrl(text) ? text : null;
+    }
+    return WEB_ADDRESS_RE.test(text) && !hasSourceExt(text) ? `https://${text}` : null;
 }
 
 // inline code that is exactly one path: with a separator, a line, or a source file's extension

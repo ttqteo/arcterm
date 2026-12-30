@@ -220,6 +220,37 @@ describe("inlineWebAddress", () => {
         );
     });
 
+    it("takes a full address as it is, on any host and with any ending", () => {
+        for (const url of [
+            "https://example.com/contact",
+            "https://example.net",
+            "http://localhost:5174/x?a=1#top",
+            "https://raw.githubusercontent.com/a/b/main/README.md",
+            "https://en.wikipedia.org/wiki/Go_(game)",
+        ]) {
+            expect(inlineWebAddress(url), url).toBe(url);
+        }
+        expect(inlineWebAddress(" https://example.com/a ")).toBe("https://example.com/a");
+    });
+
+    it("refuses a full address with a placeholder, one cut short, and code that holds more than the address", () => {
+        for (const text of [
+            "https://",
+            "https://example.com/{id}",
+            "https://${host}/a",
+            "https://example.com/...",
+            "https://example.com/.../a",
+            "https://example.com/a…",
+            "https://host:port/a",
+            "https://*.example.com",
+            "curl https://example.com/a",
+            "https://example.com/a -o b",
+            "file:///D:/a/b.md",
+        ]) {
+            expect(inlineWebAddress(text), text).toBeNull();
+        }
+    });
+
     it("leaves a file path to the path link", () => {
         for (const path of [
             "frontend/util/fontutil.ts",
