@@ -154,7 +154,7 @@ func peerTurn(fold *agentsessions.TurnFold, live string, now time.Time) wshrpc.P
 	msgs := fold.Messages()
 	turn := wshrpc.PeerTurn{Messages: make([]wshrpc.SessionPeekMessage, len(msgs))}
 	for i, m := range msgs {
-		turn.Messages[i] = wshrpc.SessionPeekMessage{Role: m.Role, Text: m.Text, Ts: m.Ts}
+		turn.Messages[i] = wshrpc.SessionPeekMessage{Role: m.Role, Text: m.Text, Ts: m.Ts, Status: m.Status}
 	}
 	if t := fold.Running(); t != nil {
 		turn.Tool, turn.ToolArg = t.Name, t.Arg

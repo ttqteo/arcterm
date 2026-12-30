@@ -22,6 +22,7 @@ import type { AgentsViewModel } from "./agents";
 import { formatAgo } from "./agentsviewmodel";
 import { RuntimeGlyph, SleepGlyph } from "./agenttree";
 import type { ShownState } from "./bgactivity";
+import { TaskNotificationRow } from "./narrationtimeline";
 import { PeerAsk } from "./peerask";
 import {
     peerAgentName,
@@ -304,6 +305,17 @@ function PeerBody({
                                             ) : null}
                                             {messages.map((message, i) => {
                                                 const m = message.msg;
+                                                if (m.role === "task") {
+                                                    return (
+                                                        <div
+                                                            key={message.key}
+                                                            data-peer-msg="task"
+                                                            data-peer-msg-key={`${m.ts}:${m.role}`}
+                                                        >
+                                                            <TaskNotificationRow summary={m.text} status={m.status} />
+                                                        </div>
+                                                    );
+                                                }
                                                 return m.role === "user" ? (
                                                     <div
                                                         key={message.key}

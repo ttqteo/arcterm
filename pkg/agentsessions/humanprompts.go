@@ -96,6 +96,27 @@ func claudeOpensTurn(rec claudeLine) bool {
 		(rec.PromptSource != "" || (rec.Origin != nil && !rec.IsMeta))
 }
 
+var (
+	taskSummaryRe = regexp.MustCompile(`(?s)<summary>(.*?)</summary>`)
+	taskStatusRe  = regexp.MustCompile(`(?s)<status>(.*?)</status>`)
+)
+
+// claudeTaskEnd is the message of a record that says a background task ended, as Chat's TASK row reads it
+// (parseTaskNotification in transcriptprojection.ts).
+func claudeTaskEnd(rec claudeLine) (PeekMessage, bool) {
+	text := claudePromptText(rec.Message.Content)
+	if !strings.Contains(text, "<task-notification>") {
+		return PeekMessage{}, false
+	}
+	grab := func(re *regexp.Regexp) string {
+		if m := re.FindStringSubmatch(text); m != nil {
+			return trimTo(strings.TrimSpace(m[1]), peekMaxText)
+		}
+		return ""
+	}
+	return PeekMessage{Role: RoleTask, Text: grab(taskSummaryRe), Status: grab(taskStatusRe), Ts: parseTs(rec.Timestamp)}, true
+}
+
 // claudeTypedText is the text a person typed that a record carries, "" when it carries none.
 func claudeTypedText(rec claudeLine) string {
 	var raw json.RawMessage

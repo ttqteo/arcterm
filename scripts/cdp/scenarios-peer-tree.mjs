@@ -5,7 +5,7 @@
 // 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
 // and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
-// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
+// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
@@ -319,6 +319,19 @@ export default function (kit) {
                     c5e.is("the finished turn is its answer", finished, await h.ev(LAST));
                     c5e.eq("nothing is followed once it is done", await h.ev(`window.__peerFollows`), 0);
                     rec("5e. A working agent's turn shows as it goes", c5e, { doing });
+
+                    // a background task's end starts a turn: its row stands between the two answers
+                    await h.ev(`window.__peerSaid = [{ role: "user", text: "build it", ts: 390 }, { role: "assistant", text: "It is building.", ts: 391 }, { role: "task", text: 'Background command "Build" completed (exit code 0)', status: "completed", ts: 392 }, { role: "assistant", text: "It is built.", ts: 393 }]; true`);
+                    await say(h, { agents: roster({ notes: "working" }) });
+                    await polishNap(300);
+                    await say(h, { agents: roster({ notes: "idle" }) });
+                    const taskRow = await until(`[...document.querySelectorAll('[data-peer-msg]')].slice(-3).map((m) => m.dataset.peerMsg).join() === "assistant,task,assistant"`, 4000);
+                    const taskText = await h.ev(`document.querySelector('[data-peer-msg="task"] [data-task-notification]')?.textContent ?? ""`);
+                    await shot("5e1-task");
+                    const c5e1 = checks();
+                    c5e1.is("the task's row stands between the answers", taskRow, await h.ev(LAST));
+                    c5e1.is("it says what ended and how", taskText.includes('"Build" completed') && /completed$/.test(taskText), taskText);
+                    rec("5e1. A background task's end between two answers", c5e1, {});
 
                     const fence = (lang, body) => "```" + lang + "\n" + body + "\n```";
                     const rich = [

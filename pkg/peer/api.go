@@ -27,7 +27,7 @@ const (
 	PathPermit = "/peer/v1/permit" // POST PermitRequest: {}
 	PathStart  = "/peer/v1/start"  // GET: wshrpc.PeerStartOptions; POST StartRequest: wshrpc.CommandPeerAgentsStartRtnData
 	PathAct    = "/peer/v1/act"    // POST ActRequest: wshrpc.CommandPeerAgentsActRtnData
-	PathFollow = "/peer/v1/follow" // GET ?tab=: a line of wshrpc.PeerTurn after each change, held open
+	PathFollow = "/peer/v1/follow" // GET ?tab=[&tasks=1]: a line of wshrpc.PeerTurn after each change, held open; tasks keeps its "task" messages
 	PathPhone  = "/peer/v1/phone/" // the phone page's own API below it (phone.go): remotemode.MachineAPI
 )
 

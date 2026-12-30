@@ -17,6 +17,15 @@ describe("peerMessages", () => {
     });
 });
 
+describe("a background task's end", () => {
+    const task = { role: "task", text: "Background command completed", status: "completed", ts: 3 };
+    const convo = peerMessages([user("go", 1), said(steps("[>] one"), 2), task, said(steps("[x] one"), 4)]);
+    it("has no pieces, and leaves the turn's checklist in one", () => {
+        expect(convo[2].pieces).toEqual([]);
+        expect([...peerStepLists(convo, "idle").values()].map((s) => s?.steps[0].state)).toEqual(["done", undefined]);
+    });
+});
+
 describe("peerStepLists", () => {
     const convo = peerMessages([
         user("go", 1),

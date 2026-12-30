@@ -13,13 +13,18 @@ import (
 	"strings"
 )
 
-// PeekMessage is one message of a session's Quick look: a prompt the person typed ("user") or the answer that closed
-// its turn ("assistant"), stamped with the transcript's own time (UnixMilli).
+// PeekMessage is one message of a session's Quick look: a prompt the person typed ("user"), the answer that closed
+// its turn ("assistant"), or the end of a background task that started a turn (RoleTask), stamped with the transcript's
+// own time (UnixMilli).
 type PeekMessage struct {
-	Role string
-	Text string
-	Ts   int64
+	Role   string
+	Text   string
+	Ts     int64
+	Status string // a task's: how it ended ("completed"), "" when its notice does not say
 }
+
+// RoleTask is the role of a background task's end, Text its summary: only a page that asks for them gets these.
+const RoleTask = "task"
 
 // peekDefaultCount and peekMaxCount bound ClaudeTailMessages' n: 0 means peekDefaultCount, and n is clamped to
 // 1..peekMaxCount.
@@ -77,7 +82,7 @@ type PeekPage struct {
 // and the answer that closed each turn. capped says the read stopped at its scan limit before finding n messages. A file
 // that cannot be opened returns the error.
 func ClaudeTailMessages(path string, n int) (msgs []PeekMessage, capped bool, err error) {
-	page, err := ClaudeTailPage(path, n, PeekCursor{}, peekMaxText)
+	page, err := ClaudeTailPage(path, n, PeekCursor{}, peekMaxText, false)
 	if err != nil {
 		return nil, false, err
 	}
@@ -85,14 +90,15 @@ func ClaudeTailMessages(path string, n int) (msgs []PeekMessage, capped bool, er
 }
 
 // ClaudeTailPage returns the n messages before cur (the last n for a zero cursor), and the cursor that reads on from
-// them toward the file's start. Each message is clipped at maxText characters, 0 meaning peekMaxText.
+// them toward the file's start. Each message is clipped at maxText characters, 0 meaning peekMaxText. With tasks, the
+// background tasks' ends that started a turn are messages too (RoleTask).
 //
 // It reads the file backwards, one chunk at a time, and stops once it has n messages, so it holds one chunk, the line
 // being put together and the messages' text, never the whole file. Each page scans at most peekScanCap. Read from the
 // file's end, the bytes after the last newline (a line the session is still writing) are left out; a cursor's Before
 // is always a line start, so the byte before it is a newline and nothing is cut. The file only grows at its end, so a
 // cursor stays good while the session writes on.
-func ClaudeTailPage(path string, n int, cur PeekCursor, maxText int) (PeekPage, error) {
+func ClaudeTailPage(path string, n int, cur PeekCursor, maxText int, tasks bool) (PeekPage, error) {
 	n = clampPeekCount(n)
 	if maxText <= 0 {
 		maxText = peekMaxText
@@ -111,7 +117,7 @@ func ClaudeTailPage(path string, n int, cur PeekCursor, maxText int) (PeekPage, 
 		top = cur.Before
 	}
 	floor := max(top-peekScanCap, 0)
-	t := tailTurns{n: n, maxText: maxText, answered: cur.Before > 0 && cur.Answered}
+	t := tailTurns{n: n, maxText: maxText, tasks: tasks, answered: cur.Before > 0 && cur.Answered}
 	buf := make([]byte, peekChunkSize)
 	// carry is the start of the line being put together, read so far; skipping drops bytes up to the next newline to
 	// the left (the unterminated last line, then a line past peekMaxLine), and starts true for that last line
@@ -181,7 +187,8 @@ func ClaudeTailPage(path string, n int, cur PeekCursor, maxText int) (PeekPage, 
 // before it skipped.
 type tailTurns struct {
 	n        int
-	maxText  int // each message is clipped at this many characters
+	maxText  int  // each message is clipped at this many characters
+	tasks    bool // a background task's end that started a turn is a message
 	msgs     []PeekMessage
 	answered bool // the turn being read already gave its answer
 }
@@ -214,6 +221,9 @@ func (t *tailTurns) line(line []byte) {
 	if text == "" {
 		if claudeOpensTurn(rec) {
 			t.answered = false
+			if m, ok := claudeTaskEnd(rec); ok && t.tasks {
+				t.msgs = append(t.msgs, m)
+			}
 		}
 		return
 	}

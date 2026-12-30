@@ -262,6 +262,7 @@ declare global {
         count: number;
         before?: number;
         answered?: boolean;
+        tasks?: boolean;
     };
 
     // wshrpc.AmbientDecision
@@ -7123,6 +7124,7 @@ declare global {
         role: string;
         text: string;
         ts: number;
+        status?: string;
     };
 
     // wshrpc.SessionSearchResult

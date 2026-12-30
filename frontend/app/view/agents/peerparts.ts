@@ -11,7 +11,7 @@ import { splitReviewBlocks } from "./chatverdict";
 
 export type PeerPiece = ReturnType<typeof splitReviewBlocks>[number];
 
-/** `pieces` is a reply's, empty for a prompt; `key` is what stepsPartKey takes. */
+/** `pieces` is a reply's, empty for a prompt and for a background task's end ("task"); `key` is what stepsPartKey takes. */
 export type PeerMessage = { key: string; msg: SessionPeekMessage; pieces: PeerPiece[] };
 
 /** Pure: the page's messages with each reply split into its pieces. */
@@ -19,13 +19,15 @@ export function peerMessages(convo: readonly SessionPeekMessage[]): PeerMessage[
     return convo.map((msg, i) => ({
         key: `${msg.ts}:${i}`,
         msg,
-        pieces: msg.role === "user" ? [] : splitReviewBlocks(msg.text),
+        pieces: msg.role === "assistant" ? splitReviewBlocks(msg.text) : [],
     }));
 }
 
 /** Pure: each turn's step checklist, by the prose piece it draws in (placeStepLists). */
 export function peerStepLists(messages: readonly PeerMessage[], state: string): Map<string, PlacedSteps | null> {
-    const items = messages.map(
+    // a task's end is no part of a turn's list, as Chat's marker is not
+    const said = messages.filter(({ msg }) => msg.role !== "task");
+    const items = said.map(
         ({ key, msg, pieces }): ChatItem =>
             msg.role === "user"
                 ? { kind: "you", key, text: msg.text }

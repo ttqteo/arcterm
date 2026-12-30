@@ -703,7 +703,7 @@ func PeerRead(ctx context.Context, tab string, msgs *wshrpc.AgentsMessagesQuery)
 	}
 	if msgs != nil && msgs.Before >= 0 && target.Harness == "claude" && strings.HasSuffix(tpath, ".jsonl") {
 		page, err := agentsessions.ClaudeTailPage(tpath, msgs.Count,
-			agentsessions.PeekCursor{Before: msgs.Before, Answered: msgs.Answered}, agentsessions.PageFullText)
+			agentsessions.PeekCursor{Before: msgs.Before, Answered: msgs.Answered}, agentsessions.PageFullText, msgs.Tasks)
 		if err != nil {
 			return nil, fmt.Errorf("reading its messages: %w", err)
 		}

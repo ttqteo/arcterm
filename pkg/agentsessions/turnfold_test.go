@@ -35,18 +35,19 @@ func TestTurnFold(t *testing.T) {
 
 // A turn a background task's end starts leaves the answer before it standing, while it runs and once the next prompt is in.
 func TestTurnFoldKeepsTheAnswerBeforeAWake(t *testing.T) {
+	const task = `task: Background command "Build" completed`
 	f := foldLines(peekPrompt(t, "zero"), peekAnswer(t, "done zero"),
 		peekPrompt(t, "one"), peekAnswer(t, "looking"), peekAnswer(t, "done one"), peekToolUse(),
 		peekWake(t, "task-notification", peekTaskEnd))
-	assertPeek(t, f.Messages(), "user: one", "assistant: done one")
+	assertPeek(t, f.Messages(), "user: one", "assistant: done one", task)
 	if r := f.Running(); r != nil {
 		t.Fatalf("running %+v in a turn that just started", r)
 	}
 	f.Line(peekAnswer(t, "reading"))
 	f.Line(peekAnswer(t, "the task is done"))
-	assertPeek(t, f.Messages(), "user: one", "assistant: done one", "assistant: reading", "assistant: the task is done")
+	assertPeek(t, f.Messages(), "user: one", "assistant: done one", task, "assistant: reading", "assistant: the task is done")
 	f.Line(peekPrompt(t, "two"))
-	assertPeek(t, f.Messages(), "user: one", "assistant: done one", "assistant: the task is done", "user: two")
+	assertPeek(t, f.Messages(), "user: one", "assistant: done one", task, "assistant: the task is done", "user: two")
 	f.Line(peekPrompt(t, "three"))
 	assertPeek(t, f.Messages(), "user: two", "user: three")
 }

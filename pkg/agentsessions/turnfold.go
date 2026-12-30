@@ -11,7 +11,7 @@ import (
 
 // TurnFold is the turn a Claude session is in, folded from its transcript's lines as they are appended: everything said
 // in it so far, the tool it is running, and what came before it since the last prompt but one as a page draws it (the
-// prompt and each turn's answer), since a message typed mid-turn starts a turn of its own. The zero value is ready.
+// prompt, and what started each turn with its answer), since a message typed mid-turn starts a turn of its own. The zero value is ready.
 type TurnFold struct {
 	msgs    []PeekMessage
 	start   int // where in msgs the turn under way starts
@@ -52,6 +52,9 @@ func (f *TurnFold) Line(line string) {
 	}
 	if claudeOpensTurn(rec.claudeLine) {
 		f.endTurn()
+		if m, ok := claudeTaskEnd(rec.claudeLine); ok {
+			f.msgs = append(f.msgs, m)
+		}
 		return
 	}
 	if rec.Type != "assistant" && rec.Type != "user" {
@@ -101,11 +104,11 @@ func (f *TurnFold) Line(line string) {
 	}
 }
 
-// endTurn closes the turn under way: it keeps its prompt and its last message, and what is older than the last prompt goes.
+// endTurn closes the turn under way: it keeps what started it (a prompt, a task's end) and its last message, and what is older than the last prompt goes.
 func (f *TurnFold) endTurn() {
 	turn := f.msgs[f.start:]
 	kept := slices.Clone(f.msgs[:f.start])
-	if len(turn) > 0 && turn[0].Role == "user" {
+	if len(turn) > 0 && turn[0].Role != "assistant" {
 		kept = append(kept, turn[0])
 	}
 	if n := len(turn); n > 0 && turn[n-1].Role == "assistant" {

@@ -350,7 +350,7 @@ export async function readPeerAnswer(machine: string, agent: AgentInfo, force: b
     try {
         const rd = await RpcApi.PeerAgentsReadCommand(
             TabRpcClient,
-            { machine, tab: agent.tabid, messages: { count: PEER_PAGE } },
+            { machine, tab: agent.tabid, messages: { count: PEER_PAGE, tasks: true } },
             { timeout: READ_TIMEOUT_MS }
         );
         const page = rd?.messages;
@@ -396,7 +396,7 @@ export async function readPeerOlder(machine: string, tab: string): Promise<void>
     try {
         const rd = await RpcApi.PeerAgentsReadCommand(
             TabRpcClient,
-            { machine, tab, messages: { count: PEER_PAGE, before, answered } },
+            { machine, tab, messages: { count: PEER_PAGE, tasks: true, before, answered } },
             { timeout: READ_TIMEOUT_MS }
         );
         // a machine that sent no page has nothing more to give

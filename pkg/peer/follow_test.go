@@ -5,6 +5,7 @@ package peer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -76,6 +77,21 @@ func TestFollowTurn(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Errorf("Follow = %v", err)
+	}
+}
+
+// Only a build that asks for the tasks' ends gets them: an older one would draw them as replies.
+func TestFollowTurnTasks(t *testing.T) {
+	serverTestHooks(t)
+	useFollowHook(t, func(_ context.Context, _ string, send func(wshrpc.PeerTurn) error) error {
+		return send(wshrpc.PeerTurn{Messages: []wshrpc.SessionPeekMessage{{Role: "user", Text: "go"}, {Role: "task", Text: "Build", Status: "completed"}}})
+	})
+	for query, want := range map[string]int{"?tab=x": 1, "?tasks=1&tab=x": 2} {
+		w := serverRequest(Handler(testOwner, "mac"), http.MethodGet, PathFollow+query, testOwner, "")
+		var turn wshrpc.PeerTurn
+		if err := json.Unmarshal(w.Body.Bytes(), &turn); err != nil || len(turn.Messages) != want {
+			t.Errorf("%s: %v, %d messages, want %d: %s", query, err, len(turn.Messages), want, w.Body)
+		}
 	}
 }
 

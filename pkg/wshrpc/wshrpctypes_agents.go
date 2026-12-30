@@ -216,11 +216,13 @@ type CommandAgentsReadRtnData struct {
 }
 
 // AgentsMessagesQuery asks a read for a page of the session's messages: the last Count, or with Before and Answered
-// the page before the one that returned them, as CommandGetSessionPeekData pages.
+// the page before the one that returned them, as CommandGetSessionPeekData pages. Tasks asks for the "task" messages too:
+// a build that predates them would draw one as a reply.
 type AgentsMessagesQuery struct {
 	Count    int   `json:"count"`
 	Before   int64 `json:"before,omitempty"`
 	Answered bool  `json:"answered,omitempty"`
+	Tasks    bool  `json:"tasks,omitempty"`
 }
 
 type CommandGetSessionGroupData struct {
@@ -270,12 +272,14 @@ type CommandGetSessionPeekData struct {
 	Answered       bool   `json:"answered,omitempty"`
 }
 
-// SessionPeekMessage is one message of a session peek: a prompt the person typed ("user") or the answer that closed
-// its turn ("assistant"). Ts is UnixMilli.
+// SessionPeekMessage is one message of a session peek: a prompt the person typed ("user"), the answer that closed
+// its turn ("assistant"), or, for a reader that asked for them, the end of a background task that started a turn ("task":
+// Text is its summary and Status how it ended). Ts is UnixMilli.
 type SessionPeekMessage struct {
-	Role string `json:"role"`
-	Text string `json:"text"`
-	Ts   int64  `json:"ts"`
+	Role   string `json:"role"`
+	Text   string `json:"text"`
+	Ts     int64  `json:"ts"`
+	Status string `json:"status,omitempty"`
 }
 
 // CommandGetSessionPeekRtnData holds the messages oldest first. Capped says the read stopped at its scan limit before

@@ -12,9 +12,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/agentsessions"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -70,7 +72,14 @@ func serveFollow(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
+	tasks := r.URL.Query().Get("tasks") != ""
 	err := FollowHook(ctx, tab, func(turn wshrpc.PeerTurn) error {
+		if !tasks {
+			// a build that does not ask for them would draw one as a reply
+			turn.Messages = slices.DeleteFunc(slices.Clone(turn.Messages), func(m wshrpc.SessionPeekMessage) bool {
+				return m.Role == agentsessions.RoleTask
+			})
+		}
 		raw, err := json.Marshal(turn)
 		if err != nil {
 			return err
@@ -127,7 +136,7 @@ func followTurnOnce(ctx context.Context, machine, tab string, emit func(wshrpc.P
 	defer cancel(nil)
 	quiet := time.AfterFunc(liveFirst, func() { cancel(errSilent) })
 	defer quiet.Stop()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL(p)+PathFollow+"?tab="+url.QueryEscape(tab), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL(p)+PathFollow+"?tasks=1&tab="+url.QueryEscape(tab), nil)
 	if err != nil {
 		return false, err
 	}

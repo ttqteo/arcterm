@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- The page of an agent on another machine shows Chat's TASK row where a background task's end started a new turn, so two
+  answers in a row say why. The other machine needs this version too.
+
 ### Fixed
 
 - The page of another machine's agent recovers when the connection drops for a moment: it reads again once that machine

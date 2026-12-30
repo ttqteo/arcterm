@@ -36,7 +36,7 @@ func peekWake(t testing.TB, kind, text string) string {
 	return `{"type":"user","timestamp":"2026-11-06T10:00:03.000Z","promptSource":"system","origin":{"kind":` + jsonStr(t, kind) + `},"message":{"role":"user","content":` + jsonStr(t, text) + `}}`
 }
 
-const peekTaskEnd = "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"
+const peekTaskEnd = "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"Build\" completed</summary>\n</task-notification>"
 
 func jsonStr(t testing.TB, s string) string {
 	t.Helper()
@@ -174,7 +174,7 @@ func TestClaudeTailPageKeepsALongMessageWholeAtFullText(t *testing.T) {
 	long := strings.Repeat("một dòng chữ\n", 1000) + "end"
 	huge := strings.Repeat("x", PageFullText+1)
 	path := writePeekFile(t, t.TempDir(), []string{peekPrompt(t, huge), peekAnswer(t, long)}, "")
-	page, err := ClaudeTailPage(path, 5, PeekCursor{}, PageFullText)
+	page, err := ClaudeTailPage(path, 5, PeekCursor{}, PageFullText, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,6 +292,17 @@ func TestClaudeTailMessagesKeepsTheAnswerBeforeAWake(t *testing.T) {
 	assertPeek(t, msgs, want...)
 	// and a page that ends on such an answer goes on to the one before it
 	assertPeek(t, pagedMessages(readAllPeekPages(t, path, 1)), want...)
+
+	// a page that asks for them gets the tasks whose end started a turn, in their place
+	page, err := ClaudeTailPage(path, 10, PeekCursor{}, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPeek(t, page.Messages, "user: what do the results say", "assistant: They say X.",
+		`task: Background command "Build" completed`, "assistant: The main run is done.", "assistant: All the way.")
+	if got := page.Messages[2]; got.Status != "completed" || got.Ts == 0 {
+		t.Errorf("the task's end = %+v, want its status and time", got)
+	}
 }
 
 func TestClaudeTailMessagesClampsTheCount(t *testing.T) {
@@ -314,7 +325,7 @@ func readAllPeekPages(t *testing.T, path string, n int) []PeekPage {
 	var pages []PeekPage
 	cur := PeekCursor{}
 	for range 100 {
-		page, err := ClaudeTailPage(path, n, cur, 0)
+		page, err := ClaudeTailPage(path, n, cur, 0, false)
 		if err != nil {
 			t.Fatal(err)
 		}
