@@ -36,10 +36,6 @@ and a picture given to a line that is not big.
 ### Added
 
 - A research project that has `.arc/research.yaml` opens it as an experiment ledger: each experiment's conclusion, its limits and whether the rule you signed before the run has changed since. Check the paper lists the sentences that say more than the ledger allows. <!-- big --> <!-- shot: none -->
-
-### Changed
-
-- In Code, Back and Forward return a file that has a Preview in the view you left it in.
 - The phone page shows sleeping agents, folded under their project. A message to one wakes it, then is delivered.
 - An agent's ⋯ menu on the phone page renames it, puts it to sleep or wakes it, and closes it.
 - The phone page has History: this computer's past conversations by day, with a search. Open one to read it, and a
@@ -52,6 +48,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In Code, Back and Forward return a file that has a Preview in the view you left it in.
 - The phone page opens an agent to read and write at once. There is no taking it to the phone first, and leaving its chat
   gives nothing back.
 - Messages on the phone page look like the desk's Chat, with code in colour.
