@@ -10,6 +10,26 @@ where it would plug in, and how to pick it back up. Append new entries at the to
 > Pruned 2026-10-05: 27 entries whose work shipped, was retired with its subsystem, or was superseded were
 > removed. Recover any of them with `git show c99f2041:docs/deferred.md`.
 
+## (arcterm) Research hub part 3: quoting a PDF passage (deferred 2026-12-30)
+
+The experiment ledger and the paper check shipped without it. Spec
+`docs/superpowers/specs/2026-12-29-research-hub-design.md`, "Part 3".
+
+- **What:** select a passage in a PDF, press a key, and it goes into the agent's chat box with the file's name and page
+  number.
+- **Plugs in:** a viewer of arcterm's own (pdf.js) replaces the WebView2 iframe of
+  `frontend/app/view/agents/pdfframe.tsx`, which gives no selection and no page.
+- **Pick up:** a run of its own, before part 4. Measure its RAM and log it under "RAM watch" in `docs/open-issues.md`.
+
+## (arcterm) Research hub part 4: new papers that touch the topic (deferred 2026-12-30)
+
+Spec `docs/superpowers/specs/2026-12-29-research-hub-design.md`, "Part 4".
+
+- **What:** once a week, arXiv by keyword and Semantic Scholar by citations of followed papers; a cheap model keeps at
+  most five, shown in Jarvis's Waiting on you. Only keywords and paper ids leave the machine.
+- **Plugs in:** the `watch` field of `.arc/research.yaml`, which `pkg/research` ignores today.
+- **Pick up:** a run of its own, after part 3.
+
 ## (arcterm) What the Word view leaves out (2026-12-29)
 
 A `.docx` opens as its pages (`frontend/app/view/agents/docxframe.tsx`), drawn by `docx-preview`. Not in this version:

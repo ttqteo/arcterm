@@ -6,6 +6,7 @@
 // docs/superpowers/specs/2026-12-14-rail-files-split-design.md). Pure: no React, no Wave runtime.
 
 import { isUnderRoot, toRel } from "@/app/cockpit/openfileroute";
+import { isLedgerPath } from "@/app/view/research/ledgerpath";
 import { normalizeRepoPath } from "@/util/paths";
 import { AGENT_TREE_PX } from "./rowfields";
 
@@ -127,6 +128,22 @@ export function currentFileView(
         return "diff";
     }
     return markdown ? mdMode : "source";
+}
+
+// Which of Preview and Source an open of a file shows: the view picked for this open (agentrailstore.ts); else, for a
+// ledger, which keeps no saved choice, Ledger, or Source when opened at a line; else the saved markdown choice
+export function openMode(
+    ref: FileRef,
+    picked: "preview" | "source" | undefined,
+    saved: "preview" | "source"
+): "preview" | "source" {
+    if (picked != null) {
+        return picked;
+    }
+    if (isLedgerPath(ref.abs)) {
+        return ref.line == null ? "preview" : "source";
+    }
+    return saved;
 }
 
 export interface FileHistory {
@@ -398,13 +415,17 @@ export function openFile(p: PanelState, ref: FileRef): PanelState {
 }
 
 // A click on a file in the tree: it opens in the preview tab, which the next such click replaces. A tab already showing the
-// file is brought forward as it is (a real tab stays real, a preview tab stays a preview). Else the preview tab, if there
-// is one, takes the file in its place in the row with no Back or Forward (another file, not a followed link); else a
-// new preview tab opens at the end of the row. One past FILE_TABS_MAX closes the oldest tab.
+// file is brought forward as it is (a real tab stays real, a preview tab stays a preview), but a ledger's takes the new
+// ref, so the click is a new open and shows Ledger again (openMode). Else the preview tab, if there is one, takes the file
+// in its place in the row with no Back or Forward (another file, not a followed link); else a new preview tab opens at the
+// end of the row. One past FILE_TABS_MAX closes the oldest tab.
 export function previewFile(p: PanelState, ref: FileRef): PanelState {
     const shown = tabShowing(p, ref.abs);
     if (shown >= 0) {
-        return showFile(p, p.files, shown);
+        const files = isLedgerPath(ref.abs)
+            ? p.files.map((f, j) => (j === shown ? { ...f, current: ref } : f))
+            : p.files;
+        return showFile(p, files, shown);
     }
     const at = p.files.findIndex((f) => f.preview === true);
     if (at >= 0) {

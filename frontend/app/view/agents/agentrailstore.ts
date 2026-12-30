@@ -79,6 +79,21 @@ export const railMdModeAtom = atomWithStorage<"preview" | "source">("agent.rail.
     getOnInit: true,
 }) as PrimitiveAtom<"preview" | "source">;
 
+// the Preview or Source picked for one open of a file (its FileRef) where the saved choice does not decide
+// (agentrailtabs.ts openMode): a ledger, and a paper a ledger opened at a line. A new wrapper per write redraws
+export const railOpenViewsAtom = atom({ of: new WeakMap<FileRef, "preview" | "source">() });
+
+export function setRailOpenView(ref: FileRef, view: "preview" | "source" | null): void {
+    globalStore.set(railOpenViewsAtom, ({ of }) => {
+        if (view == null) {
+            of.delete(ref);
+        } else {
+            of.set(ref, view);
+        }
+        return { of };
+    });
+}
+
 // whether a file opened from Files changed shows its Diff (the other views: railMdModeAtom). Every such open turns it
 // back on, since showing the change is why that file was clicked; session-scoped like the panels
 export const railDiffOnAtom = atom(true);

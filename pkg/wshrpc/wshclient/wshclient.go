@@ -2141,6 +2141,30 @@ func RescanStorageCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) error {
 	return err
 }
 
+// command "researchcheckstart", wshserver.ResearchCheckStartCommand
+func ResearchCheckStartCommand(w *wshutil.WshRpc, data wshrpc.CommandResearchCheckData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "researchcheckstart", data, opts)
+	return err
+}
+
+// command "researchcheckstop", wshserver.ResearchCheckStopCommand
+func ResearchCheckStopCommand(w *wshutil.WshRpc, data wshrpc.CommandResearchCheckData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "researchcheckstop", data, opts)
+	return err
+}
+
+// command "researchignore", wshserver.ResearchIgnoreCommand
+func ResearchIgnoreCommand(w *wshutil.WshRpc, data wshrpc.CommandResearchIgnoreData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "researchignore", data, opts)
+	return err
+}
+
+// command "researchledger", wshserver.ResearchLedgerCommand
+func ResearchLedgerCommand(w *wshutil.WshRpc, data wshrpc.CommandResearchLedgerData, opts *wshrpc.RpcOpts) (*wshrpc.ResearchLedger, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.ResearchLedger](w, "researchledger", data, opts)
+	return resp, err
+}
+
 // command "resmonendapp", wshserver.ResMonEndAppCommand
 func ResMonEndAppCommand(w *wshutil.WshRpc, data wshrpc.CommandResMonEndAppData, opts *wshrpc.RpcOpts) (*wshrpc.ResMonKillRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.ResMonKillRtnData](w, "resmonendapp", data, opts)

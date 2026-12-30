@@ -130,7 +130,7 @@ Chi tiết cần biết:
 
 ### Skills đi kèm arcterm
 
-arcterm mang theo mười lăm skill, được đưa vào `<vault>/skills/` ở mỗi lần đồng bộ (nên chúng luôn nằm ở nhóm **Ships with arcterm**) và từ đó chiếu vào mọi harness:
+arcterm mang theo mười sáu skill, được đưa vào `<vault>/skills/` ở mỗi lần đồng bộ (nên chúng luôn nằm ở nhóm **Ships with arcterm**) và từ đó chiếu vào mọi harness:
 
 | Skill | Dùng khi |
 |---|---|
@@ -142,6 +142,7 @@ arcterm mang theo mười lăm skill, được đưa vào `<vault>/skills/` ở 
 | `arc:design` | Làm bản mock UI nhiều artboard (`.dc.html`) trong thư mục tạm không commit; vẽ các phương án UI thành board thay vì ASCII. |
 | `arc:brainstorm` | Agent đang brainstorm một tính năng; arcterm hiện pane [Brainstorm](brainstorm.md) cạnh terminal. |
 | `arc:council` | Cuộc trò chuyện có một câu hỏi còn bỏ ngỏ, hoặc bạn bảo "hỏi council" ([Council](council.md)). |
+| `arc:research` | Trong project có `.arc/research.yaml`, agent ký quy tắc hay đọc kết quả thì cập nhật [sổ thí nghiệm](research.md); hoặc bạn bảo lập sổ. |
 | `arc:detach` | Agent khởi động dev server, database hay watcher mà bạn còn dùng tiếp (`wsh detach`). |
 | `arc:learn` | Bạn sửa agent hoặc dặn "từ giờ luôn…"; lời đó thành một luật chờ bạn duyệt (`wsh learn note`). |
 | `arc:notes` | Bạn bảo agent ghi lại một điều (`wsh note add`). |
@@ -150,7 +151,7 @@ arcterm mang theo mười lăm skill, được đưa vào `<vault>/skills/` ở 
 | `arc:grill-me` | Bạn gõ `/arc:grill-me` để agent chất vấn bạn về một ý còn lỏng, hỏi theo từng đợt cho tới khi hết giả định chưa nói ra; agent không bao giờ tự chào mời skill này. |
 | `arc:visual` | Một biểu đồ, hình minh họa hay widget nhỏ giải thích tốt hơn chữ; Chat vẽ nó ngay trong cuộc trò chuyện (khối `arc-visual`; Chat chỉ vẽ nó cho agent Claude Code). |
 
-Với Claude Code, các skill này nằm trong arc mod (`~/.arc/claude-mod/skills/`, kèm luật bạn đã duyệt qua `wsh learn`) nên hiện tên `arc:<skill>`; harness khác (codex, pi…) đọc chúng từ vault với tên không có prefix (`runs`, `cockpit`, `initiatives`, `doc-review`, `handoff`, `design`, `brainstorm`, `council`, `detach`, `learn`, `notes`, `steps`, `conductor`, `visual`, `grill-me`).
+Với Claude Code, các skill này nằm trong arc mod (`~/.arc/claude-mod/skills/`, kèm luật bạn đã duyệt qua `wsh learn`) nên hiện tên `arc:<skill>`; harness khác (codex, pi…) đọc chúng từ vault với tên không có prefix (`runs`, `cockpit`, `initiatives`, `doc-review`, `handoff`, `design`, `brainstorm`, `council`, `detach`, `learn`, `notes`, `research`, `steps`, `conductor`, `visual`, `grill-me`).
 
 Chúng dạy agent cách dùng `wsh` và các quy ước của cockpit; xem [Tích hợp agent](agent-integration.md#skills-đi-kèm).
 

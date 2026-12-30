@@ -243,6 +243,7 @@ import fileWindowScenarios from "./scenarios-file-window.mjs";
 import keptPlacesScenarios from "./scenarios-kept-places.mjs";
 import docxViewScenarios from "./scenarios-docx-view.mjs";
 import pptxViewScenarios from "./scenarios-pptx-view.mjs";
+import researchLedgerScenarios from "./scenarios-research-ledger.mjs";
 import localhostPageScenarios from "./scenarios-localhost-page.mjs";
 import sidecarScenarios from "./scenarios-sidecar.mjs";
 import surfacesSpringScenarios from "./scenarios-surfaces-spring.mjs";
@@ -87401,6 +87402,7 @@ export const SCENARIOS = [
     ...fileWindowScenarios({ ...CODE_KIT, ...RT_KIT }),
     ...docxViewScenarios(RT_KIT),
     ...pptxViewScenarios(RT_KIT),
+    ...researchLedgerScenarios(RT_KIT),
     ...localhostPageScenarios(RT_KIT),
     ...keptPlacesScenarios(),
     ...terminalStatusLineScenarios(RT_KIT),

@@ -87,3 +87,13 @@ describe("a side file with nothing to preview", () => {
         expect(defaultSideMode("numbers.tex", true, false)).toBe("pdf");
     });
 });
+
+describe("a ledger in the side column", () => {
+    it("opens on Ledger, offers Source, and leaves another .yaml on Source", () => {
+        expect(defaultSideMode(".arc/research.yaml", false)).toBe("preview");
+        expect(sideModesFor(".arc/research.yaml", false)).toEqual(["preview", "source"]);
+        expect(effectiveSideMode(".arc/research.yaml", "auto", false)).toBe("preview");
+        expect(effectiveSideMode(".arc/research.yaml", "source", false)).toBe("source");
+        expect(defaultSideMode("ci/research.yaml", false)).toBe("source");
+    });
+});

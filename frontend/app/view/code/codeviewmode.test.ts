@@ -22,6 +22,12 @@ describe("showsSourceEditor", () => {
         expect(showsSourceEditor("pdf", "paper/main.tex", { hasPdf: true })).toBe(false);
     });
 
+    it("reads a ledger's Preview as rendered, and another .yaml as Source", () => {
+        expect(showsSourceEditor("preview", ".arc/research.yaml")).toBe(false);
+        expect(showsSourceEditor("source", ".arc/research.yaml")).toBe(true);
+        expect(showsSourceEditor("preview", "ci/research.yaml")).toBe(true);
+    });
+
     it("falls back the way the viewer does when the chosen mode is not on offer", () => {
         // PDF chosen on a .tex file with no built PDF reads as its Preview
         expect(showsSourceEditor("pdf", "paper/main.tex")).toBe(false);

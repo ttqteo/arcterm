@@ -2140,6 +2140,56 @@ func CommitMessage(ctx context.Context, cwd, ref string) (string, error) {
 	return run(ctx, cwd, "log", "-1", "--format=%B", ref, "--")
 }
 
+// CommitRecord is one commit's full hash, commit time and whole message, without its trailing newline.
+type CommitRecord struct {
+	Hash    string
+	Time    time.Time
+	Message string
+}
+
+// ErrNoCommit is ReadCommit's answer for a revision the repository does not hold.
+var ErrNoCommit = errors.New("there is no such commit")
+
+// noCommit reads git's stderr: an ambiguous hash names commits, so it is not one that is missing.
+func noCommit(err error) bool {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return false
+	}
+	stderr := string(ee.Stderr)
+	if strings.Contains(stderr, "is ambiguous") {
+		return false
+	}
+	return strings.Contains(stderr, "bad revision") || strings.Contains(stderr, "bad object") ||
+		strings.Contains(stderr, "unknown revision")
+}
+
+// ReadCommit reads the commit rev names in cwd. Errors when rev names no commit, with ErrNoCommit when git says so.
+func ReadCommit(ctx context.Context, cwd, rev string) (*CommitRecord, error) {
+	if rev == "" || strings.HasPrefix(rev, "-") {
+		return nil, fmt.Errorf("refusing to read the commit %q: a revision is not empty and cannot begin with '-'", rev)
+	}
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	args := []string{"log", "-1", "--format=%H%x00%ct%x00%B", rev, "--"}
+	out, err := run(ctx, cwd, args...)
+	if err != nil {
+		if noCommit(err) {
+			return nil, fmt.Errorf("%w: %s", ErrNoCommit, describeGitError(args, err))
+		}
+		return nil, errors.New(describeGitError(args, err))
+	}
+	fields := strings.SplitN(out, "\x00", 3)
+	if len(fields) != 3 {
+		return nil, fmt.Errorf("git log %s: unexpected answer %q", rev, out)
+	}
+	sec, err := strconv.ParseInt(fields[1], 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("git log %s: unexpected commit time %q", rev, fields[1])
+	}
+	return &CommitRecord{Hash: fields[0], Time: time.Unix(sec, 0), Message: strings.TrimRight(fields[2], "\r\n")}, nil
+}
+
 // maxListFiles caps the enumeration so a pathological repo cannot hand the frontend a
 // multi-megabyte path array. Truncated tells the caller it happened, because a silently
 // partial index reads as a complete one.

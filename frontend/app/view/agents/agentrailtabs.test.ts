@@ -29,6 +29,7 @@ import {
     narrowedWidth,
     nextTab,
     openFile,
+    openMode,
     openSummary,
     panelFor,
     previewFile,
@@ -418,6 +419,20 @@ describe("the preview tab", () => {
         expect(again.files).toEqual(withReal.files);
         expect(again.active).toBe(2);
         expect(again.files[2].preview).toBe(true);
+    });
+
+    it("gives a tab already showing a ledger the new ref, so the click is a new open", () => {
+        const ledger = { abs: "D:/repo/.arc/research.yaml", root: "D:/repo" };
+        const opened = followFile(openFile(base, { ...ledger, line: 3 }), a);
+        const p = openFile(goBack(opened), b);
+        const next = previewFile(p, ledger);
+        expect(next.files[0]).toEqual({ ...p.files[0], current: ledger });
+        expect(next.files[0].current).toBe(ledger);
+        expect(next.active).toBe(0);
+        // a preview tab stays a preview
+        const preview = previewFile(previewFile(base, ledger), { ...ledger });
+        expect(preview.files).toHaveLength(1);
+        expect(preview.files[0].preview).toBe(true);
     });
 
     it("keeps a preview tab as a real one, and does nothing to a real tab", () => {
@@ -1210,5 +1225,29 @@ describe("the Page tab (the agent's localhost page)", () => {
         expect(RAIL_WIDTHS.page).toEqual(RAIL_WIDTHS.app);
         expect(clampWideWidth(Number.NaN, 2000, "page")).toBe(RAIL_APP_DEFAULT_PX);
         expect(clampWideWidth(100, 2000, "page")).toBe(RAIL_WIDE_MIN_PX);
+    });
+});
+
+describe("which of Preview and Source an open shows", () => {
+    const ledger = { abs: "/repo/.arc/research.yaml", root: "/repo" };
+    const paper = { abs: "/repo/paper.md", root: "/repo" };
+
+    it("opens a ledger on Ledger whatever the saved markdown choice is", () => {
+        expect(openMode(ledger, undefined, "source")).toBe("preview");
+    });
+
+    it("opens a ledger on Source when opened at a line", () => {
+        expect(openMode({ ...ledger, line: 3 }, undefined, "preview")).toBe("source");
+    });
+
+    it("holds the view picked for this open", () => {
+        expect(openMode(ledger, "source", "preview")).toBe("source");
+        expect(openMode({ ...ledger, line: 3 }, "preview", "source")).toBe("preview");
+        expect(openMode({ ...paper, line: 9 }, "source", "preview")).toBe("source");
+    });
+
+    it("gives any other file the saved choice, a line or not", () => {
+        expect(openMode({ ...paper, line: 9 }, undefined, "preview")).toBe("preview");
+        expect(openMode({ abs: "/repo/ci/research.yaml", root: "/repo" }, undefined, "source")).toBe("source");
     });
 });

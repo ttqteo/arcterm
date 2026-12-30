@@ -112,15 +112,18 @@ const VIEW_LABEL: Record<string, string> = { preview: "Preview", source: "Source
 
 export type ViewChoice = { key: string; disabled?: boolean; title?: string; attrs: DataAttrs };
 
-// the views a file offers, as icons: the name is the tooltip and the label
+// the views a file offers, as icons: the name is the tooltip and the label. A ledger's are in words, its Preview being
+// "Ledger", in the same frame.
 export function ViewSwitch({
     choices,
     current,
     onPick,
+    ledger,
 }: {
     choices: ViewChoice[];
     current: string;
     onPick: (key: string) => void;
+    ledger?: boolean;
 }) {
     return (
         <div
@@ -130,7 +133,7 @@ export function ViewSwitch({
         >
             {choices.map((c) => {
                 const Icon = VIEW_ICON[c.key] ?? Code;
-                const label = VIEW_LABEL[c.key] ?? c.key;
+                const label = ledger && c.key === "preview" ? "Ledger" : (VIEW_LABEL[c.key] ?? c.key);
                 return (
                     <button
                         key={c.key}
@@ -142,13 +145,14 @@ export function ViewSwitch({
                         title={c.title ?? label}
                         onClick={() => onPick(c.key)}
                         className={cn(
-                            "flex h-[22px] w-[26px] cursor-pointer items-center justify-center rounded-[4px] border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-40",
+                            "flex h-[22px] cursor-pointer items-center justify-center rounded-[4px] border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-40",
+                            ledger ? "px-2 text-[11px]" : "w-[26px]",
                             c.key === current
                                 ? "bg-accent/10 text-accent-soft"
                                 : "bg-transparent text-muted hover:text-primary"
                         )}
                     >
-                        <Icon size={13} strokeWidth={1.9} aria-hidden />
+                        {ledger ? label : <Icon size={13} strokeWidth={1.9} aria-hidden />}
                     </button>
                 );
             })}

@@ -8,10 +8,13 @@ import {
     canRestoreProject,
     codeBodyPhase,
     codeIndexAtom,
+    codePendingJumpAtom,
     codeProjectAtom,
+    codeViewModeAtom,
     createEntry,
     deletePath,
     loadFileIndex,
+    openPath,
     registeredProjects,
     reloadFileIndex,
     renamePath,
@@ -168,5 +171,41 @@ describe("the universal search's fresh file list", () => {
         repo.files = ["x.ts"];
         await reloadFileIndex(gamma.path);
         expect(globalStore.get(codeIndexAtom)).toBe(shown);
+    });
+});
+
+describe("opening a ledger", () => {
+    const project = { name: "p", path: "/repo" };
+    const open = async (rel: string, was: "source" | "diff", opts?: { line?: number; pushHistory?: boolean }) => {
+        globalStore.set(codeProjectAtom, project);
+        globalStore.set(codeViewModeAtom, was);
+        await openPath(rel, opts);
+        return globalStore.get(codeViewModeAtom);
+    };
+
+    it("is on Ledger whatever view another file was left in", async () => {
+        expect(await open(".arc/research.yaml", "source")).toBe("preview");
+        await openPath("a.go");
+        expect(await open(".arc/research.yaml", "diff")).toBe("preview");
+    });
+
+    it("is on Source when opened at a line, asked for or already pending", async () => {
+        await openPath("a.go");
+        expect(await open(".arc/research.yaml", "diff", { line: 4 })).toBe("source");
+        await openPath("a.go");
+        globalStore.set(codeViewModeAtom, "diff");
+        // Back and Forward aim the jump at the path before reading it
+        globalStore.set(codePendingJumpAtom, { path: ".arc/research.yaml", line: 7 });
+        await openPath(".arc/research.yaml");
+        expect(globalStore.get(codeViewModeAtom)).toBe("source");
+    });
+
+    it("keeps the view when the open ledger is only read again", async () => {
+        await open(".arc/research.yaml", "diff");
+        expect(await open(".arc/research.yaml", "source", { pushHistory: false })).toBe("source");
+    });
+
+    it("leaves the view alone for a .yaml of another name", async () => {
+        expect(await open("ci/research.yaml", "diff")).toBe("diff");
     });
 });

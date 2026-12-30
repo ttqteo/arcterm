@@ -15,7 +15,6 @@ import { projectsAtom } from "@/app/view/agents/projectsstore";
 import {
     codePendingLineAtom,
     codeProjectAtom,
-    codeViewModeAtom,
     openPath,
     registeredProjects,
     selectProject,
@@ -24,12 +23,7 @@ import { landOn } from "@/app/view/jarvis/returnsurface";
 import { normalizeRepoPath, sameRepoPath } from "@/util/paths";
 import { routeOpenFile } from "./openfileroute";
 
-export async function openFileInCode(
-    model: AgentsViewModel,
-    path: string,
-    edit = false,
-    line?: number
-): Promise<void> {
+export async function openFileInCode(model: AgentsViewModel, path: string, edit = false, line?: number): Promise<void> {
     const info = await RpcApi.FileInfoCommand(TabRpcClient, { info: { path } });
     // FileInfo marks directories by returning Dir equal to Path (separator-normalized)
     const isDir =
@@ -42,9 +36,8 @@ export async function openFileInCode(
     }
     if (route.rel != null) {
         // a line is read in source; the viewer honors the pending line the moment the file's text lands
-        globalStore.set(codeViewModeAtom, edit || line != null ? "source" : "preview");
         globalStore.set(codePendingLineAtom, line ?? null);
-        await openPath(route.rel, { line: line ?? null });
+        await openPath(route.rel, { line: line ?? null, view: edit || line != null ? "source" : "preview" });
     }
     landOn(model.surfaceAtom, "code");
 }

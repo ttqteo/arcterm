@@ -5,11 +5,15 @@
 // Pure: the Code surface's back/forward stack over opened files. An array and an index —
 // deliberately not open-file tabs (see the design spec, decision 5).
 
+import type { ViewMode } from "./codeclassify";
+
 export interface HistoryEntry {
     path: string;
     // the line a jump targeted, overwritten with the caret's line when the entry is left; null opens
     // the file wherever its editor was last parked
     line: number | null;
+    // the view a file that offers a Preview was left in; absent leaves the choice to the walk
+    view?: ViewMode;
 }
 
 export interface History {
@@ -38,6 +42,28 @@ export function withLine(h: History, line: number | null): History {
     }
     const stack = [...h.stack];
     stack[h.idx] = { ...cur, line };
+    return { stack, idx: h.idx };
+}
+
+// called with the line when the entry is left
+export function withView(h: History, view: ViewMode | undefined): History {
+    const cur = currentEntry(h);
+    if (cur == null || cur.view === view) {
+        return h;
+    }
+    const stack = [...h.stack];
+    stack[h.idx] = { ...cur, view };
+    return { stack, idx: h.idx };
+}
+
+// the current entry forgets its line, for a place that is left in a view a line would override
+export function withoutLine(h: History): History {
+    const cur = currentEntry(h);
+    if (cur == null || cur.line == null) {
+        return h;
+    }
+    const stack = [...h.stack];
+    stack[h.idx] = { ...cur, line: null };
     return { stack, idx: h.idx };
 }
 

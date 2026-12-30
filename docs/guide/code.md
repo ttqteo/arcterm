@@ -96,6 +96,7 @@ Thanh đường dẫn phía trên trình soạn thảo cho biết file đang m�
 | LaTeX (`.tex`) có chữ để hiện | preview, source, diff; thêm PDF khi đã có PDF build | preview |
 | HTML (`.html`, `.htm`) | preview, source, diff | preview |
 | `.tex` không có tiêu đề/đoạn văn (file macro sinh tự động) | source, diff | source |
+| `.arc/research.yaml` | Ledger (sổ thí nghiệm, xem [Research](research.md)), source, diff | Ledger; mở tại một dòng thì source |
 | Mọi file văn bản khác | source, diff | source |
 | `.pdf` | một trình xem PDF | |
 | PowerPoint (`.pptx`, `.ppsx`), tới 100 MB | các slide xếp dọc, chỉ để xem: thu phóng, bấm link và chọn chữ được; **Open** mở file bằng ứng dụng mặc định của máy | |
@@ -135,7 +136,7 @@ Khi bạn quay lại cửa sổ (hoặc đưa focus vào cây), Code kiểm tra 
 
 ### Back và Forward
 
-**Back** / **Forward** trên tiêu đề (hoặc `Alt+←` / `Alt+→`, `Option` trên Mac) đi lại giữa các file đã mở, nhớ cả dòng đang đứng. Lúc quay lại, file được đọc lại từ đĩa chứ không phát lại bản cũ.
+**Back** / **Forward** trên tiêu đề (hoặc `Alt+←` / `Alt+→`, `Option` trên Mac) đi lại giữa các file đã mở, nhớ cả dòng đang đứng và chế độ xem (Preview, Source, Diff…) lúc bạn rời file đó, với những file có Preview. Lúc quay lại, file được đọc lại từ đĩa chứ không phát lại bản cũ.
 
 ## Cột phụ: hai file cạnh nhau
 

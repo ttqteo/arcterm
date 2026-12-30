@@ -29,6 +29,20 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2026-12-30
 
+- [ ] (arcterm) **Write a real project's first ledger** (`arc:research` skill, `pkg/research`; Research hub run; the three
+  lines below need it). In a research repo, ask an agent to write `.arc/research.yaml`: its signed sections, each with
+  `signed` and its rule, and a few results with no rule; `papers` lists the drafts, `registers` the preregistration. Open
+  the file in the File tab: every signed entry reads "Rule unchanged since signing", no row says "Has an error", and the
+  lines under the list name only headings you meant to leave out. Note how long the first open takes.
+- [ ] (arcterm) **The check finds the overclaim a correction had to fix** (`check.go`, `check-prompt.md`; stubbed in every
+  scenario, tried on one draft only). Put a draft as it was before a correction in the project, list it under `papers`
+  with the later result in the ledger, and press Check the paper: it reports the sentence whose claim was narrowed.
+- [ ] (arcterm) **The same sentence does not come back after the correction.** Check the corrected draft: that sentence is
+  not reported again. Count the sentences reported by mistake, and note the time the check took.
+- [ ] (arcterm) **A paper with no preregistration** (a LaTeX paper against the entries with no signed rule): the ledger shows
+  them as "Limits written after the result was seen", the check runs, and the loaded files are named under "Not checked:".
+  An entry with no rule, allowed or forbidden text can only be reported against a limit, so see whether a sentence that
+  contradicts its conclusion is missed.
 - [ ] (arcterm) **The phone page on a real phone, with real agents** (`pkg/remotemode`; only its preview in a headless
   browser has run). Open a working agent and send it a line; message a sleeping one and see it wake and answer; rename,
   sleep and close one from its ⋯; continue a conversation from History. In an agent's chat open Changes: the files are
@@ -224,12 +238,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   not tried in the app, 62116307d). Open a wide tab on the agent panel (Changes), widen it, then switch to Overview:
   hovering the panel's left edge shows ↔ instead of the arrow, with the tooltip; a double-click shrinks it.
 - [ ] (arcterm) **A turn's file whose disk copy has CRLF lands on its change** (`filetabdiffload.ts` sameText; unit tests
-  and the typecheck only). In the EvoLab agent's Chat, click `PREREG_EVOLAB.md` on the turn's file card (its last line
-  ends in CRLF on disk, LF in git): the panel shows "Committed in 3b2fb8738" over a diff folded to the hunks near line
-  1490, not the file from line 1 with nothing marked.
+  and the typecheck only). In an agent's Chat, click a long file on the turn's file card whose last line ends
+  in CRLF on disk and LF in git: the panel shows "Committed in …" over a diff folded to the changed hunks, not the file
+  from line 1 with nothing marked.
 - [ ] (arcterm) **The File tab's Diff gutter keeps 4-digit line numbers apart** (`lineNumberChars` in
   `diffoptions.ts`, lineHeight 18 and lineDecorationsWidth 14 in `filetabdiff.tsx`; unit test and the typecheck only).
-  Open `PREREG_EVOLAB.md` in the File tab's Diff: near line 1490 the old and new numbers read `1487 1487`, not
+  Open `PREREG.md` in the File tab's Diff: near line 1490 the old and new numbers read `1487 1487`, not
   `14871487`, and the `+`/`-` has a gap before the text.
 - [ ] (arcterm) **A message with hidden characters shows once** (`chatpending.ts` HIDDEN; unit tests and the typecheck
   only). Copy a Facebook post (or any text with a zero-width space) into Chat's box as a long paste and send it, to an

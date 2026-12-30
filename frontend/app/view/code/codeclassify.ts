@@ -5,6 +5,8 @@
 // Pure: decide how an opened file should be presented, from its stat and (as a backstop) its
 // decoded content. Keeps the size and binary gates out of the store's IO path.
 
+import { isLedgerPath } from "@/app/view/research/ledgerpath";
+
 export const MAX_VIEW_BYTES = 2 * 1024 * 1024;
 
 // the reason a git-only affordance gives for being disabled in a plain directory. The Code store keeps its own
@@ -154,6 +156,12 @@ export function languageForPath(path: string): string | undefined {
     return NAME_LANGUAGES.find(([re]) => re.test(name))?.[1];
 }
 
+// The files whose Preview draws something other than their text: a document, a web page, a project's experiment ledger.
+// The one test every place that offers a Preview asks. A .tex file is not one: it has a Preview only when it has prose.
+export function hasPreview(path: string): boolean {
+    return isMarkdownPath(path) || isHtmlPath(path) || isLedgerPath(path);
+}
+
 // the files that read as a document: a Preview and, with a built PDF, a PDF mode
 export function isTexPath(path: string): boolean {
     return /\.tex$/i.test(path);
@@ -164,7 +172,7 @@ export type ViewMode = "preview" | "source" | "diff" | "pdf";
 // `previewable` false: a .tex file with no title, heading or prose (a macros file, numbers.tex) has nothing for
 // Preview to draw, so it offers none and opens on Source
 export function viewModesFor(path: string, hasPdf: boolean, previewable = true): ViewMode[] {
-    if (isMarkdownPath(path) || isHtmlPath(path)) {
+    if (hasPreview(path)) {
         return ["preview", "source", "diff"];
     }
     if (isTexPath(path)) {

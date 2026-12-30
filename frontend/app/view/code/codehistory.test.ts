@@ -13,6 +13,7 @@ import {
     push,
     recentPaths,
     withLine,
+    withView,
 } from "./codehistory";
 
 const three = () => push(push(push(EMPTY_HISTORY, "a.ts"), "b.ts"), "c.ts");
@@ -75,6 +76,11 @@ describe("codehistory", () => {
     it("keeps the recorded line when there is no caret to read", () => {
         const h = withLine(push(EMPTY_HISTORY, "a.ts", 7), null);
         expect(currentEntry(h)?.line).toBe(7);
+    });
+
+    it("walks back to the view the entry was left in", () => {
+        const left = push(withView(push(EMPTY_HISTORY, "a.md"), "source"), "b.ts");
+        expect(currentEntry(back(left))).toEqual({ path: "a.md", line: null, view: "source" });
     });
 });
 

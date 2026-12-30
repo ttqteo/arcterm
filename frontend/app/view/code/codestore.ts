@@ -14,6 +14,7 @@ import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { parseGitChanges } from "@/app/view/agents/gitstatus";
 import { buildProjectList, projectsAtom } from "@/app/view/agents/projectsstore";
 import { landOn } from "@/app/view/jarvis/returnsurface";
+import { isLedgerPath } from "@/app/view/research/ledgerpath";
 import { joinRepoPath, repoBasename, sameRepoPath } from "@/util/paths";
 import { base64ToString, fireAndForget, stringToBase64 } from "@/util/util";
 import { atom, type Getter, type PrimitiveAtom } from "jotai";
@@ -22,6 +23,7 @@ import { debounce } from "throttle-debounce";
 import {
     classifyFile,
     hasNulByte,
+    hasPreview,
     HEAD_BINARY,
     HEAD_TOOLARGE,
     isTexPath,
@@ -49,6 +51,8 @@ import {
     forward,
     push,
     withLine,
+    withoutLine,
+    withView,
     type History,
 } from "./codehistory";
 import { langGlobs, langOf, type Lang } from "./codelang";
@@ -243,7 +247,8 @@ export const codeTreeFocusedAtom = atom<boolean>(false) as PrimitiveAtom<boolean
 // Markdown files render as documents by default; Source switches to the editable Monaco view, and
 // Diff shows the file against HEAD without leaving the editor. Ignored for non-markdown files,
 // which are never Preview. Reset on project switch, but not on file switch — a reader who prefers
-// source stays in source across files.
+// source stays in source across files. Back and Forward are the exception: a history entry of a file that offers a
+// Preview holds the view it was left in (leavingEntry).
 // A .tex file reads as a document too, and has a PDF mode while a built PDF exists; a file shows the mode it
 // does not offer as its Preview, else its Source (codeclassify.ts resolveViewMode).
 export const codeViewModeAtom = atom<ViewMode>("preview") as PrimitiveAtom<ViewMode>;
@@ -1126,10 +1131,43 @@ export function revealFolder(rel: string): void {
 // how long a read may take before the pane swaps to the Opening… placeholder
 const OPENING_PLACEHOLDER_DELAY_MS = 150;
 
-export async function openPath(rel: string, opts?: { pushHistory?: boolean; line?: number | null }): Promise<void> {
+// What the history entry being left records, read now and applied to the history later: a ledger showing as Ledger keeps
+// no line, so Back returns to Ledger; anything else keeps the caret's line, or the one it has when there is no caret.
+// A file that offers a Preview also keeps the view, only on its own entry: an open overtaken before its file landed
+// leaves another file on screen. A ledger left on Ledger holds no view, its missing line already says so
+function leavingEntry(): (h: History) => History {
+    const file = globalStore.get(codeFileAtom);
+    const view = globalStore.get(codeViewModeAtom);
+    const onLedger = file.kind !== "none" && isLedgerPath(file.path) && view === "preview";
+    const line = onLedger ? null : readCaretLine();
+    return (h) => {
+        const left = onLedger ? withoutLine(h) : withLine(h, line);
+        if (file.kind === "none" || file.kind === "loading" || file.path !== currentEntry(left)?.path) {
+            return left;
+        }
+        return hasPreview(file.path) || isTexPath(file.path) ? withView(left, onLedger ? undefined : view) : left;
+    };
+}
+
+export async function openPath(
+    rel: string,
+    opts?: { pushHistory?: boolean; line?: number | null; view?: ViewMode }
+): Promise<void> {
     const project = globalStore.get(codeProjectAtom);
     if (project == null) {
         return;
+    }
+    const leave = leavingEntry();
+    const shown = globalStore.get(codeFileAtom);
+    const showing = shown.kind !== "none" && shown.path === rel;
+    // The view asked for: the caller's, else Source for a ledger at a line, which a walk brings as a pending jump.
+    // The file already showing takes it at once, before the jump: the viewer drops a line meant for a rendered page.
+    // Another file takes it as it lands, so the one still showing does not change its view
+    const pending = globalStore.get(codePendingJumpAtom);
+    const atLine = opts?.line ?? (pending?.path === rel ? pendingLineOf(pending) : null);
+    const asked = opts?.view ?? (isLedgerPath(rel) && atLine != null ? "source" : null);
+    if (showing && asked != null) {
+        globalStore.set(codeViewModeAtom, asked);
     }
     // a line asked for here is this path's; a jump aimed at another file must not fire on this one
     if (opts?.line != null) {
@@ -1140,6 +1178,7 @@ export async function openPath(rel: string, opts?: { pushHistory?: boolean; line
     const token = `file:${rel}:${++fileOpenSeq}`;
     current.fileToken = token;
     const abs = joinRepoPath(project.path, rel);
+    const reread = opts?.pushHistory === false && showing;
     // deferred until the path is known to be a file, so a folder leaves history and the save state alone
     let begun = false;
     const begin = () => {
@@ -1148,7 +1187,7 @@ export async function openPath(rel: string, opts?: { pushHistory?: boolean; line
         }
         begun = true;
         if (opts?.pushHistory !== false) {
-            globalStore.set(codeHistoryAtom, (h) => push(withLine(h, readCaretLine()), rel, opts?.line ?? null));
+            globalStore.set(codeHistoryAtom, (h) => push(leave(h), rel, opts?.line ?? null));
         }
         globalStore.set(codeSaveAtom, { kind: "idle" });
         globalStore.set(codeStaleAtom, null);
@@ -1158,13 +1197,23 @@ export async function openPath(rel: string, opts?: { pushHistory?: boolean; line
         fireAndForget(() => refreshTexPdf(abs));
     }
 
+    // A ledger opens on Ledger whatever view another file was left in, unless another view was asked for; reading the
+    // open one again (a reload) leaves the view as it is
+    const land = (file: CodeFile) => {
+        const view = asked ?? (isLedgerPath(rel) && !reread ? "preview" : null);
+        if (view != null) {
+            globalStore.set(codeViewModeAtom, view);
+        }
+        globalStore.set(codeFileAtom, file);
+    };
+
     // A file you have unsaved edits in is restored from its pinned base rather than re-read. Re-reading
     // would silently re-point the base at whatever is on disk NOW, which is exactly the state the
     // conflict guard exists to notice — a reopen would launder someone else's write into "no conflict".
     const draft = globalStore.get(codeDraftsAtom).get(abs);
     if (draft != null) {
         begin();
-        globalStore.set(codeFileAtom, {
+        land({
             kind: "text",
             path: rel,
             text: draft.base.text,
@@ -1200,21 +1249,21 @@ export async function openPath(rel: string, opts?: { pushHistory?: boolean; line
         begin();
         if (info?.notfound) {
             // the index is a snapshot; this is the visible consequence of having no watcher
-            globalStore.set(codeFileAtom, { kind: "missing", path: rel });
+            land({ kind: "missing", path: rel });
             return;
         }
         const size = info?.size ?? 0;
         const klass = classifyFile(size, info?.mimetype ?? "");
         if (klass === "pdf" || klass === "image" || klass === "pptx" || klass === "docx") {
-            globalStore.set(codeFileAtom, { kind: klass, path: rel, size, modtime: info?.modtime ?? 0 });
+            land({ kind: klass, path: rel, size, modtime: info?.modtime ?? 0 });
             return;
         }
         if (klass === "toolarge") {
-            globalStore.set(codeFileAtom, { kind: "toolarge", path: rel, size });
+            land({ kind: "toolarge", path: rel, size });
             return;
         }
         if (klass === "binary") {
-            globalStore.set(codeFileAtom, { kind: "binary", path: rel, size });
+            land({ kind: "binary", path: rel, size });
             return;
         }
         const data = await RpcApi.FileReadCommand(TabRpcClient, { info: { path: abs } });
@@ -1223,16 +1272,16 @@ export async function openPath(rel: string, opts?: { pushHistory?: boolean; line
         }
         const text = base64ToString(data?.data64 ?? "");
         if (hasNulByte(text)) {
-            globalStore.set(codeFileAtom, { kind: "binary", path: rel, size });
+            land({ kind: "binary", path: rel, size });
             return;
         }
-        globalStore.set(codeFileAtom, { kind: "text", path: rel, text, size, modtime: info?.modtime ?? 0 });
+        land({ kind: "text", path: rel, text, size, modtime: info?.modtime ?? 0 });
     } catch (e) {
         if (current.fileToken !== token) {
             return;
         }
         begin(); // a failed read still shows under this path, so it is a place Back returns to
-        globalStore.set(codeFileAtom, {
+        land({
             kind: "error",
             path: rel,
             message: e instanceof Error ? e.message : String(e),
@@ -1335,7 +1384,7 @@ export function goToLine(line: number): void {
     if (file.kind !== "text") {
         return;
     }
-    globalStore.set(codeHistoryAtom, (h) => push(withLine(h, readCaretLine()), file.path, line));
+    globalStore.set(codeHistoryAtom, (h) => push(leavingEntry()(h), file.path, line));
     globalStore.set(codePendingJumpAtom, { path: file.path, line });
 }
 
@@ -1345,14 +1394,14 @@ export function goToLine(line: number): void {
 export async function goBack(): Promise<void> {
     const h = globalStore.get(codeHistoryAtom);
     if (canBack(h)) {
-        await walkTo(back(withLine(h, readCaretLine())));
+        await walkTo(back(leavingEntry()(h)));
     }
 }
 
 export async function goForward(): Promise<void> {
     const h = globalStore.get(codeHistoryAtom);
     if (canForward(h)) {
-        await walkTo(forward(withLine(h, readCaretLine())));
+        await walkTo(forward(leavingEntry()(h)));
     }
 }
 
@@ -1363,7 +1412,9 @@ async function walkTo(h: History): Promise<void> {
         return;
     }
     globalStore.set(codePendingJumpAtom, entry.line != null ? { path: entry.path, line: entry.line } : null);
-    await openPath(entry.path, { pushHistory: false });
+    // a ledger entry with no view and no line is one to show as Ledger
+    const view = entry.view ?? (isLedgerPath(entry.path) && entry.line == null ? "preview" : undefined);
+    await openPath(entry.path, { pushHistory: false, view });
 }
 
 // The one way into this surface from anywhere else: a content-search hit, a diff row,

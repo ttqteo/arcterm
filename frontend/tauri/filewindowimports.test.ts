@@ -42,6 +42,7 @@ describe("the file window's page", () => {
         expect(graph.has("frontend/app/view/filewindow/diffview.tsx")).toBe(true);
         expect(graph.has("frontend/app/view/agents/pptxframe.tsx")).toBe(true);
         expect(graph.has("frontend/app/view/agents/docxframe.tsx")).toBe(true);
+        expect(graph.has("frontend/app/view/research/ledgerview.tsx")).toBe(true);
         expect(graph.has("frontend/app/store/wshrpcutil.ts")).toBe(true);
     });
 

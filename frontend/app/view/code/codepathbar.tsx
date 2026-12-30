@@ -10,6 +10,7 @@
 // working controls for tidiness is churn.
 
 import { codeFileWindowTarget, fileWindowMenuItems, openFileWindow } from "@/app/view/filewindow/openfilewindow";
+import { isLedgerPath } from "@/app/view/research/ledgerpath";
 import { joinRepoPath } from "@/util/paths";
 import { fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
@@ -76,6 +77,9 @@ export function CodePathBar({ sideHidden }: { sideHidden?: string | null }) {
     const previewable = file.kind === "text" ? isPreviewable(file.path, drafts.get(abs)?.text ?? file.text) : true;
     // the blame column draws beside the source editor only, so its row reads checked only while that is up
     const sourceShown = file.kind === "text" && showsSourceEditor(chosenMode, file.path, { hasPdf, previewable });
+    // there are no lines to wrap over the ledger
+    const ledgerShown =
+        isLedgerPath(file.path) && resolveViewMode(file.path, chosenMode, hasPdf, previewable) === "preview";
     const cut = file.path.lastIndexOf("/");
     const pinned = isPinned(pins, project.path, file.path);
     const items: ContextMenuItem[] = [
@@ -90,7 +94,7 @@ export function CodePathBar({ sideHidden }: { sideHidden?: string | null }) {
         }),
         ...pathMenuItems(abs, file.path),
         { type: "separator" },
-        ...(file.kind === "text"
+        ...(file.kind === "text" && !ledgerShown
             ? [
                   {
                       // Alt+Z does the same from anywhere on the surface, the editor included (bindings.ts code:wrap)
@@ -101,6 +105,10 @@ export function CodePathBar({ sideHidden }: { sideHidden?: string | null }) {
                       attrs: { "data-code-wrap": "" },
                       click: () => toggleWrap(abs),
                   } satisfies ContextMenuItem,
+              ]
+            : []),
+        ...(file.kind === "text"
+            ? [
                   {
                       // a press in Preview or Diff switches to Source with the column on; a plain directory has no history
                       label: "Blame column",
@@ -178,6 +186,7 @@ function ViewModeToggle(p: { path: string; abs: string; hasPdf: boolean; preview
         <ViewSwitch
             choices={choices}
             current={mode}
+            ledger={isLedgerPath(path)}
             onPick={(m) => {
                 if (m === "diff") {
                     enterDiff();

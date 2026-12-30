@@ -7,6 +7,7 @@
 // single-file atom in codestore.ts; the side column is this one atom, so nothing there has to know it exists.
 
 import { globalStore } from "@/app/store/jotaiStore";
+import { isLedgerPath } from "@/app/view/research/ledgerpath";
 import { atom, type PrimitiveAtom } from "jotai";
 import { isMarkdownPath, isTexPath, resolveViewMode, viewModesFor } from "./codeclassify";
 import { codeFileAtom, codeProjectAtom } from "./codestore";
@@ -51,7 +52,7 @@ export function defaultSideMode(path: string, hasPdf: boolean, previewable = tru
     if (isTexPath(path) && hasPdf) {
         return "pdf";
     }
-    return (isTexPath(path) && previewable) || isMarkdownPath(path) ? "preview" : "source";
+    return (isTexPath(path) && previewable) || isMarkdownPath(path) || isLedgerPath(path) ? "preview" : "source";
 }
 
 export function effectiveSideMode(
