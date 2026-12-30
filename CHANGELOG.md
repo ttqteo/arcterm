@@ -37,6 +37,9 @@ and a picture given to a line that is not big.
 
 - The page of another machine's agent recovers when the connection drops for a moment: it reads again once that machine
   is heard from, offers Read again, and no longer says "It has not answered yet." after a read that failed.
+- The page of an agent on another machine, and Quick look, keep every answer: when a background task's end or another
+  agent's message started a new turn, the answer before it went missing. The other machine needs this version too, since
+  it is the one that sends the messages.
 
 ## 1.20.10 — 2026-12-30
 

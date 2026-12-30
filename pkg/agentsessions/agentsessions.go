@@ -183,8 +183,9 @@ type claudeLine struct {
 	IsSidechain      bool             `json:"isSidechain"`      // with Origin, whether a person sent the record (sentByPerson)
 	IsCompactSummary bool             `json:"isCompactSummary"` // the summary Claude Code writes when it compacts the session, no prompt
 	Origin           *claudeOrigin    `json:"origin"`
-	Attachment       claudeAttachment `json:"attachment"` // a message typed while the session is busy arrives as a queued_command one
-	Timestamp        string           `json:"timestamp"`  // events derivation; session derivation ignores it
+	PromptSource     string           `json:"promptSource"` // how a prompt came in (typed, queued, system, …), "" on a record that is none
+	Attachment       claudeAttachment `json:"attachment"`   // a message typed while the session is busy arrives as a queued_command one
+	Timestamp        string           `json:"timestamp"`    // events derivation; session derivation ignores it
 	Cwd              string           `json:"cwd"`
 	GitBranch        string           `json:"gitBranch"`
 	Entrypoint       string           `json:"entrypoint"`

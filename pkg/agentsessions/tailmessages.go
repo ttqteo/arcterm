@@ -74,7 +74,7 @@ type PeekPage struct {
 }
 
 // ClaudeTailMessages returns the last n messages (oldest first) of the Claude transcript at path: each real prompt
-// and the answer that closed its turn. capped says the read stopped at its scan limit before finding n messages. A file
+// and the answer that closed each turn. capped says the read stopped at its scan limit before finding n messages. A file
 // that cannot be opened returns the error.
 func ClaudeTailMessages(path string, n int) (msgs []PeekMessage, capped bool, err error) {
 	page, err := ClaudeTailPage(path, n, PeekCursor{}, peekMaxText)
@@ -176,8 +176,9 @@ func ClaudeTailPage(path string, n int, cur PeekCursor, maxText int) (PeekPage, 
 	return page, nil
 }
 
-// tailTurns collects messages newest first: a real prompt, and for each turn (the records after a prompt) the last
-// text-bearing main-chain answer, the narration before it skipped.
+// tailTurns collects messages newest first: a real prompt, and for each turn (the records after a prompt, or after the
+// background task's end or the agent's message that started it) the last text-bearing main-chain answer, the narration
+// before it skipped.
 type tailTurns struct {
 	n        int
 	maxText  int // each message is clipped at this many characters
@@ -211,6 +212,9 @@ func (t *tailTurns) line(line []byte) {
 	}
 	text := strings.TrimSpace(systemReminderRe.ReplaceAllString(claudeTypedText(rec), ""))
 	if text == "" {
+		if claudeOpensTurn(rec) {
+			t.answered = false
+		}
 		return
 	}
 	t.add("user", text, rec.Timestamp)

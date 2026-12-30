@@ -31,6 +31,13 @@ func peekToolResult(t testing.TB, size int) string {
 	return `{"type":"user","timestamp":"2026-11-06T10:00:02.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":` + jsonStr(t, strings.Repeat("x", size)) + `}]}}`
 }
 
+// peekWake is the record of a turn no person started: a background task's end, or another agent's message.
+func peekWake(t testing.TB, kind, text string) string {
+	return `{"type":"user","timestamp":"2026-11-06T10:00:03.000Z","promptSource":"system","origin":{"kind":` + jsonStr(t, kind) + `},"message":{"role":"user","content":` + jsonStr(t, text) + `}}`
+}
+
+const peekTaskEnd = "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"
+
 func jsonStr(t testing.TB, s string) string {
 	t.Helper()
 	b, err := json.Marshal(s)
@@ -258,6 +265,33 @@ func TestClaudeTailMessagesOneAnswerPerTurn(t *testing.T) {
 	}, "")
 	msgs, _ := readPeek(t, path, 5)
 	assertPeek(t, msgs, "user: fix it", "assistant: Fixed.", "user: commit", "user: and now?")
+}
+
+// A background task's end and another agent's message start a turn too: the answer before it is not that turn's narration.
+func TestClaudeTailMessagesKeepsTheAnswerBeforeAWake(t *testing.T) {
+	path := writePeekFile(t, t.TempDir(), []string{
+		peekPrompt(t, "what do the results say"),
+		peekAnswer(t, "Let me look."),
+		peekToolUse(),
+		peekToolResult(t, 100),
+		peekAnswer(t, "They say X."),
+		peekWake(t, "task-notification", peekTaskEnd),
+		peekAnswer(t, "Reading the output."),
+		peekToolUse(),
+		peekToolResult(t, 100),
+		peekAnswer(t, "The main run is done."),
+		peekWake(t, "plugin", "[Message from agent \"lab\"] how far are you?"),
+		peekAnswer(t, "Halfway."),
+		// what claude code adds in the middle of a turn starts none
+		`{"type":"user","timestamp":"2026-11-06T10:00:04.000Z","isMeta":true,"origin":{"kind":"plugin"},"message":{"role":"user","content":"a note"}}`,
+		`{"type":"user","timestamp":"2026-11-06T10:00:04.000Z","isCompactSummary":true,"message":{"role":"user","content":"the summary"}}`,
+		peekAnswer(t, "All the way."),
+	}, "")
+	want := []string{"user: what do the results say", "assistant: They say X.", "assistant: The main run is done.", "assistant: All the way."}
+	msgs, _ := readPeek(t, path, 10)
+	assertPeek(t, msgs, want...)
+	// and a page that ends on such an answer goes on to the one before it
+	assertPeek(t, pagedMessages(readAllPeekPages(t, path, 1)), want...)
 }
 
 func TestClaudeTailMessagesClampsTheCount(t *testing.T) {

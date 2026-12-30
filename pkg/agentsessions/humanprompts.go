@@ -88,6 +88,14 @@ func ClaudeStartsTurn(line string) bool {
 	return json.Unmarshal([]byte(line), &rec) == nil && claudeTypedText(rec) != ""
 }
 
+// claudeOpensTurn reports a user record a turn starts on, whoever sent it: a person's prompt, a background task's end or
+// another agent's message. What claude code adds in the middle of a turn (a skill body, a plugin's note, the compaction
+// summary) is meta or a summary and names no prompt source.
+func claudeOpensTurn(rec claudeLine) bool {
+	return rec.Type == "user" && !rec.IsSidechain && !rec.IsCompactSummary &&
+		(rec.PromptSource != "" || (rec.Origin != nil && !rec.IsMeta))
+}
+
 // claudeTypedText is the text a person typed that a record carries, "" when it carries none.
 func claudeTypedText(rec claudeLine) string {
 	var raw json.RawMessage

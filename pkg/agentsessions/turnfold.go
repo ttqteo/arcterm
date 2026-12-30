@@ -5,14 +5,16 @@ package agentsessions
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
 // TurnFold is the turn a Claude session is in, folded from its transcript's lines as they are appended: everything said
-// in it so far, the tool it is running, and the turn before it as a page draws one (its prompt and its answer), since a
-// message typed mid-turn starts a turn of its own. The zero value is ready.
+// in it so far, the tool it is running, and what came before it since the last prompt but one as a page draws it (the
+// prompt and each turn's answer), since a message typed mid-turn starts a turn of its own. The zero value is ready.
 type TurnFold struct {
 	msgs    []PeekMessage
+	start   int // where in msgs the turn under way starts
 	running []TurnTool
 	// Narrates: the session records what it says between tool calls as thinking blocks (thinkingDisplay "updates")
 	Narrates bool
@@ -44,7 +46,12 @@ func (f *TurnFold) Line(line string) {
 		return
 	}
 	if text := strings.TrimSpace(systemReminderRe.ReplaceAllString(claudeTypedText(rec.claudeLine), "")); text != "" {
-		f.prompt(PeekMessage{Role: "user", Text: trimTo(text, PageFullText), Ts: parseTs(rec.Timestamp)})
+		f.endTurn()
+		f.msgs = append(f.msgs, PeekMessage{Role: "user", Text: trimTo(text, PageFullText), Ts: parseTs(rec.Timestamp)})
+		return
+	}
+	if claudeOpensTurn(rec.claudeLine) {
+		f.endTurn()
 		return
 	}
 	if rec.Type != "assistant" && rec.Type != "user" {
@@ -90,23 +97,27 @@ func (f *TurnFold) Line(line string) {
 	}
 	if over := len(f.msgs) - turnMaxMessages; over > 0 {
 		f.msgs = f.msgs[over:]
+		f.start = max(f.start-over, 0)
 	}
 }
 
-// prompt starts a turn: the one before it keeps its prompt and its last message, and any older one goes.
-func (f *TurnFold) prompt(m PeekMessage) {
-	var kept []PeekMessage
-	for i := len(f.msgs) - 1; i >= 0; i-- {
-		if f.msgs[i].Role == "user" {
-			kept = append(kept, f.msgs[i])
+// endTurn closes the turn under way: it keeps its prompt and its last message, and what is older than the last prompt goes.
+func (f *TurnFold) endTurn() {
+	turn := f.msgs[f.start:]
+	kept := slices.Clone(f.msgs[:f.start])
+	if len(turn) > 0 && turn[0].Role == "user" {
+		kept = append(kept, turn[0])
+	}
+	if n := len(turn); n > 0 && turn[n-1].Role == "assistant" {
+		kept = append(kept, turn[n-1])
+	}
+	for i := len(kept) - 1; i > 0; i-- {
+		if kept[i].Role == "user" {
+			kept = kept[i:]
 			break
 		}
 	}
-	if n := len(f.msgs); n > 0 && f.msgs[n-1].Role == "assistant" {
-		kept = append(kept, f.msgs[n-1])
-	}
-	f.msgs = append(kept, m)
-	f.running = nil
+	f.msgs, f.start, f.running = kept, len(kept), nil
 }
 
 // Messages is what was said, oldest first.
