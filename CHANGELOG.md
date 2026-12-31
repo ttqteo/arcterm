@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.12 — 2026-12-31
+
 ### Fixed
 
 - An agent that changed files only through Bash or PowerShell showed no Files changed at all. Its panel now says its shell
