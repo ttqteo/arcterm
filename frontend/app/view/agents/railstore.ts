@@ -16,6 +16,7 @@ import { showTerminal } from "./agentcenter";
 import { readAgentChanges } from "./agentchanges";
 import { resolveCwd } from "./agentcwdresolve";
 import { readFinishedRow, type FinishedRange, type FinishedRead } from "./agentdiffnav";
+import type { ShellEdits } from "./agentedits";
 import { agentMemory } from "./agentmemory";
 import { linkedWorktree } from "./agentrailmodel";
 import { ensureSessionStart } from "./agentsessionstore";
@@ -42,6 +43,8 @@ export interface RailGitState {
     // a Claude agent's edits end at this synthetic commit, so its patch is ref..end alone; "" or unset, the list runs
     // from ref to the working tree
     end?: string;
+    // what a Claude agent's shell calls may have changed beside that list
+    shell?: ShellEdits;
     // the whole branch's changes, from where it left the default branch; unset on the default branch itself, or when
     // no default branch resolves
     branchDiff?: BranchDiff;
@@ -257,7 +260,7 @@ export async function loadRailForAgent(
         // the branch view is extra: a failure there leaves the session's list standing. Its list is read only while
         // Branch is chosen; Session reads just its base, to offer it (a branch off an old base lists thousands of files)
         const listBranch = globalStore.get(railChangesRangeAtom) === "branch";
-        const [{ ch, end }, wts, br] = await Promise.all([
+        const [{ ch, end, shell }, wts, br] = await Promise.all([
             readAgentChanges(cwd, { transcriptPath, runtime: agent.agent }, startTs),
             RpcApi.GitListWorktreesCommand(TabRpcClient, { cwd }).catch(() => null),
             RpcApi.GitChangesCommand(
@@ -279,6 +282,7 @@ export async function loadRailForAgent(
             worktree,
             ref: ch.ref ?? "",
             end,
+            shell,
             branchDiff: ch.isrepo ? branchDiffOf(br, listBranch) : undefined,
         });
     } catch (e) {

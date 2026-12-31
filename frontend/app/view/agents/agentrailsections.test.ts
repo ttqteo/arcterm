@@ -55,6 +55,15 @@ describe("planAgentRail", () => {
     it("the run section sits after the counted ones", () => {
         expect(ids({ ...base, hasRun: true })).toEqual(["status", "files", "bgtasks", "run"]);
     });
+    it("lists Files changed with no number when only shell calls may have changed files", () => {
+        const i: AgentRailInput = { ...base, files: 0, filesUnsure: true };
+        expect(ids(i)).toContain("files");
+        expect(header(i, "files")).toEqual({});
+        // the files it does know keep their number
+        expect(header({ ...i, files: 3 }, "files")).toEqual({ count: 3 });
+        // inside a subagent the parent's lists are not drawn at all
+        expect(ids({ ...i, inSubagent: true })).not.toContain("files");
+    });
     it("files with no count (loading, not a repo) stays listed with a header but no number", () => {
         expect(header({ ...base, files: null }, "files")).toEqual({});
         expect(ids({ ...base, files: 0 })).not.toContain("files");

@@ -306,6 +306,18 @@ describe("loadRailForAgent: whose changes the rail lists", () => {
         expect(state?.ref).toBe("session-start");
     });
 
+    it("keeps the shell calls that may have changed files beside a claude agent's empty list", async () => {
+        const { state } = await read(
+            { id: "a6", agent: "claude" },
+            {
+                edits: { base: "", end: "", files: [], bashcalls: 97, reason: "no edits to show" },
+                changes: () => checkout,
+            }
+        );
+        expect(state?.changes?.files).toEqual([]);
+        expect(state?.shell).toEqual({ calls: 97, sinceStart: 2 });
+    });
+
     it("keeps why the read failed, so the rail does not call the folder not a repository", async () => {
         vi.resetModules();
         const { resolveCwd } = await import("./agentcwdresolve");

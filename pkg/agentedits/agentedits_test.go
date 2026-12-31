@@ -474,11 +474,13 @@ func TestParseErroredAndPendingCallsDropped(t *testing.T) {
 		},
 	)
 	writeLines(t, s.subagent("agent-1.jsonl"), call(t, 11, s.repo, "b3", "Bash", map[string]any{"command": "ls"}))
+	writeLines(t, s.subagent("agent-2.jsonl"), call(t, 13, s.repo, "p1", "PowerShell", map[string]any{"command": "Get-ChildItem"}))
 	l, files := replay(t, s, none, none)
 	if got := only(t, files); string(got.Post) != "ok\n" {
 		t.Fatalf("got %+v", got)
 	}
-	if l.EditCalls != 1 || l.BashCalls != 3 {
+	// PowerShell writes files as unseen as Bash does, so both count
+	if l.EditCalls != 1 || l.BashCalls != 4 {
 		t.Fatalf("edits %d bash %d", l.EditCalls, l.BashCalls)
 	}
 }

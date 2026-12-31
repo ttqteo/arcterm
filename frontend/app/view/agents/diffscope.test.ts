@@ -378,12 +378,12 @@ describe("editsCaption", () => {
         expect(editsCaption({ ...base, files: 1 })).toBe("1 file by this agent");
     });
 
-    it("adds the Bash calls that may have changed files it cannot show", () => {
+    it("adds the shell calls that may have changed files it cannot show", () => {
         expect(editsCaption({ ...base, bashcalls: 1 })).toBe(
-            "3 files by this agent · 1 Bash call may have changed files not shown"
+            "3 files by this agent · 1 shell call may have changed files not shown"
         );
         expect(editsCaption({ ...base, bashcalls: 4 })).toBe(
-            "3 files by this agent · 4 Bash calls may have changed files not shown"
+            "3 files by this agent · 4 shell calls may have changed files not shown"
         );
     });
 

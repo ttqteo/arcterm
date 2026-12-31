@@ -35,6 +35,9 @@ export interface AgentRailInput {
     // Files changed can switch between the session's changes and the whole branch's, so it lists even while the one
     // shown is empty: the other may not be
     filesSwitchable?: boolean;
+    // the agent lists no file of its own, but its shell calls may have changed some (agentedits.ts ShellEdits): Files
+    // changed lists with no number, to say so
+    filesUnsure?: boolean;
     artifacts: number; // the agent's canvas boards
     uploads: number; // files attached to the agent (paste, drop, Attach)
     // the agent shows Chat, whose box has its own + for files: an empty Uploads then has no Attach on the strip
@@ -53,7 +56,7 @@ export interface AgentRailSectionPlan {
 
 interface AgentRailList {
     id: AgentRailListId;
-    count: number | null; // null: not known (files loading, or not a git repo)
+    count: number | null; // null: not known (files loading, not a git repo, or only shell calls that may have changed some)
     switchable?: boolean; // an empty list that has another view to switch to still opens (Files changed's branch)
 }
 
@@ -66,7 +69,7 @@ export interface AgentRailStat {
 function railLists(i: AgentRailInput): AgentRailList[] {
     return [
         { id: "subagents", count: i.subagents },
-        { id: "files", count: i.files, switchable: i.filesSwitchable },
+        { id: "files", count: i.filesUnsure && i.files === 0 ? null : i.files, switchable: i.filesSwitchable },
         { id: "artifacts", count: i.artifacts },
         { id: "uploads", count: i.uploads },
         { id: "servers", count: i.servers },

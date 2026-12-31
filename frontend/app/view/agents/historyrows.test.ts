@@ -358,10 +358,10 @@ describe("paneCaption", () => {
     });
     const edits = { kind: "edits", agentId: "a" } as const;
 
-    it("gives the edits range its own caption: the files and the Bash calls it cannot see into", () => {
+    it("gives the edits range its own caption: the files and the shell calls it cannot see into", () => {
         expect(paneCaption(edits, state())).toBe("3 files by this agent");
         expect(paneCaption(edits, state({ edits: { flags: {}, bashcalls: 2, reason: "" } }))).toBe(
-            "3 files by this agent · 2 Bash calls may have changed files not shown"
+            "3 files by this agent · 2 shell calls may have changed files not shown"
         );
     });
 

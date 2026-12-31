@@ -78,6 +78,41 @@ describe("readAgentChanges", () => {
         expect(r.ch.numstaterror).toBeUndefined();
     });
 
+    it("says what a claude agent with no edits of its own may have changed from a shell, and how many files the checkout has changed", async () => {
+        gitAgentEdits.mockResolvedValueOnce({
+            base: "",
+            end: "",
+            files: [],
+            bashcalls: 97,
+            reason: "no edits to show",
+        });
+        gitChanges.mockResolvedValueOnce(plain);
+        const r = await readAgentChanges("/repo", { transcriptPath: "t.jsonl", runtime: "claude" }, 1234);
+        expect(r.shell).toEqual({ calls: 97, sinceStart: 2 });
+        expect(r.ch.statusz).toBe("");
+    });
+
+    it("says nothing about its shell calls in a checkout with no change since the session started", async () => {
+        gitAgentEdits.mockResolvedValueOnce({
+            base: "",
+            end: "",
+            files: [],
+            bashcalls: 97,
+            reason: "no edits to show",
+        });
+        gitChanges.mockResolvedValueOnce({ ...plain, statusz: "", numstat: "" });
+        const r = await readAgentChanges("/repo", { transcriptPath: "t.jsonl", runtime: "claude" }, 1234);
+        expect(r.shell).toBeUndefined();
+    });
+
+    it("counts a claude agent's shell calls beside its own edits, without a second checkout read", async () => {
+        gitAgentEdits.mockResolvedValueOnce({ base: "bbb", end: "hhh", files: [{ path: "a.ts" }], bashcalls: 14 });
+        gitChanges.mockResolvedValueOnce(plain);
+        const r = await readAgentChanges("/repo", { transcriptPath: "t.jsonl", runtime: "claude" }, 1234);
+        expect(r.shell).toEqual({ calls: 14 });
+        expect(gitChanges).toHaveBeenCalledTimes(1);
+    });
+
     it("shares one read between asks made while it is in flight, and reads again for the next one", async () => {
         let release: (r: any) => void = () => {};
         gitAgentEdits.mockReturnValueOnce(new Promise((res) => (release = res)));

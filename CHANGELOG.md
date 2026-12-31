@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- An agent that changed files only through Bash or PowerShell showed no Files changed at all. Its panel now says its shell
+  calls may have changed files, and opens every file changed since the session started.
+
 ## 1.20.11 — 2026-12-30
 
 ### Added

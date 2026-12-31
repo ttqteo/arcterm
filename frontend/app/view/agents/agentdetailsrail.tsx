@@ -48,6 +48,7 @@ import {
     openFinishedRange,
     type FinishedRange,
 } from "./agentdiffnav";
+import { shellEditsNote, sinceStartLabel, type ShellEdits } from "./agentedits";
 import {
     cacheRewriteTitle,
     contextLevel,
@@ -127,6 +128,7 @@ import { cacheWarn, contextGroups, fmtTok, rewriteNow } from "./ctxbreakdown";
 import { ctxBreakdownAtom } from "./ctxbreakdownstore";
 import { useDevServers } from "./devserversstore";
 import { batchSourceFor } from "./diffcomments";
+import { setRangeChoice } from "./diffrangechoice";
 import { finalRowFocusId, isFinalStageId } from "./finalstage";
 import { FinalStageRail } from "./finalstagerail";
 import { capFiles, countChanges, statusColor } from "./gitstatus";
@@ -806,6 +808,30 @@ function AlsoInCommit({
     );
 }
 
+// What the agent's shell calls may have changed beside the listed files (agentedits.ts): one line under a list of its own
+// edits, or, with none, in the list's place with the way to every file changed since the session started
+function ShellEditsLine({ shell, onOpenSession }: { shell: ShellEdits; onOpenSession: () => void }) {
+    return (
+        <div data-rail-shell-edits className="text-[11.5px] text-muted">
+            {shellEditsNote(shell)}
+            {shell.sinceStart != null ? (
+                <div className="mt-[6px] flex justify-end">
+                    <button
+                        type="button"
+                        data-rail-shell-session
+                        onClick={onOpenSession}
+                        title="Open them on Diff, whoever changed them"
+                        className="inline-flex cursor-pointer items-center gap-[3px] rounded-[7px] px-[6px] py-[3px] text-[10.5px] font-semibold tabular-nums text-accent-soft hover:bg-surface-hover"
+                    >
+                        {sinceStartLabel(shell.sinceStart)}
+                        <ArrowUpRight size={11} aria-hidden />
+                    </button>
+                </div>
+            ) : null}
+        </div>
+    );
+}
+
 function FilesChangedList({
     files,
     summary,
@@ -1321,6 +1347,12 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         }
         openDiff(model, scope, railState?.cwd && path ? path : undefined);
     };
+    // the Diff's other range, picked as its own switch picks it: the shell's changes are in there, among everyone's
+    const openSessionDiff = () => {
+        setRangeChoice(agent.id, "session");
+        globalStore.set(model.focusIdAtom, agent.id);
+        openDiff(model, agentDiffScope(agent.id, agent.name, agent.agent));
+    };
     // a changed file opens on the File tab's Diff, beside the terminal; View diff is the way to the whole Diff surface
     const openChangedFile = (path: string) => {
         const cwd = railState?.cwd;
@@ -1435,12 +1467,15 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         : railState?.isRepo
           ? changes.length
           : null;
+    // Branch lists the whole checkout, a shell's changes included, so only the session's list can miss some
+    const shell = ended || onBranch ? undefined : railState?.shell;
     const railInput = {
         inSubagent: sub != null,
         needsYou: !sub && roleRun && role?.kind === "lead" ? yours.length : 0,
         subagents: subs.length,
         files: fileCount,
         filesSwitchable: !ended && railState?.branchDiff != null,
+        filesUnsure: shell?.sinceStart != null,
         artifacts: artifacts.rows.length,
         uploads: uploads.length,
         chatShown: chatBox,
@@ -1744,7 +1779,9 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                             >
                                 <FileDiff size={13} aria-hidden className="flex-none" />
                                 Files
-                                <span className="text-[11px] tabular-nums text-muted">{listed.length}</span>
+                                {shell?.sinceStart == null ? (
+                                    <span className="text-[11px] tabular-nums text-muted">{listed.length}</span>
+                                ) : null}
                             </div>
                         ) : null}
                         {full && listed.length > 0 && changesView != null ? (
@@ -1770,9 +1807,12 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                             />
                         ) : listed.length === 0 ? (
                             <>
-                                <div className="text-[11.5px] text-muted">
-                                    {onBranch ? `No changes against ${branchDiff.base}` : "No changes"}
-                                </div>
+                                {shell?.sinceStart == null ? (
+                                    <div className="text-[11.5px] text-muted">
+                                        {onBranch ? `No changes against ${branchDiff.base}` : "No changes"}
+                                    </div>
+                                ) : null}
+                                {shell ? <ShellEditsLine shell={shell} onOpenSession={openSessionDiff} /> : null}
                                 {/* the range can list nothing while the working tree is not clean: a file edited back to
                                     where the range started is uncommitted against HEAD, and commit mode must stay reachable */}
                                 {full && uncommitted > 0 ? (
@@ -1791,6 +1831,11 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                                 onCommit={full && uncommitted > 0 ? () => setRailCommitMode(agent.id, true) : undefined}
                             />
                         )}
+                        {shell && listed.length > 0 ? (
+                            <div className="mt-[8px]">
+                                <ShellEditsLine shell={shell} onOpenSession={openSessionDiff} />
+                            </div>
+                        ) : null}
                     </>
                 )}
             </>
