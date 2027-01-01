@@ -11,6 +11,7 @@ package progstatus
 
 import (
 	"bytes"
+	"encoding/base64"
 	"strconv"
 	"strings"
 
@@ -45,6 +46,7 @@ type Report struct {
 	Kind     string // set only on blocked
 	ID       string // "" is the root record
 	App      string
+	Msg      string // the report's message, decoded; "" when it gave none or one that is not base64
 	Progress int
 }
 
@@ -149,6 +151,9 @@ func parse(body string) (Event, bool) {
 	}
 	if r.State == "blocked" && kinds[pairs["kind"]] {
 		r.Kind = pairs["kind"]
+	}
+	if msg, err := base64.StdEncoding.DecodeString(pairs["msg"]); err == nil {
+		r.Msg = string(msg)
 	}
 	if p, err := strconv.Atoi(pairs["progress"]); err == nil && p >= 0 && p <= 100 {
 		r.Progress = p

@@ -308,6 +308,32 @@ describe("tuiDialog", () => {
         expect(dialog?.cursor).toBe(2);
         expect(dialog?.plain).toBe(true);
     });
+    it("reads 2.1.358's folder trust prompt, its cursor on No", () => {
+        // the rows a resumed agent's stored output draws (2027-01-01, 101 columns)
+        const dialog = tuiDialog([
+            "",
+            "─".repeat(101),
+            " Trust this folder?",
+            "",
+            " /Users/x/lab-report",
+            "",
+            " Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions",
+            "",
+            " ❯ No, exit",
+            "   Yes, I trust this folder",
+            "",
+            " enter to confirm · esc to cancel",
+            "",
+        ]);
+        expect(dialog?.title).toBe("Trust this folder?");
+        expect(dialog?.body[0]).toBe("/Users/x/lab-report");
+        expect(dialog?.options).toEqual([
+            { n: 1, label: "No, exit" },
+            { n: 2, label: "Yes, I trust this folder" },
+        ]);
+        expect(dialog?.cursor).toBe(1);
+        expect(dialog?.plain).toBe(true);
+    });
     it("leaves the numbered dialogs unmarked plain", () => {
         expect(tuiDialog(pausedDialog)?.plain).toBeUndefined();
     });

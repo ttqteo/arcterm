@@ -39,6 +39,11 @@ and a picture given to a line that is not big.
   pinned agent stands at the top of its project, asleep or not. Both computers need this version.
 - A sleeping agent of another computer has a × on its row while you hover it, which closes it there after asking.
 
+### Fixed
+
+- An agent that waits on Claude Code's "Trust this folder?" prompt reads asking in the Agent list and counts in Needs
+  you again. Newer Claude Code versions reworded the prompt, and a new or resumed agent waited there unseen.
+
 ## 1.20.12 — 2026-12-31
 
 ### Fixed

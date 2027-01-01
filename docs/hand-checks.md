@@ -27,6 +27,15 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2027-01-01
+
+- [ ] (arcterm) **An agent on Claude Code's "Trust this folder?" prompt reads asking in the tree** (`trustReport` and
+  `trustScan` in `pkg/blockcontroller/trustprompt.go`; Go tests, and a replay of a resumed agent's real stored output,
+  only). On a build with this fix, resume a Claude agent in a folder Claude Code does not trust yet and leave it
+  unopened: within a few seconds its row reads asking and it counts in Needs you (`waveapp.log`: "shows Claude Code's
+  folder trust prompt; reading it asking"). Chat shows the card `Trust this folder?` with `No, exit` and `Yes, I trust
+  this folder`. Yes → the row reads idle; No, exit → idle.
+
 ## 2026-12-30
 
 - [ ] (arcterm) **A web address in inline code opens in the browser** (Chat; `inlineWebAddress` in `pathlinks.ts`). In a

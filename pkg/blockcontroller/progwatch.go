@@ -28,8 +28,8 @@ type progWatch struct {
 	schedule func(d time.Duration, f func()) *time.Timer
 
 	scan progstatus.Scanner // touched by the read loop alone
-	// the trust prompt's scan, nil once it is over: the process reported a state, or the prompt was seen (read loop
-	// alone)
+	// the trust prompt's scan, nil once it is over: the process reported a state (the prompt itself included), or the
+	// prompt was seen (read loop alone)
 	trust   *trustScan
 	startMs int64
 	mu      sync.Mutex
@@ -61,7 +61,11 @@ func (w *progWatch) output(chunk []byte) {
 		case ev.Probe:
 			w.reply()
 		case ev.Report != nil && ev.Report.ID == "":
-			// a program that reports its state is past any trust prompt
+			// a program that reports its state is past any trust prompt, unless the prompt is what it reports. The
+			// fallback cannot take that one for a new or resumed agent: it has no status yet for a report to change
+			if w.trust != nil && trustReport(*ev.Report) {
+				w.trustAsks()
+			}
 			w.trust = nil
 			w.report(*ev.Report)
 		}

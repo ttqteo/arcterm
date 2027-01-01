@@ -37,9 +37,15 @@ func TestScannerFindsTheProbe(t *testing.T) {
 
 func TestScannerReadsReports(t *testing.T) {
 	got := feedAll("\x1b]7501;state=blocked:kind=permission:app=claude-code:msg=QWxsb3c/\x1b\\")
-	want := []Event{{Report: &Report{State: "blocked", Kind: "permission", App: "claude-code", Progress: -1}}}
+	want := []Event{{Report: &Report{State: "blocked", Kind: "permission", App: "claude-code", Msg: "Allow?", Progress: -1}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	// a message that is not base64 is dropped, the report still counts
+	got = feedAll("\x1b]7501;state=blocked:msg=no_base64\x1b\\")
+	want = []Event{{Report: &Report{State: "blocked", Progress: -1}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("a bad message: got %+v, want %+v", got, want)
 	}
 	got = feedAll("\x1b]7501; state = working : progress=40 : id=build/test \x07")
 	want = []Event{{Report: &Report{State: "working", ID: "build/test", Progress: 40}}}
