@@ -5,6 +5,7 @@
 // them are mounted, started by the first and stopped by the last.
 
 import { globalStore } from "@/app/store/jotaiStore";
+import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
@@ -34,14 +35,37 @@ export async function loadWorkerCapacity(
     }
 }
 
-// the compact rail's CPU and RAM meters (railmeters.tsx): a live gauge, so faster than the chip's poll. The read is
-// cheap: one OS memory call and the CPU wavesrv already samples every second (pkg/machinestats)
+/** wavesrv's new CPU figure laid over the last reading. Nothing without one: a CPU alone is no capacity. */
+export function takeMachineCpu(pct: number): void {
+    const cap = globalStore.get(workerCapacityAtom);
+    if (cap != null && cap.cpupct !== pct) {
+        globalStore.set(workerCapacityAtom, { ...cap, cpupct: pct });
+    }
+}
+
+// the CPU changes the moment wavesrv reads it, as a Mac's menu bar does (traybridge.tsx): on the poll alone the two stood
+// up to 5 s apart and showed two figures (57% and 32% on 2027-01-02)
+function listenMachineCpu(): () => void {
+    return waveEventSubscribeSingle({
+        eventType: "machinecpu",
+        handler: (e) => {
+            const pct = (e.data as MachineCpuData)?.pct;
+            if (pct != null) {
+                takeMachineCpu(pct);
+            }
+        },
+    });
+}
+
+// the compact rail's RAM meter (railmeters.tsx): a live gauge, so faster than the chip's poll. The read is cheap: one OS
+// memory call, and the CPU wavesrv read last (new every 5 s, pkg/machinestats)
 export const FAST_POLL_MS = 2_000;
 
 // each user's interval; the poll runs at the shortest of them
 const users: number[] = [];
 let timer: ReturnType<typeof setInterval> | null = null;
 let timerMs = 0;
+let unlisten: (() => void) | null = null;
 
 function retime(load: () => void): void {
     const ms = users.length > 0 ? Math.min(...users) : 0;
@@ -58,13 +82,15 @@ function retime(load: () => void): void {
     }
 }
 
-/** Joins the shared poll at `ms`; the first user starts it (loading at once), the returned release leaves it, and the
- * last release stops it. The poll runs at the shortest interval any user asked for. Releasing twice counts once. */
+/** Joins the shared poll at `ms`; the first user starts it (loading at once) and the CPU's events, the returned release
+ * leaves it, and the last release stops both. The poll runs at the shortest interval any user asked for. Releasing twice
+ * counts once. */
 export function acquireCapacityPoll(
     load: () => void = () => void loadWorkerCapacity(),
     ms: number = POLL_MS
 ): () => void {
     if (users.length === 0) {
+        unlisten = listenMachineCpu();
         load();
     }
     users.push(ms);
@@ -77,6 +103,10 @@ export function acquireCapacityPoll(
         released = true;
         users.splice(users.indexOf(ms), 1);
         retime(load);
+        if (users.length === 0) {
+            unlisten?.();
+            unlisten = null;
+        }
     };
 }
 

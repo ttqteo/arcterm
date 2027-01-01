@@ -14,7 +14,7 @@ export interface TrayMachine {
     memTotal: number;
     memAvailable: number;
     pressure: TrayLevel;
-    cpuPct: number | null; // the last second's whole-machine load, 0-100; null before wavesrv's first reading
+    cpuPct: number | null; // the whole machine's load over wavesrv's last 5-second reading, 0-100; null before wavesrv's first reading
     swapTotal: number; // not in memTotal; 0 with no swap file
     swapUsed: number;
     disks: TrayDisk[]; // the system disk first

@@ -325,6 +325,7 @@ describe("trayCpu", () => {
     it("is a whole percent on a Mac while the setting is on and wavesrv has a reading", () => {
         expect(trayCpu(true, true, 37.6)).toBe(38);
         expect(trayCpu(true, true, 0)).toBe(0);
+        expect(trayCpu(true, true, 0.3)).toBe(1); // as the app bar reads it
         expect(trayCpu(true, true, 100.4)).toBe(100);
         expect(trayCpu(false, true, 38)).toBeNull();
         expect(trayCpu(true, false, 38)).toBeNull();

@@ -31,7 +31,8 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 - [ ] (arcterm, Mac) **The CPU beside the menu bar icon** (`traybridge.tsx`, `trayicon.rs` `mac_title`, `macwindow.rs`
   `even_tray_digits`; unit tests, and the digits' widths measured in AppKit; the icon itself has not run). On a build: the
-  icon reads `38% · 1.1 GB`, near the app bar's CPU, and follows it within 5 seconds; the icons at its left stay put while
+  icon reads `38% · 1.1 GB` (seen on 1.20.18), and its CPU and the app bar's are the same number and change together,
+  every 5 seconds or so, with the popover's when it is open; the icons at its left stay put while
   the figure is under 100; the icon stays selected while the popover is open and the figure changes; Settings → General →
   CPU beside the icon takes it away and brings it back at once.
 
@@ -504,7 +505,7 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   `collapsiblerail.tsx`; unit tests, typecheck and the `agent-rail-meters` scenario written for Final, not run here). Fold
   the details rail (`d`) on a Claude agent: under the icons, CPU and RAM, a rule, then 5h and 7d, each a label over a
   number with no %, grey below 80, amber from 80, red from 95. Hover each: "CPU 34%", "RAM 61% · 9.8 of 16 GB", "5-hour
-  9% · resets at 14:30", "Weekly 98% · resets Sun 20:00". CPU and RAM move about every 2 s. The app bar has no Claude 5h
+  9% · resets at 14:30", "Weekly 98% · resets Sun 20:00". RAM moves about every 2 s, CPU every 5. The app bar has no Claude 5h
   figure while the strip shows it, and has it back when the rail opens or on another surface. Make the window short:
   CPU and RAM go first, 5h and 7d stay. The strip has no context bar any more. Commit: the one adding `railmeters.tsx`.
 - [ ] (arcterm) **Close run closes a run's agents in one go** (`closeTabsLogged` → `WorkspaceService.CloseTabs`; unit

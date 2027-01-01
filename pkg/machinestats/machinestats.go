@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package machinestats reads the machine's memory, CPU and disks for the menu bar / tray popover
-// (spec 2026-10-15-tray-popover-design.md). CPU is read once a second from wavesrv's start (RunCPU): a reading costs
-// about 6 µs, and the popover then has the last second's load the moment it opens, never a 0 while a sampler starts.
+// (spec 2026-10-15-tray-popover-design.md). CPU is read every 5 seconds from wavesrv's start (RunCPU): one
+// reading, the load over those 5 seconds, that the app bar, the menu bar and the popover all show, so they agree, and
+// the popover has it the moment it opens, never a 0 while a sampler starts.
 package machinestats
 
 import (
@@ -18,7 +19,10 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/jobqueue"
 )
 
-const CPUInterval = time.Second
+const (
+	CPUInterval = 5 * time.Second
+	cpuFirst    = time.Second // the first reading comes sooner, so the figure is there when the app has drawn
+)
 
 // PressureWord is the popover's word for a pressure level; "" when the OS gave no reading.
 func PressureWord(p jobqueue.Pressure) string {
@@ -59,11 +63,11 @@ func CPU() (float64, bool) {
 	return cpuLatest.Get()
 }
 
-// WatchCPU stores read's value every interval until ctx ends. The first call's value is dropped: read is a busy
-// percent since the call before it, and before the first call that is gopsutil's init.
-func WatchCPU(ctx context.Context, read func() float64, interval time.Duration, store func(float64)) {
+// WatchCPU stores read's value after first and then every interval until ctx ends. The first call's value is dropped:
+// read is a busy percent since the call before it, and before the first call that is gopsutil's init.
+func WatchCPU(ctx context.Context, read func() float64, first, interval time.Duration, store func(float64)) {
 	read()
-	t := time.NewTicker(interval)
+	t := time.NewTimer(first)
 	defer t.Stop()
 	for {
 		select {
@@ -71,34 +75,38 @@ func WatchCPU(ctx context.Context, read func() float64, interval time.Duration, 
 			return
 		case <-t.C:
 			store(read())
+			t.Reset(interval)
 		}
 	}
 }
 
-// RunCPU keeps the CPU reading Read returns current, once a CPUInterval, until ctx ends.
-func RunCPU(ctx context.Context) {
-	WatchCPU(ctx, readCPU, CPUInterval, cpuLatest.Set)
+// RunCPU keeps the CPU reading CPU and Read return current, once a CPUInterval, and calls publish with each new whole
+// percent, until ctx ends.
+func RunCPU(ctx context.Context, publish func(int)) {
+	send := OnEachPercent(publish)
+	WatchCPU(ctx, readCPU, cpuFirst, CPUInterval, func(v float64) {
+		cpuLatest.Set(v) // first, so a poll the event sets off reads the same figure
+		send(v)
+	})
 }
 
-// WatchCPUFigure calls publish with CPU's whole percent at its first reading and each time it changes, looking at read
-// (RunCPU's last reading, so nothing is sampled for it) every interval until ctx ends.
-func WatchCPUFigure(ctx context.Context, read func() (float64, bool), interval time.Duration, publish func(int)) {
-	t := time.NewTicker(interval)
-	defer t.Stop()
+// OnEachPercent returns a WatchCPU store that calls publish with the first reading's whole percent and then each new one.
+func OnEachPercent(publish func(int)) func(float64) {
 	last := -1
-	for {
-		if v, ok := read(); ok {
-			if pct := int(math.Round(v)); pct != last {
-				publish(pct)
-				last = pct
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
+	return func(v float64) {
+		if pct := wholePercent(v); pct != last {
+			publish(pct)
+			last = pct
 		}
 	}
+}
+
+// wholePercent is a CPU reading as every view shows it: a share above zero is never 0 (the frontend's cpuChipLabel).
+func wholePercent(v float64) int {
+	if v <= 0 {
+		return 0
+	}
+	return min(100, max(1, int(math.Round(v))))
 }
 
 // readCPU is the whole machine's busy percent since the previous call (0 on the first)
@@ -114,7 +122,7 @@ type Stats struct {
 	MemTotal     uint64
 	MemAvailable uint64
 	Pressure     string
-	CpuPct       *float64 // the last second's busy percent, nil before RunCPU's first reading
+	CpuPct       *float64 // RunCPU's last reading, nil before its first
 	SwapTotal    uint64   // the swap files' size on macOS, the paging file's on Windows; never in MemTotal
 	SwapUsed     uint64
 	Disks        []Disk // the system disk first

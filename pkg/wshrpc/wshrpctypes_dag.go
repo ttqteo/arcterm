@@ -324,7 +324,7 @@ type CommandGetWorkerCapacityRtnData struct {
 	LiveWorkers    int    `json:"liveworkers"`
 	ReserveBytes   uint64 `json:"reservebytes"` // room the live workers may still grow into, plus one heavy job's extra
 	MoreWorkers    int    `json:"moreworkers"`
-	// the machine's busy percent over the last second, as the chip shows it beside the free RAM; none before
+	// the machine's busy percent over the last 5-second reading, as the chip shows it beside the free RAM; none before
 	// wavesrv's first CPU reading
 	CpuPct *float64 `json:"cpupct,omitempty"`
 }

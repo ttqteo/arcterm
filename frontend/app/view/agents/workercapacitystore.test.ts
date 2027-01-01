@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/store/wshclientapi", () => ({ RpcApi: { GetWorkerCapacityCommand: vi.fn() } }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
+const unsubscribe = vi.fn();
+const subscribe = vi.fn((_: { eventType: string; handler: (e: { data: unknown }) => void }) => unsubscribe);
+vi.mock("@/app/store/wps", () => ({ waveEventSubscribeSingle: (s: Parameters<typeof subscribe>[0]) => subscribe(s) }));
 
 import { globalStore } from "@/app/store/jotaiStore";
 import type { WorkerCapacity } from "./workercapacity";
@@ -13,6 +16,7 @@ import {
     POLL_MS,
     acquireCapacityPoll,
     loadWorkerCapacity,
+    takeMachineCpu,
     workerCapacityAtom,
 } from "./workercapacitystore";
 
@@ -95,5 +99,46 @@ describe("acquireCapacityPoll", () => {
         const release = acquireCapacityPoll(load);
         expect(load).toHaveBeenCalledTimes(2);
         release();
+    });
+});
+
+describe("the CPU wavesrv sends", () => {
+    beforeEach(() => {
+        subscribe.mockClear();
+        unsubscribe.mockClear();
+    });
+
+    it("replaces the CPU of the last reading and nothing else", async () => {
+        await loadWorkerCapacity(async () => ({ ...reading, cpupct: 57.2 }));
+        takeMachineCpu(32);
+        expect(globalStore.get(workerCapacityAtom)).toEqual({ ...reading, cpupct: 32 });
+    });
+
+    it("keeps the same object when the figure is the same, so nothing redraws", async () => {
+        await loadWorkerCapacity(async () => ({ ...reading, cpupct: 32 }));
+        const before = globalStore.get(workerCapacityAtom);
+        takeMachineCpu(32);
+        expect(globalStore.get(workerCapacityAtom)).toBe(before);
+    });
+
+    it("makes no reading of its own", () => {
+        globalStore.set(workerCapacityAtom, null);
+        takeMachineCpu(32);
+        expect(globalStore.get(workerCapacityAtom)).toBeNull();
+    });
+
+    it("is heard once however many users, until the last leaves", () => {
+        globalStore.set(workerCapacityAtom, reading);
+        const a = acquireCapacityPoll(vi.fn());
+        const b = acquireCapacityPoll(vi.fn(), FAST_POLL_MS);
+        expect(subscribe).toHaveBeenCalledTimes(1);
+        const { eventType, handler } = subscribe.mock.calls[0][0];
+        expect(eventType).toBe("machinecpu");
+        handler({ data: { pct: 0 } });
+        expect(globalStore.get(workerCapacityAtom)?.cpupct).toBe(0);
+        a();
+        expect(unsubscribe).not.toHaveBeenCalled();
+        b();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
     });
 });

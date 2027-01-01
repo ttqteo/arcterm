@@ -11,12 +11,12 @@
 
 import { formatAgeShort } from "./agentsviewmodel";
 
-/** A CPU this busy, in two readings in a row, is too busy for one more agent. One reading is a second's sample: a
- *  build's link step or a tab's paint spikes it, so a single one never parks. */
+/** A CPU this busy, in two readings in a row, is too busy for one more agent. A figure is the load over 5 seconds
+ *  (pkg/machinestats), so a second's spike, a build's link step or a tab's paint, does not reach it. */
 export const BUSY_CPU_PCT = 85;
 
 /** One machine reading as GetMachineStatsCommand answers it: the memory pressure's word ("normal", "high",
- *  "critical", or "" with no reading) and the last second's CPU busy percent (none before wavesrv's first sample). */
+ *  "critical", or "" with no reading) and the CPU busy percent over wavesrv's last 5 seconds (none before its first). */
 export type MachineReading = { pressure: string; cpupct?: number };
 
 /** Pure: why the machine is too busy for another agent, from its readings oldest first, or null when it is not (and

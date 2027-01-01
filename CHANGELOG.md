@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- The CPU in the app bar and in the Mac menu bar is one figure, the load over the last 5 seconds, and both change at the
+  same moment. They were two one-second readings taken at different times, so they could stand far apart (57% and 32%).
+
 ## 1.20.18 — 2027-01-02
 
 ### Added

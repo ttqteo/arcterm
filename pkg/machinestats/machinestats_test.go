@@ -5,6 +5,7 @@ package machinestats
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -33,7 +34,7 @@ func TestWatchCPUDropsTheFirstReading(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	got := make(chan float64, 10)
-	go WatchCPU(ctx, read, 2*time.Millisecond, func(v float64) { got <- v })
+	go WatchCPU(ctx, read, time.Millisecond, 2*time.Millisecond, func(v float64) { got <- v })
 	for _, want := range []float64{2, 3} {
 		select {
 		case v := <-got:
@@ -103,39 +104,39 @@ func TestWatchMemoryPublishesOnChange(t *testing.T) {
 	}
 }
 
-func TestWatchCPUFigurePublishesEachNewWholePercent(t *testing.T) {
-	type reading struct {
-		v  float64
-		ok bool
+func TestOnEachPercentPublishesEachNewWholePercent(t *testing.T) {
+	var got []int
+	store := OnEachPercent(func(pct int) { got = append(got, pct) })
+	for _, v := range []float64{38.2, 37.9, 100, 0.3, 0, 0} { // 37.9 is 38 still, and 0.3 is not an idle machine
+		store(v)
 	}
-	seq := []reading{{0, false}, {38.2, true}, {37.9, true}, {100, true}, {0.3, true}}
-	var mu sync.Mutex
-	i := 0
-	read := func() (float64, bool) {
-		mu.Lock()
-		defer mu.Unlock()
-		r := seq[min(i, len(seq)-1)]
-		i++
-		return r.v, r.ok
+	if want := []int{38, 100, 1, 0}; !slices.Equal(got, want) {
+		t.Fatalf("published %v, want %v", got, want)
 	}
+}
+
+// the figure the menu bar is sent is the one a poll reads, whichever comes first
+func TestRunCPUPublishesTheReadingItStores(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	got := make(chan int, 10)
-	go WatchCPUFigure(ctx, read, 2*time.Millisecond, func(pct int) { got <- pct })
-	for _, want := range []int{38, 100, 0} { // no reading yet publishes nothing, and 37.9 is 38 still
-		select {
-		case pct := <-got:
-			if pct != want {
-				t.Fatalf("published %d, want %d", pct, want)
-			}
-		case <-time.After(2 * time.Second):
-			t.Fatalf("nothing published, want %d", want)
+	got := make(chan [2]int, 1)
+	go RunCPU(ctx, func(pct int) {
+		v, ok := CPU()
+		if !ok {
+			v = -1
 		}
-	}
+		select {
+		case got <- [2]int{pct, wholePercent(v)}:
+		default:
+		}
+	})
 	select {
-	case pct := <-got:
-		t.Fatalf("published %d after the last change", pct)
-	case <-time.After(20 * time.Millisecond):
+	case g := <-got:
+		if g[0] != g[1] {
+			t.Fatalf("published %d while a poll reads %d", g[0], g[1])
+		}
+	case <-time.After(cpuFirst + 2*time.Second):
+		t.Fatal("nothing published after the first reading was due")
 	}
 }
 

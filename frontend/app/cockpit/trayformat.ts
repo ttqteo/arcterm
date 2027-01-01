@@ -91,7 +91,7 @@ export function swapUsed(used: number, total: number): string {
     return total <= 0 ? "none" : fmtSize(used);
 }
 
-/** The CPU card's load: the last second's, whole-machine, a dash before wavesrv's first reading. */
+/** The CPU card's load: wavesrv's last 5-second reading, whole-machine, a dash before wavesrv's first reading. */
 export function cpuLoad(pct: number | null): string {
     return pct == null ? "—" : `${Math.round(pct)}%`;
 }

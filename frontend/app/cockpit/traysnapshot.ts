@@ -256,7 +256,7 @@ export function trayMemFree(on: boolean, available: number): number | null {
 }
 
 /** The CPU beside a Mac's menu bar icon (`app:traycpu`, on unless set off) as a whole percent, or null to show none:
- *  on Windows, and before wavesrv's first reading. */
+ *  on Windows, and before wavesrv's first reading. A share above zero never reads 0, as on the app bar (cpuChipLabel). */
 export function trayCpu(on: boolean, mac: boolean, pct: number | null | undefined): number | null {
-    return on && mac && pct != null ? Math.min(100, Math.max(0, Math.round(pct))) : null;
+    return on && mac && pct != null ? Math.min(100, Math.max(pct > 0 ? 1 : 0, Math.round(pct))) : null;
 }

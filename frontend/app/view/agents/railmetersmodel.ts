@@ -44,7 +44,7 @@ function meter(key: RailMeter["key"], label: string, raw: number, tip: (pct: num
 const GIB = 1024 ** 3;
 const gb = (bytes: number): string => `${Number((bytes / GIB).toFixed(1))}`;
 
-/** CPU and RAM from the worker-capacity reading: the machine's busy share over the last second, and the share of RAM in
+/** CPU and RAM from the worker-capacity reading: the machine's busy share over the last 5 seconds, and the share of RAM in
  *  use (total less what is available). CPU is left out before wavesrv's first CPU reading; both without a reading. */
 export function machineMeters(cap: WorkerCapacity | null): RailMeter[] {
     if (cap == null) {

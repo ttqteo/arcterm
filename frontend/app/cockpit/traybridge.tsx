@@ -119,8 +119,8 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
     // 5 s, and only while the popover shows one of the two
     useConsumersPoll(open && page !== "storage");
 
-    // the CPU beside a Mac's icon: wavesrv sends each new whole percent, looked at every 5 s as the app bar's CPU is, so
-    // nothing here polls; no subscription while the figure is off
+    // the CPU beside a Mac's icon: wavesrv sends each new whole percent, and the app bar takes the same event
+    // (workercapacitystore.ts), so the two agree and nothing here polls; no subscription while the figure is off
     const cpuShown = trayOn && cpuOn && isMacOS();
     useEffect(() => {
         if (!cpuShown) {
@@ -131,7 +131,12 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
             .catch(() => {});
         const off = waveEventSubscribeSingle({
             eventType: "machinecpu",
-            handler: (e) => setCpuPct((e.data as MachineCpuData)?.pct ?? null),
+            handler: (e) => {
+                const pct = (e.data as MachineCpuData)?.pct ?? null;
+                setCpuPct(pct);
+                // the popover's card, under the icon, at once too rather than on its next poll
+                setMachine((m) => (m == null || pct == null ? m : { ...m, cpupct: pct }));
+            },
         });
         return () => {
             off();
