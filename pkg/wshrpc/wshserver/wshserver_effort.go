@@ -193,9 +193,7 @@ func (ws *WshServer) EffortListCommand(ctx context.Context, data wshrpc.CommandE
 		if data.Project != "" && e.Project != data.Project {
 			continue
 		}
-		s := jarvisstate.EffortSummaryOf(e)
-		s.Elsewhere = jarvis.ElsewhereOf(e, self)
-		out = append(out, s)
+		out = append(out, jarvisstate.EffortSummaryOn(e, self))
 	}
 	return &wshrpc.CommandEffortListRtnData{Efforts: out}, nil
 }

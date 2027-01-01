@@ -490,14 +490,23 @@ func blockedOf(c waveobj.EffortChunk) *wshrpc.EffortChunkBlocked {
 	return b
 }
 
+// EffortSummaryOn is EffortSummaryOf as the machine `self` shows it: with the name of the other machine the initiative
+// runs on. Every list of initiatives the cockpit reads is built with it (the Brief's through FetchWorkState, the rest
+// through EffortListCommand), so the two cannot differ.
+func EffortSummaryOn(e *waveobj.Effort, self jarvis.ThisMachine) wshrpc.EffortSummary {
+	s := EffortSummaryOf(e)
+	s.Elsewhere = jarvis.ElsewhereOf(e, self)
+	return s
+}
+
 // Efforts projects the non-archived efforts, newest-updated first (input already sorted).
-func Efforts(es []*waveobj.Effort) []wshrpc.EffortSummary {
+func Efforts(es []*waveobj.Effort, self jarvis.ThisMachine) []wshrpc.EffortSummary {
 	var out []wshrpc.EffortSummary
 	for _, e := range es {
 		if e.Status == "archived" {
 			continue
 		}
-		out = append(out, EffortSummaryOf(e))
+		out = append(out, EffortSummaryOn(e, self))
 	}
 	return out
 }

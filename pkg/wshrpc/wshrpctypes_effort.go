@@ -342,7 +342,7 @@ type EffortSummary struct {
 	// has none.
 	Conductor *EffortConductorSummary `json:"conductor,omitempty"`
 	// Elsewhere names the other machine the initiative runs on, as AttentionItem.Elsewhere does; absent when it runs
-	// here or nothing says. EffortListCommand sets it.
+	// here or nothing says (jarvisstate.EffortSummaryOn).
 	Elsewhere string `json:"elsewhere,omitempty"`
 }
 

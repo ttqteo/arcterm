@@ -619,7 +619,8 @@ func TestEffortListAndGet(t *testing.T) {
 	}
 }
 
-// a blocked chunk's row in the Brief has no attention item to read the other machine off, only the summary
+// a blocked chunk's row in the Brief has no attention item to read the other machine off, only the summary. The Brief
+// reads its summaries from JarvisStateCommand, everything else from EffortListCommand: both must carry the name.
 func TestEffortListNamesAnotherMachine(t *testing.T) {
 	ctx := context.Background()
 	ws := &WshServer{}
@@ -648,12 +649,18 @@ func TestEffortListNamesAnotherMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]string{}
-	for _, s := range list.Efforts {
-		got[s.ORef] = s.Elsewhere
+	state, err := ws.JarvisStateCommand(ctx, wshrpc.CommandJarvisStateData{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got["effort:"+there.EffortOID] != want || got["effort:"+here.EffortOID] != "" {
-		t.Errorf("elsewhere = %v, want %q for %s alone", got, want, there.EffortOID)
+	for from, efforts := range map[string][]wshrpc.EffortSummary{"effortlist": list.Efforts, "jarvisstate": state.State.Efforts} {
+		got := map[string]string{}
+		for _, s := range efforts {
+			got[s.ORef] = s.Elsewhere
+		}
+		if got["effort:"+there.EffortOID] != want || got["effort:"+here.EffortOID] != "" {
+			t.Errorf("%s: elsewhere = %v, want %q for %s alone", from, got, want, there.EffortOID)
+		}
 	}
 }
 

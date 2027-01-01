@@ -133,23 +133,36 @@ export default function (kit) {
             });
 
             // 4. with nothing left here the header says all clear and the strip goes, while the line stays
-            await h.rpc("effortmutate", {
-                effortoid: ctx.here,
-                author: "you",
-                ops: [{ op: "setChunkStatus", chunk: CHUNK, status: "pending" }],
-            });
-            const left = await polishWaitFor(h, `!(${STRIP}?.innerText ?? '').includes(${JSON.stringify(HERE)})`, 30000);
+            // settled by its own Unblock, since the Brief re-reads after its own writes and not after another client's: on
+            // the strip's line when it is the only item, else on its row
+            await h.ev(`document.querySelector('[data-jarvis-strip-show-all="shut"]')?.click()`);
+            await briefNap(500);
+            const pressed = await h.ev(`(() => {
+                const strip = ${STRIP};
+                const row = [...(strip?.querySelectorAll('[data-jarvis-brief-row="queue"]') ?? [])].find((r) => r.innerText.includes(${JSON.stringify(HERE)}));
+                const at = row ?? (${shut.strip} === 1 ? strip?.querySelector('[data-jarvis-waiting-head]') : null);
+                const b = at?.querySelector('[data-jarvis-queue-act="unblock-chunk"]');
+                b?.click();
+                return !!b;
+            })()`);
+            // the folded strip draws its first item alone, so the wait is on its count
+            const left = await polishWaitFor(
+                h,
+                `Number(${STRIP}?.querySelector('[data-jarvis-waiting-head] .tabular-nums')?.textContent ?? 0) === ${shut.strip - 1}`,
+                30000
+            );
             await briefNap(500);
             const after = await read(h);
             await h.shot("cdp-shots/brief-away-3-clear.png");
             steps.push({
                 step: "4. with this machine's settled its count drops, to all clear when it was the last, and the line stays",
                 ok:
+                    pressed &&
                     left &&
                     after.strip === shut.strip - 1 &&
                     after.chip === (after.strip === 0 ? "all clear" : `${after.strip} waiting`) &&
                     after.awayN === shut.awayN,
-                detail: JSON.stringify({ left, ...after }),
+                detail: JSON.stringify({ pressed, left, ...after }),
             });
 
             // 5. a second click folds them again

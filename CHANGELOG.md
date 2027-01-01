@@ -43,6 +43,11 @@ and a picture given to a line that is not big.
 - In Jarvis, what waits on your other machine is one folded line under Waiting on you (`6 on your other machine`), and
   the waiting count, Jarvis's badge and the Dock's number leave it out.
 
+### Fixed
+
+- In Jarvis, a blocked chunk of an initiative on your other machine says which machine. 1.20.17 listed this, but it never
+  reached the page.
+
 ## 1.20.17 — 2027-01-02
 
 ### Added

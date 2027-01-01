@@ -4,7 +4,7 @@
 // Initiatives cross between machines through the vault, so each machine's list holds the others' due chunks, plans and
 // finished reports too. This names the other machine an initiative runs on: the menu bar icon, its popover and Sprout
 // leave those out, and the Brief labels them. A blocked chunk's row is built by the Brief from the initiative's summary,
-// so EffortListCommand puts the same name there.
+// which carries the same name (jarvisstate.EffortSummaryOn).
 
 package jarvis
 

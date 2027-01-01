@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
@@ -53,9 +54,21 @@ func TestEffortsFiltersArchived(t *testing.T) {
 		{Title: "live", Status: "active", Chunks: []waveobj.EffortChunk{{Label: "x", Status: "done"}}},
 		{Title: "dead", Status: "archived", Chunks: []waveobj.EffortChunk{{Label: "y", Status: "pending"}}},
 	}
-	got := Efforts(es)
+	got := Efforts(es, jarvis.ThisMachine{})
 	if len(got) != 1 || got[0].Title != "live" {
 		t.Fatalf("efforts: %+v", got)
+	}
+}
+
+func TestEffortsNameTheOtherMachine(t *testing.T) {
+	self := jarvis.ThisMachine{ID: "mac1", GOOS: "darwin", HasProject: func(string) bool { return true }}
+	got := Efforts([]*waveobj.Effort{
+		{Title: "there", Status: "active", Conductor: &waveobj.EffortConductor{Machine: "win1", MachineOS: "windows"}},
+		{Title: "here", Status: "active", Conductor: &waveobj.EffortConductor{Machine: "mac1", MachineOS: "darwin"}},
+		{Title: "nobody's", Status: "active"},
+	}, self)
+	if len(got) != 3 || got[0].Elsewhere != "Windows" || got[1].Elsewhere != "" || got[2].Elsewhere != "" {
+		t.Fatalf("elsewhere = %+v, want Windows on the first alone", got)
 	}
 }
 
