@@ -43,6 +43,10 @@ thì bấm số phiên bản ở góc dưới bên phải (**What's new**), nút
 - **Đọc một phiên cũ mà không resume**: trong hộp New, **Transcript** trên một phiên (`Shift+Enter`), không tốn token.
 - **Ô Task của hộp New**: gõ `@` để chèn đường dẫn file của project; dán hay kéo ảnh vào; `Alt`+`1`…`9` đổi agent mà
   không rời ô; `Enter` để khởi chạy.
+- **Ghim tin nhắn trong Chat**: rê chuột lên một tin của bạn hay một câu trả lời → nút ghim dưới tin (hoặc chuột phải →
+  **Pin**). Tin đã ghim luôn hiện dấu ghim. Thanh ở đầu Chat ghi số tin đã ghim: bấm vào để xem danh sách, bấm một dòng để
+  nhảy tới tin đó, `×` để bỏ ghim. Ghim lưu theo hội thoại trên máy này, tắt mở lại arcterm vẫn còn. **Add to
+  initiative…**, **Fork from here** và **Mark unread from here** nằm trong nút `…` cạnh đó.
 - **Mark for later**: chuột phải một phiên → đánh dấu để quay lại; phiên đó đứng đầu danh sách của project cho tới khi
   bạn chọn **Done**.
 - **Copy id**: chuột phải một agent → **Copy id**, dán vào tin nhắn để nói với agent này về agent kia. Kéo một agent thả

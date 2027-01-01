@@ -123,7 +123,6 @@ const seen = (id) => `(() => {
         brief: flat(layer?.querySelector("[data-chat-relay-brief-toggle]")),
         before,
         pins: layer?.querySelectorAll("[data-user-prompt]").length ?? 0,
-        markUnread: layer?.querySelectorAll("[data-chat-mark-unread]").length ?? 0,
     };
 })()`;
 
@@ -441,14 +440,17 @@ export default function (kit) {
                     const prose = `[...(${layerOf(w)}?.querySelectorAll("[data-chat-prose]") ?? [])].find((p) => p.textContent.includes("Swapped the steps."))`;
                     await h.ev(`(() => { ${prose}?.scrollIntoView({ block: "center" }); return true; })()`);
                     await polishNap(400);
-                    const button = `${prose}?.querySelector("[data-chat-mark-unread]")`;
+                    const button = `${prose}?.querySelector("[data-chat-more]")`;
                     const exists = await h.ev(`(() => ${button} != null)()`);
                     await hover(prose);
                     await polishNap(400);
                     await waitDrawn(h, prose);
                     const shown = await opacityOf(`${prose}?.querySelector("[data-chat-copy]")`);
-                    await shot(h, "5-worker-unread-hover");
                     await h.ev(`(() => { ${button}?.click(); return true; })()`);
+                    const item = `document.querySelector('[data-context-menu] [data-menu-item="Mark unread from here"]')`;
+                    const offered = await polishWaitFor(h, `${item} != null`, WAIT_MS);
+                    await shot(h, "5-worker-unread-hover");
+                    await h.ev(`(() => { ${item}?.click(); return true; })()`);
                     await polishNap(400);
                     const count = () => page(`const U = await mod("app/view/agents/unreadagentsstore.ts"); return globalStore.get(U.unreadAgentsAtom).get(${JSON.stringify(w)}) ?? 0;`);
                     const n = await count();
@@ -458,9 +460,9 @@ export default function (kit) {
                     await waitDrawn(h, layerOf(w));
                     const held = await count();
                     rec(
-                        `${name}: under "Swapped the steps." the hover row (Copy, Fork, ⚖) shows a Mark unread button; pressed, the worker's unread count is 2 (that turn and the next), and scrolling to the end leaves it at 2`,
-                        exists && shown === "1" && n === 2 && held === 2,
-                        { exists, shown, n, held }
+                        `${name}: under "Swapped the steps." the hover row's … offers Mark unread from here; pressed, the worker's unread count is 2 (that turn and the next), and scrolling to the end leaves it at 2`,
+                        exists && shown === "1" && offered && n === 2 && held === 2,
+                        { exists, shown, offered, n, held }
                     );
                 });
 

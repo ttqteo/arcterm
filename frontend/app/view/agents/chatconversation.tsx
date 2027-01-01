@@ -36,12 +36,13 @@
 // and a message of yours that a board forwarded (boardforwardmarker.ts) draws a `from <board> · on <shapes>` chip over its
 // bubble, the marker line hidden (chatboard.ts).
 
+import { pushToast } from "@/app/cockpit/notificationstore";
 import { CopyButton } from "@/app/element/copybutton";
 import { MOTION } from "@/app/element/motiontokens";
 import { pageHidden, trackRun } from "@/app/element/pagehidden";
 import { SkeletonLine } from "@/app/element/skeleton";
 import { animateStyle } from "@/app/element/stylerun";
-import { Tooltip } from "@/app/element/tooltip";
+import { useMenuButton } from "@/app/element/usemenubutton";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { getApi } from "@/app/store/global";
 import { parseBoardForward } from "@/app/view/boards/boardforwardmarker";
@@ -63,10 +64,9 @@ import {
     ChevronDown,
     ChevronRight,
     Diamond,
-    Flag,
-    GitFork,
-    MailOpen,
+    Ellipsis,
     MessageCircle,
+    Pin,
     Scale,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -160,11 +160,16 @@ import { ChatPairMarkLine, pairBarAttrs, pairBarClass, pairTintClass, useAgentPa
 import { PairRelayView, WithheldReplyCard } from "./chatpairrelay";
 import { btwQuestion } from "./chatpending";
 import { pictureMenuItems } from "./chatpictureaction";
+import { ChatPinList } from "./chatpinlist";
+import { itemOfRecord, type ChatPin, type PinSource } from "./chatpins";
+import { chatPinsAtom, removeChatPin, toggleChatPin } from "./chatpinsstore";
 import { ChatPlanReview } from "./chatplanreview";
 import {
     centreRange,
     clearQuoteSource,
+    firstBlockRange,
     flagMissing,
+    glideTo,
     openFold,
     paintQuoteSource,
     quoteAt,
@@ -214,7 +219,7 @@ import { CommandOutput, ShellCommand } from "./commandtext";
 import { CouncilText } from "./councilchat";
 import { firstExistingFile } from "./filetabload";
 import { newestReplyCard, roundFolds } from "./judgefold";
-import { useFoldedRounds } from "./judgefoldstore";
+import { toggleRoundFold, useFoldedRounds } from "./judgefoldstore";
 import { sessionIdFromTranscript } from "./launch";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { CompactionDivider, InterruptedDivider, PromptImages, TaskNotificationRow } from "./narrationtimeline";
@@ -225,6 +230,7 @@ import { canPair } from "./pairmodel";
 import { quoteLine } from "./pairpanemodel";
 import { usePairOf } from "./pairstore";
 import { pinnedLabel } from "./pinnedlabel";
+import { PROMPT_JUMP_EVENT } from "./pinnedprompt";
 import { PinnedPromptBar, scrollParent, usePinnedPrompt } from "./pinnedpromptbar";
 import { projectsAtom } from "./projectsstore";
 import { opensRailSummary } from "./railcompaction";
@@ -279,18 +285,39 @@ function Caret({ open }: { open: boolean }) {
     return <Icon size={11} strokeWidth={2.2} aria-hidden className="shrink-0" />;
 }
 
-// Copy in the gap under a bubble's bottom edge (the bubble keeps a margin that holds it), shown while the bubble is hovered or the button has focus (the bubble is `group`).
-// Beside it, Add to initiative… (`onAddInitiative`, given only in a live Claude agent's Chat: opens an initiative card
-// from this message, chatinitiativecard.tsx) and Fork from here (`onFork`, given only where the item points at a
-// transcript record of a forkable session), and under a reply ⚖ Judge this reply (`judgeFrom`: the record uuid the pair
-// starts from, "" for the agent's latest; given only on the parts chatjudgereply.ts names), and last, under the last text of
-// an English study reply, Listen (`listenFrom`, chatstudyview.tsx ListenSlot). The row stays drawn while the menu of its ⚖ is
-// open and while its Listen reads. When the message has a time (`at`), the row says how long ago it was sent (SentAgo): at
-// its start under your bubble, at its end under a reply, so it sits on the outer side of the buttons either way.
+// What shows the row under a message: the message hovered, the focus in the row, its `…` menu or its ⚖'s open, its Listen
+// reading. A pinned message keeps its pin in sight, so there these show the rest of the row round it (--row-o) and the
+// row itself stays drawn; the pin is the button it is on hover, in the same place, so a press on it is never Copy's.
+const ROW_HIDDEN = cn(
+    "bg-surface opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
+    "has-[[data-chat-more][aria-expanded=true]]:opacity-100",
+    "has-[[data-chat-judge-reply][aria-expanded=true]]:opacity-100",
+    "has-[[data-chat-study-listen][aria-pressed=true]]:opacity-100"
+);
+const ROW_PINNED = cn(
+    "[--row-o:0] group-hover:[--row-o:1] focus-within:[--row-o:1]",
+    "has-[[data-chat-more][aria-expanded=true]]:[--row-o:1]",
+    "has-[[data-chat-judge-reply][aria-expanded=true]]:[--row-o:1]",
+    "has-[[data-chat-study-listen][aria-pressed=true]]:[--row-o:1]",
+    "before:absolute before:inset-0 before:-z-10 before:rounded-md before:bg-surface before:opacity-(--row-o)",
+    "before:transition-opacity motion-reduce:before:transition-none"
+);
+const ROW_REST_PINNED = "opacity-(--row-o) transition-opacity motion-reduce:transition-none";
+
+// The row in the gap under a bubble's bottom edge (the bubble keeps a margin that holds it), shown while the bubble is
+// hovered or a button of it has focus (the bubble is `group`): Copy, Pin (`pin`, PinButton), under a reply ⚖ Judge this
+// reply (`judgeFrom`: the record uuid the pair starts from, "" for the agent's latest; given only on the parts
+// chatjudgereply.ts names), then `…` (MoreButton), which holds what is pressed less: Add to initiative… (`onAddInitiative`,
+// given only in a live Claude agent's Chat: opens an initiative card from this message, chatinitiativecard.tsx), Fork from
+// here (`onFork`, given only where the item points at a transcript record of a forkable session) and Mark unread from here
+// (`unreadFrom`). Last, under the last text of an English study reply, Listen (`listenFrom`, chatstudyview.tsx ListenSlot).
+// When the message has a time (`at`), the row says how long ago it was sent (SentAgo): at its start under your bubble, at
+// its end under a reply, so it sits on the outer side of the buttons either way.
 function BubbleCopy({
     text,
     align,
     at,
+    pin,
     onFork,
     onAddInitiative,
     judgeFrom,
@@ -300,6 +327,8 @@ function BubbleCopy({
     text: string;
     align: "left" | "right";
     at?: number;
+    // what Pin pins the message by; left out where its record has no uuid
+    pin?: PinSource;
     onFork?: () => void;
     onAddInitiative?: () => void;
     judgeFrom?: string;
@@ -308,61 +337,117 @@ function BubbleCopy({
     // the item key of an agent reply, on its last text: Listen when study keeps it (ChatListenContext)
     listenFrom?: string;
 }) {
+    const pinned = useContext(PinContext)?.pinned.has(pin?.uuid ?? "") === true;
+    const rest = cn("flex items-center", pinned && ROW_REST_PINNED);
     return (
         <div
             data-chat-copy
             className={cn(
-                "absolute top-full z-10 mt-0 flex items-center rounded-md bg-surface opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-chat-judge-reply][aria-expanded=true]]:opacity-100 has-[[data-chat-study-listen][aria-pressed=true]]:opacity-100 motion-reduce:transition-none",
+                "absolute top-full z-10 mt-0 flex items-center rounded-md",
+                pinned ? ROW_PINNED : ROW_HIDDEN,
                 align === "left" ? "left-1" : "right-1"
             )}
         >
-            {at != null && align === "right" ? <SentAgo at={at} /> : null}
-            <CopyButton title="Copy" content={text} className="p-1 text-[12px]" />
-            {onAddInitiative ? (
-                <button
-                    type="button"
-                    data-chat-add-initiative
-                    title="Add to initiative…"
-                    aria-label="Add to initiative…"
-                    onClick={onAddInitiative}
-                    className="cursor-pointer rounded p-1 text-[12px] text-muted hover:bg-hover hover:text-ink-mid"
-                >
-                    <Flag size={12} strokeWidth={2} aria-hidden />
-                </button>
-            ) : null}
-            {onFork ? (
-                // the two-line tooltip of the 2026-11-12 reference: what it does, then that this session stays as it is
-                <Tooltip
-                    placement="top"
-                    divClassName="flex"
-                    hideOnClick
-                    content={
-                        <div data-chat-fork-tip className="flex max-w-[260px] flex-col gap-[2px] py-[2px]">
-                            <span className="font-semibold">Fork from here</span>
-                            <span className="text-muted">
-                                Starts a new session from this point. This one stays as it is.
-                            </span>
-                        </div>
-                    }
-                >
-                    <button
-                        type="button"
-                        data-chat-fork
-                        aria-label="Fork from here"
-                        onClick={onFork}
-                        className="cursor-pointer rounded p-1 text-[12px] text-muted hover:bg-hover hover:text-ink-mid"
-                    >
-                        <GitFork size={12} strokeWidth={2} aria-hidden />
-                    </button>
-                </Tooltip>
-            ) : null}
-            {unreadFrom !== undefined ? <MarkUnreadButton itemKey={unreadFrom} /> : null}
-            {judgeFrom !== undefined ? <JudgeReplyButton from={judgeFrom} /> : null}
-            {listenFrom !== undefined ? <ListenSlot itemKey={listenFrom} /> : null}
-            {at != null && align === "left" ? <SentAgo at={at} /> : null}
+            <div className={rest}>
+                {at != null && align === "right" ? <SentAgo at={at} /> : null}
+                <CopyButton title="Copy" content={text} className="p-1 text-[12px]" />
+            </div>
+            {pin != null ? <PinButton pin={pin} /> : null}
+            <div className={rest}>
+                {judgeFrom !== undefined ? <JudgeReplyButton from={judgeFrom} /> : null}
+                <MoreButton onFork={onFork} onAddInitiative={onAddInitiative} unreadFrom={unreadFrom} />
+                {listenFrom !== undefined ? <ListenSlot itemKey={listenFrom} /> : null}
+                {at != null && align === "left" ? <SentAgo at={at} /> : null}
+            </div>
         </div>
     );
 }
+
+// The messages pinned in this conversation and the press that pins one (chatpins.ts), for the buttons under every message:
+// through a context, since an item's element is kept while the item is unchanged. null where the conversation has no
+// session to keep pins under, and then nothing offers Pin.
+type PinCtl = { pinned: ReadonlySet<string>; toggle: (pin: PinSource) => void };
+const PinContext = createContext<PinCtl | null>(null);
+
+function PinButton({ pin, className }: { pin: PinSource; className?: string }) {
+    const ctl = useContext(PinContext);
+    if (ctl == null) {
+        return null;
+    }
+    const pinned = ctl.pinned.has(pin.uuid);
+    return (
+        <button
+            type="button"
+            data-chat-pin={pinned ? "pinned" : "unpinned"}
+            title={pinned ? "Unpin" : "Pin"}
+            aria-label="Pin this message"
+            aria-pressed={pinned}
+            onClick={() => ctl.toggle(pin)}
+            className={cn(
+                "cursor-pointer rounded p-1 text-[12px] hover:bg-hover",
+                pinned ? "text-accent" : "text-muted hover:text-ink-mid",
+                className
+            )}
+        >
+            <Pin size={12} strokeWidth={2} fill={pinned ? "currentColor" : "none"} aria-hidden />
+        </button>
+    );
+}
+
+// the pin of a text that has no row under it (one between tool calls, pinned from its right-click menu, or while it was the
+// turn's last): the mark alone, in the gap the row would take
+function PinMark({ pin }: { pin: PinSource }) {
+    const pinned = useContext(PinContext)?.pinned.has(pin.uuid) === true;
+    return pinned ? <PinButton pin={pin} className="absolute top-full left-1 z-10" /> : null;
+}
+
+// `…` at the end of the row's buttons: what is pressed less often, each item only where it can be done, and no button with
+// none of them. Mark unread is the conversation's to give (MarkUnreadContext).
+function MoreButton({
+    onFork,
+    onAddInitiative,
+    unreadFrom,
+}: {
+    onFork?: () => void;
+    onAddInitiative?: () => void;
+    unreadFrom?: string;
+}) {
+    const markUnread = useContext(MarkUnreadContext);
+    const items: ContextMenuItem[] = [];
+    if (onAddInitiative != null) {
+        items.push({ label: "Add to initiative…", click: onAddInitiative });
+    }
+    if (onFork != null) {
+        items.push({ label: "Fork from here", note: FORK_NOTE, click: onFork });
+    }
+    if (markUnread != null && unreadFrom !== undefined) {
+        items.push({ label: "Mark unread from here", click: () => markUnread(unreadFrom) });
+    }
+    const { open, onClick } = useMenuButton(items, true);
+    if (items.length === 0) {
+        return null;
+    }
+    return (
+        <button
+            type="button"
+            data-chat-more
+            title="More"
+            aria-label="More actions"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={onClick}
+            className={cn(
+                "cursor-pointer rounded p-1 text-[12px] text-muted hover:bg-hover hover:text-ink-mid",
+                open && "bg-hover text-ink-mid"
+            )}
+        >
+            <Ellipsis size={12} strokeWidth={2} aria-hidden />
+        </button>
+    );
+}
+
+// what Fork from here does that its label does not say, in both menus that offer it
+const FORK_NOTE = "Starts a new session, keeps this one";
 
 // "3 minutes ago" in the row under a message, the full date and time on hover. It reads the shared minute clock
 // (chatsentago.ts), not the item: an item's element is kept while the item is unchanged, and the label must still move on.
@@ -379,29 +464,10 @@ function SentAgo({ at }: { at: number }) {
     );
 }
 
-// Mark unread from here, under an agent's reply: the agent's unread count (the badge on its row) becomes this turn and
-// every later one, and stays so until you scroll or leave it (unreadagentsstore.ts markTurnsUnread). The conversation gives the
-// press through a context, as ⚖ does, since an item's element is kept while the item is unchanged.
+// Mark unread from here, in the `…` under an agent's reply: the agent's unread count (the badge on its row) becomes this
+// turn and every later one, and stays so until you scroll or leave it (unreadagentsstore.ts markTurnsUnread). The
+// conversation gives the press through a context, as ⚖ does, since an item's element is kept while the item is unchanged.
 const MarkUnreadContext = createContext<((itemKey: string) => void) | null>(null);
-
-function MarkUnreadButton({ itemKey }: { itemKey: string }) {
-    const mark = useContext(MarkUnreadContext);
-    if (mark == null) {
-        return null;
-    }
-    return (
-        <button
-            type="button"
-            data-chat-mark-unread
-            title="Mark unread from here"
-            aria-label="Mark unread from here"
-            onClick={() => mark(itemKey)}
-            className="cursor-pointer rounded p-1 text-[12px] text-muted hover:bg-hover hover:text-ink-mid"
-        >
-            <MailOpen size={12} strokeWidth={2} aria-hidden />
-        </button>
-    );
-}
 
 // What ⚖ Judge this reply reads from the conversation's host (JudgeReplyHost): whether the agent is in a pair that has not
 // ended, which button's menu is open, and the press. It comes through a context, not through the item's props, because an
@@ -414,7 +480,7 @@ type JudgeReplyCtl = {
 };
 const JudgeReplyContext = createContext<JudgeReplyCtl | null>(null);
 
-// ⚖ Judge this reply, in the row under a reply after Fork (a hover or focus away, like the buttons beside it). It opens the
+// ⚖ Judge this reply, in the row under a reply after Pin (a hover or focus away, like the buttons beside it). It opens the
 // judge menu at itself, and the pair that menu starts is from this reply. While the agent is in a pair that has not ended it
 // is dimmed and does nothing (an agent is in at most one pair, and a second judge is the header's +): aria-disabled, not
 // disabled, so the keys still reach it and its tooltip says why.
@@ -540,8 +606,13 @@ function LiveProseText({ text }: { text: string }) {
 
 // the context menu of one bubble: Copy text and Copy conversation, with `initiative` (the text an initiative card opens
 // with: a prose part's, or your own message's without the files it carried; given only in a live Claude agent's Chat)
-// Add to initiative…, and with a fork point, Fork from here
-type CopyMenu = (text: string, fork?: ForkPoint | null, initiative?: string | null) => (e: React.MouseEvent) => void;
+// Add to initiative…, with a fork point, Fork from here, and with `pin`, Pin or Unpin
+type CopyMenu = (
+    text: string,
+    fork?: ForkPoint | null,
+    initiative?: string | null,
+    pin?: PinSource
+) => (e: React.MouseEvent) => void;
 
 // a slash command or skill you sent, as the box drew it: its pill (commandbadge.tsx) and its args after it in plain sans text,
 // wrapping when they are long. It is the content of your command bubble, the header of CommandCard, and the header of the
@@ -876,11 +947,15 @@ function YouBubble({
     const fork = onFork != null ? forkPointOfYou(item) : null;
     // the card opens with what you wrote, not the paths of the files and pictures that rode with it
     const initiative = onAddInitiative != null && text !== "" ? text : null;
+    // a message of only pictures or files has no line to list it by, and no row of buttons
+    const pin: PinSource | undefined =
+        item.uuid && text !== "" ? { uuid: item.uuid, who: "you", text: words, at: item.at } : undefined;
     const bubble = (
         <div
             data-chat-you
+            data-chat-record={item.uuid}
             data-user-prompt={text !== "" ? "" : undefined}
-            onContextMenu={onContextMenu(words, fork, initiative)}
+            onContextMenu={onContextMenu(words, fork, initiative, pin)}
             className="flex max-w-[75%] flex-col items-end gap-2 self-end"
         >
             {hasFiles ? <ChatFileCards paths={said.files} /> : null}
@@ -894,6 +969,7 @@ function YouBubble({
                             text={words}
                             align="right"
                             at={item.at}
+                            pin={pin}
                             onFork={fork != null ? () => onFork?.(fork) : undefined}
                             onAddInitiative={initiative != null ? () => onAddInitiative?.(initiative) : undefined}
                         />
@@ -1267,6 +1343,8 @@ function UnreadRule({ n, vi }: { n: number; vi: boolean }) {
     );
 }
 
+const NO_PINS_ATOM = atom<readonly ChatPin[]>([]);
+
 // how far below the view's top the rule sits once Chat jumps to it (px): the column's own top padding, below the pinned
 // prompt's band, which stays up over the turn before the rule and would cover it
 const UNREAD_JUMP_MARGIN = 16;
@@ -1371,6 +1449,7 @@ export function ChatConversation({
     liveJudgeKey,
     unread,
     isStuck,
+    pinSession,
     className,
 }: {
     entries: AgentEntry[];
@@ -1433,6 +1512,9 @@ export function ChatConversation({
     // whether the caller's scroller follows its tail now (useStickToBottom's isStuck), for the place kept across a change of
     // the column's width (chatwidthhold.ts). Left out, the scroll is taken to stay where it is
     isStuck?: () => boolean;
+    // the session these entries are of, which its pinned messages are kept under (chatpinsstore.ts). Left out, nothing
+    // here can be pinned
+    pinSession?: string;
     className?: string;
 }) {
     const toolsLive = working ?? !!active;
@@ -2353,6 +2435,85 @@ export function ChatConversation({
         []
     );
 
+    // The messages pinned here, and the way to one from the list on the pinned prompt's band (chatpinlist.tsx): the window
+    // draws back to its item, reading earlier lines until they hold it, and its top is scrolled under the band, its first
+    // block painted as a quote's source is. `pinWanted` is the record still on its way, dropped once the reader scrolls
+    // themselves. A record the whole transcript does not hold (a file written again) says so
+    const pins = useAtomValue(pinSession ? chatPinsAtom(pinSession) : NO_PINS_ATOM);
+    const pinCtl = useMemo<PinCtl | null>(
+        () =>
+            pinSession
+                ? { pinned: new Set(pins.map((p) => p.uuid)), toggle: (pin) => toggleChatPin(pinSession, pin) }
+                : null,
+        [pins, pinSession]
+    );
+    const pinCtlRef = useRef(pinCtl);
+    pinCtlRef.current = pinCtl;
+    const pinWanted = useRef<string | null>(null);
+    const [pinSeq, setPinSeq] = useState(0);
+    const goToPin = useCallback((uuid: string) => {
+        pinWanted.current = uuid;
+        setPinSeq((n) => n + 1);
+    }, []);
+    useEffect(() => {
+        const scroller = scrollParent(rootRef.current);
+        const drop = () => {
+            pinWanted.current = null;
+        };
+        scroller?.addEventListener("wheel", drop, { passive: true });
+        return () => scroller?.removeEventListener("wheel", drop);
+    }, []);
+    useLayoutEffect(() => {
+        const uuid = pinWanted.current;
+        const root = rootRef.current;
+        const scroller = scrollParent(root);
+        if (uuid == null || root == null || scroller == null || catchingUp) {
+            return;
+        }
+        const at = itemOfRecord(items, uuid);
+        if (at < 0 && onLoadEarlier != null) {
+            onLoadEarlier(); // runs again when the lines bring items
+            return;
+        }
+        // in a judge round folded under its ⚖ line: the round opens
+        const round =
+            at >= 0 && roundFold.hidden.has(items[at].key) ? marks.bars.get(items[at].key)?.pairId : undefined;
+        if (round != null) {
+            toggleRoundFold(round);
+            return;
+        }
+        if (at >= 0 && items.length - at > windowed.length) {
+            setWin((w) => ({ ...w, shown: items.length - at })); // drawn on the next render, when this runs again
+            return;
+        }
+        pinWanted.current = null;
+        const el =
+            at >= 0
+                ? (root.querySelector<HTMLElement>(`[data-chat-record="${CSS.escape(uuid)}"]`) ??
+                  root.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(items[at].key)}"]`))
+                : null;
+        if (el == null) {
+            pushToast({
+                title: "Message not found",
+                message: "It is no longer in this conversation.",
+                level: "info",
+            });
+            return;
+        }
+        root.dispatchEvent(new Event(PROMPT_JUMP_EVENT, { bubbles: true }));
+        const box = scroller.getBoundingClientRect();
+        const below = el.getBoundingClientRect().top - box.top - pinnedBandReach(root, scroller);
+        glideTo(
+            scroller,
+            scroller.scrollTop + below * layoutPerScreenPx(scroller.offsetHeight, box.height) - UNREAD_JUMP_MARGIN,
+            !reduceMotion
+        );
+        const range = firstBlockRange(el);
+        if (range != null) {
+            paintQuoteSource(range, scroller);
+        }
+    }, [pinSeq, items, windowed.length, catchingUp, onLoadEarlier == null, roundFold, reduceMotion]);
+
     // keeps where the reader is, at most once a frame while they scroll: the item at the top of the view and how far
     // into it, or nothing once they are at the end. Not before the kept place was restored, nor while the view has no size
     useLayoutEffect(() => {
@@ -2481,8 +2642,9 @@ export function ChatConversation({
     // compact and without icons, as Claude desktop's: a group per kind of action, and a note only where the label
     // does not say what happens (Fork keeps this session)
     const copyMenu: CopyMenu = useCallback(
-        (text, fork, initiative) => (e) => {
+        (text, fork, initiative, pin) => (e) => {
             const link = linkAt(e.target);
+            const pins = pin != null ? pinCtlRef.current : null;
             ContextMenuModel.getInstance().showContextMenu(
                 [
                     ...pictureMenuItems(e.target),
@@ -2494,6 +2656,12 @@ export function ChatConversation({
                         label: "Copy conversation",
                         click: () => void navigator.clipboard.writeText(conversationText(entriesRef.current)),
                     },
+                    ...(pins != null
+                        ? [
+                              { type: "separator" as const },
+                              { label: pins.pinned.has(pin!.uuid) ? "Unpin" : "Pin", click: () => pins.toggle(pin!) },
+                          ]
+                        : []),
                     ...(initiative != null
                         ? [
                               { type: "separator" as const },
@@ -2505,7 +2673,7 @@ export function ChatConversation({
                               { type: "separator" as const },
                               {
                                   label: "Fork from here",
-                                  note: "Starts a new session, keeps this one",
+                                  note: FORK_NOTE,
                                   click: () => forkRef.current?.(fork),
                               },
                           ]
@@ -2635,10 +2803,14 @@ export function ChatConversation({
                 const fork = canFork ? forkPointOfProse(part) : null;
                 // Copy leaves out the pair list and judge marks drawn as cards under the text
                 const copyText = withoutPairBlocks(part.text);
+                const pin: PinSource | undefined = part.uuid
+                    ? { uuid: part.uuid, who: "agent", text: copyText, at: part.at }
+                    : undefined;
                 return (
                     <div
                         data-chat-prose
-                        onContextMenu={copyMenu(copyText, fork, canAddInitiative ? part.text : null)}
+                        data-chat-record={part.uuid}
+                        onContextMenu={copyMenu(copyText, fork, canAddInitiative ? part.text : null, pin)}
                         className="group relative mb-3 min-w-0 max-w-full self-stretch"
                     >
                         {inPanel(
@@ -2647,18 +2819,21 @@ export function ChatConversation({
                             </StepsPart>
                         )}
                         {/* only the turn's last text has the row: the text between tool calls is not a reply of its
-                            own, and its right-click menu still copies it and forks from it */}
+                            own, and its right-click menu still copies it, pins it and forks from it */}
                         {p === lastReplyOf(item.parts) ? (
                             <BubbleCopy
                                 text={copyText}
                                 align="left"
                                 at={part.at}
+                                pin={pin}
                                 onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
                                 onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}
                                 judgeFrom={judgeParts.get(key)}
                                 unreadFrom={item.key}
                                 listenFrom={item.key}
                             />
+                        ) : pin != null ? (
+                            <PinMark pin={pin} />
                         ) : null}
                     </div>
                 );
@@ -3216,6 +3391,18 @@ export function ChatConversation({
                 roundRoots={roundRoots}
                 menuTitle={judgesPinned ? "Judge & you" : undefined}
                 itemWord={judgesPinned ? "message" : undefined}
+                aside={
+                    pins.length > 0
+                        ? (corners) => (
+                              <ChatPinList
+                                  pins={pins}
+                                  onPick={goToPin}
+                                  onUnpin={(uuid) => removeChatPin(pinSession!, uuid)}
+                                  className={corners}
+                              />
+                          )
+                        : undefined
+                }
                 bg="bg-background"
                 className="-mb-4"
             />
@@ -3350,21 +3537,23 @@ export function ChatConversation({
     // own beside it, in the same Chats (a live agent's: the buttons are drawn only where judgeParts names a reply)
     return (
         <MarkUnreadContext.Provider value={unreadAgentId != null ? markUnread : null}>
-            <ChatListenContext.Provider value={listen}>
-                <ChatStepsHost placed={stepLists}>
-                    <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
-                        {canAddInitiative ? (
-                            <JudgeReplyHost model={model!} agent={agent!}>
-                                <ChatInitiativeHost agent={agent!} model={model!}>
-                                    {body}
-                                </ChatInitiativeHost>
-                            </JudgeReplyHost>
-                        ) : (
-                            body
-                        )}
-                    </ChatPairHost>
-                </ChatStepsHost>
-            </ChatListenContext.Provider>
+            <PinContext.Provider value={pinCtl}>
+                <ChatListenContext.Provider value={listen}>
+                    <ChatStepsHost placed={stepLists}>
+                        <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
+                            {canAddInitiative ? (
+                                <JudgeReplyHost model={model!} agent={agent!}>
+                                    <ChatInitiativeHost agent={agent!} model={model!}>
+                                        {body}
+                                    </ChatInitiativeHost>
+                                </JudgeReplyHost>
+                            ) : (
+                                body
+                            )}
+                        </ChatPairHost>
+                    </ChatStepsHost>
+                </ChatListenContext.Provider>
+            </PinContext.Provider>
         </MarkUnreadContext.Provider>
     );
 }

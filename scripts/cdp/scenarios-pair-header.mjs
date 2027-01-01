@@ -56,22 +56,19 @@ const proseOf = (needle) =>
     `[...((${LAYER})?.querySelectorAll("[data-chat-prose]") ?? [])].find((p) => (p.textContent ?? "").includes(${q(needle)}))`;
 
 // a reply as the steps read it: the row under it (its opacity: hover or focus reveals it), the order of its children, and its
-// ⚖ (null when it has none). A child is named by the attribute it holds or contains: Fork sits inside its Tooltip's wrapper
-// div, so its attribute is not on the child itself. The row is Copy, Add to initiative, Fork, Mark unread, ⚖, Listen (study
-// only) and the sent-ago stamp (09185f60a), which ends a row left-aligned under a reply; a child with none of them is Copy
+// ⚖ (null when it has none). The row is Copy, Pin, ⚖, …, Listen (study only) and the sent-ago stamp (09185f60a), which ends a
+// row left-aligned under a reply; a button with none of the attributes is Copy
 const readReply = (needle) => `(() => {
     const p = ${proseOf(needle)};
     if (!p) return null;
     const row = p.querySelector("[data-chat-copy]");
     const b = row?.querySelector("[data-chat-judge-reply]");
-    const has = (c, attr) => c.hasAttribute(attr) || c.querySelector("[" + attr + "]") != null;
-    const kids = [...(row?.children ?? [])].map((c) =>
-        has(c, "data-chat-judge-reply") ? "judge"
-        : has(c, "data-chat-fork") ? "fork"
-        : has(c, "data-chat-add-initiative") ? "initiative"
-        : has(c, "data-chat-mark-unread") ? "unread"
-        : has(c, "data-chat-study-listen") ? "listen"
-        : has(c, "data-chat-sent-ago") ? "stamp"
+    const kids = [...(row?.querySelectorAll("button, [data-chat-sent-ago]") ?? [])].map((c) =>
+        c.hasAttribute("data-chat-judge-reply") ? "judge"
+        : c.hasAttribute("data-chat-pin") ? "pin"
+        : c.hasAttribute("data-chat-more") ? "more"
+        : c.hasAttribute("data-chat-study-listen") ? "listen"
+        : c.hasAttribute("data-chat-sent-ago") ? "stamp"
         : "copy"
     );
     return {
@@ -90,19 +87,10 @@ const readReply = (needle) => `(() => {
     };
 })()`;
 
-// whether a reply's row (readReply's kids) reads Copy first, then Add to initiative, Fork and ⚖ in that order, once each; Mark
-// unread sits between Fork and ⚖, and only Listen and the stamp may come after ⚖
-const buttonsInOrder = (kids) => {
-    const at = (k) => kids.indexOf(k);
-    return (
-        kids[0] === "copy" &&
-        at("initiative") > 0 &&
-        at("fork") > at("initiative") &&
-        at("judge") > at("fork") &&
-        kids.filter((k) => k === "judge" || k === "fork" || k === "initiative").length === 3 &&
-        kids.filter((k, i) => i > at("judge") && k !== "listen" && k !== "stamp").length === 0
-    );
-};
+// whether a reply's row (readReply's kids) reads Copy, Pin, ⚖ and … in that order, once each, with only Listen and the
+// stamp after them
+const buttonsInOrder = (kids) =>
+    kids.slice(0, 4).join() === "copy,pin,judge,more" && kids.slice(4).every((k) => k === "listen" || k === "stamp");
 
 // where the ⚖ under a reply and the open menu are, and whether the menu stands at the button: its left edge on the button's
 // (placement bottom-start) and below it
@@ -469,7 +457,7 @@ export default function (kit) {
                     await polishNap(300);
                     const latest = await h.ev(readReply(NEEDLE.latest));
                     rec(
-                        "reply-judge-hover: the header of an agent in no pair has no Add judge (no button, no words); hovering an older reply shows ⚖ \"Judge this reply\" in its row after Copy, Add to initiative and Fork (Mark unread between Fork and ⚖), the sent-ago stamp last; the earlier prose part of the same turn (split by a tool call) has no row of buttons, and the newest reply has one",
+                        "reply-judge-hover: the header of an agent in no pair has no Add judge (no button, no words); hovering an older reply shows ⚖ \"Judge this reply\" in its row after Copy and Pin, before …, the sent-ago stamp last; the earlier prose part of the same turn (split by a tool call) has no row of buttons, and the newest reply has one",
                         drawn === true &&
                             header?.labels === "words" &&
                             header.add == null &&

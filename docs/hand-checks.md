@@ -29,6 +29,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2027-01-02
 
+- [ ] (arcterm) **Pinned messages and the … under a message in Chat** (`chatconversation.tsx` BubbleCopy, `chatpinlist.tsx`,
+  `chatpins.ts`; unit tests, and the row drawn with the app's styles on a page of its own; the `chat-pins` scenario, and
+  the steps of `chat-fork`, `chat-initiative`, `pair-header` and the pair worker moved to the … menu, have not run). Under
+  a reply: Copy, Pin, ⚖, …; the … menu opens at the button and the row stays while it is open. Pin a reply and a message
+  of yours: each keeps a blue pin in the button's place, and the bar at the top counts 2. Its list goes to each message,
+  one from hours ago included, and × takes it out. Restart arcterm: the pins are still there.
 - [ ] (arcterm, Mac) **The CPU beside the menu bar icon** (`traybridge.tsx`, `trayicon.rs` `mac_title`, `macwindow.rs`
   `even_tray_digits`; unit tests, and the digits' widths measured in AppKit; the icon itself has not run). On a build: the
   icon reads `38% · 1.1 GB` (seen on 1.20.18), and its CPU and the app bar's are the same number and change together,

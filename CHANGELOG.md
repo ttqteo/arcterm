@@ -33,6 +33,17 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- Pin a message in Chat, yours or Claude's, with the pin under it or from its right-click menu. The bar at the top of
+  Chat counts the pinned ones: click the count to list them, go to one, or unpin it. They are kept with the conversation
+  on this machine, after a restart too.
+
+### Changed
+
+- The row under a message in Chat is shorter: Copy, Pin and Judge this reply stay, and Add to initiative…, Fork from here
+  and Mark unread from here are in its new … menu.
+
 ### Fixed
 
 - The CPU in the app bar and in the Mac menu bar is one figure, the load over the last 5 seconds, and both change at the

@@ -13,6 +13,7 @@ import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { ChatConversation } from "./chatconversation";
 import { CompactTranscript } from "./compacttranscript";
+import { sessionIdFromTranscript } from "./launch";
 import { startTranscriptStream, stopTranscriptStream } from "./livetranscript";
 import { entriesAtomFor } from "./livetranscriptatoms";
 import { AgentPathLinks } from "./pathlinkcontext";
@@ -90,6 +91,7 @@ export function EndedTranscript({ model, agent }: { model: AgentsViewModel; agen
                                     placeId={placeId}
                                     councilModel={model}
                                     isStuck={isStuck}
+                                    pinSession={sessionIdFromTranscript(agent.transcriptPath)}
                                 />
                             ) : (
                                 <CompactTranscript entries={entries} active={false} placeId={placeId} />

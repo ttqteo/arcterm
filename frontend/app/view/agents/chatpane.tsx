@@ -170,6 +170,7 @@ import { doneSuggestion } from "./donesuggest";
 import { FocusReadBand, FocusReadPill } from "./focusreadpill";
 import { handoffSavedAnswer } from "./handoffsave";
 import { switchAgentChunk } from "./initiativebandstore";
+import { sessionIdFromTranscript } from "./launch";
 import { startTranscriptStream, stopTranscriptStream } from "./livetranscript";
 import { activityAtomFor } from "./livetranscriptatoms";
 import { PlainMarksContext } from "./markdownmessage";
@@ -1801,6 +1802,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                                             liveJudgeKey={liveJudgeKey}
                                             unread={unread}
                                             isStuck={isStuck}
+                                            pinSession={readsFork ? undefined : sessionIdFromTranscript(view!.path)}
                                         />
                                     </PanelErrorBoundary>
                                 </AgentPathLinks>

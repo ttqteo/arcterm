@@ -92,6 +92,24 @@ export function rangeOfProbe(el: HTMLElement, probe: string): Range | null {
     return range;
 }
 
+/** The first block of text drawn under `el` (a message's first paragraph, heading or list item), as a DOM range; null
+ *  when it draws none. */
+export function firstBlockRange(el: HTMLElement): Range | null {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) =>
+        (n as Text).data.trim() === "" || n.parentElement?.closest(SKIP) != null
+            ? NodeFilter.FILTER_REJECT
+            : NodeFilter.FILTER_ACCEPT
+    );
+    const first = walker.nextNode();
+    if (first == null) {
+        return null;
+    }
+    const block = first.parentElement?.closest("p,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,pre");
+    const range = document.createRange();
+    range.selectNodeContents(block != null && el.contains(block) ? block : first);
+    return range;
+}
+
 /** Opens what folds a turn's text away (a long reply's Show more, a long message's): true when it pressed one, and the
  *  passage is looked for again once the turn has grown. */
 export function openFold(el: HTMLElement): boolean {
@@ -115,7 +133,12 @@ export function centreRange(root: HTMLElement, scroller: HTMLElement, range: Ran
     const zoom = scroller.offsetHeight > 0 && view.height > 0 ? view.height / scroller.offsetHeight : 1;
     root.dispatchEvent(new Event(PROMPT_JUMP_EVENT, { bubbles: true }));
     const drawn = box.top - view.top - Math.max(0, (view.height - box.height) / 2);
-    const top = Math.max(0, Math.round(scroller.scrollTop + drawn / zoom));
+    glideTo(scroller, scroller.scrollTop + drawn / zoom, smooth);
+}
+
+/** Scrolls Chat's scroller to `to` (its own px). */
+export function glideTo(scroller: HTMLElement, to: number, smooth: boolean) {
+    const top = Math.max(0, Math.round(to));
     // a passage far away is reached by a jump to a screen short of it and a glide over that screen: a smooth scroll the
     // whole way takes over a second, and shows nothing but rows flying past
     const far = FAR_SCREENS * scroller.clientHeight;

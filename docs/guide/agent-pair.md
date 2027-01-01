@@ -13,7 +13,7 @@ Pair dùng được với agent Claude và pi. Một agent nằm trong nhiều n
 ## Bắt đầu một pair
 
 **Cách chính: nút ⚖ Judge this reply dưới một câu trả lời của working agent, ngay trong Chat.** Nút nằm trong hàng nút dưới
-câu trả lời (cùng hàng với Copy và Fork), hiện khi rê chuột hay focus, kể cả ở câu trả lời mới nhất. Dùng khi bạn đọc đến
+câu trả lời (sau Copy và Pin, trước `…`), hiện khi rê chuột hay focus, kể cả ở câu trả lời mới nhất. Dùng khi bạn đọc đến
 một câu trả lời muốn có người chấm, **kể cả câu cũ hơn**: judge chấm đúng câu bạn bấm, không phải câu mới nhất. Chỉ câu
 đã xong mới có nút, và chỉ ở câu cuối của mỗi lượt (đoạn chữ giữa hai lần gọi tool trong cùng lượt thì không), trong Chat
 của một agent Claude hay pi đang chạy. Với Claude, câu nào của session hiện tại cũng có nút; với pi chỉ câu mới nhất có

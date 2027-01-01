@@ -146,6 +146,7 @@ import laterSheetScenarios from "./scenarios-later-sheet.mjs";
 import chatVerdictHandoffScenarios from "./scenarios-chat-verdict-handoff.mjs";
 import chatCouncilScenarios from "./scenarios-chat-council.mjs";
 import chatNarrowScenarios from "./scenarios-chat-narrow.mjs";
+import chatPinsScenarios from "./scenarios-chat-pins.mjs";
 import chatSuggestCardScenarios from "./scenarios-chat-suggest-card.mjs";
 import sidebarReviewScenarios from "./scenarios-sidebar-review.mjs";
 import peerTreeScenarios from "./scenarios-peer-tree.mjs";
@@ -52757,7 +52758,7 @@ const agentChat = {
                 .map((i) => [...i.querySelectorAll("[data-chat-prose]:not([data-chat-live])")].map((e) => !!e.querySelector("[data-chat-copy]")))
                 .filter((texts) => texts.length > 1)`);
             rec(
-                "26b. in a turn with several texts, the row of buttons (Copy, Fork, the time) is under the last one only",
+                "26b. in a turn with several texts, the row of buttons (Copy, Pin, …, the time) is under the last one only",
                 rows26.length > 0 && rows26.every((texts) => texts.every((has, i) => has === (i === texts.length - 1))),
                 { rows26 }
             );
@@ -55924,8 +55925,8 @@ const chatAsleepAttachJump = {
 // --- chat-fork: Chat's two forks of a Claude session (chatfork.ts, forkagentsession). A sleeping Claude agent's Chat shows
 // three exchanges whose records carry uuids u1..u3 (yours) and a1..a3 (the replies). The fork RPC is mocked: it records
 // what it is asked and fails ("mock: no fork") until a step gives it an answer, so no transcript is cut and no claude runs.
-// 1. hovering your second message shows Copy and the fork button in one strip; 2. the button asks for a fork before u2, and
-// the failure shows as a toast; 3. a reply's button asks for a fork through a2; 4. the agent header's "…" menu offers Fork,
+// 1. hovering your second message shows Copy and … in one strip; 2. Fork from here in its … menu asks for a fork before u2,
+// and the failure shows as a toast; 3. a reply's asks for a fork through a2; 4. the agent header's "…" menu offers Fork,
 // which asks for the whole transcript (no uuid, no keep); 5. right-click on your first message offers Fork from here (before
 // u1); 6. once the mock answers, a fork from your second message opens a tab named "Fork: Fix sync" whose box holds that
 // message; 7. a codex agent's Chat and its header menu offer no Fork. Teardown puts the RPC client, the roster, the grid and
@@ -56066,10 +56067,9 @@ const chatFork = {
         }
         const A = ctx.tabs.main.tabId;
         const X = ctx.tabs.codex.tabId;
-        // the n-th of your messages and the n-th reply in the source agent's Chat, and the fork button inside one
+        // the n-th of your messages and the n-th reply in the source agent's Chat
         const you = (n) => `document.querySelectorAll('[data-agent-chat="${A}"] [data-chat-you]')[${n}]`;
         const prose = (n) => `document.querySelectorAll('[data-agent-chat="${A}"] [data-chat-prose]')[${n}]`;
-        const forkBtn = (el) => `(${el})?.querySelector("[data-chat-fork]")`;
         const calls = () => h.ev(`window.${CF_MOCK_KEY}?.calls ?? []`);
         // the request a click made: the one after the first `before`, waited for (null when none came)
         const nextCall = async (before) => {
@@ -56077,6 +56077,12 @@ const chatFork = {
             return came ? (await calls())[before] : null;
         };
         const click = (expr) => h.ev(`(() => { const el = ${expr}; el?.click(); return !!el; })()`);
+        // Fork from here, in the … menu of the row under a message
+        const forkFrom = async (el) => {
+            const opened = await click(`(${el})?.querySelector("[data-chat-more]")`);
+            const row = opened && (await polishWaitFor(h, caMenuHas("Fork from here"), CF_WAIT_MS));
+            return row === true && (await h.ev(caMenuClick("Fork from here")));
+        };
         const toastWith = (text) =>
             `[...document.querySelectorAll("[data-notification-toast]")].some((t) => t.textContent.includes(${JSON.stringify(text)}))`;
         // the failed forks leave toasts, which would stack over the bubbles the next steps hover
@@ -56102,19 +56108,20 @@ const chatFork = {
             );
             const asleep = await polishWaitFor(h, `!!document.querySelector('[data-sleeping-composer="${A}"] [data-chat-asleep]')`, CF_WAIT_MS);
 
-            // 1. hovering your second message shows Copy and the fork button, in one strip
+            // 1. hovering your second message shows Copy and …, in one strip
             const hovered = await cfHover(h, you(1));
             const strip = await h.ev(`(() => {
                 const el = ${you(1)};
                 const copy = el?.querySelector("[data-chat-copy]") ?? null;
-                const fork = el?.querySelector("[data-chat-fork]") ?? null;
+                const more = el?.querySelector("[data-chat-more]") ?? null;
                 // the time it was sent leads the strip under your bubble and ends the one under a reply, the full time on hover
-                const ago = copy?.firstElementChild;
-                const replyAgo = (${prose(1)})?.querySelector("[data-chat-copy]")?.lastElementChild;
+                const inRow = (row) => [...(row?.querySelectorAll("button, [data-chat-sent-ago]") ?? [])];
+                const ago = inRow(copy)[0];
+                const replyAgo = inRow((${prose(1)})?.querySelector("[data-chat-copy]")).at(-1);
                 return {
                     copy: !!copy,
-                    fork: !!fork,
-                    together: !!copy && !!fork && copy.contains(fork),
+                    more: !!more,
+                    together: !!copy && !!more && copy.contains(more),
                     opacity: copy ? Number(getComputedStyle(copy).opacity) : null,
                     text: (el?.textContent ?? "").trim(),
                     ago: ago?.hasAttribute("data-chat-sent-ago") ? ago.textContent : null,
@@ -56124,32 +56131,32 @@ const chatFork = {
             })()`);
             await h.shot("cdp-shots/chat-fork-1-hover.png");
             rec(
-                "1. hovering your second message shows Copy and the fork button in one strip, led by \"1 hour ago\" (its full time on hover); a reply's strip ends with its own",
-                loaded && hovered && strip.copy && strip.fork && strip.together && strip.opacity > 0.9 && strip.text.includes(CF_QUESTIONS[1]) &&
+                "1. hovering your second message shows Copy and … in one strip, led by \"1 hour ago\" (its full time on hover); a reply's strip ends with its own",
+                loaded && hovered && strip.copy && strip.more && strip.together && strip.opacity > 0.9 && strip.text.includes(CF_QUESTIONS[1]) &&
                     strip.ago === "1 hour ago" && /\d{4}/.test(strip.agoTitle) && strip.replyAgo === "1 hour ago",
                 { loaded, asleep, hovered, ...strip }
             );
 
-            // 2. the fork button on your message asks for a fork before it; the failure shows as a toast
+            // 2. Fork from here on your message asks for a fork before it; the failure shows as a toast
             const before2 = (await calls()).length;
-            const clicked2 = await click(forkBtn(you(1)));
+            const clicked2 = await forkFrom(you(1));
             const call2 = await nextCall(before2);
             const toast2 = await polishWaitFor(h, toastWith("Couldn't fork") + " && " + toastWith(CF_FAIL), CF_WAIT_MS);
             await h.shot("cdp-shots/chat-fork-2-toast.png");
             rec(
-                "2. the fork button on your second message asks to fork before u2, and the failure shows as a \"Couldn't fork\" toast",
+                "2. Fork from here on your second message asks to fork before u2, and the failure shows as a \"Couldn't fork\" toast",
                 clicked2 && cfIs(call2, { transcriptpath: ctx.transcript, uuid: "u2", keep: "before" }) && toast2,
                 { clicked2, call2, toast2 }
             );
             await dismissToasts();
 
-            // 3. the fork button on a reply asks for a fork through it
+            // 3. Fork from here on a reply asks for a fork through it
             const hovered3 = await cfHover(h, prose(1));
             const before3 = (await calls()).length;
-            const clicked3 = await click(forkBtn(prose(1)));
+            const clicked3 = await forkFrom(prose(1));
             const call3 = await nextCall(before3);
             rec(
-                "3. the fork button on the second reply asks to fork through a2",
+                "3. Fork from here on the second reply asks to fork through a2",
                 hovered3 && clicked3 && cfIs(call3, { transcriptpath: ctx.transcript, uuid: "a2", keep: "through" }),
                 { hovered3, clicked3, call3 }
             );
@@ -56197,7 +56204,7 @@ const chatFork = {
             await h.ev(`window.${CF_MOCK_KEY}.answer = ${JSON.stringify({ command: "echo fork", projectpath: ctx.dir })}`);
             const had6 = Object.keys(await drafts());
             const before6 = (await calls()).length;
-            const clicked6 = await click(forkBtn(you(1)));
+            const clicked6 = await forkFrom(you(1));
             const call6 = await nextCall(before6);
             const landed = await AC.agentPage(
                 h,
@@ -56241,9 +56248,8 @@ const chatFork = {
                 { clicked6, call6, tab: landed, ...made }
             );
 
-            // 7. a codex agent's Chat has no fork button and its header menu no Fork row. The launch above focused the new tab,
-            // so the codex agent is focused first; the source agent's own Chat may stay mounted off screen, so only the buttons
-            // that are drawn count.
+            // 7. a codex agent's Chat offers no Fork from here and its header menu no Fork row. The launch above focused the
+            // new tab, so the codex agent is focused first; its messages' … menus are read one by one, in its own Chat.
             await AC.focusAgent(h, X);
             // the header and the cells follow the same focus, so once the codex agent's cell is drawn the header is its own
             const focused7 = await polishWaitFor(
@@ -56256,18 +56262,19 @@ const chatFork = {
             const menu7 = await polishWaitFor(h, `document.querySelectorAll("[data-menu-item]").length > 0`, CF_WAIT_MS);
             const labels7 = await h.ev(`[...document.querySelectorAll("[data-menu-item]")].map((r) => r.getAttribute("data-menu-item"))`);
             await h.shot("cdp-shots/chat-fork-7-codex.png");
-            const forks7 = await h.ev(`(() => {
-                const drawn = [...document.querySelectorAll("[data-chat-fork]")].filter((b) => {
-                    const r = b.getBoundingClientRect();
-                    return r.width > 0 && r.height > 0;
-                });
-                return { drawn: drawn.length, inCodexChat: document.querySelector('[data-agent-chat="${X}"]')?.querySelectorAll("[data-chat-fork]").length ?? 0 };
-            })()`);
             await closeMenu();
+            const mores7 = `[...(document.querySelector('[data-agent-chat="${X}"]')?.querySelectorAll("[data-chat-more]") ?? [])]`;
+            const offered7 = [];
+            for (let i = 0, n = await h.ev(`${mores7}.length`); i < n; i++) {
+                await click(`${mores7}[${i}]`);
+                await polishNap(200);
+                offered7.push(...(await h.ev(`[...document.querySelectorAll("[data-menu-item]")].map((r) => r.getAttribute("data-menu-item"))`)));
+                await closeMenu();
+            }
             rec(
-                "7. a codex agent's Chat has no fork button and its header menu has no Fork row",
-                focused7 && focusId === X && opened7 && menu7 && !labels7.includes("Fork") && forks7.drawn === 0 && forks7.inCodexChat === 0,
-                { focused7, focusId, opened7, menu7, labels7, ...forks7 }
+                "7. a codex agent's Chat offers no Fork from here and its header menu has no Fork row",
+                focused7 && focusId === X && opened7 && menu7 && !labels7.includes("Fork") && !offered7.includes("Fork from here"),
+                { focused7, focusId, opened7, menu7, labels7, offered7 }
             );
         } catch (e) {
             rec("the steps ran to the end", false, String(e?.message ?? e));
@@ -59820,10 +59827,13 @@ const chatInitiative = {
         const you = (n) => `document.querySelectorAll('[data-agent-chat="${A}"] [data-chat-you]')[${n}]`;
         const prose = (n) => `document.querySelectorAll('[data-agent-chat="${A}"] [data-chat-prose]')[${n}]`;
         const msgCard = `(${ciCards(A, "message")}[0] ?? null)`;
-        // the hover button of one message opens a card from it (a real pointer on the message, so :hover draws the button)
+        // Add to initiative… in the … menu of one message opens a card from it (a real pointer on the message, so :hover
+        // draws the button)
         const openFrom = async (msgExpr) => {
             const hovered = await cfHover(h, msgExpr);
-            const clicked = await click(`(${msgExpr})?.querySelector("[data-chat-add-initiative]")`);
+            const opened = await click(`(${msgExpr})?.querySelector("[data-chat-more]")`);
+            const row = opened && (await until(caMenuHas("Add to initiative…")));
+            const clicked = row === true && (await h.ev(caMenuClick("Add to initiative…")));
             const up = await until(`${ciCards(A, "message")}.length === 1`);
             return { hovered, clicked, up };
         };
@@ -87680,6 +87690,7 @@ export const SCENARIOS = [
     ...saveDesignRunScenarios({ ...JARVIS_KIT, ...RUN_START_KIT }),
     ...chatCouncilScenarios(CR_KIT),
     ...chatNarrowScenarios(CR_KIT),
+    ...chatPinsScenarios(CR_KIT),
     ...chatSuggestCardScenarios(CR_KIT),
     ...sidebarReviewScenarios(CR_KIT),
     ...peerTreeScenarios(CR_KIT),

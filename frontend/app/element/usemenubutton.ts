@@ -13,7 +13,11 @@ import { useRef, type MouseEvent } from "react";
 // open it again. A click this soon after such a press is the close; a later one is a new open.
 const PRESS_TO_CLICK_MS = 1000;
 
-export function useMenuButton(items: ContextMenuItem[]): {
+/** `compact`: the shorter rows of a menu opened over text the person is reading (ContextMenuState.compact). */
+export function useMenuButton(
+    items: ContextMenuItem[],
+    compact?: boolean
+): {
     open: boolean;
     onClick: (e: MouseEvent<HTMLButtonElement>) => void;
 } {
@@ -36,7 +40,7 @@ export function useMenuButton(items: ContextMenuItem[]): {
         const button = e.currentTarget;
         const r = button.getBoundingClientRect();
         shown.current = items;
-        globalStore.set(contextMenuAtom, { x: r.left, y: r.bottom + 2, items });
+        globalStore.set(contextMenuAtom, { x: r.left, y: r.bottom + 2, items, compact });
         // armed before the menu mounts its own outside-press dismissal, so it sees the press while the menu is open
         document.addEventListener(
             "pointerdown",

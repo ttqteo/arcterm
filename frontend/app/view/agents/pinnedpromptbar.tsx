@@ -16,6 +16,7 @@
 // Given `roundRoots` (Chat's, for a paired agent), the band also shows the session's root while the pinned entry is in a
 // judge session: a row over the pinned entry with ⚖ and the first line of the reply the session started from (what the
 // judge judges), which scrolls to that reply, the row [data-chat-item=<key>] in root.
+// `aside` is a slot of the caller's between the prompt and the counter: Chat's list of pinned messages (chatpinlist.tsx).
 // A sticky row sticks below the scroller's top padding, which would leave a gap above the band that content scrolling
 // past shows in. So the bar covers the padding itself: it reads its scroller's padding-top, lifts the row by that much
 // and adds it to the band's top padding, and a scroller that holds it may have any top padding.
@@ -44,6 +45,7 @@ import {
     useState,
     type KeyboardEvent,
     type MouseEvent,
+    type ReactNode,
     type RefObject,
 } from "react";
 import {
@@ -323,7 +325,8 @@ function useTextDragPassThrough() {
  *  prompts, when given, is every prompt's text in the order of root's data-user-prompt elements (text is prompts[index]);
  *  with PROMPT_MENU_MIN or more the bar offers the list of them. tags, when given, is who wrote each (tags[i] for
  *  prompts[i]); menuTitle and itemWord rename the list ("Your prompts") and an entry ("prompt"). roundRoots, when
- *  given, is for each entry the reply its judge session started from (null outside one). */
+ *  given, is for each entry the reply its judge session started from (null outside one). aside, when given, draws before
+ *  the counter, and is told the corners to round when nothing stands after it. */
 export function PinnedPromptBar({
     rootRef,
     index,
@@ -332,6 +335,7 @@ export function PinnedPromptBar({
     prompts,
     tags,
     roundRoots,
+    aside,
     menuTitle = MENU_TITLE,
     itemWord = ITEM_WORD,
     bg,
@@ -345,6 +349,7 @@ export function PinnedPromptBar({
     prompts?: readonly string[];
     tags?: readonly string[];
     roundRoots?: readonly (RoundRoot | null)[];
+    aside?: (corners: string | undefined) => ReactNode;
     menuTitle?: string;
     itemWord?: string;
     bg: string;
@@ -372,6 +377,7 @@ export function PinnedPromptBar({
                         prompts={prompts}
                         tags={tags}
                         root={roundRoots?.[index] ?? null}
+                        aside={aside}
                         menuTitle={menuTitle}
                         itemWord={itemWord}
                         bg={bg}
@@ -426,6 +432,7 @@ function PinnedBand({
     prompts,
     tags,
     root,
+    aside,
     menuTitle,
     itemWord,
     bg,
@@ -438,6 +445,7 @@ function PinnedBand({
     prompts?: readonly string[];
     tags?: readonly string[];
     root: RoundRoot | null;
+    aside?: (corners: string | undefined) => ReactNode;
     menuTitle: string;
     itemWord: string;
     bg: string;
@@ -662,6 +670,7 @@ function PinnedBand({
                 <div className={cn("relative rounded-[8px]", bg)}>
                     <div
                         ref={refs.setReference}
+                        data-prompt-card
                         onContextMenu={menu != null ? onCardMenu : undefined}
                         className="flex flex-col rounded-[8px] border border-edge-strong bg-surface-raised shadow-popover-line"
                     >
@@ -693,13 +702,16 @@ function PinnedBand({
                                 className={cn(
                                     "flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-[5px] text-left hover:bg-surface-hover",
                                     root != null ? "rounded-bl-[7px]" : "rounded-l-[7px]",
-                                    menu == null && (root != null ? "rounded-br-[7px]" : "rounded-r-[7px]")
+                                    menu == null &&
+                                        aside == null &&
+                                        (root != null ? "rounded-br-[7px]" : "rounded-r-[7px]")
                                 )}
                             >
                                 <Tag tag={tags?.[index]} />
                                 <span className="min-w-0 flex-1 truncate text-[12.5px] text-primary">{text}</span>
                                 <ArrowUp size={12} strokeWidth={2.2} aria-hidden className="flex-none text-muted" />
                             </button>
+                            {aside?.(menu != null ? undefined : root != null ? "rounded-br-[7px]" : "rounded-r-[7px]")}
                             {menu != null ? (
                                 <>
                                     <span aria-hidden className="my-[5px] w-px flex-none bg-edge-mid" />
