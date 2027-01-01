@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentEntry } from "./agentsviewmodel";
 import {
     CHAT_EARLIER_TURNS,
+    CHAT_FOLLOW_TURNS,
     CHAT_RENDER_STEP,
     chatItems,
     earlierTurnStart,
@@ -230,11 +231,13 @@ const drawn = (chat: Chat): ChatItem[] => shownItems(chat.items, drawnCount(chat
 const questions = (items: ChatItem[]) => items.filter(isTurn).length;
 
 // a render: the window is fitted to the items at once (the update during the render), then the effects run
-function commit(chat: Chat): void {
-    const fitted = windowOnItems(chat.win, chat.items, chat.view.entries, chat.view.keyOffset, isTurn);
+function commit(chat: Chat, follows = false): void {
+    const fitted = windowOnItems(chat.win, chat.items, chat.view.entries, chat.view.keyOffset, isTurn, follows);
     if (fitted !== chat.win) {
         chat.win = fitted;
-        expect(windowOnItems(chat.win, chat.items, chat.view.entries, chat.view.keyOffset, isTurn)).toBe(chat.win);
+        expect(windowOnItems(chat.win, chat.items, chat.view.entries, chat.view.keyOffset, isTurn, follows)).toBe(
+            chat.win
+        );
     }
     const first = drawn(chat)[0];
     const keepsPlace = chat.win.exact && chat.win.reach == null && first != null;
@@ -258,10 +261,10 @@ function commit(chat: Chat): void {
 const sameDeps = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
 
 // what the reader's window gave Chat: new entries
-function put(chat: Chat, view: View): void {
+function put(chat: Chat, view: View, follows = false): void {
     chat.view = view;
     chat.items = chatItems(view.entries);
-    commit(chat);
+    commit(chat, follows);
 }
 
 // Show earlier, as showEarlier does it: it returns the earlier lines still to be read (none when the items above held the turns)
@@ -270,11 +273,11 @@ function pressShowEarlier(chat: Chat): boolean {
     const hidden = chat.items.length - windowed.length;
     const start = earlierTurnStart(chat.items, hidden, CHAT_EARLIER_TURNS, isTurn);
     if (start != null) {
-        chat.win = { ...chat.win, shown: chat.items.length - start, exact: true, reach: undefined };
+        chat.win = { ...chat.win, shown: chat.items.length - start, exact: true, arrived: 0, reach: undefined };
         commit(chat);
         return false;
     }
-    chat.win = { ...chat.win, shown: windowed.length, asked: true, exact: true, reach: undefined };
+    chat.win = { ...chat.win, shown: windowed.length, asked: true, exact: true, arrived: 0, reach: undefined };
     commit(chat);
     return true;
 }
@@ -364,13 +367,14 @@ describe("the window names an entry by its index less keyOffset", () => {
 
     it("draws a step on the first load, and the same window while neither the items nor the keyOffset changed", () => {
         const empty = openWindow([], [], 0, undefined);
-        expect(empty).toEqual({ shown: CHAT_RENDER_STEP, len: 0, offset: 0, asked: false, exact: false });
+        const fresh = { shown: CHAT_RENDER_STEP, offset: 0, asked: false, exact: false, arrived: 0 };
+        expect(empty).toEqual({ ...fresh, len: 0 });
         expect(windowOnItems(empty, [], [], 0, isTurn)).toBe(empty);
 
         const view = readTail(fixture(TURNS), 3 * PER_TURN);
         const items = chatItems(view.entries);
         const loaded = windowOnItems(empty, items, view.entries, 0, isTurn);
-        expect(loaded).toEqual({ shown: CHAT_RENDER_STEP, len: items.length, offset: 0, asked: false, exact: false });
+        expect(loaded).toEqual({ ...fresh, len: items.length });
         expect(windowOnItems(loaded, items, view.entries, 0, isTurn)).toBe(loaded);
         // a keyOffset that moved is a load in front, even when it left the count as it was
         expect(windowOnItems(loaded, items, view.entries, 7, isTurn)).not.toBe(loaded);
@@ -649,5 +653,86 @@ describe("back on a long agent drawn far up with Show earlier", () => {
         put(chat, { ...chat.view, entries: projectTranscript(chat.view.win.lines) });
         expect(chat.view.entries[0]).not.toBe(entries[0]);
         expect(chat.win).toBe(win);
+    });
+});
+
+describe("a Chat followed at its end for a long time", () => {
+    const start = fixture(TURNS);
+
+    // `turns` more turns end one at a time, each read as the app appends it; the most questions drawn on the way
+    function follow(chat: Chat, file: string[], turns: number, follows: boolean): { file: string[]; most: number } {
+        let most = 0;
+        const from = file.length / PER_TURN;
+        for (let t = 1; t <= turns; t++) {
+            file = [...file, ...turnLines(from + t)];
+            put(chat, readAppend(file, chat.view), follows);
+            most = Math.max(most, questions(drawn(chat)));
+        }
+        return { file, most };
+    }
+
+    it("draws a bounded number of turns however many end while the reader is at the end", () => {
+        const chat = mount(openAtEnd(start), undefined);
+        const { most } = follow(chat, start, 50, true);
+        expect(most).toBe(CHAT_FOLLOW_TURNS);
+        // what is drawn starts at a question, and the last turn is the newest
+        expect(drawn(chat)[0].key.startsWith("you:")).toBe(true);
+        expect(drawn(chat).at(-1)).toBe(chat.items.at(-1));
+        // nothing is kept as the reader's own choice: a mount again draws its default part
+        expect(chat.win.exact).toBe(false);
+        expect(chat.kept).toBeUndefined();
+    });
+
+    it("keeps the last 10 turns when it lets go of the ones above", () => {
+        const chat = mount(openAtEnd(start), undefined);
+        const before = questions(drawn(chat));
+        const { file } = follow(chat, start, CHAT_FOLLOW_TURNS - before, true);
+        expect(questions(drawn(chat))).toBe(CHAT_FOLLOW_TURNS);
+        follow(chat, file, 1, true);
+        expect(questions(drawn(chat))).toBe(CHAT_EARLIER_TURNS);
+    });
+
+    it("lets go of nothing while the reader is above the end", () => {
+        const chat = mount(openAtEnd(start), undefined);
+        const first = head(chat);
+        const before = questions(drawn(chat));
+        follow(chat, start, 30, false);
+        expect(head(chat)).toEqual(first);
+        expect(questions(drawn(chat))).toBe(before + 30);
+    });
+
+    it("keeps the turns the reader drew with Show earlier until as many new ones ended as it follows", () => {
+        const chat = mount(openAtEnd(start), undefined);
+        showEarlier(chat, start);
+        showEarlier(chat, start);
+        const first = head(chat);
+        const chosen = questions(drawn(chat));
+        expect(chosen).toBeGreaterThan(CHAT_FOLLOW_TURNS);
+        const { file } = follow(chat, start, CHAT_FOLLOW_TURNS, true);
+        expect(head(chat)).toEqual(first);
+        expect(questions(drawn(chat))).toBe(chosen + CHAT_FOLLOW_TURNS);
+        follow(chat, file, 1, true);
+        expect(questions(drawn(chat))).toBe(CHAT_EARLIER_TURNS);
+        expect(chat.win.exact).toBe(false);
+    });
+
+    it("lets go of nothing while earlier lines the reader asked for are read", () => {
+        const chat = mount(openAtEnd(start), undefined);
+        const first = head(chat);
+        const before = questions(drawn(chat));
+        expect(pressShowEarlier(chat)).toBe(true);
+        follow(chat, start, CHAT_FOLLOW_TURNS + 4, true);
+        expect(chat.win.asked).toBe(true);
+        expect(head(chat)).toEqual(first);
+        expect(questions(drawn(chat))).toBe(before + CHAT_FOLLOW_TURNS + 4);
+    });
+
+    it("draws the turns above again on Show earlier", () => {
+        const chat = mount(openAtEnd(start), undefined);
+        const { file } = follow(chat, start, 30, true);
+        const before = questions(drawn(chat));
+        showEarlier(chat, file);
+        expect(questions(drawn(chat))).toBe(before + CHAT_EARLIER_TURNS);
+        expect(chat.win.exact).toBe(true);
     });
 });

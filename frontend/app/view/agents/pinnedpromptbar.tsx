@@ -191,10 +191,15 @@ export function scrollParent(el: HTMLElement | null): HTMLElement | null {
  *  it has scrolled out of view (pinnedPromptIndex); "away-not-end" also gives -1 while the scroller shows the end of the
  *  transcript (atScrollEnd), so the band gives the reading room back to the newest reply, back once the reader scrolls
  *  up, and the scroller's own size is followed then (a chat box that grows shrinks it); "always" keeps the top turn's
- *  prompt up wherever the reader is (topTurnPromptIndex): Chat's. */
-export function usePinnedPrompt(rootRef: RefObject<HTMLElement>, mode: PinMode = "away"): number {
+ *  prompt up wherever the reader is (topTurnPromptIndex): Chat's. `first` names the first prompt drawn, for a caller that
+ *  draws prompts, or lets go of them, in front of the others. */
+export function usePinnedPrompt(rootRef: RefObject<HTMLElement>, mode: PinMode = "away", first?: string): number {
     const hideAtEnd = mode === "away-not-end";
     const [index, setIndex] = useState(-1);
+    const measureNow = useRef<(() => void) | null>(null);
+    // prompts drawn or let go of in front move every index: measured before the paint, or the bar would show another
+    // prompt's text (or none) until the next frame
+    useLayoutEffect(() => measureNow.current?.(), [first]);
     useEffect(() => {
         const root = rootRef.current;
         const scroller = scrollParent(root);
@@ -224,6 +229,7 @@ export function usePinnedPrompt(rootRef: RefObject<HTMLElement>, mode: PinMode =
             }
         };
         measure();
+        measureNow.current = measure;
         scroller.addEventListener("scroll", schedule, { passive: true });
         const ro = new ResizeObserver(schedule);
         ro.observe(root);
@@ -231,6 +237,7 @@ export function usePinnedPrompt(rootRef: RefObject<HTMLElement>, mode: PinMode =
             ro.observe(scroller);
         }
         return () => {
+            measureNow.current = null;
             scroller.removeEventListener("scroll", schedule);
             ro.disconnect();
             if (frame !== 0) {
@@ -310,8 +317,9 @@ function useTextDragPassThrough() {
  *  nothing scrolling beneath shows in that room.
  *  The band pops in from the top edge as your prompt scrolls away and out as it comes back (springPop), and the next
  *  prompt shoves it up as it comes up under it, in step with the scroll (pinnedPromptPush): a band that blinked on and
- *  off over the bubble it stands for read as a jump. Each pinned prompt is its own row, keyed by its index, so one
- *  leaving and the next arriving cross over instead of the text swapping in place.
+ *  off over the bubble it stands for read as a jump. Each pinned prompt is its own row, keyed by its index (or by `name`,
+ *  for a caller whose prompts are drawn and let go of in front, which moves every index), so one leaving and the next
+ *  arriving cross over instead of the text swapping in place.
  *  prompts, when given, is every prompt's text in the order of root's data-user-prompt elements (text is prompts[index]);
  *  with PROMPT_MENU_MIN or more the bar offers the list of them. tags, when given, is who wrote each (tags[i] for
  *  prompts[i]); menuTitle and itemWord rename the list ("Your prompts") and an entry ("prompt"). roundRoots, when
@@ -319,6 +327,7 @@ function useTextDragPassThrough() {
 export function PinnedPromptBar({
     rootRef,
     index,
+    name,
     text,
     prompts,
     tags,
@@ -331,6 +340,7 @@ export function PinnedPromptBar({
 }: {
     rootRef: RefObject<HTMLElement>;
     index: number;
+    name?: string;
     text: string | undefined;
     prompts?: readonly string[];
     tags?: readonly string[];
@@ -350,7 +360,7 @@ export function PinnedPromptBar({
         <AnimatePresence initial={false}>
             {shown ? (
                 <div
-                    key={index}
+                    key={name ?? index}
                     data-pinned-prompt
                     className={cn("sticky top-0 z-10 h-0", className)}
                     style={pad > 0 ? { top: -pad } : undefined}

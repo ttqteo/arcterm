@@ -727,6 +727,13 @@ export const CHAT_RENDER_STEP = 120;
  *  items or of transcript lines drew dozens of turns at once in a session heavy with tool calls (2026-12-09). */
 export const CHAT_EARLIER_TURNS = 10;
 
+/** How many of your turns a Chat followed at its end draws before it lets go of the ones above its last CHAT_EARLIER_TURNS
+ *  (chatwindow.ts letGo). A turn is ~165 DOM nodes, and nothing bounded them: one agent followed for 90 minutes drew 48
+ *  turns in 9,094 nodes, its webview at 1.6 GB (2026-12-30). Of the censuses at 100-400 minutes up, the webview held
+ *  385 MB in a run never over 4,000 nodes and 1.3 GB in one that had been, after the Chat was left too, so what counts is
+ *  not drawing them. CHAT_RENDER_STEP does not bound it: a turn is one or two items whatever it holds. */
+export const CHAT_FOLLOW_TURNS = 16;
+
 /** Pure: the index the drawn items start at once `turns` more turns are drawn above the item at `from`: the `turns`-th
  *  item before it that starts a turn (`isTurn`), or null when fewer are loaded above it (the caller reads earlier lines,
  *  or, with none left, draws from the first item). */

@@ -1741,13 +1741,14 @@ export function ChatConversation({
     // (onLoadEarlier: `keyOffset` moves), CHAT_EARLIER_TURNS turns are drawn once asked for. `exact` once the reader
     // chose how far up it is drawn (Show earlier, or a mount drawing back to where they drew it, `reach` while that item
     // is above the lines read): from then on the window is no longer at least CHAT_RENDER_STEP items, so a step draws
-    // its turns and no more
+    // its turns and no more. A reader following the end has the turns far above it let go of (chatwindow.ts letGo): they
+    // are out of view, and drawn again on scrolling up to them. The scroller stays at its end across it (isStuck's pin)
     const isTurn = (item: ChatItem) =>
         item.kind === "you" && !("command" in item) && !answers.has(item.key) && !endedMessages.has(item.key);
     const [win, setWin] = useState(() =>
         openWindow(items, entries, keyOffset, placeId != null ? drawnFrom(placeId) : undefined)
     );
-    const fitted = windowOnItems(win, items, entries, keyOffset, isTurn);
+    const fitted = windowOnItems(win, items, entries, keyOffset, isTurn, isStuck?.() === true);
     if (fitted !== win) {
         setWin(fitted);
     }
@@ -1911,8 +1912,7 @@ export function ChatConversation({
     // drawn here (an item's row, then the withheld replies after it), and the list reads "Judge & you" with who wrote each
     // Each entry also names the reply its judge session started from (roundStartOf): the band shows its first line over
     // the entry, and a press there scrolls to it
-    const pinned = usePinnedPrompt(rootRef, "always");
-    const promptEntries = visible.flatMap((item): { text: string; tag: string; start?: string | null }[] => {
+    const promptsOf = (item: ChatItem): { text: string; tag: string; start?: string | null }[] => {
         const start = roundStartOf(marks, item.key);
         const after = (marks.withheld.get(item.key) ?? []).map((r) => ({
             text: quoteLine(r.message.text, 200),
@@ -1929,7 +1929,12 @@ export function ChatConversation({
         // a question forwarded from a board pins by your words, as its bubble shows them (not the marker line)
         const label = pinnedLabel(wordsOf(item.text));
         return [...(label != null ? [{ text: label, tag: "You", start }] : []), ...after];
-    });
+    };
+    // `name` is the entry's own while the window lasts: its index moves as turns are drawn or let go of above it
+    const promptEntries = visible.flatMap((item) =>
+        promptsOf(item).map((e, n) => ({ ...e, name: `${stableKey(item.key, keyOffset)}:${n}` }))
+    );
+    const pinned = usePinnedPrompt(rootRef, "always", promptEntries[0]?.name);
     const prompts = promptEntries.map((e) => e.text);
     const judgesPinned = promptEntries.some((e) => e.tag === "Judge");
     const promptTags = judgesPinned ? promptEntries.map((e) => e.tag) : undefined;
@@ -1985,11 +1990,11 @@ export function ChatConversation({
         // the turns are counted above the first item drawn; fewer loaded there, earlier lines are read first
         const start = earlierTurnStart(items, hidden, CHAT_EARLIER_TURNS, isTurn);
         if (start != null || onLoadEarlier == null) {
-            setWin((w) => ({ ...w, shown: items.length - (start ?? 0), exact: true, reach: undefined }));
+            setWin((w) => ({ ...w, shown: items.length - (start ?? 0), exact: true, arrived: 0, reach: undefined }));
         } else {
             // what is drawn now stays drawn while the lines are read (no longer held up by the floor once `exact`)
             const drawnNow = windowed.length;
-            setWin((w) => ({ ...w, shown: drawnNow, asked: true, exact: true, reach: undefined }));
+            setWin((w) => ({ ...w, shown: drawnNow, asked: true, exact: true, arrived: 0, reach: undefined }));
             onLoadEarlier(CHAT_EARLIER_TURNS);
         }
     };
@@ -2017,6 +2022,9 @@ export function ChatConversation({
     useEffect(() => {
         if (placeId != null && win.exact && win.reach == null && drawnFirst != null) {
             keepDrawnFrom(placeId, anchorOf(entries, keyIndex(drawnFirst)));
+        } else if (placeId != null && win.letGo && !win.exact) {
+            // what they had drawn was let go of: a mount again draws its default part, not back to it
+            keepDrawnFrom(placeId, undefined);
         }
     }, [placeId, win.exact, win.reach, drawnEntry]);
     // Drawing back to it while its item is above the lines read: earlier lines are read (after the fill that follows the
@@ -3201,6 +3209,7 @@ export function ChatConversation({
             <PinnedPromptBar
                 rootRef={rootRef}
                 index={pinned}
+                name={promptEntries[pinned]?.name}
                 text={prompts[pinned]}
                 prompts={prompts}
                 tags={promptTags}

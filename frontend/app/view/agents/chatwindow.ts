@@ -16,7 +16,7 @@
 // side chat, a lost `!`) starts at no entry, and is passed over by every lookup of an item by entry. Pure.
 
 import type { AgentEntry } from "./agentsviewmodel";
-import { CHAT_EARLIER_TURNS, CHAT_RENDER_STEP, earlierTurnStart, type ChatItem } from "./chatmodel";
+import { CHAT_EARLIER_TURNS, CHAT_FOLLOW_TURNS, CHAT_RENDER_STEP, earlierTurnStart, type ChatItem } from "./chatmodel";
 import { anchorIndex, type PlaceAnchor } from "./transcriptplace";
 
 // the index right after the kind of a key ("agent:12" → 12, "you:12.ran3" → 12, "agent:340#2" → 340): what the key starts
@@ -81,16 +81,19 @@ export function itemHolding(items: readonly ChatItem[], entry: number): number {
 }
 
 /** How many of the last items are drawn. Entries arriving at the end are drawn on top of it, so the first drawn item stays
- *  put while the agent works; of the entries the caller put in front (a move of `keyOffset`), CHAT_EARLIER_TURNS turns are
- *  drawn once asked for. `exact` once the reader chose how far up it is drawn (Show earlier, or a mount drawing back to
- *  where they drew it, `reach` while that item is above the lines read): from then on the window is no longer at least
- *  CHAT_RENDER_STEP items, so a step draws its turns and no more. */
+ *  put while the agent works, until a reader following the end has far more turns drawn above than they look at (letGo); of
+ *  the entries the caller put in front (a move of `keyOffset`), CHAT_EARLIER_TURNS turns are drawn once asked for. `exact`
+ *  once the reader chose how far up it is drawn (Show earlier, or a mount drawing back to where they drew it, `reach` while
+ *  that item is above the lines read): from then on the window is no longer at least CHAT_RENDER_STEP items, so a step draws
+ *  its turns and no more. */
 export interface ChatWindow {
     shown: number; // the last `shown` items are drawn
     len: number; // the items there were when the window was last fitted
     offset: number; // the keyOffset it was last fitted to
     asked: boolean; // Show earlier was pressed with fewer turns loaded above than it draws: the lines are being read
     exact: boolean;
+    arrived: number; // the turns that came at the end since the window was opened, chosen or let go of
+    letGo?: boolean; // turns above were let go of: `shown` is exact then too, though the reader chose nothing
     reach?: PlaceAnchor; // the item to draw from, above the lines read so far
 }
 
@@ -108,6 +111,7 @@ export function openWindow(
         offset: keyOffset,
         asked: false,
         exact: false,
+        arrived: 0,
     };
     if (kept == null) {
         return base;
@@ -118,15 +122,43 @@ export function openWindow(
         : { ...base, shown: items.length - Math.max(0, itemHolding(items, entry)), exact: true };
 }
 
+function turnsFrom(items: readonly ChatItem[], from: number, isTurn: (item: ChatItem) => boolean): number {
+    let n = 0;
+    for (let i = from; i < items.length; i++) {
+        if (isTurn(items[i])) {
+            n++;
+        }
+    }
+    return n;
+}
+
+/** Pure: `win` drawing only the last CHAT_EARLIER_TURNS turns once it draws more than CHAT_FOLLOW_TURNS, `win` itself
+ *  until then. Turns the reader drew (`exact`) stay until that many more ended since: read at the end for that long, the
+ *  choice is an old one. What is let go of is drawn again as they scroll up to it, as any earlier item is. */
+function letGo(win: ChatWindow, items: readonly ChatItem[], isTurn: (item: ChatItem) => boolean): ChatWindow {
+    const turns = win.exact
+        ? win.arrived
+        : turnsFrom(items, Math.max(0, items.length - drawnCount(win, items.length)), isTurn);
+    if (turns <= CHAT_FOLLOW_TURNS) {
+        return win;
+    }
+    const start = earlierTurnStart(items, items.length, CHAT_EARLIER_TURNS, isTurn);
+    return start == null
+        ? win
+        : { ...win, shown: items.length - start, exact: false, arrived: 0, letGo: true, reach: undefined };
+}
+
 /** Pure: `win` fitted to the items now there, `win` itself when neither their count nor `keyOffset` changed. Entries put
  *  in front are told from entries arriving at the end by `keyOffset`, which moves exactly when entries are put in front and
- *  never on an append (an entry object is new on every read: the whole window is projected again). */
+ *  never on an append (an entry object is new on every read: the whole window is projected again). `follows`: the reader is
+ *  at the end, so turns far above it may be let go of when more arrive. */
 export function windowOnItems(
     win: ChatWindow,
     items: readonly ChatItem[],
     entries: readonly AgentEntry[],
     keyOffset: number,
-    isTurn: (item: ChatItem) => boolean
+    isTurn: (item: ChatItem) => boolean,
+    follows = false
 ): ChatWindow {
     if (win.len === items.length && win.offset === keyOffset) {
         return win;
@@ -151,11 +183,14 @@ export function windowOnItems(
     }
     // an ask outlasts entries arriving at the end while its lines are read (a working agent writes every few seconds)
     const asked = win.asked && atEnd;
-    return { shown, len: items.length, offset: keyOffset, asked, exact, reach };
+    const appended = atEnd && win.len > 0;
+    const arrived = win.arrived + (appended ? turnsFrom(items, win.len, isTurn) : 0);
+    const next = { ...win, shown, len: items.length, offset: keyOffset, asked, exact, arrived, reach };
+    return follows && appended && !asked && reach == null ? letGo(next, items, isTurn) : next;
 }
 
-/** Pure: how many of the last items the window draws: `shown`, and until the reader chose how far up it is, at least a
- *  step of them. */
+/** Pure: how many of the last items the window draws: `shown`, and until the reader chose how far up it is or turns were let
+ *  go of, at least a step of them. */
 export function drawnCount(win: ChatWindow, itemCount: number): number {
-    return win.exact ? win.shown : Math.max(win.shown, Math.min(CHAT_RENDER_STEP, itemCount));
+    return win.exact || win.letGo ? win.shown : Math.max(win.shown, Math.min(CHAT_RENDER_STEP, itemCount));
 }
