@@ -4,7 +4,8 @@
 //
 // 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
 // and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 3b a pinned agent and one marked for
-// later show so, the menu and the ribbon set and clear the marks on that machine, and an asleep row closes from its ×; 4 the page follows a live answer and clears
+// later show so, the menu and the ribbon set and clear the marks on that machine, and an asleep row closes from its ×; 3c a folded
+// folder keeps the agent at work and the unread one drawn, until it is read; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
 // the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
 
@@ -50,7 +51,8 @@ const say = (h, p) => agentPage(h, `${STORE} P.notePeerAgents(${q({ machine: MAC
 
 const ROWS = `[...document.querySelectorAll('[data-peer-block="${MACHINE}"] [data-peer-folder], [data-peer-block="${MACHINE}"] [data-peer-agent]')].map((e) =>
     e.dataset.peerFolder != null ? "/" + e.dataset.peerFolder : e.dataset.peerDepth + " " + e.dataset.peerAgent.replace("fx-peer-", ""))`;
-const unread = (n) => `document.querySelector('[data-peer-agent="${id(n)}"] [data-peer-unread]')?.dataset.peerUnread ?? null`;
+// in parentheses: a caller compares it, and `a ?? null === "1"` reads as `a ?? (null === "1")`
+const unread = (n) => `(document.querySelector('[data-peer-agent="${id(n)}"] [data-peer-unread]')?.dataset.peerUnread ?? null)`;
 
 // a real click (press and release) at the element's centre
 const centerOf = (h, selector) =>
@@ -216,10 +218,16 @@ export default function (kit) {
                     await shot("3b-marks");
                     await click(h, `${row("old")} [data-peer-close]`);
                     const asksFirst = await until(`document.body.textContent.includes("Close agent on ${MACHINE}")`, 3000);
-                    await h.ev(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Close agent")?.click()`);
+                    await shot("3b-close");
+                    // the button's text ends in its key hint, so it is matched by how it starts
+                    await h.ev(`[...document.querySelectorAll('[role="dialog"] button, [role="alertdialog"] button')].find((b) => b.textContent.trim().startsWith("Close agent"))?.click()`);
                     await until(`window.__peerActs.length === 1`, 3000);
+                    // the dialog would take the next press
+                    await until(`document.querySelector('[role="dialog"], [role="alertdialog"]') == null`, 3000);
                     await click(h, `${row("lead")} [data-agent-later]`);
                     await until(`window.__peerActs.length === 2`, 3000);
+                    // a row skips presses this soon after a ribbon's (agenttree.tsx LATER_PRESS_GUARD_MS)
+                    await polishNap(600);
                     for (const type of ["mousePressed", "mouseReleased"]) {
                         const on = await centerOf(h, row("notes"));
                         await h.cdp("Input.dispatchMouseEvent", { type, x: on.x, y: on.y, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 });
@@ -240,6 +248,31 @@ export default function (kit) {
                     ]);
                     c3b.is("the ribbon's press opened no page", await h.ev(`document.querySelector("[data-peer-pane]") == null`), "no page");
                     rec("3b. Pins and later marks show, and are set and cleared from here", c3b, { order, acts });
+
+                    const leadIs = (state) => say(h, { agents: roster({ notes: "idle", worker: "idle" }).map((a) => (a.name === "lead" ? { ...a, state } : a)) });
+                    await leadIs("working");
+                    await click(h, `[data-peer-block="${MACHINE}"] [data-peer-folder="SIEM"]`);
+                    await polishNap(150);
+                    const atWork = await h.ev(ROWS);
+                    await leadIs("idle");
+                    await until(`${unread("lead")} === "1"`, 3000);
+                    const whose = await h.ev(ROWS);
+                    await shot("3c-folded-unread");
+                    for (const type of ["mousePressed", "mouseReleased"]) {
+                        const on = await centerOf(h, row("lead"));
+                        await h.cdp("Input.dispatchMouseEvent", { type, x: on.x, y: on.y, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 });
+                    }
+                    await until(`document.querySelector('[data-context-menu] [data-menu-item="Mark as read"]') != null`, 3000);
+                    await click(h, '[data-context-menu] [data-menu-item="Mark as read"]');
+                    await until(`document.querySelector('${row("lead")}') == null`, 3000);
+                    const once = await h.ev(ROWS);
+                    await click(h, `[data-peer-block="${MACHINE}"] [data-peer-folder="SIEM"]`);
+                    await polishNap(150);
+                    const c3c = checks();
+                    c3c.eq("the agent at work stays drawn in the folded folder", atWork, ["/SIEM", "0 lead", "/thesis", "0 notes"]);
+                    c3c.eq("so does the one with an unread turn", whose, ["/SIEM", "0 lead", "/thesis", "0 notes"]);
+                    c3c.eq("once read, it folds away", once, ["/SIEM", "/thesis", "0 notes"]);
+                    rec("3c. A folded folder shows whose the unread turns are", c3c, { atWork, whose, once });
                     await say(h, { agents: roster({ notes: "idle", worker: "asking" }) });
 
                     await click(h, `[data-peer-agent="${id("notes")}"]`);

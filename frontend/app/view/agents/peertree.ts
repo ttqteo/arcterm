@@ -11,6 +11,7 @@ const SLEEPING = "sleeping";
 const STATE_ORDER: Record<string, number> = { asking: 0, working: 1, idle: 2 };
 // deeper than this a row keeps the last level's indent: the rail is narrow
 export const PEER_MAX_DEPTH = 3;
+const NONE: ReadonlySet<string> = new Set();
 
 export type PeerTreeRow =
     | { kind: "folder"; project: string; count: number }
@@ -23,8 +24,14 @@ type Node = { agent: AgentInfo; under: Node[]; rank: number; sleptAt: number };
 /** The rows of a machine's block: folders with an agent asking first, then working, then idle, then by name; in each its agents
  *  the same way, those asleep last (newest first). An agent with others under it stands where the most pressing of
  *  them would, so a lead asleep over a worker that asks is not among the asleep. The pinned agents come first in their
- *  folder, asleep or not, and never go under its "more"; a pin moves no folder, and no agent from under another. */
-export function peerTreeRows(agents: readonly AgentInfo[], showAll: ReadonlySet<string>): PeerTreeRow[] {
+ *  folder, asleep or not, and never go under its "more"; a pin moves no folder, and no agent from under another. Nor does
+ *  an asleep agent of `kept` (railblocks.ts agentsKept: the unread ones and the one open) go under it: the machine's
+ *  divider counts its unread turns, so a row has to show whose they are. */
+export function peerTreeRows(
+    agents: readonly AgentInfo[],
+    showAll: ReadonlySet<string>,
+    kept: ReadonlySet<string> = NONE
+): PeerTreeRow[] {
     const nodes = new Map<string, Node>();
     for (const agent of agents) {
         nodes.set(agent.tabid, { agent, under: [], rank: 0, sleptAt: 0 });
@@ -49,8 +56,9 @@ export function peerTreeRows(agents: readonly AgentInfo[], showAll: ReadonlySet<
         const awake = rest.filter((n) => n.rank < 3);
         const asleep = rest.filter((n) => n.rank === 3);
         const open = showAll.has(project);
-        const more = asleep.length - ASLEEP_FIRST;
-        [...pinned, ...awake, ...(open ? asleep : asleep.slice(0, ASLEEP_FIRST))].forEach((n) => push(rows, n, 0));
+        const first = asleep.filter((n, i) => i < ASLEEP_FIRST || holds(n, kept));
+        const more = asleep.length - first.length;
+        [...pinned, ...awake, ...(open ? asleep : first)].forEach((n) => push(rows, n, 0));
         if (more > 0) {
             rows.push({ kind: "more", project, count: more, open });
         }
@@ -58,9 +66,16 @@ export function peerTreeRows(agents: readonly AgentInfo[], showAll: ReadonlySet<
     return rows;
 }
 
-/** Whether an agent's row stays drawn while its folder is folded: one asking, or pinned at the folder's top. */
-export function peerFoldKeeps(row: Extract<PeerTreeRow, { kind: "agent" }>): boolean {
-    return row.agent.state === "asking" || (row.depth === 0 && !!row.agent.pinnedts);
+/** Whether an agent's row stays drawn while its folder is folded, as this machine's do: one asking or working, one of
+ *  `kept` (the unread ones and the one open), or one pinned at the folder's top. */
+export function peerFoldKeeps(row: Extract<PeerTreeRow, { kind: "agent" }>, kept: ReadonlySet<string> = NONE): boolean {
+    const { state, tabid, pinnedts } = row.agent;
+    return state === "asking" || state === "working" || kept.has(tabid) || (row.depth === 0 && !!pinnedts);
+}
+
+// whether the agent, or one under it, is in `ids`
+function holds(n: Node, ids: ReadonlySet<string>): boolean {
+    return ids.has(n.agent.tabid) || n.under.some((u) => holds(u, ids));
 }
 
 // the agent a row nests under; none when it is not listed, or when following the owners up comes back to the row

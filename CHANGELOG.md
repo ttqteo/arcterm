@@ -41,6 +41,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Another computer's block counted unread turns and working agents that no row showed once you opened it, when they were
+  in a folded project or under "Show more asleep". Those agents now stay in view, as this computer's do.
 - An agent that waits on Claude Code's "Trust this folder?" prompt reads asking in the Agent list and counts in Needs
   you again. Newer Claude Code versions reworded the prompt, and a new or resumed agent waited there unseen.
 

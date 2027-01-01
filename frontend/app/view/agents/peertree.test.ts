@@ -14,8 +14,8 @@ const agent = (tabid: string, state: string, extra: Partial<AgentInfo> = {}): Ag
     state,
     ...extra,
 });
-const draw = (agents: AgentInfo[], all: string[] = []) =>
-    peerTreeRows(agents, new Set(all)).map((r) =>
+const draw = (agents: AgentInfo[], all: string[] = [], kept: string[] = []) =>
+    peerTreeRows(agents, new Set(all), new Set(kept)).map((r) =>
         r.kind === "agent" ? "  ".repeat(r.depth) + r.agent.tabid : `${r.kind} ${r.project} ${r.count}`
     );
 
@@ -104,6 +104,39 @@ describe("pinned agents of another machine", () => {
         expect(kept(agent("q", "asking"), 1)).toBe(true);
         expect(kept(agent("w", "idle", { pinnedts: 1 }), 1)).toBe(false);
         expect(kept(asleep(1, { laterts: 1 }))).toBe(false);
+    });
+});
+
+describe("whose unread turns the machine's divider counts", () => {
+    const asleep = [1, 2, 3, 4, 5, 6, 7].map((n) => agent(`s${n}`, "sleeping", { sleptat: 100 - n }));
+
+    it("draws an asleep agent that has some, or is open, instead of counting it under more", () => {
+        expect(draw(asleep)).toEqual(["folder arcterm 7", "s1", "s2", "s3", "s4", "s5", "more arcterm 2"]);
+        expect(draw(asleep, [], ["s7"])).toEqual([
+            "folder arcterm 7",
+            "s1",
+            "s2",
+            "s3",
+            "s4",
+            "s5",
+            "s7",
+            "more arcterm 1",
+        ]);
+        expect(draw(asleep, [], ["s6", "s7"]).at(-1)).toBe("s7");
+    });
+
+    it("keeps a lead drawn for the agent under it", () => {
+        const lead = agent("lead", "sleeping", { sleptat: 1 });
+        const under = agent("w", "sleeping", { sleptat: 1, under: "lead" });
+        expect(draw([...asleep, lead, under], [], ["w"]).slice(6)).toEqual(["lead", "  w", "more arcterm 2"]);
+    });
+
+    it("keeps it, and an agent at work, drawn in a folded folder", () => {
+        const kept = (a: AgentInfo) => peerFoldKeeps({ kind: "agent", agent: a, depth: 0 }, new Set(["s1"]));
+        expect(kept(asleep[0])).toBe(true);
+        expect(kept(asleep[1])).toBe(false);
+        expect(kept(agent("busy", "working"))).toBe(true);
+        expect(kept(agent("rest", "idle"))).toBe(false);
     });
 });
 

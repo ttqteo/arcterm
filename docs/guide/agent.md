@@ -229,7 +229,7 @@ Thao tác trên hàng:
 
 Khi bật `wsh peer on` ở cả hai máy, cuối danh sách có một khối cho mỗi máy khác của bạn trên tailnet.
 
-- **Cây:** mỗi project một thư mục gập được. Worker của run nằm dưới lead, run của conductor nằm dưới conductor, agent do agent khác mở nằm dưới agent đó. Thư mục đang gập vẫn hiện agent đang hỏi bạn. Mỗi thư mục hiện 5 agent ngủ gần nhất, phần còn lại ở **Show N more asleep**.
+- **Cây:** mỗi project một thư mục gập được. Worker của run nằm dưới lead, run của conductor nằm dưới conductor, agent do agent khác mở nằm dưới agent đó. Thư mục đang gập vẫn hiện agent đang hỏi bạn, đang chạy, có lượt chưa đọc, được ghim hoặc đang mở. Mỗi thư mục hiện 5 agent ngủ gần nhất và mọi agent ngủ có lượt chưa đọc, phần còn lại ở **Show N more asleep**.
 - **Tự cập nhật:** máy kia tự gửi mỗi thay đổi, kể cả khi khối đang gập. Agent làm xong một lượt mà bạn chưa xem thì hiện số chưa đọc. Máy kia tắt hoặc ngủ thì khối ghi `offline` và tự nối lại.
 - **Ghim và đánh dấu:** agent được ghim ở máy kia đứng đầu thư mục, kể cả khi ngủ hoặc khi thư mục đang gập. Agent đánh dấu **Later** có dải màu hổ phách ở góc hàng, bấm vào dải để bỏ dấu. Chuột phải để **Pin to top**, **Unpin**, **Mark for later** hoặc **Done**: thay đổi được lưu ở máy kia nên hai máy luôn giống nhau. Mỗi máy ghim tối đa 5 agent.
 - **Đóng agent ngủ:** rê chuột lên hàng rồi bấm ×. Arc luôn hỏi lại trước, vì từ máy này không mở lại được agent đó.

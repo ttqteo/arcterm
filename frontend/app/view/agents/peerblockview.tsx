@@ -94,6 +94,7 @@ import {
 import { PeerStart } from "./peerstart";
 import { closePeerStart, openPeerStart, peerStartAtom } from "./peerstartstore";
 import { peerFoldKeeps, peerTreeRows } from "./peertree";
+import { agentsKept } from "./railblocks";
 import { RenameBox, startRowRename } from "./rowrename";
 import { renamingRowAtom } from "./rowrenameatom";
 import { unreadLabel, unreadTotal } from "./unreadagents";
@@ -171,11 +172,19 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
     const project = useAtomValue(peerProjectAtom)[machine] ?? "";
     const starting = useAtomValue(peerStartAtom(machine)) != null;
     const read = list.readAt > 0;
+    const unreadOf = useAtomValue(peerUnreadAtom(machine));
     const unread = unreadTotal(
-        useAtomValue(peerUnreadAtom(machine)),
+        unreadOf,
         list.agents.map((a) => a.tabid)
     );
     const { shown, elsewhere } = peerInProject(list.agents, project);
+    // the divider counts every project's unread turns, so those of the ones left out show where those are counted
+    const unreadElsewhere =
+        unread -
+        unreadTotal(
+            unreadOf,
+            shown.map((a) => a.tabid)
+        );
     const block: DividerBlock = {
         key: `*peer:${machine}`,
         label: machineShort(machine),
@@ -267,12 +276,14 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                                 <div className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
                                     No agents in {project} on {machine}
                                 </div>
-                                <PeerElsewhere machine={machine} count={elsewhere} />
+                                <PeerElsewhere machine={machine} count={elsewhere} unread={unreadElsewhere} />
                             </>
                         ) : (
                             <>
                                 <PeerTree model={model} machine={machine} agents={shown} narrowed={project !== ""} />
-                                {elsewhere > 0 ? <PeerElsewhere machine={machine} count={elsewhere} /> : null}
+                                {elsewhere > 0 ? (
+                                    <PeerElsewhere machine={machine} count={elsewhere} unread={unreadElsewhere} />
+                                ) : null}
                             </>
                         )}
                     </motion.div>
@@ -334,8 +345,9 @@ function ProjectPicker({ machine, project, agents }: { machine: string; project:
     );
 }
 
-// Under a block narrowed to one project: how many of the machine's agents it leaves out. A click shows them all again.
-function PeerElsewhere({ machine, count }: { machine: string; count: number }) {
+// Under a block narrowed to one project: how many of the machine's agents it leaves out, and their unread turns. A click
+// shows them all again.
+function PeerElsewhere({ machine, count, unread }: { machine: string; count: number; unread: number }) {
     return (
         <button
             type="button"
@@ -344,9 +356,10 @@ function PeerElsewhere({ machine, count }: { machine: string; count: number }) {
             onClick={() => setPeerProject(machine, "")}
             className="flex w-full cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[5px] text-left text-[11.5px] tabular-nums text-ink-mid outline-none transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent motion-reduce:transition-none"
         >
-            <span className="min-w-0 truncate">
+            <span className="min-w-0 flex-1 truncate">
                 {count} in other {count === 1 ? "project" : "projects"}
             </span>
+            <UnreadBadge n={unread} />
         </button>
     );
 }
@@ -397,7 +410,11 @@ function PeerTree({
     const showAll = useAtomValue(peerShowAllAtom);
     const folded = useAtomValue(peerFoldedAtom);
     const mine = new Set([...showAll].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)));
-    const rows = peerTreeRows(agents, mine);
+    const unread = useAtomValue(peerUnreadAtom(machine));
+    const center = useAtomValue(centerModeAtom);
+    const sel = useAtomValue(peerSelAtom);
+    const kept = agentsKept(center === "peer" && sel?.machine === machine ? sel.tab : null, unread);
+    const rows = peerTreeRows(agents, mine, kept);
     let shut = false;
     return (
         <>
@@ -416,8 +433,8 @@ function PeerTree({
                     );
                 }
                 if (r.kind === "agent") {
-                    // a folded folder keeps the ones asking and the pinned drawn, as this machine's do
-                    return shut && !peerFoldKeeps(r) ? null : (
+                    // a folded folder keeps drawn what this machine's do: one asking, working, unread, open or pinned
+                    return shut && !peerFoldKeeps(r, kept) ? null : (
                         <PeerRow key={r.agent.tabid} model={model} machine={machine} agent={r.agent} depth={r.depth} />
                     );
                 }
