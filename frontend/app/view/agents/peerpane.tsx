@@ -7,24 +7,33 @@
 // machine that sends its changes says the agent moved on or is heard from after a read it did not answer, and on Read
 // again (from a machine that does not send its changes, and after a read that failed). It reads the ones before them
 // when the person scrolls up to the oldest, and sends it the person's prompt as typed there, then waits for its answer
-// while the page stays open (peerblockstore.ts).
+// while the page stays open (peerblockstore.ts). Messages are pinned as in Chat, on this machine: the other one is not
+// told, and its own Chat keeps its own pins.
 
+import { pushToast } from "@/app/cockpit/notificationstore";
 import { MOTION, sentRise, springFoldHeight } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { ArrowUp, ChevronUp, Loader2, Monitor, RotateCw } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { showTerminal } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
 import { formatAgo } from "./agentsviewmodel";
 import { RuntimeGlyph, SleepGlyph } from "./agenttree";
 import type { ShownState } from "./bgactivity";
+import { useChatPins } from "./chatconversation";
+import { sayPinGone, scrollToPinned } from "./chatpinjump";
+import { ChatPinList } from "./chatpinlist";
+import type { ChatPin } from "./chatpins";
+import { removeChatPin } from "./chatpinsstore";
+import { clearQuoteSource } from "./chatquotejump";
 import { TaskNotificationRow } from "./narrationtimeline";
 import { PeerAsk } from "./peerask";
 import {
+    PEER_OLDER_EDGE_PX,
     peerAgentName,
     peerConversation,
     peerGoneAfterMs,
@@ -47,7 +56,7 @@ import {
     type PeerAnswerState,
 } from "./peerblockstore";
 import { PeerMessagesHost, PeerPrompt, PeerProse, PeerReply } from "./peermessage";
-import { peerMessages, peerStepLists } from "./peerparts";
+import { peerMessages, peerMsgKey, peerPinSession, peerPinSource, peerPinStep, peerStepLists } from "./peerparts";
 import { PeerPermission } from "./peerperm";
 import { PeerRail } from "./peerrail";
 import { peerPlaceAt, peerPlaceTop, savedPeerPlace, savePeerPlace, type MessageBox } from "./peerscrollplace";
@@ -214,14 +223,19 @@ function PeerBody({
         convo,
         `${bubble?.text ?? ""}|${bubble?.note ?? ""}|${working ?? ""}`
     );
-    // the prompt of the turn being read stays pinned to the top, as in Chat. `pins` is the text of each data-user-prompt
-    // bubble, in document order; the bar gets no list of them, so it draws no counter: only the last messages are read
+    // the prompt of the turn being read stays pinned to the top, as in Chat. `prompts` is each data-user-prompt bubble, in
+    // document order: the bar counts and lists those read so far
     const columnRef = useRef<HTMLDivElement>(null);
-    const pinned = usePinnedPrompt(columnRef, "always");
     const messages = peerMessages(convo);
     const steps = peerStepLists(messages, agent.state);
     const labels = convo.map((m) => (m.role === "user" ? pinnedLabel(m.text) : null));
-    const pins = labels.filter((l) => l != null);
+    const prompts = convo.flatMap((m, i) => (labels[i] != null ? [{ name: peerMsgKey(m), text: labels[i] }] : []));
+    const pinned = usePinnedPrompt(columnRef, "always", prompts[0]?.name);
+    // the messages pinned here (chatpinsstore.ts): kept on this machine, under the agent's page
+    const pinSession = peerPinSession(machine, agent.tabid);
+    const { pins, pinCtl } = useChatPins(pinSession);
+    const turnFrom = turn?.messages?.[0]?.ts;
+    const pinJump = usePeerPinJump({ columnRef, scrollRef, machine, tab: agent.tabid, answer });
 
     return (
         <div data-peer-pane={`${machine}:${agent.tabid}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -258,6 +272,7 @@ function PeerBody({
             <div
                 ref={scrollRef}
                 data-peer-scroll
+                onWheel={pinJump.drop}
                 onScroll={(e) => {
                     keepPeerPlace(e.currentTarget, placeId);
                     if (
@@ -279,7 +294,21 @@ function PeerBody({
                     <PinnedPromptBar
                         rootRef={columnRef}
                         index={pinned}
-                        text={pins[pinned]}
+                        name={prompts[pinned]?.name}
+                        text={prompts[pinned]?.text}
+                        prompts={prompts.map((p) => p.text)}
+                        aside={
+                            pins.length > 0
+                                ? (corners) => (
+                                      <ChatPinList
+                                          pins={pins}
+                                          onPick={(uuid) => pinJump.go(pins.find((p) => p.uuid === uuid))}
+                                          onUnpin={(uuid) => removeChatPin(pinSession, uuid)}
+                                          className={corners}
+                                      />
+                                  )
+                                : undefined
+                        }
                         bg="bg-background"
                         className="-mb-[14px]"
                     />
@@ -317,20 +346,21 @@ function PeerBody({
                                     transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
                                 }}
                             >
-                                <PeerMessagesHost machine={machine} agent={agent} steps={steps}>
+                                <PeerMessagesHost machine={machine} agent={agent} steps={steps} pins={pinCtl}>
                                     {convo.length > 0 ? (
-                                        <div className="flex flex-col gap-[14px]">
+                                        <div className="flex flex-col gap-4">
                                             {answer?.messages != null ? (
                                                 <OlderRow answer={answer} onLoad={loadOlder} />
                                             ) : null}
                                             {messages.map((message, i) => {
                                                 const m = message.msg;
+                                                const pin = peerPinSource(m, turnFrom);
                                                 if (m.role === "task") {
                                                     return (
                                                         <div
                                                             key={message.key}
                                                             data-peer-msg="task"
-                                                            data-peer-msg-key={`${m.ts}:${m.role}`}
+                                                            data-peer-msg-key={peerMsgKey(m)}
                                                         >
                                                             <TaskNotificationRow summary={m.text} status={m.status} />
                                                         </div>
@@ -341,18 +371,23 @@ function PeerBody({
                                                         key={message.key}
                                                         data-peer-msg="user"
                                                         data-user-prompt={labels[i] != null ? "" : undefined}
-                                                        data-peer-msg-key={`${m.ts}:${m.role}`}
+                                                        data-peer-msg-key={peerMsgKey(m)}
                                                         className="flex max-w-[75%] flex-col items-end self-end"
                                                     >
-                                                        <PeerPrompt text={m.text} machine={machine} />
+                                                        <PeerPrompt
+                                                            text={m.text}
+                                                            machine={machine}
+                                                            uuid={pin?.uuid}
+                                                            at={pin?.at}
+                                                        />
                                                     </div>
                                                 ) : (
                                                     <div
                                                         key={message.key}
                                                         data-peer-msg="assistant"
-                                                        data-peer-msg-key={`${m.ts}:${m.role}`}
+                                                        data-peer-msg-key={peerMsgKey(m)}
                                                     >
-                                                        <PeerReply message={message} />
+                                                        <PeerReply message={message} pin={pin} />
                                                     </div>
                                                 );
                                             })}
@@ -496,6 +531,72 @@ function PeerBody({
             </div>
         </div>
     );
+}
+
+/** The way to a pinned message from the list on the band: the page reads back until it holds the message, then brings it
+ *  under the band. `drop` lets go of one still being read for, once the reader scrolls themselves. Its effect stands after
+ *  usePeerScroll's, which holds the page still as older messages go in front. */
+function usePeerPinJump({
+    columnRef,
+    scrollRef,
+    machine,
+    tab,
+    answer,
+}: {
+    columnRef: React.RefObject<HTMLDivElement | null>;
+    scrollRef: React.RefObject<HTMLDivElement | null>;
+    machine: string;
+    tab: string;
+    answer: PeerAnswerState | null;
+}): { go: (pin: ChatPin | undefined) => void; drop: () => void } {
+    const reduceMotion = useReducedMotion();
+    const wanted = useRef<{ pin: ChatPin; tried: boolean } | null>(null);
+    const [seq, setSeq] = useState(0);
+    const go = useCallback((pin: ChatPin | undefined) => {
+        wanted.current = pin != null ? { pin, tried: false } : null;
+        setSeq((n) => n + 1);
+    }, []);
+    const drop = useCallback(() => {
+        wanted.current = null;
+    }, []);
+    useEffect(() => () => clearQuoteSource(), []);
+    useLayoutEffect(() => {
+        const want = wanted.current;
+        const column = columnRef.current;
+        const scroller = scrollRef.current;
+        if (want == null || column == null || scroller == null) {
+            return;
+        }
+        const { pin } = want;
+        const el = column.querySelector<HTMLElement>(`[data-peer-msg-key="${CSS.escape(pin.uuid)}"]`);
+        if (el != null) {
+            wanted.current = null;
+            // near the oldest message the scroll itself reads the ones before it, which go in front under a glide
+            const top = scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+            const readsOlder = (answer?.before ?? 0) > 0 && top < PEER_OLDER_EDGE_PX + scroller.clientHeight;
+            scrollToPinned(column, scroller, el, {
+                reply: pin.who === "agent",
+                smooth: !reduceMotion && !readsOlder,
+            });
+            return;
+        }
+        const step = peerPinStep(answer, pin.at ?? 0, want.tried);
+        if (step === "wait") {
+            return; // runs again when the read lands
+        }
+        if (step === "older") {
+            want.tried = true;
+            void readPeerOlder(machine, tab);
+            return;
+        }
+        wanted.current = null;
+        if (step === "gone") {
+            sayPinGone();
+        } else {
+            pushToast({ title: "Could not read earlier messages", message: answer?.olderErr ?? "", level: "error" });
+        }
+    }, [seq, answer, machine, tab, reduceMotion]);
+    return { go, drop };
 }
 
 // how far from the end still counts as reading the newest message

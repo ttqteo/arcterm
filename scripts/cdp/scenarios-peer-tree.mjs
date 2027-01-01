@@ -7,14 +7,14 @@
 // later show so, the menu and the ribbon set and clear the marks on that machine, and an asleep row closes from its ×; 3c a folded
 // folder keeps the agent at work and the unread one drawn, until it is read; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
-// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e4 a prompt sent from the page is drawn at once with one Working line until the turn ends, and one that failed goes back in the box; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
+// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, counted among the prompts read, and a click goes back to it; 5d3 a message has Copy, Pin and its time under it, and one is pinned from there or its right-click menu and unpinned from the list; 5d4 picking a pin the page has not read yet reads back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e4 a prompt sent from the page is drawn at once with one Working line until the turn ends, and one that failed goes back in the box; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
 
 const NAME = "peer-tree";
 const MACHINE = "fx-peer-mac";
-const LS_KEYS = ["agent.peer.folded", "agent.peer.hidden", "agent.peer.project", "agent.peer.rail", "agent.peer.railtab"];
+const LS_KEYS = ["chat.pins", "agent.peer.folded", "agent.peer.hidden", "agent.peer.project", "agent.peer.rail", "agent.peer.railtab"];
 const q = JSON.stringify;
 const id = (n) => `fx-peer-${n}`;
 const STORE = `const P = await mod("app/view/agents/peerblockstore.ts");`;
@@ -95,7 +95,11 @@ export default function (kit) {
                             if (window.__peerLost) throw new Error("${MACHINE} could not be reached (no answer in 10s): it may be asleep, off, or have its peer port off");
                             const said = window.__peerSaid;
                             const last = said.at(-1);
-                            return { tabid: d.tab, state: window.__peerState ?? "idle", answer: last.role === "assistant" ? last.text : "", answerts: last.ts, messages: { messages: said, capped: false, before: 0, answered: false } };
+                            // a machine that sends a page at a time, the cursor being how many messages are before it
+                            const size = window.__peerPage ?? said.length;
+                            const end = d.messages?.before > 0 ? d.messages.before : said.length;
+                            const from = Math.max(0, end - size);
+                            return { tabid: d.tab, state: window.__peerState ?? "idle", answer: last.role === "assistant" ? last.text : "", answerts: last.ts, messages: { messages: said.slice(from, end), capped: false, before: from, answered: false } };
                         };
                         // held until the scenario lets it through: the time a send takes to cross
                         window.__peerSendGo = null;
@@ -423,12 +427,85 @@ export default function (kit) {
                     await polishNap(300);
                     const c5d2 = checks();
                     c5d2.is("the prompt being answered is pinned", pinUp, pinText.slice(0, 40));
-                    c5d2.is("it has no counter", !/\d+\/\d+/.test(pinText), pinText.slice(-20));
+                    c5d2.is("it is counted among the prompts read", /7\/20/.test(pinText), pinText.slice(-20));
                     c5d2.is("a click goes back to the prompt", wentBack, wentBack);
                     rec("5d2. The prompt being answered stays pinned", c5d2, {});
 
+                    // the row under a message, and pins: made here, kept here
+                    const MSG = (key) => `document.querySelector('[data-peer-msg-key="${key}"]')`;
+                    const CHIP = `[...document.querySelectorAll("[data-peer-scroll] [data-chat-pins]")].at(-1)`;
+                    const count = (n) => until(`(${CHIP}?.getAttribute("data-chat-pins") ?? "0") === "${n}"`, 4000);
+                    const pinned = () => h.ev(`[...document.querySelectorAll("[data-pin-list] [data-pin-item]")].map((e) => e.dataset.pinItem)`);
+                    const rowOf = (key) => h.ev(`(() => {
+                        const r = ${MSG(key)}?.querySelector("[data-chat-copy]");
+                        return r && { kinds: [...r.querySelectorAll("button")].map((b) => (b.hasAttribute("data-chat-pin") ? "pin" : b.title)).join(), ago: r.querySelector("[data-chat-sent-ago]") != null, shown: Number(getComputedStyle(r).opacity) };
+                    })()`);
+                    const spot = await centerOf(h, '[data-peer-msg-key="139:assistant"]');
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...spot });
+                    await polishNap(400);
+                    const replyRow = await rowOf("139:assistant");
+                    const promptRow = await rowOf("138:user");
+                    await shot("5d3-row");
+                    await click(h, '[data-peer-msg-key="139:assistant"] [data-chat-pin]');
+                    const one = await count(1);
+                    await h.ev(`(() => { const r = ${MSG("138:user")}.querySelector(".group").getBoundingClientRect(); document.elementFromPoint(r.x + 20, r.y + 12).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 12, button: 2 })); return true; })()`);
+                    await until(`document.querySelectorAll("[data-context-menu] [data-menu-item]").length > 0`, 3000);
+                    const menu = await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((e) => e.dataset.menuItem)`);
+                    await h.ev(`document.querySelector('[data-context-menu] [data-menu-item="Pin"]')?.click()`);
+                    const two = await count(2);
+                    await click(h, "[data-peer-scroll] [data-chat-pins]");
+                    await until(`document.querySelectorAll("[data-pin-list] [data-pin-item]").length === 2`, 3000);
+                    await polishNap(400);
+                    const list = await pinned();
+                    await shot("5d3-list");
+                    await click(h, '[data-pin-remove="138:user"]');
+                    const less = await count(1);
+                    await click(h, '[data-pin-remove="139:assistant"]');
+                    const none = await count(0);
+                    const c5d3 = checks();
+                    c5d3.eq("a reply has Copy, Pin and its time, shown on hover", replyRow, { kinds: "Copy,pin", ago: true, shown: 1 });
+                    c5d3.eq("a prompt has them too, hidden away from it", promptRow, { kinds: "Copy,pin", ago: true, shown: 0 });
+                    c5d3.is("Pin counts it on the band", one, one);
+                    c5d3.eq("a right-click offers to copy and to pin", menu, ["Copy text", "Pin"]);
+                    c5d3.is("and pins it too", two, two);
+                    c5d3.eq("the list is in the order they were sent", list, ["138:user", "139:assistant"]);
+                    c5d3.is("× takes each out, and the count goes with the last", less && none, { less, none });
+                    rec("5d3. A message is copied and pinned from the page", c5d3, { replyRow, promptRow, menu, list });
+
+                    // a pin far above what the page read: another agent's page, read ten messages at a time
+                    await h.ev(`window.__peerPage = 10; true`);
+                    await agentPage(h, `const S = await mod("app/view/agents/chatpinsstore.ts"); S.toggleChatPin(${q(`peer:${MACHINE}:${id("old")}`)}, { uuid: "103:assistant", who: "agent", text: "Message 3.", at: 103 }); return true;`);
+                    await click(h, `[data-peer-agent="${id("old")}"]`);
+                    await until(`document.querySelector('[data-peer-pane="${MACHINE}:${id("old")}"]') != null && document.querySelectorAll("[data-peer-msg-key]").length === 10`, 4000);
+                    const unreadYet = await h.ev(`${MSG("103:assistant")} == null`);
+                    const counted = await count(1);
+                    await polishNap(400);
+                    await click(h, "[data-peer-scroll] [data-chat-pins]");
+                    await until(`document.querySelector('[data-pin-item="103:assistant"]') != null`, 3000);
+                    await polishNap(300);
+                    await click(h, '[data-pin-item="103:assistant"]');
+                    const reached = await until(`${MSG("103:assistant")} != null`, 6000);
+                    await polishNap(1500);
+                    const landed = await h.ev(`(() => {
+                        const s = document.querySelector("[data-peer-scroll]").getBoundingClientRect();
+                        const c = ${CHIP}?.getBoundingClientRect();
+                        const on = c && document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2);
+                        return { below: Math.round(${MSG("103:assistant")}.getBoundingClientRect().top - s.top), countSeen: !!on?.closest("[data-chat-pins]") };
+                    })()`);
+                    await shot("5d4-jump");
+                    await h.ev(`window.__peerPage = null; true`);
+                    await click(h, `[data-peer-agent="${id("notes")}"]`);
+                    await until(`document.querySelector('[data-peer-pane="${MACHINE}:${id("notes")}"]') != null`, 4000);
+                    await h.ev(`(() => { const s = document.querySelector("[data-peer-scroll]"); s.scrollTop = s.scrollHeight; })()`);
+                    const c5d4 = checks();
+                    c5d4.is("the page opens without the message, its pin counted", unreadYet && counted, { unreadYet, counted });
+                    c5d4.is("picking it reads back to it", reached, reached);
+                    c5d4.is("its top is under the band, the count in sight", landed.below > 30 && landed.below < 110 && landed.countSeen, landed);
+                    rec("5d4. A pin the page has not read yet is read back to", c5d4, { landed });
+
                     await h.ev(`window.__peerTurn = { messages: [{ role: "user", text: "Message 38. go on", ts: 138 }, { role: "assistant", text: "Checking the tests first.", ts: 200 }], live: "The first one fails bec", tool: "Bash", toolarg: "npm test" }; true`);
-                    const LAST = `[...document.querySelectorAll('[data-peer-msg]')].slice(-2).map((m) => m.textContent.trim())`;
+                    // the words of a message, without the row of buttons and the time under it
+                    const LAST = `[...document.querySelectorAll('[data-peer-msg]')].slice(-2).map((m) => { const c = m.cloneNode(true); c.querySelectorAll("[data-chat-copy]").forEach((x) => x.remove()); return c.textContent.trim(); })`;
                     const going = await until(`${LAST}.join("|") === "Checking the tests first.|The first one fails bec"`, 4000);
                     const doing = await h.ev(`(() => { const w = document.querySelector("[data-peer-working]"); return [w?.textContent.trim(), w?.title]; })()`);
                     await shot("5e-turn");

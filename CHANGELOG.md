@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 - Pin a message in Chat, yours or Claude's, with the pin under it or from its right-click menu. The bar at the top of
   Chat counts the pinned ones: click the count to list them, go to one, or unpin it. They are kept with the conversation
   on this machine, after a restart too.
+- On the page of an agent on your other machine, a message has Copy, Pin and when it was sent under it, and the bar at the
+  top counts your prompts and your pinned messages and lists them. Pins made there stay on the machine you made them on.
 
 ### Changed
 

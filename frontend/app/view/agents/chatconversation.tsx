@@ -36,7 +36,6 @@
 // and a message of yours that a board forwarded (boardforwardmarker.ts) draws a `from <board> · on <shapes>` chip over its
 // bubble, the marker line hidden (chatboard.ts).
 
-import { pushToast } from "@/app/cockpit/notificationstore";
 import { CopyButton } from "@/app/element/copybutton";
 import { MOTION } from "@/app/element/motiontokens";
 import { pageHidden, trackRun } from "@/app/element/pagehidden";
@@ -160,16 +159,15 @@ import { ChatPairMarkLine, pairBarAttrs, pairBarClass, pairTintClass, useAgentPa
 import { PairRelayView, WithheldReplyCard } from "./chatpairrelay";
 import { btwQuestion } from "./chatpending";
 import { pictureMenuItems } from "./chatpictureaction";
+import { JUMP_MARGIN, pinnedBandReach, sayPinGone, scrollToPinned } from "./chatpinjump";
 import { ChatPinList } from "./chatpinlist";
-import { drawStartOf, itemOfRecord, pinScrollBy, type ChatPin, type PinSource } from "./chatpins";
+import { drawStartOf, itemOfRecord, type ChatPin, type PinSource } from "./chatpins";
 import { chatPinsAtom, removeChatPin, toggleChatPin } from "./chatpinsstore";
 import { ChatPlanReview } from "./chatplanreview";
 import {
     centreRange,
     clearQuoteSource,
-    firstBlockRange,
     flagMissing,
-    glideTo,
     openFold,
     paintQuoteSource,
     quoteAt,
@@ -230,7 +228,6 @@ import { canPair } from "./pairmodel";
 import { quoteLine } from "./pairpanemodel";
 import { usePairOf } from "./pairstore";
 import { pinnedLabel } from "./pinnedlabel";
-import { PROMPT_JUMP_EVENT } from "./pinnedprompt";
 import { PinnedPromptBar, scrollParent, usePinnedPrompt } from "./pinnedpromptbar";
 import { projectsAtom } from "./projectsstore";
 import { opensRailSummary } from "./railcompaction";
@@ -313,7 +310,7 @@ const ROW_REST_PINNED = "opacity-(--row-o) transition-opacity motion-reduce:tran
 // (`unreadFrom`). Last, under the last text of an English study reply, Listen (`listenFrom`, chatstudyview.tsx ListenSlot).
 // When the message has a time (`at`), the row says how long ago it was sent (SentAgo): at its start under your bubble, at
 // its end under a reply, so it sits on the outer side of the buttons either way.
-function BubbleCopy({
+export function BubbleCopy({
     text,
     align,
     at,
@@ -367,7 +364,20 @@ function BubbleCopy({
 // through a context, since an item's element is kept while the item is unchanged. null where the conversation has no
 // session to keep pins under, and then nothing offers Pin.
 type PinCtl = { pinned: ReadonlySet<string>; toggle: (pin: PinSource) => void };
-const PinContext = createContext<PinCtl | null>(null);
+export const PinContext = createContext<PinCtl | null>(null);
+
+const NO_PINS_ATOM = atom<readonly ChatPin[]>([]);
+
+/** The messages pinned in the conversation kept under `session`, and what PinContext gives its buttons. */
+export function useChatPins(session: string | undefined): { pins: readonly ChatPin[]; pinCtl: PinCtl | null } {
+    const pins = useAtomValue(session ? chatPinsAtom(session) : NO_PINS_ATOM);
+    const pinCtl = useMemo<PinCtl | null>(
+        () =>
+            session ? { pinned: new Set(pins.map((p) => p.uuid)), toggle: (pin) => toggleChatPin(session, pin) } : null,
+        [pins, session]
+    );
+    return { pins, pinCtl };
+}
 
 function PinButton({ pin, className }: { pin: PinSource; className?: string }) {
     const ctl = useContext(PinContext);
@@ -1341,24 +1351,6 @@ function UnreadRule({ n, vi }: { n: number; vi: boolean }) {
             <span className="h-px flex-1 bg-unread/50" />
         </div>
     );
-}
-
-const NO_PINS_ATOM = atom<readonly ChatPin[]>([]);
-
-// how far below the view's top the rule sits once Chat jumps to it (px): the column's own top padding, below the pinned
-// prompt's band, which stays up over the turn before the rule and would cover it
-const UNREAD_JUMP_MARGIN = 16;
-// the band's height when it is not drawn yet (a conversation that mounts at the jump): a one-line card and its padding
-const PINNED_BAND_EST = 48;
-
-// how far the pinned prompt's band reaches below the scroller's top (px): its own height less the scroller's top padding
-// it covers (PinnedPromptBar's sticky row sits that padding above the top)
-function pinnedBandReach(root: HTMLElement, scroller: HTMLElement): number {
-    const band = root.querySelector<HTMLElement>(":scope > [data-pinned-prompt] > *");
-    if (band == null) {
-        return PINNED_BAND_EST;
-    }
-    return Math.max(0, band.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top);
 }
 
 function SwitchNoteRow({ n }: { n: number }) {
@@ -2356,7 +2348,7 @@ export function ChatConversation({
         scroller.scrollTop +=
             (el.getBoundingClientRect().top - box.top - pinnedBandReach(root, scroller)) *
                 layoutPerScreenPx(scroller.offsetHeight, box.height) -
-            UNREAD_JUMP_MARGIN;
+            JUMP_MARGIN;
         root.dispatchEvent(new Event(tailEventAfterJump(scroller), { bubbles: true }));
     }, [sized, rule, jumpedSeq, items, visible.length, placeId, unreadOpen, keyOffset]);
     useUnreadReading(rootRef, items, unread, unreadOpen == null || (rule != null && jumpedSeq === rule.seq));
@@ -2439,14 +2431,7 @@ export function ChatConversation({
     // draws back to its item, reading earlier lines until they hold it, and its top is scrolled under the band, its first
     // block painted as a quote's source is. `pinWanted` is the record still on its way, dropped once the reader scrolls
     // themselves. A record the whole transcript does not hold (a file written again) says so
-    const pins = useAtomValue(pinSession ? chatPinsAtom(pinSession) : NO_PINS_ATOM);
-    const pinCtl = useMemo<PinCtl | null>(
-        () =>
-            pinSession
-                ? { pinned: new Set(pins.map((p) => p.uuid)), toggle: (pin) => toggleChatPin(pinSession, pin) }
-                : null,
-        [pins, pinSession]
-    );
+    const { pins, pinCtl } = useChatPins(pinSession);
     const pinCtlRef = useRef(pinCtl);
     pinCtlRef.current = pinCtl;
     const pinWanted = useRef<string | null>(null);
@@ -2494,34 +2479,10 @@ export function ChatConversation({
                   root.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(items[at].key)}"]`))
                 : null;
         if (el == null) {
-            pushToast({
-                title: "Message not found",
-                message: "It is no longer in this conversation.",
-                level: "info",
-            });
+            sayPinGone();
             return;
         }
-        root.dispatchEvent(new Event(PROMPT_JUMP_EVENT, { bubbles: true }));
-        const box = scroller.getBoundingClientRect();
-        const perPx = layoutPerScreenPx(scroller.offsetHeight, box.height);
-        const topOf = (e: HTMLElement) => (e.getBoundingClientRect().top - box.top) * perPx;
-        const prompt =
-            items[at].kind === "agent"
-                ? [...root.querySelectorAll<HTMLElement>("[data-user-prompt]")]
-                      .filter((p) => (p.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
-                      .at(-1)
-                : undefined;
-        const by = pinScrollBy(
-            topOf(el),
-            prompt != null ? topOf(prompt) : null,
-            pinnedBandReach(root, scroller) * perPx,
-            UNREAD_JUMP_MARGIN
-        );
-        glideTo(scroller, scroller.scrollTop + by, !reduceMotion);
-        const range = firstBlockRange(el);
-        if (range != null) {
-            paintQuoteSource(range, scroller);
-        }
+        scrollToPinned(root, scroller, el, { reply: items[at].kind === "agent", smooth: !reduceMotion });
     }, [pinSeq, items, windowed.length, catchingUp, onLoadEarlier == null, roundFold, reduceMotion]);
 
     // keeps where the reader is, at most once a frame while they scroll: the item at the top of the view and how far

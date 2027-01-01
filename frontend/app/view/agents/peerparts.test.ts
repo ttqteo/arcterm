@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { peerMessages, peerStepLists } from "./peerparts";
+import { peerMessages, peerPinSource, peerPinStep, peerStepLists } from "./peerparts";
 
 const user = (text: string, ts: number) => ({ role: "user", text, ts });
 const said = (text: string, ts: number) => ({ role: "assistant", text, ts });
@@ -42,5 +42,42 @@ describe("peerStepLists", () => {
         const phase = (state: string) => [...peerStepLists(convo, state).values()][0]?.phase;
         expect(phase("asking")).toBe("waiting");
         expect(phase("idle")).toBe("over");
+    });
+});
+
+describe("peerPinSource", () => {
+    it("names a message by its time and who wrote it", () => {
+        expect(peerPinSource(user("go", 5), undefined)).toEqual({ uuid: "5:user", who: "you", text: "go", at: 5 });
+        expect(peerPinSource(said("done", 6), undefined)).toMatchObject({ uuid: "6:assistant", who: "agent" });
+    });
+    it("leaves out what the agent says in the turn under way, not the prompt it answers nor the turns before", () => {
+        expect(peerPinSource(said("looking", 8), 7)).toBeNull();
+        expect(peerPinSource(said("", 0), undefined)).toBeNull();
+        expect(peerPinSource(user("go", 7), 7)?.uuid).toBe("7:user");
+        expect(peerPinSource(said("done", 6), 7)?.uuid).toBe("6:assistant");
+    });
+    it("leaves out a background task's end", () => {
+        expect(peerPinSource({ role: "task", text: "Build completed", ts: 3 }, undefined)).toBeNull();
+    });
+});
+
+describe("peerPinStep", () => {
+    const read = { messages: [user("go", 50)], before: 900, reading: false, older: false, olderErr: "" };
+    it("reads back while older messages may hold it", () => {
+        expect(peerPinStep(read, 10, false)).toBe("older");
+    });
+    it("waits for a read on its way", () => {
+        expect(peerPinStep(null, 10, false)).toBe("wait");
+        expect(peerPinStep({ ...read, older: true }, 10, true)).toBe("wait");
+        expect(peerPinStep({ ...read, reading: true }, 10, false)).toBe("wait");
+    });
+    it("is gone once its time was read past, or the conversation's start was", () => {
+        expect(peerPinStep(read, 60, false)).toBe("gone");
+        expect(peerPinStep({ ...read, before: 0 }, 10, true)).toBe("gone");
+        expect(peerPinStep({ ...read, messages: null }, 10, false)).toBe("gone");
+    });
+    it("tries again after a read that failed before it, and stops when its own fails", () => {
+        expect(peerPinStep({ ...read, olderErr: "no answer" }, 10, false)).toBe("older");
+        expect(peerPinStep({ ...read, olderErr: "no answer" }, 10, true)).toBe("failed");
     });
 });

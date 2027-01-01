@@ -10,6 +10,18 @@ where it would plug in, and how to pick it back up. Append new entries at the to
 > Pruned 2026-10-05: 27 entries whose work shipped, was retired with its subsystem, or was superseded were
 > removed. Recover any of them with `git show c99f2041:docs/deferred.md`.
 
+## (arcterm) More of Chat on another machine's agent page (deferred 2027-01-02)
+
+Copy, Pin, the time sent and the list of prompts shipped there. Left out:
+
+- **Fork from here:** the fork runs on the agent's own machine, so it needs a new `PeerAct_` (`wshrpctypes_peer.go`,
+  `pkg/peer`) and both machines on a build that has it. Messages cross without their record ids, which a fork cuts at.
+- **Mark unread from here:** the count is this machine's (`peerblockstore.ts` `peerUnreadAtom`), so it needs nothing from
+  the other. It waits for Fork, so the row's … menu opens with two items.
+- **Judge this reply:** not looked into; a pair's two agents are on one machine today.
+- **Attachments, `/` commands and `@` in the box:** the page's box is a plain textarea, not Chat's composer.
+- **Pins on both machines:** they are in each machine's own localStorage (`chatpinsstore.ts`).
+
 ## (arcterm) Research hub part 3: quoting a PDF passage (deferred 2026-12-30)
 
 The experiment ledger and the paper check shipped without it. Spec
