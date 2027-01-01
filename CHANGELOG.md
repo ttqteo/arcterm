@@ -35,9 +35,11 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
-- A Doc review of a markdown file draws its tables, where it showed only `[Table: …]` with the column names. A changed
-  cell, row or column is marked in place, and an edit inside a table whose headers stayed the same no longer reads as
-  unchanged. A row takes a comment like a sentence does.
+- A Doc review draws the tables of a markdown or LaTeX file, where it showed only `[Table: …]`. A changed cell, row or
+  column is marked in place, and an edit inside a table whose headers or caption stayed the same no longer reads as
+  unchanged. A row takes a comment like a sentence does, and Code's preview of a `.tex` file draws its tables too.
+- A Doc review says `source changed` beside a LaTeX figure or table when what changed is something it does not draw, such
+  as the figure's file.
 - A Doc review keeps your place: coming back from the terminal, the PDF tab, another agent or another page opens it where
   you left it, and Whole file unfolds the document around the passage you are reading.
 

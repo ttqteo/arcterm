@@ -24,16 +24,17 @@ export interface ProseSentence {
     text: string;
     source: { start: number; end: number };
     cells?: ProseToken[][]; // a table's row: the same tokens, cell by cell
+    key?: string; // a placeholder: the source it stands for, so an edit it cannot show is still a change
 }
 
 export type ColumnAlign = "left" | "center" | "right" | null;
 
-// `table`: a markdown table, a row a sentence (so a comment quotes the row and the diff marks it), the header row
+// `table`: a table, a row a sentence (so a comment quotes the row and the diff marks it), the header row
 // first. Every row has a cell for each of `align`'s columns.
 export interface ProseParagraph {
     sentences: ProseSentence[];
     list?: boolean;
-    table?: { align: ColumnAlign[] };
+    table?: { align: ColumnAlign[]; head?: number }; // head: how many rows are the header, when more than one
 }
 
 // level 0 is the text before the first heading; `label` is the short name a comment's location uses: `§3.2` or
@@ -100,6 +101,7 @@ interface Piece {
 
 class Emitter {
     pieces: Piece[] = [];
+    bareMacros = false; // a LaTeX macro with no argument is shown by name (a table's cell) rather than dropped
     private run = 0;
 
     // a character of text in a style; it extends the current word unless whitespace or a construct came between
@@ -232,8 +234,28 @@ function sentencesOf(em: Emitter, src: string, tex: boolean): ProseSentence[] {
     return out;
 }
 
-function placeholderParagraph(text: string, start: number, end: number): ProseParagraph {
-    return { sentences: [{ tokens: [{ kind: "placeholder", text }], text, source: { start, end } }] };
+function placeholderParagraph(text: string, start: number, end: number, key: string): ProseParagraph {
+    return { sentences: [{ tokens: [{ kind: "placeholder", text }], text, source: { start, end }, key }] };
+}
+
+// a table's row as it was read: where it is in the file, and each cell's tokens
+interface TableRow {
+    start: number;
+    end: number;
+    cells: ProseToken[][];
+}
+
+// A table as a paragraph of rows. As many columns as its widest row: Preview drops a markdown cell past the header,
+// but a review that hid one would hide an edit in it.
+function tableParagraph(rows: TableRow[], align: ColumnAlign[]): ProseParagraph {
+    const columns = Math.max(align.length, ...rows.map((r) => r.cells.length));
+    const pad = <T>(list: T[], fill: () => T): T[] => [...list, ...Array.from({ length: columns - list.length }, fill)];
+    const sentences = rows.map(({ start, end, cells: read }): ProseSentence => {
+        const cells = pad(read, () => []);
+        const tokens = cells.flatMap((c, i): ProseToken[] => (i === 0 ? c : [{ kind: "text", text: " " }, ...c]));
+        return { tokens, text: tokensText(tokens), source: { start, end }, cells };
+    });
+    return { sentences, table: { align: pad(align, () => null) } };
 }
 
 function codeParagraph(code: string, start: number, end: number): ProseParagraph | null {
@@ -294,10 +316,42 @@ const DROP_MACROS = new Set([
     "geometry",
     "bibitem",
     "index",
+    "color",
+    "cellcolor",
+    "rowcolor",
+    "columncolor",
+    "rule",
 ]);
+// bare macros that lay text out rather than stand for some: silent in a table's cell, where any other is shown by name
+const LAYOUT_MACROS = new Set(
+    (
+        "centering raggedright raggedleft arraybackslash tiny scriptsize footnotesize small normalsize large Large LARGE " +
+        "huge Huge bfseries mdseries itshape slshape upshape scshape rmfamily sffamily ttfamily normalfont bf it tt em " +
+        "quad qquad enspace hfill hfil vfill hskip kern strut null relax par newline linebreak nolinebreak noindent " +
+        "protect xspace ignorespaces unskip leavevmode phantom displaystyle textstyle boldmath unboldmath"
+    ).split(" ")
+);
+const TEX_SYMBOLS: Record<string, string> = {
+    checkmark: "✓",
+    cmark: "✓",
+    xmark: "✗",
+    times: "×",
+    pm: "±",
+    bullet: "•",
+    dagger: "†",
+    ddagger: "‡",
+    S: "§",
+    P: "¶",
+    textbackslash: "\\",
+    textless: "<",
+    textgreater: ">",
+};
 const TEX_WORDS: Record<string, string> = { ldots: "…", dots: "…", LaTeX: "LaTeX", TeX: "TeX" };
 const THIN_SPACES = new Set([",", ";", ":", " ", "\n", "\r", "\t"]);
 const ESCAPED = new Set(["%", "&", "$", "#", "_", "{", "}"]);
+
+// comments as spaces, same length
+const unmasked = (s: string) => s.split(MASK).join(" ");
 
 function maskTexComments(src: string): string {
     let out = "";
@@ -511,6 +565,13 @@ function texMacro(s: string, i: number, limit: number, em: Emitter, st: Style): 
                 : st;
         scanTex(s, last.a, last.b, em, style);
     }
+    // `\numCases` or `\numCases{}`: in a cell it is most often a number generated from the data, and a blank would hide it
+    if (em.bareMacros && !DROP_MACROS.has(name) && !LAYOUT_MACROS.has(name) && args.braced.every((g) => g.a === g.b)) {
+        const symbol = TEX_SYMBOLS[name];
+        for (const ch of symbol ?? `\\${name}`) {
+            em.word(ch, symbol ? st : { kind: "code" }, i, end);
+        }
+    }
     em.end(from, i, end);
     return end;
 }
@@ -548,10 +609,252 @@ function texEnvMarker(s: string, i: number, nameEnd: number, limit: number, begi
     return next;
 }
 
+// environments read as tables, and how many arguments (a width) come before the column spec
+const TABULARS: Record<string, number> = { tabular: 0, longtable: 0, "tabular*": 1, tabularx: 1, tabulary: 1 };
+const TABULAR_BEGIN = /\\begin\{(tabular\*?|tabularx|tabulary|longtable)\}/g;
+
+interface TexTabular {
+    a: number; // the whole environment
+    b: number;
+    spec: string;
+    from: number; // its rows
+    to: number;
+}
+
+// the index of the `\end{env}` that closes an environment whose inside starts at `from`, or -1
+function envClose(s: string, env: string, from: number, limit: number): number {
+    const begin = `\\begin{${env}}`;
+    const end = `\\end{${env}}`;
+    let depth = 1;
+    for (let i = from; ; ) {
+        const close = s.indexOf(end, i);
+        if (close < 0 || close >= limit) {
+            return -1;
+        }
+        const open = s.indexOf(begin, i);
+        if (open >= 0 && open < close) {
+            depth++;
+            i = open + begin.length;
+        } else if (--depth === 0) {
+            return close;
+        } else {
+            i = close + end.length;
+        }
+    }
+}
+
+// the tables in s[a, b), in order; one inside another's cell is that cell's text
+function texTabulars(s: string, a: number, b: number): TexTabular[] {
+    const out: TexTabular[] = [];
+    const re = new RegExp(TABULAR_BEGIN);
+    re.lastIndex = a;
+    for (let m = re.exec(s); m != null && m.index < b; m = re.exec(s)) {
+        const close = envClose(s, m[1], re.lastIndex, b);
+        if (close < 0) {
+            continue;
+        }
+        let i = re.lastIndex;
+        const skip = () => {
+            while (WS.test(s[i] ?? "") || s[i] === MASK) {
+                i++;
+            }
+            i = bracketGroup(s, i, close) ?? i;
+        };
+        for (let n = TABULARS[m[1]]; n > 0; n--) {
+            skip();
+            i = braceGroup(s, i, close)?.next ?? i;
+        }
+        skip();
+        const spec = braceGroup(s, i, close);
+        const stop = close + `\\end{${m[1]}}`.length;
+        out.push({
+            a: m.index,
+            b: stop,
+            spec: spec ? s.slice(spec.a, spec.b) : "",
+            from: spec?.next ?? i,
+            to: close,
+        });
+        re.lastIndex = stop;
+    }
+    return out;
+}
+
+// a column spec's alignments: `@{}l>{\raggedright}p{2cm}*{2}{r}` is left, left, right, right
+function specAlign(spec: string): ColumnAlign[] {
+    const out: ColumnAlign[] = [];
+    for (let i = 0; i < spec.length; ) {
+        const c = spec[i++];
+        const arg = () => {
+            const g = braceGroup(spec, i, spec.length);
+            i = g?.next ?? i;
+            return g ? spec.slice(g.a, g.b) : "";
+        };
+        if (c === "*") {
+            const n = Math.min(Number(arg()) || 0, 100);
+            const columns = specAlign(arg());
+            for (let k = 0; k < n; k++) {
+                out.push(...columns);
+            }
+        } else if (c === "@" || c === "!" || c === ">" || c === "<") {
+            arg();
+        } else if (/[a-zA-Z]/.test(c)) {
+            i = bracketGroup(spec, i, spec.length) ?? i; // siunitx: S[table-format=2.1]
+            arg();
+            out.push(c === "c" ? "center" : c === "r" || c === "S" ? "right" : "left");
+        }
+    }
+    return out;
+}
+
+// what stands between two rows, with how many braced arguments it takes
+const ROW_RULES: Record<string, number> = {
+    hline: 0,
+    toprule: 0,
+    midrule: 0,
+    bottomrule: 0,
+    addlinespace: 0,
+    morecmidrules: 0,
+    endhead: 0,
+    endfirsthead: 0,
+    endfoot: 0,
+    endlastfoot: 0,
+    cmidrule: 1,
+    cline: 1,
+    hhline: 1,
+    noalign: 1,
+    rowcolor: 1,
+    arrayrulecolor: 1,
+    caption: 1,
+    label: 1,
+    specialrule: 3,
+};
+
+const HEAD_RULE = /\\(?:midrule|hline|endhead|endfirsthead)(?![a-zA-Z])/;
+
+// the index after the spaces, comments and rules at s[i]
+function rulesEnd(s: string, i: number, limit: number): number {
+    for (;;) {
+        while (i < limit && (WS.test(s[i]) || s[i] === MASK)) {
+            i++;
+        }
+        const name = s[i] === "\\" ? (/^[a-zA-Z]+/.exec(s.slice(i + 1, i + 40))?.[0] ?? "") : "";
+        if (i >= limit || ROW_RULES[name] === undefined) {
+            return i;
+        }
+        i += name.length + 1;
+        i = bracketGroup(s, i, limit) ?? i;
+        if (s[i] === "(") {
+            i = s.indexOf(")", i) + 1 || limit; // \cmidrule(lr){2-3}
+        }
+        for (let n = ROW_RULES[name]; n > 0; n--) {
+            i = braceGroup(s, i, limit)?.next ?? i;
+        }
+    }
+}
+
+// s[from, to) cut at each `&` and `\\` that is not inside braces or an environment. A row of spacing alone is none.
+// The header is the rows before the first rule under one.
+function texRows(s: string, from: number, to: number): { rows: TableRow[]; head: number } {
+    const rows: TableRow[] = [];
+    let head = 0;
+    let start = rulesEnd(s, from, to);
+    let cellStart = start;
+    let cells: ProseToken[][] = [];
+    const cell = (end: number) => {
+        cells.push(texCell(s, cellStart, end));
+        const span = /^\s*\\multicolumn\s*\{\s*(\d+)\s*\}/.exec(unmasked(s.slice(cellStart, end)));
+        for (let n = Math.min(Number(span?.[1] ?? 1), 100); n > 1; n--) {
+            cells.push([]);
+        }
+        cellStart = end + 1;
+    };
+    const row = (end: number, next: number) => {
+        if (cells.some((c) => c.length > 0)) {
+            rows.push({ start, end, cells });
+        }
+        start = cellStart = rulesEnd(s, next, to);
+        cells = [];
+        if (head === 0 && HEAD_RULE.test(s.slice(next, start))) {
+            head = rows.length;
+        }
+    };
+    let braces = 0;
+    let envs = 0;
+    for (let i = start; i < to; ) {
+        const ch = s[i];
+        const top = braces === 0 && envs === 0;
+        if (ch === "\\") {
+            const name = /^[a-zA-Z]+/.exec(s.slice(i + 1, i + 40))?.[0] ?? "";
+            const after = i + 1 + (name.length || 1);
+            if (top && (s[i + 1] === "\\" || name === "tabularnewline")) {
+                cell(i);
+                const opt = s[after] === "*" ? after + 1 : after;
+                row(after, bracketGroup(s, opt, to) ?? opt);
+                i = start;
+                continue;
+            }
+            envs += name === "begin" ? 1 : name === "end" ? -1 : 0;
+            i = after;
+            continue;
+        }
+        if (ch === "&" && top) {
+            cell(i);
+        } else if (ch === "{") {
+            braces++;
+        } else if (ch === "}") {
+            braces--;
+        }
+        i++;
+    }
+    let end = to;
+    while (end > start && (WS.test(s[end - 1]) || s[end - 1] === MASK)) {
+        end--;
+    }
+    if (end > start) {
+        cell(end);
+        row(end, to);
+    }
+    return { rows, head: head < rows.length ? head : 1 };
+}
+
+function texCell(s: string, a: number, b: number): ProseToken[] {
+    const em = new Emitter();
+    em.bareMacros = true;
+    scanTex(s, a, b, em, PLAIN);
+    return sentencesOf(em, s, true).flatMap((x) => x.tokens);
+}
+
+// A float, or a table that stands outside one, as its caption's placeholder and the tables in it. The placeholder
+// answers for everything else between its \begin and \end (a picture's file, a note under the table): its key.
+function texFloat(s: string, block: { a: number; b: number; label?: string; caption: string }): ProseParagraph[] {
+    const out: ProseParagraph[] = [];
+    let rest = "";
+    let at = block.a;
+    for (const t of texTabulars(s, block.a, block.b)) {
+        const { rows, head } = texRows(s, t.from, t.to);
+        if (rows.length > 0) {
+            const p = tableParagraph(rows, specAlign(t.spec));
+            out.push(head > 1 ? { ...p, table: { ...p.table!, head } } : p);
+            rest += s.slice(at, t.a);
+            at = t.b;
+        }
+    }
+    rest += s.slice(at, block.b);
+    if (block.label == null && block.caption === "" && out.length > 0) {
+        return out;
+    }
+    const label = block.label ?? "Table";
+    const text = block.caption ? `[${label}: ${block.caption}]` : `[${label}]`;
+    return [placeholderParagraph(text, block.a, block.b, collapse(unmasked(rest))), ...out];
+}
+
+// a box drawn around a table: its opening is no text of the paragraph before
+const TABLE_BOX = /\\(?:resizebox|scalebox)\*?(?:\{[^{}]*\}|\[[^\]]*\]|\s)*\{\s*$/;
+
 type TexBlock =
     | { type: "text"; a: number; b: number }
     | { type: "heading"; level: number; numbered: boolean; a: number; b: number }
-    | { type: "float"; label: string; a: number; b: number; caption: string }
+    | { type: "float"; label?: string; a: number; b: number; caption: string } // no label: a table outside a float
     | { type: "code"; a: number; b: number; code: string };
 
 function texBlocks(s: string, src: string, start: number, end: number): TexBlock[] {
@@ -598,6 +901,17 @@ function texBlocks(s: string, src: string, start: number, end: number): TexBlock
         } else if (name === "begin") {
             const g = braceGroup(s, after, end);
             const env = g ? s.slice(g.a, g.b) : "";
+            if (g && TABULARS[env] !== undefined) {
+                const close = envClose(s, env, g.next, end);
+                if (close >= 0) {
+                    const box = TABLE_BOX.exec(unmasked(s.slice(textStart, k)));
+                    flush(box ? textStart + box.index : k);
+                    const stop = close + `\\end{${env}}`.length;
+                    blocks.push({ type: "float", a: k, b: stop, caption: texCaption(s, g.next, close) });
+                    i = textStart = stop;
+                    continue;
+                }
+            }
             if (g && (FLOATS[env] || CODE_ENVS.has(env))) {
                 const endMarker = `\\end{${env}}`;
                 const close = s.indexOf(endMarker, g.next);
@@ -804,8 +1118,7 @@ function texSections(src: string): ProseSection[] {
                 current().paragraphs.push(...paragraphs);
             }
         } else if (block.type === "float") {
-            const text = block.caption ? `[${block.label}: ${block.caption}]` : `[${block.label}]`;
-            current().paragraphs.push(placeholderParagraph(text, block.a, block.b));
+            current().paragraphs.push(...texFloat(s, block));
         } else {
             const p = codeParagraph(block.code, block.a, block.b);
             if (p) {
@@ -1088,22 +1401,6 @@ function columnAlign(delim: string): ColumnAlign {
     return left && right ? "center" : right ? "right" : left ? "left" : null;
 }
 
-// A table as a paragraph of rows. As many columns as its widest row: Preview drops a cell past the header, but a
-// review that hid one would hide an edit in it.
-function tableParagraph(src: string, rows: MdRow[], align: ColumnAlign[]): ProseParagraph {
-    const columns = Math.max(align.length, ...rows.map((r) => r.cells.length));
-    const pad = <T>(list: T[], fill: () => T): T[] => [...list, ...Array.from({ length: columns - list.length }, fill)];
-    const sentences = rows.map((row): ProseSentence => {
-        const cells = pad(
-            row.cells.map(([a, b]) => cellTokens(src, a, b)),
-            () => []
-        );
-        const tokens = cells.flatMap((c, i): ProseToken[] => (i === 0 ? c : [{ kind: "text", text: " " }, ...c]));
-        return { tokens, text: tokensText(tokens), source: { start: row.a, end: row.b }, cells };
-    });
-    return { sentences, table: { align: pad(align, () => null) } };
-}
-
 function cellTokens(src: string, a: number, b: number): ProseToken[] {
     const em = new Emitter();
     scanMd(src, a, b, em, PLAIN);
@@ -1277,7 +1574,12 @@ function mdSections(src: string): ProseSection[] {
                 current().paragraphs.push(block.list ? { sentences, list: true } : { sentences });
             }
         } else if (block.type === "table") {
-            current().paragraphs.push(tableParagraph(src, block.rows, block.align));
+            const rows = block.rows.map((r) => ({
+                start: r.a,
+                end: r.b,
+                cells: r.cells.map(([a, b]) => cellTokens(src, a, b)),
+            }));
+            current().paragraphs.push(tableParagraph(rows, block.align));
         } else {
             const p = codeParagraph(block.code, block.a, block.b);
             if (p) {

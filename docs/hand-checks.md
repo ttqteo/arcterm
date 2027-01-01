@@ -29,6 +29,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2027-01-01
 
+- [ ] (arcterm) **A Doc review and Code's preview draw LaTeX tables** (`texRows` in `docprose.ts`; unit tests, every
+  `tabular` of 68 local papers read, and both views on a test page in Chrome). On a build with this fix, open a Doc review
+  of a `.tex` where a number in a table changed: the table is under its `[Table: …]` line with the old number struck beside
+  the new one. A figure whose file changed says `source changed`. In Code, the `.tex` preview draws the same table, and a
+  double click on a row opens Source at its line.
 - [ ] (arcterm) **A Doc review draws markdown tables and keeps your place** (`docreviewtable.tsx`, `usereviewplace.ts`;
   unit tests, and the real pane on a test page in Chrome and WKWebView; steps 8d and 8e of the CDP scenario
   `doc-review-mode` are written but not run). On a build with this fix, open a Doc review of a `.md` whose table changed:

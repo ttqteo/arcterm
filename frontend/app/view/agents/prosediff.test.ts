@@ -453,3 +453,59 @@ describe("diffProse: tables", () => {
         expect(s.paragraphs).toHaveLength(3);
     });
 });
+
+describe("diffProse: LaTeX floats", () => {
+    const table = (cell: string, note = "") =>
+        tex(
+            String.raw`\section{A}
+\begin{table}\caption{Costs}
+\begin{tabular}{lr}\toprule Arm & Cost \\ \midrule A & ${cell} \\ B & 2 \\ \bottomrule\end{tabular}
+${note}
+\end{table}
+`
+        );
+    const figure = (file: string, comment = "") =>
+        tex(String.raw`\section{A}
+\begin{figure}${comment}
+  \includegraphics{${file}}\caption{Pipeline}
+\end{figure}
+`);
+
+    it("marks a changed number in a table whose caption and headers stayed the same", () => {
+        const [s] = diffProse(table("1.0"), table("1.4"));
+        expect(s.counts).toEqual({ insert: 0, delete: 0, modify: 1 });
+        expect(s.paragraphs.map((p) => p.status)).toEqual(["same", "changed"]);
+        expect(s.paragraphs[1].sentences[1].cells![1].map((w) => [w.op, w.token.text])).toEqual([
+            ["delete", "1.0"],
+            ["insert", "1.4"],
+        ]);
+    });
+
+    it("keeps every row above the first rule in the header, a removed one too", () => {
+        const two = (top: string, arm = "Arm") =>
+            tex(
+                String.raw`\begin{tabular}{lr} ${top} ${arm} & Cost \\ Unit & USD \\ \midrule A & 1 \\ B & 2 \\\end{tabular}`
+            );
+        const head = (before: ProseDoc, after: ProseDoc) => {
+            const t = diffProse(before, after)[0].paragraphs[0];
+            return [t.table!.head, ...t.sentences.map((r) => r.op)];
+        };
+        expect(head(two(""), two(""))).toEqual([2, "same", "same", "same", "same"]);
+        expect(head(two(""), two("", "Branch"))).toEqual([2, "modify", "same", "same", "same"]);
+        expect(head(two(String.raw`Kind & Sum \\`), two(""))[0]).toBe(3);
+    });
+
+    it("says a float changed where the view draws none of the change", () => {
+        const [fig] = diffProse(figure("a.pdf"), figure("b.pdf"));
+        expect(fig.status).toBe("changed");
+        expect(fig.paragraphs[0].sentences[0]).toMatchObject({ op: "modify", undrawn: true });
+        const [note] = diffProse(table("1.0", "One note."), table("1.0", "Another note."));
+        expect(note.paragraphs.map((p) => p.status)).toEqual(["changed", "same"]);
+        expect(note.paragraphs[0].sentences[0].undrawn).toBe(true);
+    });
+
+    it("does not take spacing or a comment for a change", () => {
+        const [s] = diffProse(figure("a.pdf"), figure("  a.pdf".trim(), " % wider later\n\n"));
+        expect(s.status).toBe("same");
+    });
+});

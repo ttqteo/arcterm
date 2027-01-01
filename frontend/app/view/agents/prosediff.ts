@@ -21,6 +21,7 @@ export interface SentenceChange {
     after?: ProseSentence;
     afterIndex?: number; // the sentence's index among the paragraph's after sentences (not for delete)
     words?: WordChange[]; // modify only
+    undrawn?: true; // a modify whose change none of its words show: a figure's file, a note inside a table's float
     cells?: WordChange[][]; // a table's row, whatever its op: a list for each of the table's columns
 }
 
@@ -35,7 +36,7 @@ export interface ParagraphChange {
     status: ChangeStatus;
     index: number;
     list?: boolean;
-    table?: { columns: ColumnChange[] }; // the sentences are its rows, the header row first
+    table?: { columns: ColumnChange[]; head: number }; // the sentences are its rows, the first `head` its header
     sentences: SentenceChange[];
 }
 
@@ -279,7 +280,11 @@ function diffParagraphs(b: ProseParagraph[], a: ProseParagraph[]): ParagraphChan
         const change = was.table != null && now.table != null ? diffTable(was, now) : undefined;
         const sentences = change?.sentences ?? diffSentences(was.sentences, now.sentences);
         const status: ChangeStatus = sentences.every((s) => s.op === "same") ? "same" : "changed";
-        return withShape({ status, index: slot.a + 1, sentences }, now, change?.columns);
+        const shaped = withShape({ status, index: slot.a + 1, sentences }, now, change?.columns);
+        if (shaped.table != null) {
+            shaped.table.head = headRows(sentences, now);
+        }
+        return shaped;
     });
 }
 
@@ -300,9 +305,17 @@ function withShape(change: ParagraphChange, p: ProseParagraph, columns?: ColumnC
         change.list = true;
     }
     if (p.table != null) {
-        change.table = { columns: columns ?? p.table.align.map((align) => ({ op: "same", align })) };
+        change.table = {
+            columns: columns ?? p.table.align.map((align) => ({ op: "same", align })),
+            head: p.table.head ?? 1,
+        };
     }
     return change;
+}
+
+// the drawn rows down to the new table's last header row: a header row it lost is drawn among them
+function headRows(rows: SentenceChange[], after: ProseParagraph): number {
+    return rows.findIndex((r) => r.afterIndex === (after.table.head ?? 1) - 1) + 1;
 }
 
 // the row of a table that is added or removed whole, or kept as it was
@@ -310,6 +323,15 @@ function wholeRow(change: SentenceChange): SentenceChange {
     const op = change.op === "modify" ? "same" : change.op;
     const cells = (change.after ?? change.before)?.cells;
     return cells == null ? change : { ...change, cells: cells.map((c) => c.map((token) => ({ op, token }))) };
+}
+
+// a table with nothing compared, for a view that only reads it
+export function plainTable(p: ProseParagraph): { columns: ColumnChange[]; head: number; rows: SentenceChange[] } {
+    return {
+        head: p.table?.head ?? 1,
+        columns: (p.table?.align ?? []).map((align) => ({ op: "same", align })),
+        rows: p.sentences.map((after, k) => wholeRow({ op: "same", after, afterIndex: k })),
+    };
 }
 
 function addedParagraph(p: ProseParagraph, j: number): ParagraphChange {
@@ -426,6 +448,9 @@ function sentenceKey(s: ProseSentence): string {
     if (s.cells != null) {
         return s.cells.map((c) => c.map(tokenKey).join("\u0001")).join("\u0002");
     }
+    if (s.key != null) {
+        return [s.text, s.key].join("\u0000");
+    }
     const srcs = s.tokens.filter((t) => t.kind === "image").map((t) => t.href ?? "");
     return srcs.length === 0 ? s.text : [s.text, ...srcs].join("\u0000");
 }
@@ -461,7 +486,8 @@ function diffSentences(b: ProseSentence[], a: ProseSentence[]): SentenceChange[]
             unitsOf(b[slot.b].tokens.flatMap(edgePieces)),
             unitsOf(a[slot.a].tokens.flatMap(edgePieces))
         );
-        return { op: "modify", ...pair, words };
+        const modify: SentenceChange = { op: "modify", ...pair, words };
+        return words.every((w) => w.op === "same") ? { ...modify, undrawn: true } : modify;
     });
 }
 

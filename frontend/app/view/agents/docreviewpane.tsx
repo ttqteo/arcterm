@@ -980,6 +980,7 @@ function ParagraphRow(p: {
         paragraph.table != null ? (
             <DocTable
                 rows={paragraph.sentences}
+                head={paragraph.table.head}
                 columns={paragraph.table.columns}
                 plainInsert={plainInsert}
                 marks={marks}
@@ -1235,6 +1236,15 @@ function SentenceView(p: {
                     {body}
                 </span>
             )}
+            {change.undrawn ? (
+                <span
+                    data-doc-review-undrawn
+                    title="The file changed here, in something this view does not draw. See it in the PDF tab or in Diff."
+                    className="ml-[7px] text-[10.5px] text-diff-added"
+                >
+                    source changed
+                </span>
+            ) : null}
             {mark?.chips.map((n) => (
                 <Chip key={n} n={n} />
             ))}

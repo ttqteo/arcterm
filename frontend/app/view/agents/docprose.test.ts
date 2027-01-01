@@ -381,21 +381,92 @@ done.
         expect(src.endsWith("\\end{figure}")).toBe(true);
     });
 
-    it("turns a table into a [Table: …] placeholder", () => {
-        const doc = toProse(
-            "latex",
-            String.raw`\section{A}
+    describe("tables", () => {
+        const rows = (p: ProseDoc["sections"][number]["paragraphs"][number]) =>
+            p.sentences.map((r) => r.cells!.map((c) => c.map((t) => t.text).join("")));
+        const FLOAT = String.raw`\section{A}
 \begin{table*}[t]
-\begin{tabular}{ll}
-a & b \\
-\end{tabular}
-
+\centering\small
 \caption[short]{Results by venue}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{2cm}*{2}{r}@{}}
+\toprule
+& \multicolumn{2}{c}{Cases} & \\
+\cmidrule(lr){2-3}
+Arm & Kept & All & $\Delta$ \\ \midrule
+\textbf{A} & 12 & \numCases & 3\% \\[2pt] % the first run
+\addlinespace
+B \& C & \shortstack{9\\of 10} & \cellcolor{gray!20}17 & --- \\
+\bottomrule
+\end{tabular}
 \end{table*}
+`;
+
+        it("reads a table as its caption, then its rows, with rules and column specs dropped", () => {
+            const [caption, table] = toProse("latex", FLOAT).sections[0].paragraphs;
+            expect(caption.sentences[0].tokens).toEqual([{ kind: "placeholder", text: "[Table: Results by venue]" }]);
+            expect(table.table).toEqual({ align: ["left", "left", "right", "right"], head: 2 });
+            expect(rows(table)).toEqual([
+                ["", "Cases", "", ""],
+                ["Arm", "Kept", "All", "\\Delta"],
+                ["A", "12", "\\numCases", "3%"],
+                ["B & C", "9 of 10", "17", "—"],
+            ]);
+            expect(toProse("latex", FLOAT).sections[0].paragraphs).toHaveLength(2);
+        });
+
+        it("keeps a cell's markup, and a macro that stands for a value as its name", () => {
+            const row = toProse("latex", FLOAT).sections[0].paragraphs[1].sentences[2];
+            expect(row.cells!.map((c) => c.map((t) => t.kind))).toEqual([["strong"], ["text"], ["code"], ["text"]]);
+            expect(FLOAT.slice(row.source.start, row.source.end)).toBe(
+                String.raw`\textbf{A} & 12 & \numCases & 3\% \\`
+            );
+        });
+
+        it("reads a tabular outside a float, a tabularx's width and a nested tabular", () => {
+            const doc = toProse(
+                "latex",
+                String.raw`\section{A}
+Before.
+\begin{tabularx}{\linewidth}[t]{|X|c|}
+\hline
+a & \begin{tabular}{l} x \\ y \end{tabular} \\ \hline
+b & 2
+\end{tabularx}
+After.
 `
-        );
-        expect(doc.sections[0].paragraphs).toHaveLength(1);
-        expect(sentenceTexts(doc)).toEqual(["[Table: Results by venue]"]);
+            );
+            const ps = doc.sections[0].paragraphs;
+            expect(ps.map((p) => p.sentences[0].text)).toEqual(["Before.", "a x y", "After."]);
+            expect(rows(ps[1])).toEqual([
+                ["a", "x y"],
+                ["b", "2"],
+            ]);
+        });
+
+        it("a longtable's caption is its caption, not a row", () => {
+            const doc = toProse(
+                "latex",
+                String.raw`\begin{longtable}{ll}
+\caption{Every case}\label{tab:all}\\
+\toprule
+Id & Fix \\ \endhead
+1 & yes \\
+\end{longtable}
+`
+            );
+            const ps = doc.sections[0].paragraphs;
+            expect(ps[0].sentences[0].text).toBe("[Table: Every case]");
+            expect(rows(ps[1])).toEqual([
+                ["Id", "Fix"],
+                ["1", "yes"],
+            ]);
+        });
+
+        it("a table with no tabular is its placeholder alone", () => {
+            const doc = toProse("latex", String.raw`\begin{table}\input{t}\caption{Generated}\end{table}`);
+            expect(doc.sections[0].paragraphs).toHaveLength(1);
+            expect(sentenceTexts(doc)).toEqual(["[Table: Generated]"]);
+        });
     });
 
     it("keeps the source of an edited sentence intact, macros and all", () => {

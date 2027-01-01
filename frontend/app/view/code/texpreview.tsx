@@ -8,6 +8,7 @@
 // where an edit happens; an editable visual mode is deferred (docs/deferred.md, 2026-10-07).
 
 import { texAuthors, texTitle, toProse, type ProseSection, type ProseSentence } from "@/app/view/agents/docprose";
+import { PlainTable } from "@/app/view/agents/docreviewtable";
 import { ProseTokens } from "@/app/view/agents/prosetokens";
 import { cn } from "@/util/util";
 import { useMemo } from "react";
@@ -73,6 +74,18 @@ function Section(p: {
                 </div>
             ) : null}
             {section.paragraphs.map((paragraph, k) => {
+                if (paragraph.table != null) {
+                    return (
+                        <div key={k} className={cn(PROSE, "pt-[14px]")}>
+                            <PlainTable
+                                paragraph={paragraph}
+                                onRow={(row) => p.onSource(lineAtOffset(p.text, paragraph.sentences[row].source.start))}
+                                image={figureName}
+                                onLink={p.onLink}
+                            />
+                        </div>
+                    );
+                }
                 const sentences = paragraph.sentences.map((s, j) => (
                     <Sentence
                         key={j}
@@ -98,16 +111,14 @@ function Section(p: {
     );
 }
 
+const figureName = (alt: string) => <span className="italic text-muted">[{alt || "figure"}]</span>;
+
 function Sentence(p: { sentence: ProseSentence; last: boolean; onOpen: () => void; onLink: (href: string) => void }) {
     const tokens = p.sentence.tokens.map((token) => ({ token, op: "same" as const }));
     return (
         <>
             <span data-tex-s title="Double-click to edit in Source" onDoubleClick={p.onOpen}>
-                <ProseTokens
-                    tokens={tokens}
-                    onLink={p.onLink}
-                    image={(alt) => <span className="italic text-muted">[{alt || "figure"}]</span>}
-                />
+                <ProseTokens tokens={tokens} onLink={p.onLink} image={figureName} />
             </span>
             {p.last ? null : " "}
         </>
