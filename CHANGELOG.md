@@ -45,6 +45,10 @@ and a picture given to a line that is not big.
 - A file path in the reply of an agent on another machine is a link when the file is in the agent's folder: it opens in
   the Files tab, at its line when the path names one.
 
+### Fixed
+
+- In Jarvis, a blocked chunk of an initiative that runs on your other machine says which machine, as its other rows do.
+
 ## 1.20.16 — 2027-01-01
 
 ### Changed

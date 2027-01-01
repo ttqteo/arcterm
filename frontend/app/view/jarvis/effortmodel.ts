@@ -27,6 +27,8 @@ export type EffortCardModel = {
     ticket?: string;
     status: string;
     parentoid?: string;
+    // the other machine it runs on ("Windows"), absent for this machine's
+    elsewhere?: string;
     done: number;
     remaining: number;
     skipped: number;
@@ -120,6 +122,7 @@ export function buildEffortCard(e: EffortSummary): EffortCardModel {
         ticket: e.ticket,
         status: e.status,
         parentoid: e.parentoid,
+        ...(e.elsewhere ? { elsewhere: e.elsewhere } : {}),
         done: e.done,
         remaining: Math.max(0, e.total - e.done - skipped),
         skipped,

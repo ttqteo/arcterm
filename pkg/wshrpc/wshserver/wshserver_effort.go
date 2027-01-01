@@ -184,6 +184,7 @@ func (ws *WshServer) EffortListCommand(ctx context.Context, data wshrpc.CommandE
 	if err != nil {
 		return nil, err
 	}
+	self := jarvis.ReadThisMachine()
 	var out []wshrpc.EffortSummary
 	for _, e := range all {
 		if e.Status == "archived" && !data.IncludeArchived {
@@ -192,7 +193,9 @@ func (ws *WshServer) EffortListCommand(ctx context.Context, data wshrpc.CommandE
 		if data.Project != "" && e.Project != data.Project {
 			continue
 		}
-		out = append(out, jarvisstate.EffortSummaryOf(e))
+		s := jarvisstate.EffortSummaryOf(e)
+		s.Elsewhere = jarvis.ElsewhereOf(e, self)
+		out = append(out, s)
 	}
 	return &wshrpc.CommandEffortListRtnData{Efforts: out}, nil
 }

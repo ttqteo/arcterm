@@ -37,12 +37,12 @@ func TestElsewhereOf(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := elsewhereOf(&waveobj.Effort{OID: "e1", Project: tc.project, Conductor: tc.c}, tc.self); got != tc.want {
-				t.Fatalf("elsewhereOf = %q, want %q", got, tc.want)
+			if got := ElsewhereOf(&waveobj.Effort{OID: "e1", Project: tc.project, Conductor: tc.c}, tc.self); got != tc.want {
+				t.Fatalf("ElsewhereOf = %q, want %q", got, tc.want)
 			}
 		})
 	}
-	if got := elsewhereOf(nil, mac); got != "" {
+	if got := ElsewhereOf(nil, mac); got != "" {
 		t.Fatalf("a nil initiative = %q", got)
 	}
 }

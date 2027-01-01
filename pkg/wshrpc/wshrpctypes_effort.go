@@ -341,6 +341,9 @@ type EffortSummary struct {
 	// Conductor is what the initiative's conductor is doing, for the row's word and the band; nil when the initiative
 	// has none.
 	Conductor *EffortConductorSummary `json:"conductor,omitempty"`
+	// Elsewhere names the other machine the initiative runs on, as AttentionItem.Elsewhere does; absent when it runs
+	// here or nothing says. EffortListCommand sets it.
+	Elsewhere string `json:"elsewhere,omitempty"`
 }
 
 // EffortConductorSummary is an initiative's conductor as the ledger shows it. Phase is conductor.Phase's word.

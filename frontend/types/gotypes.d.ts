@@ -5208,6 +5208,7 @@ declare global {
         lastnote?: EffortLastNote;
         later?: EffortLaterItem[];
         conductor?: EffortConductorSummary;
+        elsewhere?: string;
     };
 
     // wshrpc.EndedItem

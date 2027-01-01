@@ -195,7 +195,8 @@ export interface QueueRow {
     projectPath?: string;
     // a blocked initiative chunk: what Unblock and Done write to, and the open that lands on it
     chunk?: QueueChunk;
-    // the other machine the initiative runs on ("Windows"), absent for this machine's (AttentionItem.elsewhere)
+    // the other machine the initiative runs on ("Windows"), absent for this machine's (AttentionItem.elsewhere, and
+    // EffortSummary.elsewhere for a blocked chunk)
     machine?: string;
 }
 export type QueueChunk = { effortOref: string; label: string; needs: string; latest?: EffortLastNote };
@@ -402,6 +403,7 @@ export function buildAttentionQueue(input: {
                 taskId: "",
                 retry: false,
                 chunk: { effortOref: e.oref, label, needs, latest: trail?.latest },
+                ...(e.elsewhere ? { machine: e.elsewhere } : {}),
             });
         }
     }

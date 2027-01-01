@@ -27,7 +27,7 @@ import {
     type QueueRow,
     type RunRow,
 } from "./briefingmodel";
-import type { EffortCardModel } from "./effortmodel";
+import { buildEffortCard, type EffortCardModel } from "./effortmodel";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -1433,6 +1433,24 @@ describe("buildAttentionQueue: an initiative's conductor", () => {
             { label: "Stop", kind: "conductor-stop" },
         ]);
         expect(queueKindLabel(row)).toBe("check-in");
+    });
+
+    it("names it on a blocked chunk too", () => {
+        const card = (elsewhere?: string) =>
+            buildEffortCard({
+                oref: "effort:e1",
+                title: "Gate",
+                status: "active",
+                done: 0,
+                total: 1,
+                updatedts: T0,
+                chunks: [{ label: "Deploy", status: "blocked" }],
+                elsewhere,
+            } as EffortSummary);
+        const [there] = buildAttentionQueue({ attention: [], efforts: [card("Windows")] });
+        expect(there).toMatchObject({ title: "Deploy", machine: "Windows" });
+        const [here] = buildAttentionQueue({ attention: [], efforts: [card()] });
+        expect(here).not.toHaveProperty("machine");
     });
 
     it("names the other machine the initiative runs on, and nothing for this one's", () => {

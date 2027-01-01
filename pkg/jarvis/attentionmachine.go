@@ -3,14 +3,18 @@
 //
 // Initiatives cross between machines through the vault, so each machine's list holds the others' due chunks, plans and
 // finished reports too. This names the other machine an initiative runs on: the menu bar icon, its popover and Sprout
-// leave those out, and the Brief labels them.
+// leave those out, and the Brief labels them. A blocked chunk's row is built by the Brief from the initiative's summary,
+// so EffortListCommand puts the same name there.
 
 package jarvis
 
 import (
+	"runtime"
 	"strings"
 
+	"github.com/wavetermdev/waveterm/pkg/machineid"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
+	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -26,11 +30,19 @@ type ThisMachine struct {
 	HasProject func(name string) bool
 }
 
-// elsewhereOf is the label of the other machine the initiative runs on, "" when it runs here or nothing says. A
+// ReadThisMachine is this machine as it stands, its projects read from the config.
+func ReadThisMachine() ThisMachine {
+	projects := wconfig.GetWatcher().GetFullConfig().Projects
+	return ThisMachine{ID: machineid.Self(), GOOS: runtime.GOOS, HasProject: func(name string) bool {
+		return strings.TrimSpace(projects[name].Path) != ""
+	}}
+}
+
+// ElsewhereOf is the label of the other machine the initiative runs on, "" when it runs here or nothing says. A
 // conductor started before its machine was recorded is guessed: its worktree's path is another OS's, or its project is
 // not registered here, which its start requires of the machine it runs on. An initiative with no conductor belongs to
 // no machine.
-func elsewhereOf(e *waveobj.Effort, self ThisMachine) string {
+func ElsewhereOf(e *waveobj.Effort, self ThisMachine) string {
 	if e == nil || e.Conductor == nil || self.GOOS == "" {
 		return ""
 	}
@@ -85,7 +97,7 @@ func isDrivePath(p string) bool {
 func markElsewhere(efforts []*waveobj.Effort, self ThisMachine, groups ...[]wshrpc.AttentionItem) {
 	labels := map[string]string{}
 	for _, e := range efforts {
-		if label := elsewhereOf(e, self); label != "" {
+		if label := ElsewhereOf(e, self); label != "" {
 			labels[e.OID] = label
 		}
 	}

@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -28,12 +27,10 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/council"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/learn"
-	"github.com/wavetermdev/waveterm/pkg/machineid"
 	"github.com/wavetermdev/waveterm/pkg/runqueue"
 	"github.com/wavetermdev/waveterm/pkg/sessionideas"
 	"github.com/wavetermdev/waveterm/pkg/util/shellutil"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
-	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
@@ -1274,10 +1271,7 @@ func GatherAttentionFromLedger(ctx context.Context, chans []*waveobj.Channel, ru
 	}
 	in.Queue = queue
 	in.Today = time.Now().Format(DueLayout)
-	projects := wconfig.GetWatcher().GetFullConfig().Projects
-	in.Machine = ThisMachine{ID: machineid.Self(), GOOS: runtime.GOOS, HasProject: func(name string) bool {
-		return strings.TrimSpace(projects[name].Path) != ""
-	}}
+	in.Machine = ReadThisMachine()
 	return BuildAttention(in), nil
 }
 

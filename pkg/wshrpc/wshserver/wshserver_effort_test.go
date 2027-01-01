@@ -2,6 +2,7 @@ package wshserver
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -615,6 +616,44 @@ func TestEffortListAndGet(t *testing.T) {
 	}
 	if got.Effort.Status != "archived" {
 		t.Fatalf("get: %+v", got.Effort)
+	}
+}
+
+// a blocked chunk's row in the Brief has no attention item to read the other machine off, only the summary
+func TestEffortListNamesAnotherMachine(t *testing.T) {
+	ctx := context.Background()
+	ws := &WshServer{}
+	other := map[string]string{"windows": "darwin"}[runtime.GOOS]
+	want := "Mac"
+	if other == "" {
+		other, want = "windows", "Windows"
+	}
+	there, err := ws.EffortCreateCommand(ctx, wshrpc.CommandEffortCreateData{Title: "over there"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupEffort(t, there.EffortOID)
+	here, err := ws.EffortCreateCommand(ctx, wshrpc.CommandEffortCreateData{Title: "no conductor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupEffort(t, here.EffortOID)
+	if err := effortstore.Update(ctx, there.EffortOID, func(e *waveobj.Effort) error {
+		e.Conductor = &waveobj.EffortConductor{Machine: "another", MachineOS: other}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ws.EffortListCommand(ctx, wshrpc.CommandEffortListData{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range list.Efforts {
+		got[s.ORef] = s.Elsewhere
+	}
+	if got["effort:"+there.EffortOID] != want || got["effort:"+here.EffortOID] != "" {
+		t.Errorf("elsewhere = %v, want %q for %s alone", got, want, there.EffortOID)
 	}
 }
 
