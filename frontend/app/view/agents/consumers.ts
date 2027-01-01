@@ -3,10 +3,10 @@
 //
 // Pure: the Consumers panel's rows. Joins a GetConsumersCommand reading with the roster and, where the Resource Manager
 // runs (Windows, macOS), each agent's CPU and heaviest command from its snapshot; groups a run's lead, workers and
-// reviewers under their run, ranks agents, runs and arcterm's own processes in one list by RAM or by tokens of the window
+// reviewers under their run, ranks agents, runs and arcterm's own processes in one list by CPU, RAM or the window's spend
 // (listItems), and marks what to warn about and which actions a row offers. consumerspanel.tsx draws it. No React, no store.
 
-import { agentWork, type AgentWork } from "@/app/cockpit/resmon";
+import { agentWork, arcCpu, type AgentWork } from "@/app/cockpit/resmon";
 import type { AgentState, AgentVM } from "./agentsviewmodel";
 import type { TickState } from "./commitselection";
 import { runHeadline } from "./projectoverviewmodel";
@@ -14,7 +14,8 @@ import { fmtClock } from "./runcompletion";
 import { aggregateSessionUsage, type SessionUsage } from "./sessionusage";
 import { formatGB } from "./workercapacity";
 
-export type ConsumersSort = "ram" | "tokens";
+// the column the list ranks by, each one the figure of the app bar that was clicked
+export type ConsumersSort = "cpu" | "ram" | "spend";
 
 // past this many tokens in the window (cache reads left out), the busiest agent gets the burn warning
 export const BURN_WARN_TOKENS = 500_000;
@@ -106,6 +107,7 @@ export interface ConsumerGroup {
 export interface OwnUsage {
     label: "Interface" | "Server" | "Host" | "Terminals";
     bytes?: number;
+    cpu?: number; // where the Resource Manager reads it; never for Terminals, whose processes it counts under no one name
 }
 
 export interface ConsumersView {
@@ -125,8 +127,23 @@ function sumRead(values: (number | undefined)[]): number | undefined {
     return read.length === 0 ? undefined : read.reduce((a, b) => a + b, 0);
 }
 
+// the figure the sorted column shows; undefined while it reads –
+function measure(
+    f: { ramBytes?: number; tokens?: number; spendUsd?: number; cpu?: number },
+    sort: ConsumersSort
+): number | undefined {
+    switch (sort) {
+        case "cpu":
+            return f.cpu !== undefined && f.cpu < 0 ? undefined : f.cpu;
+        case "ram":
+            return f.ramBytes;
+        case "spend":
+            return f.tokens === undefined ? undefined : (f.spendUsd ?? 0);
+    }
+}
+
 function weight(r: ConsumerRow, sort: ConsumersSort): number | undefined {
-    return sort === "ram" ? r.ramBytes : r.tokens;
+    return measure({ ...r, cpu: r.work?.cpu }, sort);
 }
 
 // heaviest first; an unread value after every read one; ties by name
@@ -170,7 +187,7 @@ function runTotals(rows: ConsumerRow[]): RunTotals {
 // a group ranks by its heaviest row, a run by its sum: it shows as one row
 function groupWeight(g: ConsumerGroup, sort: ConsumersSort): number | undefined {
     if (g.run != null) {
-        return sort === "ram" ? g.run.ramBytes : g.run.tokens;
+        return measure(g.run, sort);
     }
     return weight(g.rows[0], sort);
 }
@@ -259,8 +276,10 @@ export function buildConsumers(
         });
     }
     // an asleep agent spends nothing now, so it is never the one burning
-    const busiest = rows.filter((r) => r.tokens !== undefined && !r.sleeping).sort(byWeight("tokens"))[0];
-    if (busiest != null && (busiest.tokens ?? 0) > BURN_WARN_TOKENS) {
+    const busiest = rows
+        .filter((r) => !r.sleeping && (r.tokens ?? 0) > BURN_WARN_TOKENS)
+        .sort((a, b) => b.tokens! - a.tokens!)[0];
+    if (busiest != null) {
         busiest.burn = true;
     }
     const groups = new Map<string, ConsumerGroup>();
@@ -283,10 +302,11 @@ export function buildConsumers(
     }
     ordered.sort(byGroupWeight(sort));
     pinEnds(ordered);
+    const cpu = arcCpu(snap);
     const own: OwnUsage[] = [
-        { label: "Interface", bytes: data.interfacebytes },
-        { label: "Server", bytes: data.serverbytes },
-        { label: "Host", bytes: data.hostbytes },
+        { label: "Interface", bytes: data.interfacebytes, cpu: cpu.interface },
+        { label: "Server", bytes: data.serverbytes, cpu: cpu.server },
+        { label: "Host", bytes: data.hostbytes, cpu: cpu.host },
         { label: "Terminals", bytes: data.terminalsbytes },
     ];
     // Own leaves the agents out (Terminals is wavesrv's tree minus them), so they are added back, one the roster has
@@ -336,16 +356,25 @@ function itemRam(i: ConsumersItem): number | undefined {
 }
 
 function itemWeight(i: ConsumersItem, sort: ConsumersSort): number | undefined {
-    if (sort === "ram" || i.kind === "own") {
-        return itemRam(i);
+    if (i.kind === "own") {
+        return sort === "cpu" ? i.own.cpu : i.own.bytes;
     }
-    return i.kind === "agent" ? i.row.tokens : i.group.run?.tokens;
+    return i.kind === "agent" ? weight(i.row, sort) : groupWeight(i.group, sort);
 }
 
-/** The panel's one list, heaviest first: what holds the RAM leads it, whether an agent, a run (by its sum) or arcterm's
- * own process. Ranked by tokens, arcterm's own, which spend none, stay under every agent. The sleeping are left out: they
- * hold nothing, and have their own fold. `held` is the order the panel first drew (null on open): a held row keeps its
- * place whatever a new reading says, and one that started since goes after them. */
+// heaviest first, an unread figure after every read one; 0 when neither leads
+function heavier(a: number | undefined, b: number | undefined): number {
+    if (a === undefined || b === undefined) {
+        return a === b ? 0 : a === undefined ? 1 : -1;
+    }
+    return b - a;
+}
+
+/** The panel's one list, heaviest first: what holds the RAM (or takes the CPU) leads it, whether an agent, a run (by its
+ * sum) or arcterm's own process. Ranked by spend, arcterm's own, which spend nothing, stay under every agent, by their RAM.
+ * Equal figures, and the unread ones at the end, go by RAM. The sleeping are left out: they hold nothing, and have their
+ * own fold. `held` is the order the panel first drew (null on open, or when another column is picked): a held row keeps
+ * its place whatever a new reading says, and one that started since goes after them. */
 export function listItems(
     view: ConsumersView,
     sort: ConsumersSort,
@@ -367,23 +396,12 @@ export function listItems(
         if (pa !== pb) {
             return pa < pb ? -1 : 1;
         }
-        if (sort === "tokens" && (a.kind === "own") !== (b.kind === "own")) {
+        if (sort === "spend" && (a.kind === "own") !== (b.kind === "own")) {
             return a.kind === "own" ? 1 : -1;
         }
-        const wa = itemWeight(a, sort);
-        const wb = itemWeight(b, sort);
-        if (wa === undefined || wb === undefined) {
-            return wa === wb ? 0 : wa === undefined ? 1 : -1;
-        }
-        return wb - wa;
+        return heavier(itemWeight(a, sort), itemWeight(b, sort)) || heavier(itemRam(a), itemRam(b));
     });
     return { items, order: items.map((i) => i.key) };
-}
-
-/** How long each row's RAM bar is, 0 to 1: against the heaviest row of the list, so a run's agents read as parts of it. */
-export function ramShares(items: ConsumersItem[]): (bytes: number | undefined) => number {
-    const peak = Math.max(0, ...items.map((i) => itemRam(i) ?? 0));
-    return (bytes) => (bytes === undefined || peak === 0 ? 0 : Math.min(1, bytes / peak));
 }
 
 /** A command as a narrow row names it: an absolute path by its file alone, since its folders pushed the program's own
@@ -515,9 +533,20 @@ export function closePickedConfirm(rows: ClosePick[], runs: readonly CloseRunPic
         : `${who} are working. Closing stops them mid-turn; their conversations stay in History.`;
 }
 
-export interface RamBar {
-    appPct: number; // arcterm and its agents, of all RAM
-    otherPct: number; // everything else in use
+/** One of the header's two machine bars, in percent of the whole: arcterm with its agents, then everything else in use. */
+export interface MachineBar {
+    appPct: number;
+    otherPct: number;
+}
+
+/** The header's CPU bar. The two figures are read at different moments, so arcterm's stays capped at the machine's. */
+export function cpuBar(machinePct: number | undefined, arcPct: number | undefined): MachineBar {
+    const used = Math.min(100, Math.max(0, machinePct ?? 0));
+    const app = Math.min(Math.max(0, arcPct ?? 0), used);
+    return { appPct: app, otherPct: used - app };
+}
+
+export interface RamBar extends MachineBar {
     otherBytes: number;
 }
 

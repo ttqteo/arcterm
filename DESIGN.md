@@ -396,8 +396,9 @@ on-demand case, and reuse an existing header control before adding a region.
   each provider's 5h and weekly bars, each with a pace tick, from 1536 CSS px
   (`widewindow.ts`; the person asked for the bars back, 2026-12-17), the 5h figure alone below it, where one warning chip joins it when something warns.
   Left of the quota, from 1200 CSS px at any width, stand the Jobs chip (only while the queue has something) and the
-  machine's CPU and RAM as two percents in one box (the person asked for them up from the footer, 2027-01-01: at the
-  default zoom a maximized window on a 13-inch Mac has no footer). Each percent turns amber on its own, the CPU from 90%, the RAM under 512 MB
+  machine's CPU and RAM as two percents, in one box with the quota (the person asked for them up from the footer,
+  2027-01-01: at the default zoom a maximized window on a 13-inch Mac has no footer; and for one box, 2027-01-02: two that
+  opened one panel looked like two things). Each figure is a button onto that panel, ranked by it. Each percent turns amber on its own, the CPU from 90%, the RAM under 512 MB
   free and never by its percent. Below 1200px these go and the bar drops its words.
 - **Hints footer** — 28px, from 1536 CSS px only: live key hints on the left;
   on the right remote, servers, bug report, shortcuts and version. The figures

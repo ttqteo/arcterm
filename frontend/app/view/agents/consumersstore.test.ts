@@ -55,8 +55,8 @@ describe("toggleConsumers", () => {
         expect(globalStore.get(consumersOpenAtom)).toBe("ram");
         toggleConsumers("ram");
         expect(globalStore.get(consumersOpenAtom)).toBeNull();
-        toggleConsumers("tokens");
-        expect(globalStore.get(consumersOpenAtom)).toBe("tokens");
+        toggleConsumers("spend");
+        expect(globalStore.get(consumersOpenAtom)).toBe("spend");
         toggleConsumers("ram");
         expect(globalStore.get(consumersOpenAtom)).toBeNull();
     });
@@ -67,8 +67,8 @@ describe("openConsumers", () => {
 
     it("opens hanging from its opener, and a second open keeps it open and moves it", () => {
         const bar = {} as Element;
-        openConsumers("tokens", bar);
-        expect(globalStore.get(consumersOpenAtom)).toBe("tokens");
+        openConsumers("spend", bar);
+        expect(globalStore.get(consumersOpenAtom)).toBe("spend");
         expect(globalStore.get(consumersOpenerAtom)).toBe(bar);
         openConsumers("ram", null);
         expect(globalStore.get(consumersOpenAtom)).toBe("ram");

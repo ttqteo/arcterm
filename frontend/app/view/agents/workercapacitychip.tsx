@@ -6,7 +6,7 @@ import { MemoryStick, TriangleAlert } from "lucide-react";
 import { cpuChipLabel, formatGB, hotCpu, lowRam, machineTitle, type WorkerCapacity } from "./workercapacity";
 
 // The free RAM and the machine's CPU as the RAM half of Float's usage button (usagemeters.tsx FloatUsage), short: the GB
-// and the percent alone, "free" and "CPU" left to the tooltip. The app bar has its own box for them (HeaderMachine). The
+// and the percent alone, "free" and "CPU" left to the tooltip. The app bar draws them in its own box (HeaderFigures). The
 // tooltip has how many more workers the RAM holds, and where the Resource Manager runs (Windows), what Arc and its agents
 // use. When the free RAM is low (lowRam) or the Resource Manager reads Arc as busy, it takes the warning tone.
 export function WorkerCapacityChip({

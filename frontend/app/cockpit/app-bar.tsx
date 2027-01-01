@@ -24,7 +24,7 @@ import { RailModeButton } from "@/app/view/agents/railmodebutton";
 import { windowWidthAtom } from "@/app/view/agents/railstore";
 import { writeConfig } from "@/app/view/agents/settingsui";
 import { SpiderMark, useSpiderDecor } from "@/app/view/agents/themedecorview";
-import { HeaderMachine, HeaderUsage } from "@/app/view/agents/usagemeters";
+import { HeaderFigures } from "@/app/view/agents/usagemeters";
 import { autoSproutOn, minimizeChoice } from "@/app/view/agents/windowsize";
 import { treeFoldedAtom } from "@/app/view/boards/boardsplitstore";
 import { petForm } from "@/app/view/jarvis/hologrammodel";
@@ -244,15 +244,14 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 className="relative flex h-full shrink-0 items-center gap-2.5"
             >
                 <VersionMismatchPill />
-                {/* from 1200 CSS px (widewindow.ts): the Jobs chip, only while the queue has something to say, then the
-                    machine's CPU and RAM. The chip is the leftmost, so its coming and going moves no box after it */}
+                {/* from 1200 CSS px (widewindow.ts): the Jobs chip, only while the queue has something to say. It is the
+                    leftmost, so its coming and going moves no box after it */}
                 {figuresHere ? <JobQueueChip /> : null}
-                {figuresHere ? <HeaderMachine /> : null}
-                {/* the quota, beside New at every width: each provider's 5h and weekly windows on a wide window; the 5h
-                    one alone on a narrow window, and there one chip for everything else, only while it needs the person:
-                    low RAM and the job queue where the boxes above are not drawn, remote down, a weekly window, Arc busy,
-                    servers with no owner (compactalert.ts) */}
-                <HeaderUsage model={model} wide={wide} />
+                {/* one box for the figures: the machine's CPU and RAM from 1200 CSS px, and the quota at every width, each
+                    provider's 5h and weekly windows on a wide window, the 5h one alone on a narrow one. There one chip has
+                    everything else, only while it needs the person: low RAM and the job queue where they are not drawn
+                    above, remote down, a weekly window, Arc busy, servers with no owner (compactalert.ts) */}
+                <HeaderFigures model={model} wide={wide} machine={figuresHere} />
                 {wide ? null : <CompactAlertChip model={model} />}
                 {/* one button, one dialog: it opens on whatever the last open left picked, and the digits switch
                     between an agent and a run. Cmd+N and Cmd+Shift+R open it on an agent or a run row. The title names
@@ -302,7 +301,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     );
 }
 
-/** What a panel opened from the palette hangs from: its own chip while that is on screen (the usage button, the Jobs chip, a
+/** What a panel opened from the palette hangs from: its own chip while that is on screen (the figures' box, the Jobs chip, a
  * warning chip, the footer's Servers chip), else the bar's right end, where the bar's chips sit. Null without an app bar
  * (Float): the panel then opens at Float's corner, as one opened from code does (panelPlacement). */
 export function appBarOpener(chip: string): Element | null {

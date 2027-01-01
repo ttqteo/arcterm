@@ -264,6 +264,30 @@ export function agentWork(snap: ResMonSnapshotData | null, blockId: string): Age
     return { cpu: g.cpu, command: best };
 }
 
+// the webview's processes, by the roles pkg/resmon/group.go gives them on Windows and macOS
+const INTERFACE_ROLES = new Set([
+    "WebView browser",
+    "Renderer",
+    "GPU",
+    "Network service",
+    "Storage service",
+    "Crash handler",
+]);
+
+/** The CPU of arcterm's own processes, as the Consumers panel names them; each absent until a second sample reads it. */
+export function arcCpu(snap: ResMonSnapshotData | null): { interface?: number; server?: number; host?: number } {
+    const rows = snap?.supported && snap.ready ? snap.groups.find((g) => g.key === ARC_KEY)?.rows : null;
+    const sum = (match: (role: string) => boolean): number | undefined => {
+        const read = (rows ?? []).filter((r) => match(r.role ?? "") && r.cpu >= 0);
+        return read.length === 0 ? undefined : read.reduce((n, r) => n + r.cpu, 0);
+    };
+    return {
+        interface: sum((role) => INTERFACE_ROLES.has(role)),
+        server: sum((role) => role === "Backend"),
+        host: sum((role) => role === "Host"),
+    };
+}
+
 /** The note under an agent's row after its command's kill. */
 export function killNote(r: ResMonKillRtnData, label: string): { text: string; tone: "note" | "alert" } {
     switch (r.outcome) {

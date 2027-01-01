@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { agentWork, busyWords, fmtCpu, fmtMem, groupView, killNote, readout, rowLabel } from "./resmon";
+import { agentWork, arcCpu, busyWords, fmtCpu, fmtMem, groupView, killNote, readout, rowLabel } from "./resmon";
 
 const MB = 1024 * 1024;
 
@@ -187,6 +187,26 @@ describe("agentWork", () => {
         expect(agentWork(snap({ supported: false }), "blk-job:14820")).toBeNull();
         expect(agentWork(snap(), "blk-elsewhere")).toBeNull();
         expect(agentWork(snap(), "blk-arc")).toBeNull();
+    });
+});
+
+describe("arcCpu", () => {
+    const own = group("arc", [
+        proc(1, 0, "wave-tauri", { role: "Host", cpu: 0.5 }),
+        proc(2, 1, "wavesrv", { role: "Backend", cpu: 2 }),
+        proc(3, 1, "com.apple.WebKit.WebContent", { role: "Renderer", cpu: 12 }),
+        proc(4, 1, "com.apple.WebKit.GPU", { role: "GPU", cpu: 3 }),
+        proc(5, 1, "com.apple.WebKit.Networking", { role: "Network service", cpu: -1 }),
+        proc(6, 1, "helper", { role: "helper", cpu: 40 }),
+    ]);
+    it("sums the webview's processes as the interface, and leaves out an unread one and one it cannot name", () => {
+        expect(arcCpu(snap({ groups: [own, waveterm] }))).toEqual({ interface: 15, server: 2, host: 0.5 });
+    });
+    it("reads nothing before the second sample, where unsupported, or with no snapshot", () => {
+        const none = { interface: undefined, server: undefined, host: undefined };
+        expect(arcCpu(snap({ groups: [own], ready: false }))).toEqual(none);
+        expect(arcCpu(snap({ groups: [own], supported: false }))).toEqual(none);
+        expect(arcCpu(null)).toEqual(none);
     });
 });
 

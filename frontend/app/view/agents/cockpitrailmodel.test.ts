@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
     formatResetClock,
     formatResetShort,
+    meterDetail,
     meterTip,
     meterTitle,
     providerDot,
@@ -95,6 +96,17 @@ describe("meterTip", () => {
             "5-hour window\t{warn:74%} · 175.7M tok · resets at 14:30"
         );
         expect(meterTip("Weekly", 38, "ok", undefined, undefined, NOW)).toBe("Weekly\t{ok:38%}");
+    });
+});
+
+describe("meterDetail", () => {
+    const NOW = new Date(2026, 9, 12, 10, 0).getTime();
+    it("counts down to a reset within the day, and names the clock of a later one", () => {
+        expect(meterDetail(2_100_000, NOW / 1000 + 101 * 60, NOW)).toBe("2.1M tok · resets in 1h41");
+        expect(meterDetail(1_181_000_000, NOW / 1000 + 47 * 3600, NOW)).toBe("1.18B tok · resets Wed 09:00");
+    });
+    it("is empty with neither", () => {
+        expect(meterDetail(undefined, undefined, NOW)).toBe("");
     });
 });
 

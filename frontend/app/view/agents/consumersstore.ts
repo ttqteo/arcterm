@@ -44,7 +44,7 @@ export async function loadConsumers(
 }
 
 /** An opener's click: opens the panel ranked by the opener's measure, and closes it when it is open, whichever opener
- * opened it (RAM and tokens are one view). The panel hangs from `opener`. It closes the Servers popover, so only one
+ * opened it (they are one view; a column's head ranks it again). The panel hangs from `opener`. It closes the Servers popover, so only one
  * of them is open. */
 export function toggleConsumers(sort: ConsumersSort, opener: Element | null = null): void {
     if (globalStore.get(consumersOpenAtom) != null) {

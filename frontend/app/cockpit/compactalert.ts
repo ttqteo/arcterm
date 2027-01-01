@@ -50,7 +50,7 @@ export interface AlertInput {
 }
 
 /** What a click on the chip opens: the Jobs or Servers popover, Settings > Remote, or the Consumers panel ranked by RAM
- * or by tokens. */
+ * or by spend. */
 export type AlertOpen = "jobs" | "servers" | "remote" | ConsumersSort;
 
 export interface CompactAlert {
@@ -74,8 +74,9 @@ type Warning = Omit<CompactAlert, "tip"> & { line: string };
 
 const HEADING: Record<AlertOpen, string> = {
     jobs: "Jobs: click for the queue",
+    cpu: "CPU: click for what uses it",
     ram: "RAM: click for what uses it",
-    tokens: "Tokens: click for use by agent",
+    spend: "Plan use: click for what spends it",
     servers: "Servers: click for the list",
     remote: "Remote: click for Settings",
 };
@@ -166,7 +167,7 @@ function usageWarning(usage: readonly UsageReading[]): Warning | null {
         value: `${Math.round(top.pct)}%`,
         provider: top.provider,
         tone: "hot",
-        open: "tokens",
+        open: "spend",
         line: hot.map((u) => u.tip).join("\n"),
     };
 }

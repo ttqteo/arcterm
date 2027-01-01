@@ -6,6 +6,7 @@
 
 import { tipTone } from "@/app/element/titletip";
 import { formatReset, formatTokens } from "./agentsviewmodel";
+import { fmt } from "./usagestats";
 import type { WindowTokens } from "./windowtokenstore";
 
 // provider identity for the plan strip. not theme tokens — brand colors, single source.
@@ -16,6 +17,8 @@ const PROVIDER_DOT: Record<string, string> = {
     pi: "bg-provider-pi",
     agy: "bg-provider-agy",
 };
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const PROVIDER_LABEL: Record<string, string> = {
     claude: "Claude",
     codex: "Codex",
@@ -84,6 +87,18 @@ export function meterTip(
         .map((part) => ` · ${part}`)
         .join("");
     return `${label}\t${tipTone(level, `${Math.round(pct)}%`)}${rest}`;
+}
+
+/** Pure: the same reading's tokens and reset alone, for a row that draws the window and its percent itself (the Consumers
+ *  panel's header): "175.7M tok · resets in 1h41", and past a day the clock it lands on, "resets Tue 09:00". */
+export function meterDetail(used: number | undefined, reset: number | undefined, now: number): string {
+    const left = reset ? reset * 1000 - now : 0;
+    return [
+        used != null ? `${fmt(used)} tok` : "",
+        reset ? `resets ${left < DAY_MS ? `in ${formatResetShort(reset, now)}` : formatResetClock(reset, now)}` : "",
+    ]
+        .filter(Boolean)
+        .join(" · ");
 }
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

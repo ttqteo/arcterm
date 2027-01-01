@@ -1230,7 +1230,7 @@ export function makeCockpitOfficeScenarios(fx) {
             );
 
             // 16. RamPanel: the office's cost, and its button. The app bar's RAM chip is gone (it draws on Float's ledge only),
-            // so the Consumers panel opens from the palette's Usage & RAM row. The row ranks the list by tokens where the chip
+            // so the Consumers panel opens from the palette's Usage & RAM row. The row ranks the list by spend where the chip
             // ranked it by RAM, which the Office line under the list does not read. The panel
             // draws that line only once its first reading is in: wait for the line, not a fixed time, then let the panel's
             // reveal finish before the shot

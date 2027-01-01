@@ -174,7 +174,7 @@ describe("compactAlert", () => {
             value: "92%",
             provider: "codex",
             tone: "hot",
-            open: "tokens",
+            open: "spend",
         });
     });
 
@@ -284,7 +284,7 @@ describe("compactAlert", () => {
         const heading = (o: Partial<AlertInput>) => tipPlain(compactAlert(calm(o))!.tip).split("\n")[0];
         expect(heading({ jobs: stuck })).toBe("Jobs: click for the queue");
         expect(heading({ jobs: queue({ held: true }) })).toBe("Jobs: click for the queue");
-        expect(heading({ usage: codexWeek })).toBe("Tokens: click for use by agent");
+        expect(heading({ usage: codexWeek })).toBe("Plan use: click for what spends it");
         expect(heading({ serversNoOwner: 1 })).toBe("Servers: click for the list");
         expect(heading({ remote: down })).toBe("Remote: click for Settings");
         expect(heading({ arc: busyCpu })).toBe("RAM: click for what uses it");

@@ -58,13 +58,15 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   tests). On a build: the finished report and the due chunk of the PC's initiatives are in the Brief,
   under `N on your other machine`, with `Other machine` and `Windows` beside their age, and in neither the icon's count, the popover nor Sprout's popup.
   A conductor started from now on writes `machine` and `machineos` in its initiative's file.
-- [ ] (arcterm) **Consumers is one list under a bar of the machine's RAM** (`consumerspanel.tsx`, `listItems` in
-  `consumers.ts`; unit tests, and the real component drawn to a static page in Chrome; the updated `consumers-popover`,
-  `consumers-close-picked` and `agent-sleep` scenarios have not run). `task verify:ui -- consumers-popover
-  consumers-close-picked agent-sleep`, then on a build: click the CPU and RAM box. The heaviest row leads, arcterm's own
-  processes among your agents, and no row moves while it stays open. `N sleeping` opens at once and its rows come into
-  view under a long list; Wake and the tick show on hover; folding it drops the ticks. ⋯ kills a command, sleeps and
-  stops. From the 5h figure, arcterm's own processes are under every agent.
+- [ ] (arcterm) **One box on the app bar opens one Consumers panel** (`HeaderFigures` in `usagemeters.tsx`,
+  `consumerspanel.tsx`, `listItems` in `consumers.ts`; unit tests, and the real components drawn to a static page in
+  Chrome; the updated `consumers-popover`, `consumers-close-picked`, `agent-sleep`, `worker-capacity` and
+  `app-bar-narrow` scenarios have not run). `task verify:ui -- consumers-popover consumers-close-picked agent-sleep
+  worker-capacity app-bar-narrow`, then on a build: click CPU, RAM, 5h and wk in turn. Each opens the same panel under the
+  box, ranked by that figure (5h and wk by the last 10 minutes' spend), and its four rows read the percents the bar reads.
+  A click on another head ranks the list again; no row moves otherwise. By spend, arcterm's own processes are under every
+  agent. `N sleeping` opens at once and its rows come into view under a long list; Wake and the tick show on hover;
+  folding it drops the ticks. ⋯ kills a command, sleeps and stops.
 - [ ] (arcterm) **A Doc review marks a changed link, style and LaTeX macro** (`sentenceKey` and `was` in `prosediff.ts`;
   unit tests, and the real pane on a test page in Chrome). On a build with this fix, open a Doc review of a note where
   only a link's address changed: `link changed` stands beside it and hovering it gives both addresses. In a `.tex`, a
@@ -600,10 +602,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   `wsh ui reveal canvas:<topic>`: its turn ends in the Canvas card with every board's picture. In the sidebar's Boards,
   point at a board: a × shows at the end of its name, and a press on it takes the row away, opens nothing, and leaves the
   board in Library → Boards.
-- [ ] (arcterm) **The quota is beside New on a wide window** (`usagemeters.tsx` `PlanUsage`; `app-bar-narrow` was updated and
+- [ ] (arcterm) **The quota is beside New on a wide window** (`usagemeters.tsx` `HeaderFigures`; `app-bar-narrow` was updated and
   not run). From 1536 CSS px: each provider's logo, then a 5h and a wk bar with a tick for the time passed, the percent
-  and the 5h countdown, in a box before New, a click opens
-  Consumers by tokens under it, and the footer has the free RAM and CPU alone. With two providers and the sidebar open the
+  and the 5h countdown, in one box with CPU and RAM before New, a click opens
+  Consumers by spend under it, and the footer has none of them. With two providers and the sidebar open the
   agent's header still fits.
 - [ ] (arcterm) **New agent in the guides: four pictures still show the old dialog** (words only; a run takes no screenshot).
   The guides' text describes the project list and the task card, but `docs/guide/images/agent-launcher.png`,

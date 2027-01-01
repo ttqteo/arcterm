@@ -593,8 +593,8 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                 reloadWindow: () => window.location.reload(),
                 jarvisHidden,
                 showJarvis,
-                // ranked by tokens, as a click on the usage button outside its RAM half opens it
-                openUsage: () => openConsumers("tokens", appBarOpener("[data-app-usage]")),
+                // ranked by spend, as a click on a plan window opens it
+                openUsage: () => openConsumers("spend", appBarOpener("[data-app-figures]")),
                 openJobs: () => openJobQueue(appBarOpener("[data-job-queue-chip]")),
                 // hangs from the footer's Servers chip, or the warning chip while it shows the servers, else from the
                 // bar's right end

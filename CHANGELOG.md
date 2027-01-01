@@ -45,6 +45,10 @@ and a picture given to a line that is not big.
 
 - The row under a message in Chat is shorter: Copy, Pin and Judge this reply stay, and Add to initiative…, Fork from here
   and Mark unread from here are in its new … menu.
+- CPU, RAM and the plan's 5h and weekly figures are one box on the top bar, since a click on either of the old two opened
+  the same panel. Consumers now starts with those four figures in full (what is free, arcterm's share, tokens used, when
+  each window resets), and its list has CPU, RAM and the last 10 minutes' cost side by side. The figure you click is what
+  the list is ranked by; click a column's name to rank it again. arcterm's own processes show their CPU too.
 
 ### Fixed
 

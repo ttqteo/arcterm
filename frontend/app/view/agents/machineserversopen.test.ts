@@ -74,7 +74,7 @@ describe("toggleMachineServers", () => {
     });
 
     it("closes an open Consumers panel and Jobs popover when it opens", () => {
-        globalStore.set(consumersOpenAtom, "tokens");
+        globalStore.set(consumersOpenAtom, "spend");
         globalStore.set(jobQueueOpenAtom, true);
         toggleMachineServers();
         expect(globalStore.get(consumersOpenAtom)).toBeNull();

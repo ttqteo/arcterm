@@ -12,6 +12,7 @@ import {
     closedPickedToast,
     closePickedConfirm,
     closePickedLabel,
+    cpuBar,
     holdOrder,
     listItems,
     PANEL_WIDTH,
@@ -20,7 +21,6 @@ import {
     pickState,
     ramBar,
     ramLabel,
-    ramShares,
     runRowName,
     shortCommand,
     sleepingByProject,
@@ -101,14 +101,14 @@ describe("buildConsumers", () => {
         expect(ids(view.groups[0].rows)).toEqual(["c", "a", "b"]);
     });
 
-    it("sorts by tokens of the window", () => {
+    it("sorts by the spend of the window", () => {
         const view = buildConsumers(
             reading([
                 agent("a", { rambytes: 900 * MB, tokens: [bucket("claude-sonnet-4-6", 10)] }),
                 agent("b", { rambytes: 100 * MB, tokens: [bucket("claude-opus-4-8", 5000)] }),
             ]),
             [vm("a"), vm("b")],
-            "tokens"
+            "spend"
         );
         expect(ids(view.groups[0].rows)).toEqual(["b", "a"]);
         expect(view.groups[0].rows[0].tokens).toBe(5000);
@@ -122,7 +122,7 @@ describe("buildConsumers", () => {
                 agent("b", { tokens: [bucket("claude-opus-4-8", 1000, 5_000_000)] }),
             ]),
             [vm("a"), vm("b")],
-            "tokens"
+            "spend"
         );
         const byId = Object.fromEntries(view.groups[0].rows.map((r) => [r.id, r]));
         expect(byId.b.tokens).toBe(1000);
@@ -131,7 +131,7 @@ describe("buildConsumers", () => {
     });
 
     it("leaves tokens absent when the transcript was not read", () => {
-        const view = buildConsumers(reading([agent("a", { tokensread: false })]), [vm("a")], "tokens");
+        const view = buildConsumers(reading([agent("a", { tokensread: false })]), [vm("a")], "spend");
         expect(view.groups[0].rows[0].tokens).toBeUndefined();
         expect(view.groups[0].rows[0].spendUsd).toBeUndefined();
     });
@@ -445,7 +445,7 @@ describe("buildConsumers", () => {
 describe("holdOrder", () => {
     const dag = { channelid: "ch", runid: "85548d0b-aaaa", taskid: "t-3" };
     const roster = [vm("a"), vm("b"), vm("w1"), vm("c")];
-    // a's RAM is the heaviest, b's tokens are
+    // a's RAM is the heaviest, b's spend is
     const read = (extra: ConsumerAgent[] = []) =>
         reading([
             agent("a", { rambytes: 900 * MB, tokens: [bucket("claude-sonnet-4-6", 10)] }),
@@ -461,9 +461,9 @@ describe("holdOrder", () => {
         expect(opened.order).toEqual(["a", "b", "w1"]);
     });
 
-    it("does not move a row when a reading ranks by tokens", () => {
+    it("does not move a row when a reading ranks by spend", () => {
         const opened = holdOrder(buildConsumers(read(), roster, "ram"), null);
-        const switched = holdOrder(buildConsumers(read(), roster, "tokens"), opened.order);
+        const switched = holdOrder(buildConsumers(read(), roster, "spend"), opened.order);
         expect(order(switched)).toEqual(["a", "b", "w1"]);
         expect(switched.view.groups.map((g) => g.key)).toEqual(["agents", "85548d0b-aaaa"]);
     });
@@ -534,8 +534,8 @@ describe("listItems", () => {
         expect(keys(list).at(-1)).toBe("own:Interface");
     });
 
-    it("ranked by tokens, keeps arcterm's own under every agent, an unread one included, by their RAM", () => {
-        const list = listItems(buildConsumers(read(), roster, "tokens"), "tokens", null);
+    it("ranked by spend, keeps arcterm's own under every agent, an unread one included, by their RAM", () => {
+        const list = listItems(buildConsumers(read(), roster, "spend"), "spend", null);
         expect(keys(list)).toEqual([
             "85548d0b-aaaa",
             "mine",
@@ -561,28 +561,6 @@ describe("listItems", () => {
         expect(keys(listItems(buildConsumers(read(), asleep, "ram"), "ram", opened.order))).toEqual(
             keys(opened).filter((k) => k !== "mine")
         );
-    });
-});
-
-describe("ramShares", () => {
-    it("measures a row against the heaviest row of the list, a run by its sum", () => {
-        const dag = { channelid: "ch", runid: "85548d0b-aaaa", taskid: "t-3" };
-        const view = buildConsumers(
-            reading([agent("w1", { rambytes: 600 * MB, dag }), agent("w2", { rambytes: 400 * MB, dag })], {
-                serverbytes: 250 * MB,
-            }),
-            [vm("w1"), vm("w2")],
-            "ram"
-        );
-        const share = ramShares(listItems(view, "ram", null).items);
-        expect(share(1000 * MB)).toBe(1);
-        expect(share(250 * MB)).toBe(0.25);
-        expect(share(undefined)).toBe(0);
-        expect(share(2000 * MB)).toBe(1);
-    });
-
-    it("is 0 with nothing read", () => {
-        expect(ramShares([])(5)).toBe(0);
     });
 });
 
@@ -668,6 +646,21 @@ describe("copy", () => {
     it("staleLine names when the last reading landed", () => {
         expect(staleLine(new Date(2026, 9, 8, 12, 3).getTime())).toBe("Couldn't read usage · last at 12:03");
         expect(staleLine(null)).toBe("Couldn't read usage");
+    });
+});
+
+describe("cpuBar", () => {
+    it("splits the machine's CPU into arcterm's share and the rest", () => {
+        expect(cpuBar(40, 7)).toEqual({ appPct: 7, otherPct: 33 });
+    });
+
+    it("caps arcterm's share at the machine's, which is read at another moment", () => {
+        expect(cpuBar(5, 9)).toEqual({ appPct: 5, otherPct: 0 });
+    });
+
+    it("draws nothing before a reading", () => {
+        expect(cpuBar(undefined, 7)).toEqual({ appPct: 0, otherPct: 0 });
+        expect(cpuBar(40, undefined)).toEqual({ appPct: 0, otherPct: 40 });
     });
 });
 
@@ -766,6 +759,37 @@ describe("buildConsumers with the Resource Manager snapshot", () => {
         });
         expect(byId.b.work).toBeUndefined();
         expect(byId.nap.work).toBeUndefined();
+    });
+
+    it("ranks by CPU, arcterm's own processes with the agents, and the unread ones last by their RAM", () => {
+        const snap = resmon([p(1, 0, "claude.exe", { tag: "agent" })], 4.1);
+        snap.groups.push({
+            key: "arc",
+            ownerkind: "arc",
+            label: "Arc",
+            killable: false,
+            cpu: 9,
+            mem: GB,
+            rows: [p(10, 0, "host", { role: "Host", cpu: 0.2 }), p(11, 1, "web", { role: "Renderer", cpu: 8.8 })],
+        });
+        const view = buildConsumers(
+            reading([agent("b", { rambytes: 2 * GB }), agent("a", { rambytes: 100 * MB })], {
+                interfacebytes: 500 * MB,
+                serverbytes: 300 * MB,
+                hostbytes: 50 * MB,
+            }),
+            [vm("a"), vm("b")],
+            "cpu",
+            snap
+        );
+        expect(listItems(view, "cpu", null).order).toEqual([
+            "own:Interface",
+            "a",
+            "own:Host",
+            "b",
+            "own:Server",
+            "own:Terminals",
+        ]);
     });
 
     it("leaves work out with no snapshot", () => {
@@ -878,7 +902,7 @@ describe("picking agents to close", () => {
 describe("sleepingByProject", () => {
     const sleeping = { since: 1, freedBytes: 0 };
     const rowsOf = (vms: AgentVM[]) =>
-        buildConsumers(reading(vms.map((v) => agent(v.id))), vms, "tokens").groups.find((g) => g.key === "sleeping")!
+        buildConsumers(reading(vms.map((v) => agent(v.id))), vms, "spend").groups.find((g) => g.key === "sleeping")!
             .rows;
 
     it("bunches the sleeping agents by project, each where its first agent sat, keeping their order", () => {

@@ -35,7 +35,7 @@ const TONE: Record<CompactAlert["tone"], string> = { warn: "text-warning", hot: 
 export function CompactAlertChip({ model }: { model: AgentsViewModel }) {
     const cap = useWorkerCapacity();
     const jobs = useAtomValue(jobQueueAtom);
-    // the bar's own RAM figure and Jobs chip turn amber (HeaderMachine, JobQueueChip), so this does not say it a second time
+    // the bar's own RAM figure and Jobs chip turn amber (HeaderFigures, JobQueueChip), so this does not say it a second time
     const figuresHere = useFiguresInBar();
     const alert = compactAlert({
         usage: useMeterItems(model),
@@ -67,7 +67,7 @@ export function CompactAlertChip({ model }: { model: AgentsViewModel }) {
 }
 
 // a click opens what its tooltip heading names (compactalert.ts HEADING): a popover that hangs from this chip, Settings >
-// Remote (as the remote pill did), or the Consumers panel ranked by RAM or by tokens
+// Remote (as the remote pill did), or the Consumers panel ranked by RAM or by spend
 function openAlert(model: AgentsViewModel, open: CompactAlert["open"], chip: Element): void {
     switch (open) {
         case "jobs":
@@ -85,7 +85,7 @@ function openAlert(model: AgentsViewModel, open: CompactAlert["open"], chip: Ele
     }
 }
 
-// the HeaderUsage button's border and height; the mark and the number in the tone each has today, a name muted before
+// the HeaderFigures box's border and height; the mark and the number in the tone each has today, a name muted before
 // the number as the meters draw "wk"
 function AlertButton({ model, alert }: { model: AgentsViewModel; alert: CompactAlert }) {
     const tone = TONE[alert.tone];

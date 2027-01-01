@@ -48640,7 +48640,7 @@ const CAPACITY_LOW_CHIP = "0.4 GB free";
 // the machine's CPU past the 90% mark (HOT_CPU_PCT): alone it raises no warning
 const CAPACITY_HOT_CPU = { ...CAPACITY_FULL, cpupct: 95.2 };
 const CAPACITY_MOCK_KEY = "__arcCapacityMock";
-// the app bar's CPU and RAM box (usagemeters.tsx HeaderMachine): each figure's words and whether it is amber, its tooltip, and
+// the app bar's CPU and RAM, in its box of figures (usagemeters.tsx HeaderFigures): each one's words and whether it is amber, the RAM's tooltip, and
 // whether it stands before New and before the quota (where the quota draws); null while it is not drawn
 const APP_BAR_MACHINE = `(() => {
     const box = document.querySelector("[data-app-bar] [data-app-machine]");
@@ -48651,7 +48651,7 @@ const APP_BAR_MACHINE = `(() => {
             [...f.children].map((c) => c.textContent.trim()).join(" "),
             f.querySelector(".text-warning") != null,
         ]),
-        tip: box.getAttribute("title") ?? box.getAttribute("data-tip") ?? "",
+        tip: box.querySelector('[data-machine-figure="ram"]')?.getAttribute("title") ?? "",
         beforeNew: before("[data-launcher-open]"),
         beforeUsage: before("[data-app-usage]"),
     };
@@ -48708,7 +48708,7 @@ const removeCapacityMock = (h) =>
     })()`);
 
 // Worker capacity on the app bar: wavesrv answers GetWorkerCapacityCommand, and the bar draws it in one of two places. From 1200
-// CSS px it has the CPU and RAM box (HeaderMachine). Below, where steps 1 to 6 run, the bar draws the free RAM only as its
+// CSS px it has the CPU and RAM (HeaderFigures). Below, where steps 1 to 6 run, the bar draws the free RAM only as its
 // warning chip (`ram`, compactalert.ts), on low free RAM and not on +0. Step 4 mocks +0 with 1 GB free and sees no chip,
 // step 5 mocks 0.4 GB free and sees `0.4 GB free` in the warning tone, step 6 mocks a hot CPU alone and sees none. Step 7 is
 // at 1400px: the box reads both percents, each amber on its own, and no RAM chip says it again. The Consumers panel carries
@@ -48746,10 +48746,10 @@ const workerCapacity = {
         const usage = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
         const header = await polishWaitFor(
             h,
-            `/\\d(\\.\\d)? GB free/.test(document.querySelector("[data-consumers-header]")?.textContent ?? "")`,
+            `/\\d(\\.\\d)? GB free/.test(document.querySelector('[data-consumers-figure="ram"]')?.textContent ?? "")`,
             10000
         );
-        const headerText = await h.ev(`document.querySelector("[data-consumers-header]")?.textContent?.replace(/\\s+/g, " ").trim() ?? null`);
+        const headerText = await h.ev(`document.querySelector('[data-consumers-figure="ram"]')?.textContent?.replace(/\\s+/g, " ").trim() ?? null`);
         await h.ev(PEEKS_ESC);
         await polishWaitFor(h, `!document.querySelector("[data-consumers-panel]")`, 2000);
         rec(
@@ -48849,7 +48849,7 @@ const workerCapacity = {
 
 // --- consumers-popover: the Consumers panel (docs/superpowers/specs/2026-10-08-consumers-panel-design.md). The steps that
 // read the RAM order open it by the app bar's CPU and RAM box (a capacity mock reads 0.4 GB free); the others by the
-// plan-usage meters (the 5h meter's own click), which rank by tokens, and step 13 by the palette's Usage & RAM row. The roster is a fixture (an agent you
+// plan-usage meters (the 5h meter's own click), which rank by spend, and step 13 by the palette's Usage & RAM row. The roster is a fixture (an agent you
 // opened, a run worker on Opus, a pi agent, and a real throwaway terminal tab); getconsumers, agentssetmodel and
 // dagaction are mocked, so the order, grouping, warnings and every action are known, and only the throwaway tab is
 // really stopped (step 18). A saved plan window makes the meters draw.
@@ -49079,7 +49079,7 @@ const consumersPopover = {
             const mocked = await installCapacityMock(h, CAPACITY_LOW);
             await loadCapacity();
             const raised = await polishWaitFor(h, ramAmber, 6000);
-            await h.ev(`document.querySelector("[data-app-machine]")?.click()`);
+            await h.ev(`document.querySelector('[data-app-machine] [data-machine-figure="ram"]')?.click()`);
             const sorted = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 3000);
             return { mocked, raised, sorted };
         };
@@ -49088,21 +49088,21 @@ const consumersPopover = {
             await loadCapacity();
             return polishWaitFor(h, `!(${ramAmber})`, 6000);
         };
-        // Step 13 opens by the palette's Usage & RAM row, which ranks by tokens (app-bar-narrow judges where the row hangs
+        // Step 13 opens by the palette's Usage & RAM row, which ranks by spend (app-bar-narrow judges where the row hangs
         // the panel); `paletteRan` keeps what paletteRun saw of the palette and its scrim leaving, for that step's detail.
         let paletteRan = null;
         const openByPalette = async () => {
             paletteRan = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
-            return paletteRan.listed && (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000));
+            return paletteRan.listed && (await polishWaitFor(h, `${CONSUMERS_SORT} === "spend"`, 3000));
         };
-        // Every other open is the 5h meter's own click, which opens the same panel ranked by tokens (steps 12 and 15 judge
+        // Every other open is the 5h meter's own click, which opens the same panel ranked by spend (steps 12 and 15 judge
         // that). A palette open costs the palette's own show, typing and fade, 12 to 15 s each in the Final's app under load
         // (round 2: 31 s and 69 s between shots where round 1 took 6 s and 8 s), and none of these steps is about the palette.
         // The meter is a toggle, so it is pressed only while the panel is shut.
         const openByMeter = async () => {
             await polishWaitFor(h, `!!document.querySelector("[data-app-usage]")`, 3000);
-            if ((await sort()) == null) await h.ev(`document.querySelector("[data-app-usage]")?.click()`);
-            return polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000);
+            if ((await sort()) == null) await h.ev(`document.querySelector("[data-app-usage] [data-usage-window]")?.click()`);
+            return polishWaitFor(h, `${CONSUMERS_SORT} === "spend"`, 3000);
         };
         if (ctx.arrangeError != null) {
             rec("0. the fixture roster, the saved plan window and the mock", false, ctx.arrangeError);
@@ -49136,12 +49136,10 @@ const consumersPopover = {
             const run = ${CONSUMERS_RUN};
             return {
                 list: ${CONSUMERS_LIST},
-                header: p.querySelector("[data-consumers-header]")?.textContent ?? "",
-                headerTip: p.querySelector("[data-consumers-header]")?.title ?? "",
-                quota: p.querySelector("[data-consumers-quota]")?.textContent ?? "",
-                arc: p.querySelector("[data-consumers-arc]")?.textContent.replace(/\\s+/g, " ").trim() ?? "",
-                arcTip: p.querySelector("[data-consumers-arc]")?.title ?? "",
-                other: p.querySelector("[data-consumers-other]")?.textContent ?? "",
+                figures: Object.fromEntries([...p.querySelectorAll("[data-consumers-figure]")].map((f) => [f.dataset.consumersFigure, f.textContent.replace(/\\s+/g, " ").trim()])),
+                ramTip: (() => { const f = p.querySelector('[data-consumers-figure="ram"]'); return f?.getAttribute("title") || f?.getAttribute("data-tip") || ""; })(),
+                barRam: document.querySelector('[data-app-machine] [data-machine-figure="ram"]')?.textContent ?? null,
+                ranked: [...p.querySelectorAll("[data-consumers-rank]")].map((b) => b.textContent.trim()),
                 run: run?.textContent.replace(/\\s+/g, " ").trim() ?? null,
                 worker: ${consumersRowExpr("fx-consumers-worker")}?.querySelector("[data-consumer-open]")?.textContent.trim() ?? null,
                 inRun: !!${consumersRowExpr("fx-consumers-worker")}?.closest("[data-consumers-run-rows]"),
@@ -49150,15 +49148,34 @@ const consumersPopover = {
         })()`);
         await h.shot("cdp-shots/consumers-ram.png");
         rec(
-            "3. one list by RAM: the run under a head of its title and sums with its 2.5 GB worker under it as Task t-3, then the agents you opened and arcterm's own processes by what each holds; the header has free RAM, the swap in its tooltip, the 5-hour quota, arcterm's share by what it holds in RAM, and other apps'",
+            "3. one list by RAM: the run under a head of its title and sums with its 2.5 GB worker under it as Task t-3, then the agents you opened and arcterm's own processes by what each holds; the header spells out the bar's figures, the RAM at the bar's own percent with arcterm's share by what it holds and the swap and other apps in its tooltip, and both plan windows; the RAM head has the ↓",
             !!ram && JSON.stringify(ram.list.filter((k) => k !== "Terminals")) ===
                 JSON.stringify(["85548d0b-fx", "fx-consumers-worker", "Interface", "fx-consumers-mine", "fx-consumers-pi", "Server", ctx.liveTabId, "Host"]) &&
-                /^Build Consumer lag alerts ?1 agent · 1 working/.test(ram.run ?? "") && /2\.5 GB$/.test(ram.run ?? "") &&
+                /^Build Consumer lag alerts ?1 agent · 1 working/.test(ram.run ?? "") && /2\.5 GB/.test(ram.run ?? "") &&
                 ram.worker === "Task t-3" && ram.inRun &&
-                ram.header === "1.3 GB free of 8 GB" && ram.headerTip.startsWith("4.5 GB swapped out") && ram.quota === "5h 62%" &&
-                /^arcterm 1\.9 GB in RAM · [\d.]+ GB with swap$/.test(ram.arc) && ram.arcTip.includes("Agents: 3.1 GB") &&
-                ram.other === "Other apps 4.8 GB" && ram.spendCols === 4,
+                // the RAM is the capacity mock's 0.4 GB free of 8, as the bar reads it: other apps hold what arcterm's 1.9 GB leaves of the rest
+                ram.figures.ram === "RAM95%0.4 GB free · arcterm 1.9 GB" && ram.barRam === "RAM95%" &&
+                ram.ramTip.includes("0.4 GB free of 8 GB") && ram.ramTip.includes("The agents alone: 3.1 GB") &&
+                ram.ramTip.includes("Other apps: 5.7 GB") && ram.ramTip.includes("4.5 GB swapped out to disk") && ram.ramTip.includes("swapped out of them:") &&
+                /^5h62%.*resets in \d/.test(ram.figures["5h"] ?? "") && /^Week41%.*resets /.test(ram.figures.wk ?? "") &&
+                JSON.stringify(ram.ranked) === JSON.stringify(["CPU", "↓ RAM", "10 min"]) && ram.spendCols === 4,
             JSON.stringify(ram)
+        );
+
+        // a head ranks the open panel again: by spend arcterm's own processes go under every agent, and RAM brings the order back
+        await h.ev(`document.querySelector('[data-consumers-rank="spend"]')?.click()`);
+        const bySpend = await polishWaitFor(h, `${CONSUMERS_SORT} === "spend"`, 2000);
+        const spendList = await h.ev(CONSUMERS_LIST);
+        await h.shot("cdp-shots/consumers-spend.png");
+        await h.ev(`document.querySelector('[data-consumers-rank="ram"]')?.click()`);
+        const backToRam = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 2000);
+        const ramAgain = await h.ev(CONSUMERS_LIST);
+        rec(
+            "3a. a click on the 10 min head ranks the open panel by spend, arcterm's own processes under every agent, and one on RAM ranks it by RAM again",
+            bySpend && backToRam && spendList[0] === "85548d0b-fx" &&
+                spendList.slice(-4).every((k) => ["Interface", "Server", "Host", "Terminals"].includes(k)) &&
+                JSON.stringify(ramAgain) === JSON.stringify(ram?.list),
+            JSON.stringify({ bySpend, backToRam, spendList, ramAgain })
         );
 
         await h.ev(`${CONSUMERS_RUN}?.querySelector("[data-consumers-run-toggle]")?.click()`);
@@ -49282,7 +49299,7 @@ const consumersPopover = {
         const meterUp = await polishWaitFor(h, `!!document.querySelector("[data-app-usage]")`, 5000);
         const meterAt = await consumersCentre(h, "[data-app-usage]");
         if (meterAt) await consumersMouseClick(h, meterAt);
-        const reopened = await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000);
+        const reopened = await polishWaitFor(h, `${CONSUMERS_SORT} === "spend"`, 3000);
         if (meterAt) await consumersMouseClick(h, meterAt);
         rec(
             "12. a second click on the 5h meter closes the panel it opened",
@@ -49309,14 +49326,14 @@ const consumersPopover = {
         await consumersMode(h, "reading");
 
         // the saved window makes the meters draw; their absence is a failure, not a skip
-        const meters = await polishWaitFor(h, `!!document.querySelector("[data-usage-meters]")`, 5000);
-        if (meters) await h.ev(`document.querySelector("[data-usage-meters]").click()`);
-        const metersSort = meters && (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000));
-        rec("15. the plan-usage meters open it sorted by tokens", meters && metersSort, JSON.stringify({ meters, sort: await sort() }));
+        const meters = await polishWaitFor(h, `!!document.querySelector("[data-app-usage]")`, 5000);
+        if (meters) await h.ev(`document.querySelector("[data-app-usage] [data-usage-window]").click()`);
+        const metersSort = meters && (await polishWaitFor(h, `${CONSUMERS_SORT} === "spend"`, 3000));
+        rec("15. the plan-usage meters open it ranked by spend", meters && metersSort, JSON.stringify({ meters, sort: await sort() }));
         // the meters live in the app bar, and the panel they open hangs just below it
         await settle(400);
         const metersPlace = await h.ev(`(() => {
-            const m = document.querySelector("[data-usage-meters]");
+            const m = document.querySelector("[data-app-usage]");
             const p = document.querySelector("[data-consumers-panel]")?.parentElement?.getBoundingClientRect();
             const bar = m?.closest("[data-app-bar]");
             return {
@@ -49399,7 +49416,7 @@ const consumersPopover = {
         };
         rec(
             "19. Escape over the stop confirm closes the confirm only: the panel stays open and no second stop is sent",
-            reopened3 && escConfirm && escDialogGone && escState.panelSort === "tokens" && escState.stopsAfter === escState.stopsBefore,
+            reopened3 && escConfirm && escDialogGone && escState.panelSort === "spend" && escState.stopsAfter === escState.stopsBefore,
             JSON.stringify({ reopened3, escConfirm, escDialogGone, ...escState })
         );
         await h.ev(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
@@ -49412,20 +49429,21 @@ const consumersPopover = {
         const compactUp = await openByMeter();
         await polishWaitFor(h, `!!${CONSUMERS_RUN}`, 3000);
         await h.ev(CONSUMERS_OPEN_RUN);
-        await polishWaitFor(h, `!!document.querySelector("[data-consumers-arc]") && !!document.querySelector("[data-consumer-command]")`, 3000);
+        await polishWaitFor(h, `!!document.querySelector("[data-consumer-command]")`, 3000);
         await settle(400);
         const first = await h.ev(`({
             cpu: ${consumersCells("[data-consumer-cpu]")},
             command: ${consumersCells("[data-consumer-command]")},
-            arc: document.querySelector("[data-consumers-arc]")?.textContent.replace(/\\s+/g, " ").trim() ?? null,
+            arcCpu: document.querySelector('[data-consumers-figure="cpu"]')?.textContent.replace(/\\s+/g, " ").trim() ?? null,
+            arcRam: document.querySelector('[data-consumers-figure="ram"]')?.textContent.replace(/\\s+/g, " ").trim() ?? null,
             own: document.querySelectorAll("[data-consumers-own]").length,
         })`);
         await h.shot("cdp-shots/consumers-compact-first.png");
         rec(
-            "20. before the second sample: every CPU reads –, the header names arcterm's RAM (its CPU not yet), mine names git log --all -p, and arcterm's four own processes are in the list",
+            "20. before the second sample: every CPU reads –, the header's RAM row names arcterm's share (its CPU row not yet), mine names git log --all -p, and arcterm's four own processes are in the list",
             compactUp && Object.values(first.cpu).every((c) => c === "–") && first.command["fx-consumers-mine"] === "git log --all -p" &&
-                first.command["fx-consumers-worker"] === "node vitest run frontend/app/view/agents" && /^arcterm \d/.test(first.arc ?? "") &&
-                !(first.arc ?? "").includes("CPU") &&
+                first.command["fx-consumers-worker"] === "node vitest run frontend/app/view/agents" && / free · arcterm \d/.test(first.arcRam ?? "") &&
+                !(first.arcCpu ?? "arcterm").includes("arcterm") &&
                 first.own === 4,
             JSON.stringify(first)
         );
@@ -49434,13 +49452,14 @@ const consumersPopover = {
         const filled = await polishWaitFor(h, `${consumersCells("[data-consumer-cpu]")}["fx-consumers-mine"] === "4.1%"`, 3000);
         const ready = await h.ev(`({
             cpu: ${consumersCells("[data-consumer-cpu]")},
-            arc: document.querySelector("[data-consumers-arc]")?.textContent.replace(/\\s+/g, " ").trim() ?? null,
+            arcCpu: document.querySelector('[data-consumers-figure="cpu"]')?.textContent.replace(/\\s+/g, " ").trim() ?? null,
+            arcRam: document.querySelector('[data-consumers-figure="ram"]')?.textContent.replace(/\\s+/g, " ").trim() ?? null,
         })`);
         await h.shot("cdp-shots/consumers-compact.png");
         rec(
-            "21. the second sample fills each agent's CPU (pi has no job: –) and arcterm's beside its RAM in the header",
+            "21. the second sample fills each agent's CPU (pi has no job: –) and arcterm's in the header's CPU row",
             filled && ready.cpu["fx-consumers-worker"] === "14.6%" && ready.cpu["fx-consumers-pi"] === "–" &&
-                /^arcterm \d.* · 14% CPU$/.test(ready.arc ?? ""),
+                /arcterm 14%$/.test(ready.arcCpu ?? ""),
             JSON.stringify(ready)
         );
 
@@ -49582,10 +49601,10 @@ const consumersClosePicked = {
         }
 
         // the panel, opened by the palette's Usage & RAM row (the bar draws no RAM chip any more). That row ranks by
-        // tokens; the tick order below is the same by tokens as by RAM (Lumen's 40K tokens and 900 MB over Fern's none and
+        // spend; the tick order below is the same by spend as by RAM (Lumen's 40K tokens and 900 MB over Fern's none and
         // 300 MB; the sleeping have neither, so they fall to name order)
         const usage = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
-        const byTokens = usage.listed && (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000));
+        const byTokens = usage.listed && (await polishWaitFor(h, `${CONSUMERS_SORT} === "spend"`, 3000));
         // the worker sits under its run's head; the sleeping are one folded line, counted by project
         const folded = await polishWaitFor(
             h,
@@ -50255,7 +50274,7 @@ const agentSleep = {
         const usageRow = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
         const opened =
             usageRow.listed &&
-            (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens" && document.querySelectorAll("[data-consumer-row]").length === 1`, 5000));
+            (await polishWaitFor(h, `${CONSUMERS_SORT} === "spend" && document.querySelectorAll("[data-consumer-row]").length === 1`, 5000));
         await h.ev(`${CP_FOLD}?.click()`);
         await polishWaitFor(h, `!!${consumersRowExpr(AS_SLEEPING_ID)}`, 2000);
         const panel = await h.ev(`(() => {
@@ -62731,7 +62750,7 @@ const APP_BAR_STATUS = `(() => {
     const alert = bar.querySelector("[data-app-alert]");
     const buttons = [...bar.querySelectorAll("button")].filter((b) => b.getClientRects().length > 0);
     const rights = buttons.map((b) => b.getBoundingClientRect().right);
-    const meters = bar.querySelector("[data-app-usage] [data-usage-meters]");
+    const meters = bar.querySelector("[data-app-usage]");
     const meterText = (meters?.textContent ?? "").replace(/\\s+/g, " ").trim();
     const foot = document.querySelector("[data-hints-footer]");
     const fShown = (sel) => { const el = foot?.querySelector(sel); return el != null && el.getClientRects().length > 0; };
@@ -62791,15 +62810,15 @@ const appBarPanelAt = (sel) => `(() => {
     const r = p.getBoundingClientRect();
     return { top: Math.round(r.top), right: Math.round(window.innerWidth - r.right), barBottom: Math.round(bar.getBoundingClientRect().bottom) };
 })()`;
-// the same plus where the 5h meter (`[data-app-usage]`) ends, from the window's right edge like `right`: the palette's
-// Usage & RAM hangs the Consumers panel from that meter while it is on screen (command-palette.tsx openUsage, appBarOpener),
+// the same plus where the box of figures (`[data-app-figures]`) ends, from the window's right edge like `right`: the palette's
+// Usage & RAM hangs the Consumers panel from that box while it is on screen (command-palette.tsx openUsage, appBarOpener),
 // and the panel's right edge lines up with the opener's (panelPlacement)
 const appBarPanelUnderUsage = (sel) => `(() => {
     const p = document.querySelector(${JSON.stringify(sel)});
     const bar = document.querySelector("[data-app-bar]");
     if (!p || !bar) return null;
     const r = p.getBoundingClientRect();
-    const usage = document.querySelector("[data-app-usage]");
+    const usage = document.querySelector("[data-app-figures]");
     const shown = usage != null && usage.getClientRects().length > 0;
     return {
         top: Math.round(r.top),
@@ -63128,7 +63147,7 @@ const appBarNarrow = {
         await settle(900);
         const footRead = await h.ev(APP_BAR_STATUS);
         const machineTip = await h.ev(`(${APP_BAR_MACHINE})?.tip ?? ""`);
-        await h.ev(`document.querySelector("[data-app-machine]")?.click()`);
+        await h.ev(`document.querySelector('[data-app-machine] [data-machine-figure="ram"]')?.click()`);
         const machineOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 3000);
         await settle(400);
         const machineAt = await h.ev(appBarPanelAt("[data-consumers-panel]"));
@@ -63147,15 +63166,15 @@ const appBarNarrow = {
         });
 
         // the quota on the bar: each provider's logo with its 5h window and the time it has left, then its wk window; a click
-        // ranks Consumers by tokens, under the bar
-        await h.ev(`document.querySelector("[data-app-bar] [data-usage-meters]")?.click()`);
-        const footTokensOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000);
+        // ranks Consumers by spend, under the bar
+        await h.ev(`document.querySelector("[data-app-bar] [data-usage-window]")?.click()`);
+        const footTokensOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "spend"`, 3000);
         await settle(400);
         const footTokensAt = await h.ev(appBarPanelAt("[data-consumers-panel]"));
         await h.shot("cdp-shots/app-bar-wide-quota.png");
         const footTokensClosed = await closeFootPanel("[data-consumers-panel]");
         steps.push({
-            step: `at ${APP_BAR_WIDE}px the app bar's quota shows each provider's logo with a bar for 5h, its percent and the time left, and a bar for wk and its percent, and a click on it opens Consumers ranked by tokens under the bar`,
+            step: `at ${APP_BAR_WIDE}px the app bar's quota shows each provider's logo with a bar for 5h, its percent and the time left, and a bar for wk and its percent, and a click on it opens Consumers ranked by spend under the bar`,
             ok:
                 footRead != null &&
                 footRead.logos.length === 2 &&
@@ -63272,16 +63291,16 @@ const appBarNarrow = {
         const ramGone = await gone();
         steps.push({ step: "with the RAM back the warning chip goes", ok: ramGone.alert == null, detail: JSON.stringify(ramGone) });
 
-        // a non-Claude weekly window past 85%: Codex shows its logo and wk 92%, a click opens Consumers by tokens; the same
+        // a non-Claude weekly window past 85%: Codex shows its logo and wk 92%, a click opens Consumers by spend; the same
         // reading on Claude's weekly window (the Chat limit strip's) shows no chip
         await stubSaved(appBarRates(Date.now(), 80, 92));
         const codexWk = await alertIs("usage");
         await h.shot("cdp-shots/app-bar-warn-usage.png");
         await chipClick();
-        const tokensOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000);
+        const tokensOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "spend"`, 3000);
         const tokensClosed = await closePanel("[data-consumers-panel]");
         steps.push({
-            step: "stubbed Codex weekly 92%: the chip shows the Codex logo and wk 92%, a click opens Consumers by tokens",
+            step: "stubbed Codex weekly 92%: the chip shows the Codex logo and wk 92%, a click opens Consumers by spend",
             ok:
                 codexWk.alert === "usage" &&
                 /^wk\s*92%$/.test(codexWk.alertText ?? "") &&
@@ -63295,7 +63314,7 @@ const appBarNarrow = {
         const claudeWk = await h.ev(APP_BAR_STATUS);
         // the stub is in effect when the meter reads Claude's stubbed 5h (5%, first) and the button's tooltip lists a Weekly
         // line at 92%: Codex's week is 40% in this stub, so that line can only be Claude's
-        const claudeTip = await h.ev(`document.querySelector("[data-app-usage]")?.getAttribute("title") ?? ""`);
+        const claudeTip = await h.ev(`document.querySelector("[data-app-usage] [data-usage-window]")?.getAttribute("title") ?? ""`);
         const claudeStubbed =
             claudeWk != null && claudeWk.pcts[0] === 5 && /claude/i.test(claudeWk.logos[0] ?? "") && /Weekly\s+92%/.test(claudeTip);
         steps.push({

@@ -275,8 +275,8 @@ Thanh trên cùng cao 38 px, luôn hiện ở mọi surface. Kéo vào chỗ tr�
 | `/ <project> ▾` | **Bộ chọn project**. Xem bên dưới |
 | Khoảng trống ở giữa | Chỗ kéo để di chuyển cửa sổ. Không có ô tìm kiếm: `Ctrl+P` mở command palette, và một mục tiêu cũng gõ thẳng trong palette. Trên surface **Agent**, khi có một agent đang xem, chỗ này là [header của agent](agent.md#terminal-ở-giữa): một hàng trong app bar, bắt đầu cách mép sidebar 20 px (tên và vùng trống vẫn kéo được cửa sổ, nút thì không) |
 | Pill `x.y.z / a.b.c` màu cam | Chỉ hiện khi app và backend build từ hai phiên bản khác nhau (bản dev quên `task build:backend`). Rê chuột để xem lời nhắc |
-| Quota | Cạnh **+ New**: logo từng provider, chữ `5h` và phần trăm đã dùng (vàng trên 60%, đỏ trên 85%). Cửa sổ rộng (từ 1536 px) có thêm thanh kèm vạch nhịp, đếm ngược và cửa sổ tuần `wk`. Bấm mở **Consumers** ở dạng Tokens |
-| CPU và RAM | Bên trái quota, khi cửa sổ rộng từ 1200 px: `CPU 31%` và `RAM 88%` (phần RAM đang dùng) của cả máy. CPU chuyển vàng từ 90%, RAM chuyển vàng khi còn trống dưới 512 MB. Rê chuột để xem số GB; bấm mở **Consumers** ở dạng RAM |
+| Quota | Cạnh **+ New**: logo từng provider, chữ `5h` và phần trăm đã dùng (vàng trên 60%, đỏ trên 85%). Cửa sổ rộng (từ 1536 px) có thêm thanh kèm vạch nhịp, đếm ngược và cửa sổ tuần `wk`. Bấm mở **Consumers**, xếp theo chi phí 10 phút gần nhất |
+| CPU và RAM | Chung một ô với quota, ở bên trái nó, khi cửa sổ rộng từ 1200 px: `CPU 31%` và `RAM 88%` (phần RAM đang dùng) của cả máy. CPU chuyển vàng từ 90%, RAM chuyển vàng khi còn trống dưới 512 MB. Rê chuột để xem số GB; bấm số nào thì **Consumers** mở ra xếp theo số đó |
 | Chip **Jobs** | Bên trái CPU và RAM, khi cửa sổ rộng từ 1200 px và hàng đợi lệnh nặng có gì (`1 running`, `1 queued`); bấm mở popover **Heavy jobs** |
 | Chip cảnh báo (kèm ⚠) | Chỉ ở cửa sổ dưới 1536 px. Không hiện khi mọi thứ ổn. Hiện đúng một chip khi remote, RAM và hàng đợi lệnh nặng (hai thứ này chỉ dưới 1200 px), cửa sổ tuần của một provider ngoài Claude, Arc hoặc server không có chủ báo. Xem bên dưới |
 | **+ New** | Mở hộp thoại tạo agent / run. Xem [Agent](agent.md#khởi-chạy-agent-mới) |
@@ -300,7 +300,7 @@ Mỗi provider có số đo 5 giờ (Claude, Codex, OpenCode, Pi, Antigravity) h
 
 - Màu số theo mức đã dùng: thường, chuyển cam khi quá 60%, đỏ khi quá 85%.
 - Cửa sổ tuần (`wk`) hiện thành thanh khi cửa sổ arcterm rộng từ 1536 px. Ở cửa sổ hẹp nó không hiện lúc bình thường: với Claude, dải cảnh báo trên ô nhập của Chat đã nhắc khi gần giới hạn tuần (kèm đổi tài khoản và tạm hoãn); với provider khác, chip cảnh báo hiện khi cửa sổ tuần quá 85%.
-- Rê chuột để xem "Token use by agent": mọi cửa sổ 5 giờ và tuần của từng provider, dòng `5h` kèm đếm ngược tới lúc reset (`1h55`); với Claude có thêm số token đã dùng và lúc reset của cửa sổ tuần.
+- Rê chuột để xem mọi cửa sổ 5 giờ và tuần của từng provider, dòng `5h` kèm đếm ngược tới lúc reset (`1h55`); với Claude có thêm số token đã dùng và lúc reset của cửa sổ tuần.
 - Quota Claude là của tài khoản Claude đang chọn trong **Settings → Agents**; đổi tài khoản thì số đọc lại ngay.
 
 Muốn xem biểu đồ và phân tích chi tiết: [Usage](usage.md).
@@ -311,12 +311,12 @@ Một chip duy nhất, chỉ hiện khi có điều gì cần bạn, và trượ
 
 | Cảnh báo | Chip ghi | Bấm mở |
 |---|---|---|
-| RAM trống dưới 512 MB (cửa sổ dưới 1200 px; rộng hơn thì số RAM trên app bar chuyển vàng) | `0.4 GB free` | **Consumers** ở dạng RAM |
+| RAM trống dưới 512 MB (cửa sổ dưới 1200 px; rộng hơn thì số RAM trên app bar chuyển vàng) | `0.4 GB free` | **Consumers**, xếp theo RAM |
 | Remote đang bật mà tunnel down | `Remote down` (tooltip có lỗi của tunnel) | **Settings → Remote** |
 | Hàng đợi lệnh nặng: có lệnh chờ quá 5 phút, hoặc chỉ có lệnh chạy ngoài hàng đợi | `Jobs waiting 12m`, `2 jobs ran unqueued` | Popover **Jobs** |
-| Cửa sổ tuần quá 85% của provider ngoài Claude (Codex…) | logo provider, `wk 92%` | **Consumers** ở dạng Tokens |
+| Cửa sổ tuần quá 85% của provider ngoài Claude (Codex…) | logo provider, `wk 92%` | **Consumers**, xếp theo chi phí |
 | Hàng đợi lệnh nặng đang bị giữ hoặc pause | `Jobs held · 2 queued`, `Jobs paused 42m` | Popover **Jobs** |
-| Arc dùng nhiều CPU hoặc RAM | `Arc 62% CPU`, `Arc 3.1 GB` | **Consumers** ở dạng RAM |
+| Arc dùng nhiều CPU hoặc RAM | `Arc 62% CPU`, `Arc 3.1 GB` | **Consumers**, xếp theo RAM |
 | Server đang lắng nghe mà không ai giữ | `1 server no owner`, `2 servers no owner` | Popover **Servers** |
 
 Hai cảnh báo của hàng đợi lệnh nặng cũng chỉ thành chip này ở cửa sổ dưới 1200 px; rộng hơn thì chip **Jobs** tự báo.
@@ -325,10 +325,10 @@ Cửa sổ 5 giờ không bao giờ làm chip hiện: số `5h` trên app bar t�
 
 ### Panel Consumers
 
-Bấm số quota 5 giờ hoặc ô CPU và RAM (hoặc chip cảnh báo khi nó báo RAM, Arc hay cửa sổ tuần) để mở panel **Consumers** treo ngay dưới nút bạn bấm; mở từ command palette (**Usage & RAM**) thì panel treo dưới số quota 5 giờ (số này luôn hiện), hoặc ở đầu phải của app bar khi không có số nào trên màn hình. Thứ tự dòng được xếp lúc mở (theo RAM, hoặc theo token khi mở từ quota) và giữ nguyên khi panel còn mở.
+Bấm một số bất kỳ trong ô `CPU | RAM | 5h | wk` của app bar (hoặc chip cảnh báo khi nó báo RAM, Arc hay cửa sổ tuần) để mở panel **Consumers** treo ngay dưới ô đó; mở từ command palette (**Usage & RAM**) thì panel cũng treo ở đó, hoặc ở đầu phải của app bar khi không có số nào trên màn hình. Mọi số mở cùng một panel; số bạn bấm quyết định danh sách xếp theo cột nào.
 
-- **Đầu panel** cho biết RAM của máy đi đâu: `1.1 GB free of 8 GB`, một thanh chia RAM thành arcterm, app khác và phần trống, rồi `arcterm 1.6 GB · 4% CPU` và `Other apps 5.4 GB`. RAM trống dưới 512 MB thì số chuyển vàng kèm `running low`. Khi macOS đã nén hoặc đẩy nhiều RAM của arcterm ra swap, dòng này ghi cả hai số (`2.3 GB in RAM · 3.7 GB with swap`). CPU tính trên tổng mọi nhân và hiện sau 2–4 giây đầu. Phần arcterm chuyển vàng kèm `high CPU` / `high memory` khi Arc dùng nhiều.
-- **Một danh sách duy nhất**, thứ nặng nhất ở trên: agent bạn mở, từng run (bấm mũi tên để gập lead và worker của nó), và tiến trình của chính arcterm (**Interface**, **Server**, **Host**, **Terminals**; chữ nhạt, không có thao tác). Mỗi dòng có CPU, chi phí ước tính 10 phút gần nhất, và RAM kèm một thanh so với dòng nặng nhất.
+- **Đầu panel** là các số của app bar, mỗi số một dòng: **CPU** và **RAM** của máy với thanh chia phần arcterm (xanh) và app khác, rồi cửa sổ **5h** và **Week** với token đã dùng, lúc reset và vạch đánh dấu thời gian đã trôi qua. RAM ghi phần còn trống và phần arcterm giữ (`1.9 GB free · arcterm 1.3 GB`); tổng RAM, app khác, phần macOS đã nén hoặc đẩy ra swap nằm trong tooltip của dòng. CPU của arcterm tính trên tổng mọi nhân và hiện sau 2–4 giây đầu. RAM trống dưới 512 MB, CPU từ 90% hoặc arcterm dùng nhiều thì số chuyển vàng.
+- **Một danh sách duy nhất**, thứ nặng nhất ở trên: agent bạn mở, từng run (bấm mũi tên để gập lead và worker của nó), và tiến trình của chính arcterm (**Interface**, **Server**, **Host**, **Terminals**; chữ nhạt, không có thao tác). Mỗi dòng có CPU, RAM và chi phí ước tính 10 phút gần nhất (**10 min**). Cột đang xếp có `↓` ở tên cột và số đậm; bấm tên cột khác để xếp lại. Thứ tự giữ nguyên tới khi bạn xếp lại hoặc đóng panel. Xếp theo chi phí thì tiến trình của arcterm nằm dưới mọi agent.
 - **Dòng của agent** có chấm trạng thái, tên (bấm để mở agent) và lệnh nặng nhất nó đang chạy bằng chữ mờ. Model, số token và lệnh đầy đủ nằm trong tooltip. Dấu ⚠ đánh dấu agent đốt nhiều nhất khi vượt 500.000 token trong 10 phút, không tính cache read.
 - **Agent đang ngủ** không tốn RAM nên gập thành một dòng cuối, `8 sleeping`, kèm số agent của từng project. Bấm để mở; rê chuột lên một agent để thấy **Wake**.
 
@@ -339,7 +339,7 @@ Nút ⋯ cuối dòng gom mọi thao tác:
 - **Sleep**: chỉ với agent Claude, pi hoặc Antigravity đang rảnh, không thuộc run. Nó dừng tiến trình để trả RAM mà vẫn giữ hàng và hội thoại (hỏi trước nếu còn việc chạy nền).
 - **Stop agent** / **Stop worker**: kết thúc phiên. Với worker của run, task bị dừng và **không** được thử lại: các task sau nó chờ đến khi bạn **Retry** hoặc **Skip** trong run.
 
-**Usage** ở đầu panel chuyển sang surface Usage. `Esc` hoặc bấm ra ngoài để đóng. Panel đọc lại mỗi 5 giây; nếu một lần đọc thất bại, danh sách mờ đi kèm dòng "Couldn't read usage".
+**Usage** ở cuối danh sách chuyển sang surface Usage. `Esc` hoặc bấm ra ngoài để đóng. Panel đọc lại mỗi 5 giây; nếu một lần đọc thất bại, danh sách mờ đi kèm dòng "Couldn't read usage".
 
 ![Panel Consumers (ảnh của bố cục cũ, trước khi gộp thành một danh sách)](images/cockpit-consumers.png)
 

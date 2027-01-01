@@ -1,17 +1,18 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Consumers panel (spec 2026-10-08-consumers-panel-design.md; redrawn 2027-01-01). Its header says where the machine's
-// RAM is: free, and a bar of arcterm against every other app. Under it one list, heaviest first, of everything arcterm
-// runs: the agents you opened, each run under a head row of its title and sums (its chevron folds its agents), and
-// arcterm's own processes, which offer no action. A row has its CPU, its spend of the last 10 minutes, its RAM with a bar
-// against the heaviest row, the heaviest command it runs, and every action (kill that command, → Sonnet, Sleep, Stop) in
-// one ⋯ menu; its model and tokens are in the tooltip. The sleeping agents hold nothing, so they are one folded line that
-// counts them by project. Opened from the app bar's CPU and RAM box (ranked by RAM) and the plan-usage meters (by tokens).
-// Rows are ranked when it opens and keep their place while it is open. consumers.ts decides; this draws.
+// The Consumers panel (spec 2026-10-08-consumers-panel-design.md; redrawn 2027-01-01, one panel for every figure of the app
+// bar 2027-01-02). Its header is the app bar's box spelled out, a row each: the machine's CPU and RAM with arcterm's share,
+// then the plan windows with their tokens and reset. Under it one list of everything arcterm runs: the agents you opened,
+// each run under a head row of its title and sums (its chevron folds its agents), and arcterm's own processes, which offer
+// no action. A row has its CPU, its RAM and its spend of the last 10 minutes, the heaviest command it runs, and every action
+// (kill that command, → Sonnet, Sleep, Stop) in one ⋯ menu; its model and tokens are in the tooltip. The sleeping agents hold
+// nothing, so they are one folded line that counts them by project.
+// The list is ranked by one column, lit with a ↓ on its head: the figure clicked on the app bar, or a head clicked here. Rows
+// are ranked then and keep their place while it is open. consumers.ts decides; this draws.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
-import { busyWords, fmtCpu, fmtMem } from "@/app/cockpit/resmon";
+import { fmtCpu, fmtMem } from "@/app/cockpit/resmon";
 import {
     clearResMonNote,
     killAgentCommand,
@@ -33,17 +34,20 @@ import { spriteCacheStats } from "@/app/view/office/spritecache";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { ArrowRight, ChevronRight, CircleAlert, Ellipsis, Moon, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { sendDagAction } from "../orchestrate/dagsend";
 import { confirmCloseAgents, confirmCloseSession } from "./agentactions";
 import type { AgentsViewModel } from "./agents";
 import { sleepWithConfirm, wakeAgent, wakeErrorToast } from "./agentsleep";
+import { usageLevel } from "./agentsviewmodel";
+import { providerLabel } from "./cockpitrailmodel";
 import { toggleInSet } from "./cockpitsurfacemodel";
 import {
     buildConsumers,
     canPick,
     closePickedLabel,
     CONSUMERS_WIDTH,
+    cpuBar,
     holdOrder,
     listItems,
     PANEL_MAX_WIDTH,
@@ -52,7 +56,6 @@ import {
     pickState,
     ramBar,
     ramLabel,
-    ramShares,
     runRowName,
     shortCommand,
     SLEEPING_GROUP,
@@ -68,17 +71,21 @@ import {
     type ConsumerGroup,
     type ConsumerRow,
     type ConsumersItem,
+    type ConsumersSort,
     type ConsumersView,
+    type MachineBar,
     type OwnUsage,
 } from "./consumers";
 import { consumersOpenAtom, consumersOpenerAtom, consumersReadingAtom, useConsumersPoll } from "./consumersstore";
 import { officeAnimation, officeAnimationAtom } from "./officestore";
 import { ProjectName } from "./projectnametext";
+import { RuntimeMark } from "./runtimemark";
 import { TickBox } from "./tickbox";
-import { usePlanDonuts } from "./usagemeters";
+import { LEVEL_TXT, PlanBar, useMeterItems } from "./usagemeters";
 import { fmt, usd } from "./usagestats";
 import { useWaking } from "./wakingstore";
-import { formatGB, LOW_RAM_BYTES } from "./workercapacity";
+import { cpuChipLabel, formatGB, hotCpu, lowRam, ramUsedPct } from "./workercapacity";
+import { useWorkerCapacity } from "./workercapacitystore";
 
 // whether `/model` switches a Claude session inside a running turn: it does not. The mod runs it with
 // `$.command.run`, which Claude Code queues until the session is idle (its plugin API types), and a typed /model is
@@ -179,11 +186,22 @@ function toSonnet(row: ConsumerRow): void {
 }
 
 // the columns after the name, shared by the heads and every row so they line up down the panel
-const COL_CPU = "w-[42px] flex-none text-right";
-const COL_SPEND = "w-[62px] flex-none text-right";
-const COL_RAM = "w-[112px] flex-none";
+const COL: Record<ConsumersSort, string> = {
+    cpu: "w-[52px] flex-none text-right",
+    ram: "w-[60px] flex-none text-right",
+    spend: "w-[64px] flex-none text-right",
+};
 const COL_ACTION = "w-[22px] flex-none";
-const FIGURE = "text-[12px] tabular-nums";
+const FIGURE = "whitespace-nowrap text-[12px] tabular-nums";
+// a row's figure in one column: the one the list is ranked by reads first
+function figure(col: ConsumersSort, sort: ConsumersSort, tone?: string): string {
+    return cn(
+        COL[col],
+        FIGURE,
+        tone ?? (col === sort ? "text-primary" : "text-secondary"),
+        col === sort && "font-semibold"
+    );
+}
 const ROW = "mx-1 flex h-[30px] items-center gap-2.5 rounded-md px-2.5";
 
 const ICON_ACTION =
@@ -347,25 +365,6 @@ function rowTitle(row: ConsumerRow): string {
     return parts.filter(Boolean).join(" · ");
 }
 
-type RamShare = (bytes: number | undefined) => number;
-
-// a row's RAM and its bar; the fill is a transform, so a new reading moves it without laying the list out again
-function RamCell({ bytes, share }: { bytes?: number; share: RamShare }) {
-    return (
-        <span data-consumer-ram className={cn(COL_RAM, FIGURE, "flex items-center gap-2")}>
-            <span aria-hidden className="h-[4px] flex-1 overflow-hidden rounded-full bg-edge-mid">
-                <span
-                    className="block h-full origin-left bg-accent transition-transform motion-reduce:transition-none"
-                    style={{ transform: `scaleX(${share(bytes)})` }}
-                />
-            </span>
-            <span className="w-[52px] flex-none text-right text-primary">
-                {bytes === undefined ? "–" : ramLabel(bytes)}
-            </span>
-        </span>
-    );
-}
-
 function openAgent(row: ConsumerRow, model: AgentsViewModel): void {
     close();
     fireAndForget(() => openTarget(model, { kind: "agent", tabId: row.id }));
@@ -379,14 +378,14 @@ function AgentRow({
     row,
     model,
     ready,
-    share,
+    sort,
     pick,
     inRun,
 }: {
     row: ConsumerRow;
     model: AgentsViewModel;
     ready: boolean;
-    share: RamShare;
+    sort: ConsumersSort;
     pick: Picking;
     inRun?: boolean; // under its run's head, which names the run: the row names its role (runRowName)
 }) {
@@ -414,8 +413,11 @@ function AgentRow({
                         </span>
                     ) : null}
                 </span>
-                <span data-consumer-cpu className={cn(COL_CPU, FIGURE, "text-secondary")}>
+                <span data-consumer-cpu className={figure("cpu", sort)}>
                     {row.work == null || !ready ? "–" : fmtCpu(row.work.cpu)}
+                </span>
+                <span data-consumer-ram className={figure("ram", sort)}>
+                    {row.ramBytes === undefined ? "–" : ramLabel(row.ramBytes)}
                 </span>
                 <span
                     data-consumer-tokens
@@ -424,11 +426,10 @@ function AgentRow({
                             ? "Estimated spend, last 10 minutes: spending fastest"
                             : "Estimated spend, last 10 minutes"
                     }
-                    className={cn(
-                        COL_SPEND,
-                        FIGURE,
-                        "whitespace-nowrap",
-                        row.burn ? "text-warning" : row.spendUsd ? "text-secondary" : "text-ink-faint"
+                    className={figure(
+                        "spend",
+                        sort,
+                        row.burn ? "text-warning" : row.spendUsd ? undefined : "text-ink-faint"
                     )}
                 >
                     {row.burn ? (
@@ -441,7 +442,6 @@ function AgentRow({
                     ) : null}
                     {row.tokens === undefined ? "–" : usd(row.spendUsd ?? 0)}
                 </span>
-                <RamCell bytes={row.ramBytes} share={share} />
                 <button
                     type="button"
                     data-consumer-menu
@@ -489,13 +489,15 @@ const OWN_TIP: Record<OwnUsage["label"], string> = {
 };
 
 // arcterm's own process: ranked with the agents, since it may be what holds the RAM, and quieter, since nothing on it can
-// be pressed
-function OwnRow({ own, share }: { own: OwnUsage; share: RamShare }) {
+// be pressed. It spends nothing, so that column stays empty
+function OwnRow({ own, sort }: { own: OwnUsage; sort: ConsumersSort }) {
     return (
         <div data-consumers-own={own.label} title={OWN_TIP[own.label]} className={ROW}>
             <span className={SLOT} />
             <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted">{own.label}</span>
-            <RamCell bytes={own.bytes} share={share} />
+            <span className={figure("cpu", sort)}>{own.cpu === undefined ? "–" : fmtCpu(own.cpu)}</span>
+            <span className={figure("ram", sort)}>{own.bytes === undefined ? "–" : ramLabel(own.bytes)}</span>
+            <span className={COL.spend} />
             <span className={COL_ACTION} />
         </div>
     );
@@ -508,7 +510,7 @@ function RunRows({
     open,
     onToggle,
     ready,
-    share,
+    sort,
     pick,
     model,
 }: {
@@ -516,7 +518,7 @@ function RunRows({
     open: boolean;
     onToggle: () => void;
     ready: boolean;
-    share: RamShare;
+    sort: ConsumersSort;
     pick: Picking;
     model: AgentsViewModel;
 }) {
@@ -546,13 +548,9 @@ function RunRows({
                         <span className="ml-2 text-[11px] font-normal text-muted">{words}</span>
                     </span>
                 </button>
-                <span className={cn(COL_CPU, FIGURE, "text-secondary")}>
-                    {t.cpu === undefined || !ready ? "–" : fmtCpu(t.cpu)}
-                </span>
-                <span className={cn(COL_SPEND, FIGURE, "whitespace-nowrap text-secondary")}>
-                    {t.tokens === undefined ? "–" : usd(t.spendUsd ?? 0)}
-                </span>
-                <RamCell bytes={t.ramBytes} share={share} />
+                <span className={figure("cpu", sort)}>{t.cpu === undefined || !ready ? "–" : fmtCpu(t.cpu)}</span>
+                <span className={figure("ram", sort)}>{t.ramBytes === undefined ? "–" : ramLabel(t.ramBytes)}</span>
+                <span className={figure("spend", sort)}>{t.tokens === undefined ? "–" : usd(t.spendUsd ?? 0)}</span>
                 <button
                     type="button"
                     data-consumers-run-open
@@ -571,7 +569,7 @@ function RunRows({
                 // its lead and workers, set in under the run's chevron
                 <div data-consumers-run-rows className="ml-[20px] border-l border-edge-mid">
                     {group.rows.map((r) => (
-                        <AgentRow key={r.id} row={r} model={model} ready={ready} share={share} pick={pick} inRun />
+                        <AgentRow key={r.id} row={r} model={model} ready={ready} sort={sort} pick={pick} inRun />
                     ))}
                 </div>
             ) : null}
@@ -632,6 +630,21 @@ function SleepingRow({ row, model, pick }: { row: ConsumerRow; model: AgentsView
     );
 }
 
+// the quota in full, on its own surface: at the right end of the list's last line
+function UsageLink({ onOpen }: { onOpen: () => void }) {
+    return (
+        <button
+            type="button"
+            data-consumers-open-usage
+            onClick={onOpen}
+            className="flex flex-none cursor-pointer items-center gap-0.5 text-[12px] text-accent hover:underline"
+        >
+            Usage
+            <ArrowRight size={11} aria-hidden />
+        </button>
+    );
+}
+
 // every sleeping agent as one line that counts them by project, and opens onto them under a head per project
 function SleepingFold({
     rows,
@@ -639,6 +652,7 @@ function SleepingFold({
     onToggle,
     picked,
     onPickAll,
+    onOpenUsage,
     pick,
     model,
 }: {
@@ -647,6 +661,7 @@ function SleepingFold({
     onToggle: () => void;
     picked: ReadonlySet<string>;
     onPickAll: () => void;
+    onOpenUsage: () => void;
     pick: Picking;
     model: AgentsViewModel;
 }) {
@@ -694,6 +709,7 @@ function SleepingFold({
                         {pickState(picked, rows) === "all" ? "Clear" : "Select all"}
                     </button>
                 ) : null}
+                <UsageLink onOpen={onOpenUsage} />
             </div>
             {open
                 ? projects.map((p) => (
@@ -713,137 +729,199 @@ function SleepingFold({
     );
 }
 
-function ColumnHeads() {
+const HEADS: { sort: ConsumersSort; label: string; tip: string }[] = [
+    { sort: "cpu", label: "CPU", tip: "Share of the whole machine's CPU. Click to rank by it" },
+    { sort: "ram", label: "RAM", tip: "Memory held. Click to rank by it" },
+    { sort: "spend", label: "10 min", tip: "Estimated spend, last 10 minutes. Click to rank by it" },
+];
+
+// the heads rank the list: the ↓ stands before the name, so the name keeps its place over the figures
+function ColumnHeads({ sort }: { sort: ConsumersSort }) {
     return (
-        <div aria-hidden className="mx-1 flex items-center gap-2.5 px-2.5 pb-1 pt-2 text-[11px] text-muted">
+        <div className="mx-1 flex h-[30px] items-center gap-2.5 px-2.5 text-[11px] text-muted">
             <span className={SLOT} />
             <span className="min-w-0 flex-1">In arcterm</span>
-            <span className={COL_CPU}>CPU</span>
-            <span className={COL_SPEND} title="Estimated spend, last 10 minutes">
-                10 min
-            </span>
-            <span className={cn(COL_RAM, "text-right")}>RAM</span>
+            {HEADS.map((h) => (
+                <button
+                    key={h.sort}
+                    type="button"
+                    data-consumers-rank={h.sort}
+                    aria-pressed={h.sort === sort}
+                    title={h.tip}
+                    onClick={() => globalStore.set(consumersOpenAtom, h.sort)}
+                    className={cn(
+                        COL[h.sort],
+                        "cursor-pointer whitespace-nowrap focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent",
+                        h.sort === sort ? "font-semibold text-accent" : "hover:text-primary"
+                    )}
+                >
+                    {h.sort === sort ? "↓ " : null}
+                    {h.label}
+                </button>
+            ))}
             <span className={COL_ACTION} />
         </div>
     );
 }
 
-const SWATCH = "h-[7px] w-[7px] flex-none rounded-[2px]";
+// one figure of the app bar spelled out: its name, its bar, the same percent the bar reads, and what the bar has no room for
+function FigureRow({
+    name,
+    label,
+    bar,
+    value,
+    tone = "text-primary",
+    detail,
+    title,
+}: {
+    name: string;
+    label: ReactNode;
+    bar: ReactNode;
+    value: string;
+    tone?: string;
+    detail: ReactNode;
+    title: string;
+}) {
+    return (
+        <div
+            data-consumers-figure={name}
+            title={title}
+            className="grid grid-cols-[46px_minmax(0,1fr)_36px_minmax(0,214px)] items-center gap-x-2.5"
+        >
+            <span className="flex items-center gap-1.5 text-secondary">{label}</span>
+            {bar}
+            <span className={cn("text-right font-semibold tabular-nums", tone)}>{value}</span>
+            <span className="truncate text-[11.5px] tabular-nums text-muted">{detail}</span>
+        </div>
+    );
+}
 
-// where the machine's RAM is: what is free in words, a bar of all of it (arcterm with its agents, every other app, free),
-// and the two shares named. Loading, it holds its height, so the first reading moves nothing
-function MemoryHeader({
+// arcterm with its agents in the accent, every other app beside it
+function SplitBar({ bar }: { bar: MachineBar }) {
+    return (
+        <span aria-hidden className="flex h-[6px] gap-px overflow-hidden rounded-full bg-edge-mid">
+            <span className="h-full bg-accent" style={{ width: `${bar.appPct}%` }} />
+            <span className="h-full bg-ink-faint" style={{ width: `${bar.otherPct}%` }} />
+        </span>
+    );
+}
+
+const lines = (parts: (string | null)[]): string => parts.filter(Boolean).join("\n");
+
+// The machine's two rows read what the app bar reads (useWorkerCapacity), so a percent here is the one clicked there; the
+// panel's own reading adds arcterm's share, and stands in for the RAM when the other failed
+function FiguresHeader({
     view,
     snap,
-    fiveHour,
-    onOpenUsage,
+    model,
 }: {
     view: ConsumersView | null;
     snap: ResMonSnapshotData | null;
-    fiveHour?: number;
-    onOpenUsage: () => void;
+    model: AgentsViewModel;
 }) {
-    const bar = view ? ramBar(view) : null;
+    const cap = useWorkerCapacity();
+    // mounted as the panel opens, so the windows' tokens are read afresh then; the app bar reads them once a window
+    const plan = useMeterItems(model);
+    const manyProviders = new Set(plan.map((m) => m.provider)).size > 1;
+    const arcCpuPct = snap?.ready ? snap.cpu : undefined;
+    const cpuHigh = !!snap?.ready && snap.busycpu;
+    const memHigh = !!snap?.ready && snap.busymem;
+    const mem =
+        cap ?? (view ? { totalbytes: view.totalBytes, availablebytes: view.freeBytes, cpupct: undefined } : null);
+    const ramPct = mem ? ramUsedPct(mem) : null;
+    const low = mem != null && lowRam(mem);
+    const bar = mem
+        ? ramBar({ totalBytes: mem.totalbytes, freeBytes: mem.availablebytes, inRamBytes: view?.inRamBytes })
+        : null;
+    const held = view?.inRamBytes ?? view?.appBytes;
     const withSwap = view ? withSwapBytes(view) : undefined;
-    const low = view != null && view.freeBytes < LOW_RAM_BYTES;
-    const busy = snap?.ready ? busyWords(snap) : null;
-    const figure = cn("tabular-nums", busy ? "font-semibold text-warning" : "text-primary");
-    const arcTip = [
-        "What arcterm and its agents use: memory, and CPU as a share of all cores",
-        view?.agentsBytes === undefined ? null : `Agents: ${ramLabel(view.agentsBytes)}`,
-        withSwap === undefined
-            ? null
-            : `With what macOS compressed or swapped out of them, ${ramLabel(withSwap)}: the figure Activity Monitor adds up`,
-    ]
-        .filter(Boolean)
-        .join("\n");
     return (
-        <div className="flex flex-col gap-2 border-b border-border px-3.5 pb-3 pt-2.5 text-[12px] text-muted">
-            <div className="flex items-baseline gap-3.5">
-                <span
-                    data-consumers-header
-                    title={
-                        view && view.swapBytes > 0
-                            ? `${ramLabel(view.swapBytes)} swapped out to disk, every app's`
-                            : undefined
-                    }
-                    className={cn("min-w-0 flex-1 truncate", low && "text-warning")}
-                >
-                    {view ? (
-                        <>
-                            <span
-                                className={cn(
-                                    "text-[15px] font-semibold tabular-nums",
-                                    low ? "text-warning" : "text-primary"
-                                )}
-                            >
-                                {formatGB(view.freeBytes)}
-                            </span>
-                            {` free of ${formatGB(view.totalBytes)}`}
-                            {low ? " · running low" : null}
-                        </>
+        <div data-consumers-header className="flex flex-col gap-2 border-b border-border px-3.5 py-3 text-[12px]">
+            <FigureRow
+                name="cpu"
+                label="CPU"
+                bar={<SplitBar bar={cpuBar(cap?.cpupct, arcCpuPct)} />}
+                value={(cap && cpuChipLabel(cap)) ?? "–"}
+                tone={(cap != null && hotCpu(cap)) || cpuHigh ? "text-warning" : undefined}
+                detail={
+                    arcCpuPct === undefined ? null : (
+                        <span className={cn(cpuHigh && "text-warning")}>arcterm {fmtCpu(arcCpuPct, 0)}</span>
+                    )
+                }
+                title={lines([
+                    "The whole machine's CPU over the last 5 seconds",
+                    arcCpuPct === undefined
+                        ? null
+                        : `arcterm and its agents: ${fmtCpu(arcCpuPct, 0)}${cpuHigh ? ", high" : ""}`,
+                ])}
+            />
+            <FigureRow
+                name="ram"
+                label="RAM"
+                bar={<SplitBar bar={bar ?? { appPct: 0, otherPct: 0 }} />}
+                value={ramPct == null ? "–" : `${Math.round(ramPct)}%`}
+                tone={low || memHigh ? "text-warning" : undefined}
+                detail={
+                    mem == null ? (
+                        "Reading…"
                     ) : (
-                        <span className="text-[15px]">Reading…</span>
-                    )}
-                </span>
-                {fiveHour != null ? (
-                    <span data-consumers-quota title="Claude's 5-hour plan window used">
-                        5h <span className="tabular-nums text-primary">{`${Math.round(fiveHour)}%`}</span>
-                    </span>
-                ) : null}
-                <button
-                    type="button"
-                    data-consumers-open-usage
-                    onClick={onOpenUsage}
-                    className="flex cursor-pointer items-center gap-0.5 text-accent hover:underline"
-                >
-                    Usage
-                    <ArrowRight size={11} aria-hidden />
-                </button>
-            </div>
-            <div aria-hidden className="flex h-[8px] gap-px overflow-hidden rounded-full bg-edge-mid">
-                <span className="h-full bg-accent" style={{ width: `${bar?.appPct ?? 0}%` }} />
-                <span className="h-full bg-ink-faint" style={{ width: `${bar?.otherPct ?? 0}%` }} />
-            </div>
-            <div className="flex items-center gap-x-4 text-[11.5px]">
-                <span
-                    data-consumers-arc
-                    title={arcTip}
-                    className={cn("flex min-w-0 items-center gap-1.5", busy && "text-warning-soft")}
-                >
-                    <span aria-hidden className={cn(SWATCH, "bg-accent")} />
-                    <span className="truncate">
-                        arcterm{" "}
-                        {withSwap === undefined ? (
-                            <span className={figure}>
-                                {view?.appBytes === undefined ? "—" : ramLabel(view.appBytes)}
-                            </span>
-                        ) : (
-                            <>
-                                <span className={figure}>{ramLabel(view?.inRamBytes ?? 0)}</span>
-                                {` in RAM · ${ramLabel(withSwap)} with swap`}
-                            </>
-                        )}
-                        {snap?.ready ? (
-                            <>
-                                {" · "}
-                                <span data-consumers-cpu className={figure}>
-                                    {fmtCpu(snap.cpu, 0)}
-                                </span>
-                                {" CPU"}
-                            </>
-                        ) : null}
-                        {busy ? ` · ${busy}` : null}
-                    </span>
-                </span>
-                <span data-consumers-other className="flex flex-none items-center gap-1.5">
-                    <span aria-hidden className={cn(SWATCH, "bg-ink-faint")} />
-                    <span>
-                        Other apps{" "}
-                        <span className="tabular-nums text-primary">{bar ? ramLabel(bar.otherBytes) : "—"}</span>
-                    </span>
-                </span>
-            </div>
+                        <>
+                            <span className={cn(low && "text-warning")}>{formatGB(mem.availablebytes)} free</span>
+                            {held === undefined ? null : (
+                                <>
+                                    {" · "}
+                                    <span className={cn(memHigh && "text-warning")}>arcterm {ramLabel(held)}</span>
+                                </>
+                            )}
+                        </>
+                    )
+                }
+                title={
+                    mem == null
+                        ? "The machine's memory"
+                        : lines([
+                              `${formatGB(mem.availablebytes)} free of ${formatGB(mem.totalbytes)}${low ? ", running low" : ""}`,
+                              held === undefined
+                                  ? null
+                                  : `arcterm and its agents: ${ramLabel(held)} in RAM${memHigh ? ", high" : ""}`,
+                              withSwap === undefined
+                                  ? null
+                                  : `With what macOS compressed or swapped out of them: ${ramLabel(withSwap)}, the figure Activity Monitor adds up`,
+                              view?.agentsBytes === undefined
+                                  ? null
+                                  : `The agents alone: ${ramLabel(view.agentsBytes)}`,
+                              view?.inRamBytes === undefined || bar == null
+                                  ? null
+                                  : `Other apps: ${ramLabel(bar.otherBytes)}`,
+                              view == null || view.swapBytes === 0
+                                  ? null
+                                  : `${ramLabel(view.swapBytes)} swapped out to disk, every app's`,
+                          ])
+                }
+            />
+            {plan.map((m) => (
+                <FigureRow
+                    key={m.key}
+                    name={m.short}
+                    label={
+                        <>
+                            {manyProviders ? (
+                                <RuntimeMark
+                                    runtime={m.provider}
+                                    imageClassName={cn("h-3 w-3 shrink-0", !m.first && "invisible")}
+                                    className={cn("h-1.5 w-1.5 shrink-0", !m.first && "invisible")}
+                                />
+                            ) : null}
+                            {m.short === "wk" ? "Week" : m.short}
+                        </>
+                    }
+                    bar={<PlanBar item={m} height={6} />}
+                    value={`${Math.round(m.pct)}%`}
+                    tone={LEVEL_TXT[usageLevel(m.pct)]}
+                    detail={m.detail}
+                    title={`${providerLabel(m.provider)}'s plan\n${m.title}`}
+                />
+            ))}
         </div>
     );
 }
@@ -881,7 +959,6 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
     const open = sort != null;
     const reading = useAtomValue(consumersReadingAtom);
     const agents = useAtomValue(model.agentsAtom);
-    const fiveHour = usePlanDonuts(model).find((d) => d.provider === "claude")?.fivehour.pct;
     const placement = usePanelPlacement(open, useAtomValue(consumersOpenerAtom));
     const snap = useAtomValue(resmonSnapshotAtom);
     useConsumersPoll(open);
@@ -908,13 +985,11 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     }, [open]);
-    // the orders the panel first drew, held while it is open so a new reading never moves a row: the agents inside each
-    // run and the fold, and the list's own rows
-    const heldOrder = useRef<string[] | null>(null);
-    const heldItems = useRef<string[] | null>(null);
-    if (!open) {
-        heldOrder.current = null;
-        heldItems.current = null;
+    // the orders the panel first drew by this column, held while it is open so a new reading never moves a row: the agents
+    // inside each run and the fold, and the list's own rows
+    const held = useRef<{ sort: ConsumersSort; rows: string[]; items: string[] } | null>(null);
+    if (held.current?.sort !== sort) {
+        held.current = null;
     }
     // the rows ticked to close together, the runs folded to their head row and the sleeping agents' fold: all as they
     // first were again when the panel closes
@@ -932,18 +1007,17 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
         close();
         globalStore.set(model.surfaceAtom, "usage");
     };
+    const ready = !!snap?.ready;
     let view: ConsumersView | null = null;
     let items: ConsumersItem[] = [];
     if (reading.data != null && sort != null) {
-        const held = holdOrder(buildConsumers(reading.data, agents, sort, snap), heldOrder.current);
-        view = held.view;
-        heldOrder.current = held.order;
-        const list = listItems(view, sort, heldItems.current);
+        const ranked = holdOrder(buildConsumers(reading.data, agents, sort, snap), held.current?.rows ?? null);
+        const list = listItems(ranked.view, sort, held.current?.items ?? null);
+        view = ranked.view;
         items = list.items;
-        heldItems.current = list.order;
+        // by CPU there is no order to hold until the second sample reads one
+        held.current = sort === "cpu" && !ready ? null : { sort, rows: ranked.order, items: list.order };
     }
-    const ready = !!snap?.ready;
-    const share = ramShares(items);
     const sleeping = view?.groups.find((g) => g.key === SLEEPING_GROUP)?.rows ?? [];
     const chosen = view != null ? pickedRows(view, picked) : [];
     const pick: Picking = {
@@ -967,7 +1041,7 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
             <PopoverReveal
                 open={open}
                 origin={placement.origin}
-                // it hangs from the control that opened it (the app bar's usage button), wherever that sits
+                // it hangs from the control that opened it (the app bar's figures), wherever that sits
                 style={{
                     right: placement.right,
                     top: placement.top,
@@ -978,7 +1052,7 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
                 className="fixed z-[60] overflow-hidden rounded-lg border border-edge-strong frost shadow-popover"
             >
                 <div data-consumers-panel data-sort={sort ?? ""} role="dialog" aria-label="Consumers">
-                    <MemoryHeader view={view} snap={snap} fiveHour={fiveHour} onOpenUsage={openUsage} />
+                    <FiguresHeader view={view} snap={snap} model={model} />
                     {reading.failed ? (
                         <div data-consumers-stale className="px-3.5 py-1.5 text-[11.5px] text-warning">
                             {staleLine(reading.lastOkMs)}
@@ -988,7 +1062,7 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
                         data-consumers-list
                         className={cn("max-h-[56vh] overflow-y-auto", reading.failed && "opacity-60")}
                     >
-                        {view == null ? (
+                        {view == null || sort == null ? (
                             <div data-consumers-loading className="flex flex-col gap-2 px-3.5 py-2.5">
                                 <SkeletonLine className="w-3/4" />
                                 <SkeletonLine className="w-2/3" />
@@ -1000,18 +1074,18 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
                                         No agents running.
                                     </div>
                                 ) : null}
-                                <ColumnHeads />
+                                <ColumnHeads sort={sort} />
                                 <div className="pb-1.5">
                                     {items.map((i) =>
                                         i.kind === "own" ? (
-                                            <OwnRow key={i.key} own={i.own} share={share} />
+                                            <OwnRow key={i.key} own={i.own} sort={sort} />
                                         ) : i.kind === "agent" ? (
                                             <AgentRow
                                                 key={i.key}
                                                 row={i.row}
                                                 model={model}
                                                 ready={ready}
-                                                share={share}
+                                                sort={sort}
                                                 pick={pick}
                                             />
                                         ) : (
@@ -1021,7 +1095,7 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
                                                 open={!foldedRuns.has(i.key)}
                                                 onToggle={() => setFoldedRuns((s) => toggleInSet(s, i.key))}
                                                 ready={ready}
-                                                share={share}
+                                                sort={sort}
                                                 pick={pick}
                                                 model={model}
                                             />
@@ -1035,10 +1109,15 @@ export function ConsumersPanel({ model }: { model: AgentsViewModel }) {
                                         onToggle={toggleSleeping}
                                         picked={picked}
                                         onPickAll={() => setPicked((p) => togglePickAll(p, sleeping))}
+                                        onOpenUsage={openUsage}
                                         pick={pick}
                                         model={model}
                                     />
-                                ) : null}
+                                ) : (
+                                    <div className="flex h-[34px] items-center justify-end border-t border-border px-3.5">
+                                        <UsageLink onOpen={openUsage} />
+                                    </div>
+                                )}
                             </>
                         )}
                     </div>

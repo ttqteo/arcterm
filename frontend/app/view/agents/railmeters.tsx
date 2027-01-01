@@ -4,7 +4,7 @@
 // The folded agent rail's meters, under its icons: the machine (CPU, RAM), only in a window too narrow for the app bar's own
 // CPU and RAM box (widewindow.ts useFiguresInBar), and, past a rule, the Claude account's quota (5h, 7d), each a thin
 // vertical bar with its label and number (railmetersmodel.ts). Only the folded strip draws them; the open rail is unchanged. While the quota is here the app bar leaves Claude's windows to it (railMetersShownAtom).
-// A click opens the Consumers panel, the app bar button's panel: ranked by RAM from the machine, by tokens from the quota.
+// A click opens the Consumers panel, the app bar box's panel, ranked by the figure pressed: CPU, RAM, or spend for the quota.
 //
 // A short window drops CPU and RAM first: the box is a size container that takes the strip's height left under the icons,
 // and the machine group shows only from 312px of it (MACHINE_GROUP). No measuring in JS.
@@ -14,6 +14,7 @@ import { cn } from "@/util/util";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useEffect } from "react";
 import type { AgentsViewModel } from "./agents";
+import type { ConsumersSort } from "./consumers";
 import { toggleConsumers } from "./consumersstore";
 import { machineMeters, quotaMeters, railMetersShownAtom, type MeterLevel, type RailMeter } from "./railmetersmodel";
 import { usePlanDonuts } from "./usagemeters";
@@ -35,7 +36,9 @@ function Rule() {
     return <span aria-hidden className="block h-px w-[22px] flex-none bg-border" />;
 }
 
-function Meter({ m, sort }: { m: RailMeter; sort: "ram" | "tokens" }) {
+const SORT: Record<RailMeter["key"], ConsumersSort> = { cpu: "cpu", ram: "ram", "5h": "spend", "7d": "spend" };
+
+function Meter({ m }: { m: RailMeter }) {
     return (
         <button
             type="button"
@@ -43,7 +46,7 @@ function Meter({ m, sort }: { m: RailMeter; sort: "ram" | "tokens" }) {
             data-level={m.level}
             title={m.tip}
             aria-label={m.tip}
-            onClick={(e) => toggleConsumers(sort, e.currentTarget)}
+            onClick={(e) => toggleConsumers(SORT[m.key], e.currentTarget)}
             className="flex w-[34px] flex-none cursor-pointer flex-col items-center gap-[3px] rounded-[6px] hover:bg-surface-hover"
         >
             <span className="relative block h-[36px] w-[4px] overflow-hidden rounded-[2px] bg-border">
@@ -83,7 +86,7 @@ export function RailMeters({ model }: { model: AgentsViewModel }) {
             {machine.length > 0 ? (
                 <div data-rail-meter-group="machine" className={MACHINE_GROUP}>
                     {machine.map((m) => (
-                        <Meter key={m.key} m={m} sort="ram" />
+                        <Meter key={m.key} m={m} />
                     ))}
                     {quotaShown ? <Rule /> : null}
                 </div>
@@ -91,7 +94,7 @@ export function RailMeters({ model }: { model: AgentsViewModel }) {
             {quotaShown ? (
                 <div data-rail-meter-group="quota" className="flex flex-col items-center gap-[10px]">
                     {quota.map((m) => (
-                        <Meter key={m.key} m={m} sort="tokens" />
+                        <Meter key={m.key} m={m} />
                     ))}
                 </div>
             ) : null}
