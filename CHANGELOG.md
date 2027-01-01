@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.14 — 2027-01-01
+
 ### Changed
 
 - Selecting text in a Doc review shows one small bar with Comment and Edit in place of two large buttons. When you select
