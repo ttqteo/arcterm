@@ -6,10 +6,12 @@ package wshserver
 import (
 	"context"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
+	"github.com/wavetermdev/waveterm/pkg/machineid"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
@@ -67,6 +69,11 @@ func TestEffortConductorSeedSetsAndClearsInTheDevApp(t *testing.T) {
 		t.Fatalf("a dev app must accept the seed, got %v", err)
 	}
 	got := storedConductor(t, oid)
+	// this machine's, as a started conductor's record is
+	if got.Machine != machineid.Self() || got.MachineOS != runtime.GOOS {
+		t.Fatalf("machine = %q on %q, want this one's", got.Machine, got.MachineOS)
+	}
+	got.Machine, got.MachineOS = "", ""
 	if !reflect.DeepEqual(got, seed) {
 		t.Fatalf("stored conductor = %+v, want %+v", got, seed)
 	}
@@ -85,6 +92,16 @@ func TestEffortConductorSeedSetsAndClearsInTheDevApp(t *testing.T) {
 	}
 	if got := storedConductor(t, oid); got.Tab != "t2" || got.PausedTs != 8 || got.CheckIn || got.Planned != nil {
 		t.Fatalf("a seed replaces the record whole, got %+v", got)
+	}
+
+	// a record that names a machine keeps it
+	if err := (&WshServer{}).EffortConductorSeedCommand(ctx, wshrpc.CommandEffortConductorSeedData{
+		EffortOID: oid, Conductor: &waveobj.EffortConductor{Tab: "t3", Machine: "another", MachineOS: "plan9"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedConductor(t, oid); got.Machine != "another" || got.MachineOS != "plan9" {
+		t.Fatalf("machine = %q on %q, want the seed's", got.Machine, got.MachineOS)
 	}
 
 	// no record clears it

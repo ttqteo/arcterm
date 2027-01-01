@@ -3,7 +3,8 @@
 //
 // Which of the waiting things (attentionAtom) count outside the Brief. The menu bar icon, its popover and Sprout count
 // the urgent ones of this machine; the rest of this machine's can wait, and another machine's are left out: the vault
-// carries initiatives between machines, and their due chunks and reports with them. The Brief lists them all. Pure.
+// carries initiatives between machines, and their due chunks and reports with them. The Brief lists them all, another
+// machine's under a fold of their own. Pure.
 
 // The kinds that are urgent: an agent or a run is stopped until you act (spec 2026-12-17-sidecar-simple-design.md, "What is
 // urgent"). Everything else, and any kind not named here, can wait.

@@ -127,6 +127,7 @@ import runStartAtScenarios from "./scenarios-run-start-at.mjs";
 import bugReportBoxScenarios from "./scenarios-bug-report-box.mjs";
 import bugReportJarvisScenarios from "./scenarios-bug-report-jarvis.mjs";
 import briefActScenarios from "./scenarios-brief-act.mjs";
+import briefAwayScenarios from "./scenarios-brief-away.mjs";
 import landAnywayDirtyScenarios from "./scenarios-land-anyway-dirty.mjs";
 import chatBrainstormReviewScenarios from "./scenarios-chat-brainstorm-review.mjs";
 import brainstormNarrowScenarios from "./scenarios-brainstorm-narrow.mjs";
@@ -87563,6 +87564,7 @@ export const SCENARIOS = [
     ...paletteBrainstormResumeScenarios(BS_KIT),
     ...paletteCalcScenarios({ openPalette, polishWaitFor, polishNap, skipStep }),
     ...briefActScenarios(JARVIS_KIT),
+    ...briefAwayScenarios(JARVIS_KIT),
     ...agentHeaderScenarios(RT_KIT),
     ...pairConversationScenarios(RT_KIT),
     ...pairDecidedScenarios(RT_KIT),

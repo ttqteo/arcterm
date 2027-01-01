@@ -4,6 +4,7 @@
 // Waiting on you as one strip at the top of the Brief's main column (spec 2026-11-05-jarvis-revamp-design.md decision 2,
 // board Main.dc.html): `● Waiting on you N`, the most urgent item's kind chip and title on one line, that item's own
 // action, and Show all N, which opens every item under the strip as today's queue rows. Not drawn with nothing waiting.
+// Under it, AwayStrip: what waits on your other machine, one quiet line that opens the same rows.
 // Presentational: the lines come in the queue's order (briefingmodel.ts buildAttentionQueue), every act is a prop.
 
 import { usePartMotion } from "@/app/element/springbatch";
@@ -23,13 +24,8 @@ const KIND_CHIP: Partial<Record<BriefLine["kindTone"], string>> = {
     error: "bg-error/12 text-error",
 };
 
-export type WaitingStripProps = {
-    // every item waiting, in the queue's order; the first is the strip's
-    lines: BriefLine[];
-    // the whole queue's size, which a filter may make larger than `lines`
-    total: number;
-    open: boolean;
-    onToggle: () => void;
+// what the rows need, the same for the strip's and the other machine's
+type RowsProps = {
     // what chose the lines (the Brief's search): a new one shows the rows at once instead of one by one
     filter?: string;
     // every button an item carries: one for most, Unblock and Done for a blocked chunk
@@ -37,26 +33,109 @@ export type WaitingStripProps = {
     onAct: (line: BriefLine, act: QueueAct) => void;
     onOpen: (line: BriefLine, e?: React.MouseEvent) => void;
     cursor?: string | null;
+};
+
+export type WaitingStripProps = RowsProps & {
+    // every item waiting, in the queue's order; the first is the strip's
+    lines: BriefLine[];
+    // the whole queue's size, which a filter may make larger than `lines`
+    total: number;
+    open: boolean;
+    onToggle: () => void;
     // Accept N unverified: the runs to accept are in this queue
     ack?: React.ReactNode;
     // what the queue holds in one line (briefingmodel.ts summarizeAttentionQueue), read as the rows open and on the count
     summary?: string;
 };
 
-export function WaitingStrip({
-    lines,
-    total,
+// The rows under a head, opening and folding with it. The reveal is its own box, with no border or padding: those would
+// hold it open at height 0.
+function RowsReveal({
+    id,
     open,
-    onToggle,
+    summary,
+    lines,
     filter,
     actsOf,
     onAct,
     onOpen,
     cursor,
-    ack,
-    summary,
-}: WaitingStripProps) {
+}: RowsProps & { id: string; open: boolean; summary?: string; lines: BriefLine[] }) {
     const reveal = usePartMotion(rowReveal);
+    return (
+        <AnimatePresence initial={false}>
+            {open ? (
+                <motion.div key="rows" {...reveal} data-jarvis-waiting-reveal>
+                    <div
+                        id={id}
+                        data-jarvis-waiting-rows
+                        className="mt-1.5 flex flex-col rounded-[10px] border border-edge-mid bg-surface p-1"
+                    >
+                        {summary ? (
+                            <span data-jarvis-waiting-summary className="px-2 pb-1 pt-0.5 text-[11px] text-ink-mid">
+                                {summary}
+                            </span>
+                        ) : null}
+                        <RevealRows
+                            rows={lines}
+                            rowKey={(l) => l.id}
+                            filter={filter}
+                            render={(l) => (
+                                <WaitingRow
+                                    line={l}
+                                    focused={cursor === l.id}
+                                    acts={actsOf(l)}
+                                    onOpen={l.target != null ? (e) => onOpen(l, e) : undefined}
+                                    onAct={(act) => onAct(l, act)}
+                                />
+                            )}
+                        />
+                    </div>
+                </motion.div>
+            ) : null}
+        </AnimatePresence>
+    );
+}
+
+export type AwayStripProps = RowsProps & {
+    // what waits on your other machine, in the queue's order, after the filter
+    lines: BriefLine[];
+    open: boolean;
+    onToggle: () => void;
+    summary?: string;
+};
+
+/** What waits on your other machine, as one quiet line under the strip: no amber, no pulse, and in no count, since nothing
+ *  here can clear it. Each row names its machine. Not drawn with none. */
+export function AwayStrip({ lines, open, onToggle, summary, ...rows }: AwayStripProps) {
+    if (lines.length === 0) {
+        return null;
+    }
+    const Chevron = open ? ChevronUp : ChevronDown;
+    return (
+        <section data-jarvis-brief-region="waiting-away" data-jarvis-away-strip className="flex min-w-0 flex-col">
+            <button
+                type="button"
+                data-jarvis-away-toggle={open ? "open" : "shut"}
+                aria-expanded={open}
+                aria-controls="jarvis-attention-away"
+                title={summary || undefined}
+                onClick={onToggle}
+                className={cn(
+                    "flex h-[26px] cursor-pointer items-center gap-1 self-start whitespace-nowrap rounded-[6px] px-2 text-[11.5px] tabular-nums text-ink-mid hover:text-ink-hi",
+                    FOCUS
+                )}
+            >
+                {lines.length} on your other machine
+                <Chevron size={12} aria-hidden />
+            </button>
+            <RowsReveal id="jarvis-attention-away" open={open} summary={summary} lines={lines} {...rows} />
+        </section>
+    );
+}
+
+export function WaitingStrip({ lines, total, open, onToggle, ack, summary, ...rows }: WaitingStripProps) {
+    const { actsOf, onAct, onOpen, cursor } = rows;
     if (total === 0) {
         return null;
     }
@@ -154,38 +233,7 @@ export function WaitingStrip({
                     </button>
                 ) : null}
             </div>
-            {/* the reveal is its own box, with no border or padding: those would hold it open at height 0 */}
-            <AnimatePresence initial={false}>
-                {open ? (
-                    <motion.div key="rows" {...reveal} data-jarvis-waiting-reveal>
-                        <div
-                            id="jarvis-attention-details"
-                            data-jarvis-waiting-rows
-                            className="mt-1.5 flex flex-col rounded-[10px] border border-edge-mid bg-surface p-1"
-                        >
-                            {summary ? (
-                                <span data-jarvis-waiting-summary className="px-2 pb-1 pt-0.5 text-[11px] text-ink-mid">
-                                    {summary}
-                                </span>
-                            ) : null}
-                            <RevealRows
-                                rows={lines}
-                                rowKey={(l) => l.id}
-                                filter={filter}
-                                render={(l) => (
-                                    <WaitingRow
-                                        line={l}
-                                        focused={cursor === l.id}
-                                        acts={actsOf(l)}
-                                        onOpen={l.target != null ? (e) => onOpen(l, e) : undefined}
-                                        onAct={(act) => onAct(l, act)}
-                                    />
-                                )}
-                            />
-                        </div>
-                    </motion.div>
-                ) : null}
-            </AnimatePresence>
+            <RowsReveal id="jarvis-attention-details" open={open} summary={summary} lines={lines} {...rows} />
         </section>
     );
 }

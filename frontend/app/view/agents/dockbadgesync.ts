@@ -10,7 +10,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useAtomValue } from "jotai";
 import { useEffect } from "react";
 import type { AgentsViewModel } from "./agents";
-import { attentionAtom, cockpitWaitingCount, splitAttention } from "./attentionstore";
+import { attentionAtom, cockpitWaitingCount, jarvisWaitingCount, splitAttention } from "./attentionstore";
 import { channelMessagesAtom } from "./channelsstore";
 import { dockBadgeCount } from "./dockbadge";
 import { answeredAskIdsAcross } from "./jarvisderive";
@@ -24,7 +24,7 @@ export function useDockBadge(model: AgentsViewModel): void {
     const split = splitAttention(attention);
     const count = dockBadgeCount(
         unread.size,
-        cockpitWaitingCount(split.cockpit, agents, answered) + split.jarvis.length
+        cockpitWaitingCount(split.cockpit, agents, answered) + jarvisWaitingCount(split.jarvis)
     );
     useEffect(() => {
         if (isWindows()) {

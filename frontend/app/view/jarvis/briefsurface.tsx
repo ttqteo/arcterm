@@ -122,6 +122,7 @@ import {
     queueActions,
     SEVEN_DAYS_MS,
     SHIPPED_CAP,
+    splitByMachine,
     summarizeAttentionQueue,
     waitingStrip,
     type QueueAct,
@@ -278,7 +279,7 @@ import {
 import { SessionIdeasOffer, SessionIdeasRegion, SessionIdeasSinceRow } from "./sessionideasregion";
 import { ensureSessionIdeasFeed, sessionIdeasAtom, sessionIdeasFocusAtom } from "./sessionideasstore";
 import { loadTaskList, taskListAtom } from "./tasksstore";
-import { WaitingStrip } from "./waitingstrip";
+import { AwayStrip, WaitingStrip } from "./waitingstrip";
 
 // what an empty Initiatives region says, and what an empty list under the cards says
 const NO_INITIATIVES =
@@ -517,11 +518,11 @@ function showInitiativeMenu(
 // read-only Atom, and the setter is only callable once it is a PrimitiveAtom.
 const briefCursorAtom = atom<string | undefined>(undefined) as PrimitiveAtom<string | undefined>;
 
-// Which regions the user has opened past their window: the Waiting strip's Show all, the initiatives list's
+// Which regions the user has opened past their window: the Waiting strip's Show all, what waits on the other machine, the initiatives list's
 // "+N more", Since you looked's, Ideas' and For later's. Module scope for the cursor's reason: the Brief unmounts on
 // every surface switch, and a region that silently re-collapsed while you were reading a record would be worse than one
 // that never opened.
-type FoldId = "waiting" | "initiatives" | "ideas" | "later" | `since:${SinceKind}`;
+type FoldId = "waiting" | "away" | "initiatives" | "ideas" | "later" | `since:${SinceKind}`;
 const briefExpandedAtom = atom<Partial<Record<FoldId, boolean>>>({});
 
 // Activity's own folds (Earlier past five lines, the runs quiet for a week) and Shipped's rows past the cap; module
@@ -780,6 +781,8 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
                 : [],
         [model_, attention, rosterKey]
     );
+    // what you can clear here, and what waits on your other machine: only the first is counted
+    const waits = useMemo(() => splitByMachine(queue), [queue]);
     // the full projection: a blocked chunk on an initiative under the list's fold is still waiting on you, so the queue
     // reads every effort
     const efforts = useMemo(() => model_?.efforts ?? [], [model_]);
@@ -792,6 +795,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
         [setExpanded]
     );
     const waitingOpen = expanded.waiting === true;
+    const awayOpen = expanded.away === true;
     const initiativesOpen = expanded.initiatives === true;
     const ideasOpen = expanded.ideas === true;
     // The filter narrows what is drawn, and a search reaches every fold (briefrows.ts foldOpen): a match hidden behind
@@ -1268,7 +1272,11 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
         const now = Date.now();
         return {
             waiting: filterLines(
-                queue.map((q) => queueLine(q, now)),
+                waits.here.map((q) => queueLine(q, now)),
+                query
+            ),
+            away: filterLines(
+                waits.away.map((q) => queueLine(q, now)),
                 query
             ),
             shipped: filterLines(
@@ -1276,8 +1284,9 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
                 query
             ),
         };
-    }, [queue, shipped, query, effortIndex, councilProjects]);
+    }, [waits, shipped, query, effortIndex, councilProjects]);
     const strip = waitingStrip(lines.waiting, foldOpen(waitingOpen, query));
+    const awayRows = useMemo(() => (foldOpen(awayOpen, query) ? lines.away : []), [lines.away, awayOpen, query]);
     const mainShown = only !== "activity";
     const sideShown = only == null || only === "activity";
     // reading the sessions' ideas alone leaves the initiatives out, so j/k has no card or row there to land on
@@ -1305,11 +1314,14 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
             briefNavIds({
                 review: reviewOpen ? reviewNav.keys : undefined,
                 strip: mainShown
-                    ? strip.rows.length > 0
-                        ? strip.rows.map((l) => l.id)
-                        : strip.head != null
-                          ? [strip.head.id]
-                          : []
+                    ? [
+                          ...(strip.rows.length > 0
+                              ? strip.rows.map((l) => l.id)
+                              : strip.head != null
+                                ? [strip.head.id]
+                                : []),
+                          ...awayRows.map((l) => l.id),
+                      ]
                     : [],
                 cards: mainShown && initiativesShown && !reviewing ? cards.map((c) => c.oref) : [],
                 list: mainShown && initiativesShown && !reviewing ? listItems.map((c) => c.oref) : [],
@@ -1327,6 +1339,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
             initiativesShown,
             only,
             strip,
+            awayRows,
             reviewing,
             cards,
             listItems,
@@ -1397,7 +1410,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
     // what the cursor's id opens on Enter, and peeks on Space
     const navTarget = useMemo(() => {
         const out = new Map<string, { target: LineTarget; council?: string }>();
-        for (const l of lines.waiting) {
+        for (const l of [...lines.waiting, ...lines.away]) {
             out.set(l.id, { target: l.target });
         }
         for (const i of activityShown) {
@@ -1407,7 +1420,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
             out.set(l.id, { target: l.target });
         }
         return out;
-    }, [lines.waiting, activityShown, behindLines, shippedLines, ideaLines]);
+    }, [lines.waiting, lines.away, activityShown, behindLines, shippedLines, ideaLines]);
     const cursorTarget: LineTarget = (() => {
         const oref = navInitiative(cursor);
         if (oref != null) {
@@ -1438,7 +1451,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
             return;
         }
         // Enter on a blocked chunk's row lands on the chunk, as its click does
-        const waiting = lines.waiting.find((l) => l.id === cursor);
+        const waiting = [...lines.waiting, ...lines.away].find((l) => l.id === cursor);
         if (waiting != null && queueOf(waiting)?.chunk != null) {
             openWaiting(queueOf(waiting), waiting);
             return;
@@ -1452,6 +1465,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
         cursorTarget,
         openLine,
         lines.waiting,
+        lines.away,
         queueOf,
         openWaiting,
         laterWindow,
@@ -1880,7 +1894,20 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
             return face.waiting ? { ...act, waiting: true, says: face.label } : act;
         });
     };
-    const queueSummary = summarizeAttentionQueue(queue, Date.now());
+    const queueSummary = summarizeAttentionQueue(waits.here, Date.now());
+    const awaySummary = summarizeAttentionQueue(waits.away, Date.now());
+    const waitingN = waits.here.length;
+    // the same for the strip's rows and the other machine's
+    const waitingRows = {
+        filter: query,
+        actsOf: queueActsOf,
+        onAct: actOnQueue,
+        onOpen: (l: BriefLine, e?: React.MouseEvent) => {
+            setCursor(l.id);
+            openWaiting(queueOf(l), l, e);
+        },
+        cursor,
+    };
     const ackable = ackableRuns(queue);
     // every run is accepted on its own, so one refused ack leaves the rest accepted and names how many failed
     const ackAll = () =>
@@ -1943,7 +1970,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
                         data-jarvis-brief-band="waiting"
                         className={cn(
                             "flex flex-none items-center gap-[7px] rounded-[6px] border px-2.5 py-[3px] text-[10.5px] font-bold uppercase tracking-[.06em] transition-colors duration-[140ms]",
-                            queue.length === 0
+                            waitingN === 0
                                 ? "border-success/30 bg-success/15 text-success"
                                 : "border-asking/30 bg-asking/15 text-asking"
                         )}
@@ -1951,14 +1978,14 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
                         <span
                             className={cn(
                                 "h-[5px] w-[5px] flex-none rounded-full transition-colors duration-[140ms]",
-                                queue.length === 0 ? "bg-success" : "pulse-dot-slow bg-asking"
+                                waitingN === 0 ? "bg-success" : "pulse-dot-slow bg-asking"
                             )}
                         />
-                        {queue.length === 0 ? (
+                        {waitingN === 0 ? (
                             "all clear"
                         ) : (
                             <span className="flex items-center gap-1">
-                                <RollingCount value={queue.length} /> waiting
+                                <RollingCount value={waitingN} /> waiting
                             </span>
                         )}
                     </span>
@@ -2148,21 +2175,25 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
                                         <RunReviewStrip />
                                         {/* nothing waiting is said once, by the header chip: the strip comes back
                                         with the first gate or ask */}
-                                        <WaitingStrip
-                                            lines={lines.waiting}
-                                            total={queue.length}
-                                            open={foldOpen(waitingOpen, query)}
-                                            onToggle={() => toggleRegion("waiting")}
-                                            filter={query}
-                                            actsOf={queueActsOf}
-                                            onAct={actOnQueue}
-                                            onOpen={(l, e) => {
-                                                setCursor(l.id);
-                                                openWaiting(queueOf(l), l, e);
-                                            }}
-                                            cursor={cursor}
-                                            summary={queueSummary}
-                                        />
+                                        {waitingN > 0 || lines.away.length > 0 ? (
+                                            <div className="flex min-w-0 flex-col gap-1.5">
+                                                <WaitingStrip
+                                                    {...waitingRows}
+                                                    lines={lines.waiting}
+                                                    total={waitingN}
+                                                    open={foldOpen(waitingOpen, query)}
+                                                    onToggle={() => toggleRegion("waiting")}
+                                                    summary={queueSummary}
+                                                />
+                                                <AwayStrip
+                                                    {...waitingRows}
+                                                    lines={lines.away}
+                                                    open={foldOpen(awayOpen, query)}
+                                                    onToggle={() => toggleRegion("away")}
+                                                    summary={awaySummary}
+                                                />
+                                            </div>
+                                        ) : null}
                                         {/* what was saved for later: its own section under Waiting, never part of it (drawn
                                         only with items) */}
                                         <LaterChunksRegion

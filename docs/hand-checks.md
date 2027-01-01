@@ -44,8 +44,8 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   memory bar fills within a second of opening and slides after. At critical pressure the GB figure beside the icon is red on
   a light and a dark menu bar, with no dot; Settings → General → Free memory beside the icon off brings the dot back.
 - [ ] (arcterm) **The icon and Sprout count this machine's urgent items** (`waitsmodel.ts`, `attentionmachine.go`; unit
-  tests). On a build: the finished report and the due chunk of the PC's initiatives are in the Brief
-  with `Other machine` and `Windows` beside their age, and in neither the icon's count, the popover nor Sprout's popup.
+  tests). On a build: the finished report and the due chunk of the PC's initiatives are in the Brief,
+  under `N on your other machine`, with `Other machine` and `Windows` beside their age, and in neither the icon's count, the popover nor Sprout's popup.
   A conductor started from now on writes `machine` and `machineos` in its initiative's file.
 - [ ] (arcterm) **Consumers is one list under a bar of the machine's RAM** (`consumerspanel.tsx`, `listItems` in
   `consumers.ts`; unit tests, and the real component drawn to a static page in Chrome; the updated `consumers-popover`,

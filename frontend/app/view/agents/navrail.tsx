@@ -30,7 +30,7 @@ import { createPortal } from "react-dom";
 import { showTerminal } from "./agentcenter";
 import type { AgentsViewModel, SurfaceKey } from "./agents";
 import { workingCount } from "./agentsviewmodel";
-import { attentionAtom, cockpitWaitingCount, splitAttention } from "./attentionstore";
+import { attentionAtom, cockpitWaitingCount, jarvisWaitingCount, splitAttention } from "./attentionstore";
 import { channelMessagesAtom } from "./channelsstore";
 import { RailSantaHat } from "./christmashat";
 import { DigitHint } from "./digithint";
@@ -193,7 +193,7 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
     const cockpitWaiting = useCockpitWaitingCount(model);
     const badges: Partial<Record<SurfaceKey, number>> = {
         cockpit: cockpitWaiting,
-        jarvis: split.jarvis.length,
+        jarvis: jarvisWaitingCount(split.jarvis),
         agent: unread.size, // agents with something unread, not turns: the rows carry each agent's count
     };
     const working = workingCount(agents);

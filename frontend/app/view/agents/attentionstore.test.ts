@@ -7,6 +7,7 @@ import {
     attentionLoadedAtom,
     brainstormAttentionItems,
     cockpitWaitingCount,
+    jarvisWaitingCount,
     loadAttention,
     splitAttention,
     taskbarSignal,
@@ -134,6 +135,19 @@ describe("taskbarSignal", () => {
     it("clears once the list empties, and only then", () => {
         expect(taskbarSignal([item({ key: "a" })], [], false)).toBe("clear");
         expect(taskbarSignal([], [], false)).toBeNull();
+    });
+});
+
+describe("jarvisWaitingCount", () => {
+    it("leaves out what waits on another machine", () => {
+        const items = [
+            item({ key: "a", kind: "chunk-due", elsewhere: "Windows" }),
+            item({ key: "b", kind: "chunk-due" }),
+            item({ key: "c", kind: "initiative-done", elsewhere: "Other machine" }),
+            item({ key: "d", kind: "dag-gate" }),
+        ];
+        expect(jarvisWaitingCount(items)).toBe(2);
+        expect(jarvisWaitingCount([])).toBe(0);
     });
 });
 

@@ -158,7 +158,7 @@ export function WaitingRow({
                         // after the line that truncates, so a long source never hides whose work it is
                         <span
                             data-jarvis-queue-machine
-                            title="This initiative runs on another machine, so the menu bar and Sprout leave it out"
+                            title="This initiative runs on another machine, so no waiting count here includes it"
                             className="flex-none whitespace-nowrap"
                         >
                             {sub !== "" ? "· " : ""}

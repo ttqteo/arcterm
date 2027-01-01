@@ -48,6 +48,12 @@ export function splitAttention(items: AttentionItem[]): {
     return { cockpit, jarvis };
 }
 
+// jarvisWaitingCount is what Jarvis's nav badge counts: its share of the list, less what waits on another machine, which
+// its Brief keeps under a fold of its own and leaves out of its "waiting" number (briefingmodel.ts splitByMachine).
+export function jarvisWaitingCount(jarvis: AttentionItem[]): number {
+    return jarvis.filter((i) => !i.elsewhere).length;
+}
+
 // cockpitWaitingCount is what the Cockpit's nav badge counts: every agent that needs you, as the Cockpit's
 // "need you" tab counts them, plus the server list's asks (the Cockpit's share). That list knows only the asks
 // raised through `wsh ask`; a permission prompt or a question that fell back to the terminal is in the

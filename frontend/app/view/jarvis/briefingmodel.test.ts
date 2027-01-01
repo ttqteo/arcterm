@@ -19,6 +19,7 @@ import {
     queueKindLabel,
     queueOpenTarget,
     SHIPPED_CAP,
+    splitByMachine,
     summarizeAttentionQueue,
     waitingStrip,
     type AgentRow,
@@ -966,6 +967,20 @@ describe("the Waiting strip", () => {
     });
     it("has no strip with nothing waiting", () => {
         expect(waitingStrip([], true)).toEqual({ head: null, rows: [] });
+    });
+});
+
+describe("splitByMachine", () => {
+    const q = (key: string, machine?: string) => ({ key, ...(machine ? { machine } : {}) }) as unknown as QueueRow;
+    it("keeps this machine's rows and another one's apart, each in the queue's order", () => {
+        const a = q("a");
+        const b = q("b", "Windows");
+        const c = q("c");
+        const d = q("d", "Other machine");
+        expect(splitByMachine([a, b, c, d])).toEqual({ here: [a, c], away: [b, d] });
+    });
+    it("is two empty lists for an empty queue", () => {
+        expect(splitByMachine([])).toEqual({ here: [], away: [] });
     });
 });
 

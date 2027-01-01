@@ -47,6 +47,13 @@ export function waitingStrip<T>(lines: T[], open: boolean): { head: T | null; ro
     return { head: lines[0] ?? null, rows: open ? lines : [] };
 }
 
+// The queue by whose machine the work is on, each part in the queue's order. The vault carries initiatives between your
+// machines, so the Brief holds rows you can only act on at the other one: they sit under a fold of their own and count in
+// no "waiting" number (the strip's, the header's, the nav rail's, the Dock's).
+export function splitByMachine(queue: QueueRow[]): { here: QueueRow[]; away: QueueRow[] } {
+    return { here: queue.filter((q) => !q.machine), away: queue.filter((q) => q.machine) };
+}
+
 export interface BriefingModelInput {
     state: WorkState;
     agents: AgentVM[];
