@@ -103,6 +103,42 @@ func TestWatchMemoryPublishesOnChange(t *testing.T) {
 	}
 }
 
+func TestWatchCPUFigurePublishesEachNewWholePercent(t *testing.T) {
+	type reading struct {
+		v  float64
+		ok bool
+	}
+	seq := []reading{{0, false}, {38.2, true}, {37.9, true}, {100, true}, {0.3, true}}
+	var mu sync.Mutex
+	i := 0
+	read := func() (float64, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		r := seq[min(i, len(seq)-1)]
+		i++
+		return r.v, r.ok
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan int, 10)
+	go WatchCPUFigure(ctx, read, 2*time.Millisecond, func(pct int) { got <- pct })
+	for _, want := range []int{38, 100, 0} { // no reading yet publishes nothing, and 37.9 is 38 still
+		select {
+		case pct := <-got:
+			if pct != want {
+				t.Fatalf("published %d, want %d", pct, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("nothing published, want %d", want)
+		}
+	}
+	select {
+	case pct := <-got:
+		t.Fatalf("published %d after the last change", pct)
+	case <-time.After(20 * time.Millisecond):
+	}
+}
+
 func TestReadMemory(t *testing.T) {
 	if r := ReadMemory(context.Background()); r.Available == 0 {
 		t.Fatalf("no memory available in %+v", r)

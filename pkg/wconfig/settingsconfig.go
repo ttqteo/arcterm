@@ -46,6 +46,7 @@ type SettingsType struct {
 	AppDisableCtrlShiftDisplay bool  `json:"app:disablectrlshiftdisplay,omitempty"`
 	AppTray                    *bool `json:"app:tray,omitempty"`       // arcterm's icon in the menu bar / tray; unset is on
 	AppTrayMemory              *bool `json:"app:traymemory,omitempty"` // free memory beside the menu bar icon (in the tray's tooltip on Windows); unset is on
+	AppTrayCpu                 *bool `json:"app:traycpu,omitempty"`    // the CPU beside a Mac's menu bar icon; unset is on
 
 	NotifyClear bool  `json:"notify:*,omitempty"`
 	NotifyOs    *bool `json:"notify:os,omitempty"`

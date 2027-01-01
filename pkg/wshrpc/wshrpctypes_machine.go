@@ -48,6 +48,12 @@ type MachineDiskData struct {
 	Free  uint64 `json:"free"`
 }
 
+// MachineCpuData is the machinecpu event: the machine's busy percent over the last second, looked at every 5 seconds and
+// sent when the whole percent changes. Only a Mac's menu bar subscribes.
+type MachineCpuData struct {
+	Pct int `json:"pct"`
+}
+
 // MemoryPressureData is the memorypressure event: the level's word and the memory available, each time either
 // changes (the memory by a tenth of a GiB).
 type MemoryPressureData struct {

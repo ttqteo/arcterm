@@ -36,7 +36,7 @@ func (ws *WshServer) GetMachineStatsCommand(ctx context.Context) (*wshrpc.Machin
 
 // StartMachineWatch publishes memorypressure whenever the level or the memory available changes: the tray icon's red
 // dot and free memory while the popover is shut. It also keeps the CPU reading the popover shows current, and on Windows writes
-// the paging log (machinestats.RunPaging).
+// the paging log (machinestats.RunPaging), and publishes machinecpu, the CPU beside a Mac's menu bar icon.
 func StartMachineWatch(ctx context.Context) {
 	go func() {
 		defer func() {
@@ -57,6 +57,14 @@ func StartMachineWatch(ctx context.Context) {
 		machinestats.WatchMemory(ctx, machinestats.ReadMemory, 10*time.Second, func(r machinestats.MemReading) {
 			data := wshrpc.MemoryPressureData{Level: r.Level, MemAvailable: r.Available}
 			wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_MemoryPressure, Data: data})
+		})
+	}()
+	go func() {
+		defer func() {
+			panichandler.PanicHandler("machinestats.WatchCPUFigure", recover())
+		}()
+		machinestats.WatchCPUFigure(ctx, machinestats.CPU, 5*time.Second, func(pct int) {
+			wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_MachineCpu, Data: wshrpc.MachineCpuData{Pct: pct}})
 		})
 	}()
 }

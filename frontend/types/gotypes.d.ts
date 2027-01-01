@@ -5687,6 +5687,11 @@ declare global {
         count: number;
     };
 
+    // wshrpc.MachineCpuData
+    type MachineCpuData = {
+        pct: number;
+    };
+
     // wshrpc.MachineDiskData
     type MachineDiskData = {
         name: string;
@@ -7163,6 +7168,7 @@ declare global {
         "app:disablectrlshiftdisplay"?: boolean;
         "app:tray"?: boolean;
         "app:traymemory"?: boolean;
+        "app:traycpu"?: boolean;
         "notify:*"?: boolean;
         "notify:os"?: boolean;
         "notify:toast"?: boolean;

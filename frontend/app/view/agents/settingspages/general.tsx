@@ -108,6 +108,7 @@ function NotificationRows() {
 
 function MenuBarRows() {
     const trayOn = (useAtomValue(getSettingsKeyAtom("app:tray")) as boolean | undefined) ?? true;
+    const trayCpu = (useAtomValue(getSettingsKeyAtom("app:traycpu")) as boolean | undefined) ?? true;
     const trayMemory = (useAtomValue(getSettingsKeyAtom("app:traymemory")) as boolean | undefined) ?? true;
     return (
         <>
@@ -123,6 +124,13 @@ function MenuBarRows() {
                     on={trayMemory}
                     onToggle={() => writeConfig({ "app:traymemory": !trayMemory })}
                     label="Show the memory free beside the icon"
+                />
+            </SettingRow>
+            <SettingRow id="app.traycpu">
+                <Toggle
+                    on={trayCpu}
+                    onToggle={() => writeConfig({ "app:traycpu": !trayCpu })}
+                    label="Show the CPU beside the icon"
                 />
             </SettingRow>
         </>

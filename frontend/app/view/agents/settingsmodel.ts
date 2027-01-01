@@ -171,6 +171,19 @@ export function settingsSections(flagRuntime: Runtime): SettingSectionDef[] {
                             scope: "synced",
                             config: true,
                         },
+                        // only a Mac's menu bar has room for words beside the icon
+                        ...(isMacOS()
+                            ? [
+                                  {
+                                      id: "app.traycpu",
+                                      title: "CPU beside the icon",
+                                      desc: "How busy the whole machine is, beside arcterm's icon in the menu bar, as the app bar's CPU reads it. It follows within 5 seconds.",
+                                      key: "app:traycpu",
+                                      scope: "synced" as const,
+                                      config: true,
+                                  },
+                              ]
+                            : []),
                     ],
                 },
                 {

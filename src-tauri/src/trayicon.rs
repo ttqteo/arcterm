@@ -261,15 +261,26 @@ pub fn fmt_mem(bytes: u64) -> String {
     }
 }
 
-/// The text beside the macOS glyph: what waits on you, then the memory free (`mem`, None when `app:traymemory` is off or
-/// there is no reading). At critical memory pressure that figure is red (mac_alert_span); with none, a dot leads.
-pub fn mac_title(count: u32, alert: bool, offline: bool, mem: Option<u64>) -> String {
+/// The CPU beside the macOS glyph, a one-digit figure led by a figure space: with the button's equal-width digits
+/// (macwindow::even_tray_digits) every figure under 100 is then as wide (28.2 pt at 13 pt, measured 2027-01-02), so the
+/// icons at the left do not move each time it changes.
+fn fmt_cpu(pct: u8) -> String {
+    format!("{pct:\u{2007}>2}%")
+}
+
+/// The text beside the macOS glyph: what waits on you, the CPU (`cpu`, None when `app:traycpu` is off or there is no
+/// reading), then the memory free (`mem`, the same for `app:traymemory`). At critical memory pressure the memory figure
+/// is red (mac_alert_span); with none, a dot leads.
+pub fn mac_title(count: u32, alert: bool, offline: bool, cpu: Option<u8>, mem: Option<u64>) -> String {
     if offline {
         return String::new();
     }
     let mut body = Vec::new();
     if count > 0 {
         body.push(count.to_string());
+    }
+    if let Some(c) = cpu {
+        body.push(fmt_cpu(c));
     }
     if let Some(m) = mem {
         body.push(fmt_mem(m));
@@ -284,7 +295,13 @@ pub fn mac_title(count: u32, alert: bool, offline: bool, mem: Option<u64>) -> St
 
 /// The part of `mac_title` that is red, as AppKit counts it: a start and a length in UTF-16 units. The memory figure at
 /// critical pressure, the leading dot when there is no figure, None otherwise. High pressure colours nothing.
-pub fn mac_alert_span(count: u32, alert: bool, offline: bool, mem: Option<u64>) -> Option<(usize, usize)> {
+pub fn mac_alert_span(
+    count: u32,
+    alert: bool,
+    offline: bool,
+    cpu: Option<u8>,
+    mem: Option<u64>,
+) -> Option<(usize, usize)> {
     if !alert || offline {
         return None;
     }
@@ -292,19 +309,22 @@ pub fn mac_alert_span(count: u32, alert: bool, offline: bool, mem: Option<u64>) 
     match mem {
         Some(m) => {
             let figure = len(&fmt_mem(m));
-            Some((len(&mac_title(count, alert, offline, mem)) - figure, figure)) // the figure ends the title
+            Some((len(&mac_title(count, alert, offline, cpu, mem)) - figure, figure)) // the figure ends the title
         }
         None => Some((0, len(MAC_ALERT))),
     }
 }
 
-pub fn tooltip(count: u32, alert: bool, offline: bool, mem: Option<u64>) -> String {
+pub fn tooltip(count: u32, alert: bool, offline: bool, cpu: Option<u8>, mem: Option<u64>) -> String {
     if offline {
         return "arcterm: its server is not answering".to_string();
     }
     let mut parts = Vec::new();
     if alert {
         parts.push("memory pressure critical".to_string());
+    }
+    if let Some(c) = cpu {
+        parts.push(format!("CPU {c}%"));
     }
     if let Some(m) = mem {
         parts.push(format!("{} free", fmt_mem(m)));
@@ -524,37 +544,64 @@ mod tests {
 
     #[test]
     fn mac_title_and_tooltip() {
-        assert_eq!(mac_title(0, false, false, None), "");
-        assert_eq!(mac_title(4, false, false, None), "4");
-        assert_eq!(mac_title(12, false, false, None), "12");
-        assert_eq!(mac_title(4, true, false, None), format!("{MAC_ALERT} 4"));
-        assert_eq!(mac_title(0, true, false, None), MAC_ALERT);
-        assert_eq!(mac_title(4, true, true, None), "");
-        assert_eq!(tooltip(0, false, false, None), "arcterm");
-        assert_eq!(tooltip(4, true, false, None), "arcterm: memory pressure critical, 4 waiting on you");
-        assert_eq!(tooltip(1, false, false, None), "arcterm: 1 waiting on you");
-        assert_eq!(tooltip(4, false, true, None), "arcterm: its server is not answering");
+        assert_eq!(mac_title(0, false, false, None, None), "");
+        assert_eq!(mac_title(4, false, false, None, None), "4");
+        assert_eq!(mac_title(12, false, false, None, None), "12");
+        assert_eq!(mac_title(4, true, false, None, None), format!("{MAC_ALERT} 4"));
+        assert_eq!(mac_title(0, true, false, None, None), MAC_ALERT);
+        assert_eq!(mac_title(4, true, true, None, None), "");
+        assert_eq!(tooltip(0, false, false, None, None), "arcterm");
+        assert_eq!(tooltip(4, true, false, None, None), "arcterm: memory pressure critical, 4 waiting on you");
+        assert_eq!(tooltip(1, false, false, None, None), "arcterm: 1 waiting on you");
+        assert_eq!(tooltip(4, false, true, None, None), "arcterm: its server is not answering");
     }
 
     #[test]
     fn free_memory_follows_the_count() {
         let free = Some(GIB + GIB / 10);
-        assert_eq!(mac_title(0, false, false, free), "1.1 GB");
-        assert_eq!(mac_title(4, false, false, free), "4 · 1.1 GB");
-        assert_eq!(mac_title(0, true, false, free), "1.1 GB");
-        assert_eq!(mac_title(4, true, false, free), "4 · 1.1 GB");
-        assert_eq!(mac_title(4, true, true, free), "");
-        assert_eq!(tooltip(0, false, false, free), "arcterm: 1.1 GB free");
-        assert_eq!(tooltip(4, true, false, free), "arcterm: memory pressure critical, 1.1 GB free, 4 waiting on you");
-        assert_eq!(tooltip(4, false, true, free), "arcterm: its server is not answering");
+        assert_eq!(mac_title(0, false, false, None, free), "1.1 GB");
+        assert_eq!(mac_title(4, false, false, None, free), "4 · 1.1 GB");
+        assert_eq!(mac_title(0, true, false, None, free), "1.1 GB");
+        assert_eq!(mac_title(4, true, false, None, free), "4 · 1.1 GB");
+        assert_eq!(mac_title(4, true, true, None, free), "");
+        assert_eq!(tooltip(0, false, false, None, free), "arcterm: 1.1 GB free");
+        assert_eq!(tooltip(4, true, false, None, free), "arcterm: memory pressure critical, 1.1 GB free, 4 waiting on you");
+        assert_eq!(tooltip(4, false, true, None, free), "arcterm: its server is not answering");
+    }
+
+    #[test]
+    fn the_cpu_stands_between_the_count_and_the_memory() {
+        let free = Some(GIB + GIB / 10);
+        assert_eq!(mac_title(0, false, false, Some(38), None), "38%");
+        assert_eq!(mac_title(0, false, false, Some(38), free), "38% · 1.1 GB");
+        assert_eq!(mac_title(4, false, false, Some(38), free), "4 · 38% · 1.1 GB");
+        assert_eq!(mac_title(0, true, false, Some(38), None), format!("{MAC_ALERT} 38%"));
+        assert_eq!(mac_title(4, true, true, Some(38), free), "");
+        assert_eq!(tooltip(0, false, false, Some(5), free), "arcterm: CPU 5%, 1.1 GB free");
+    }
+
+    #[test]
+    fn a_one_digit_cpu_is_as_wide_as_two() {
+        assert_eq!(fmt_cpu(0), "\u{2007}0%");
+        assert_eq!(fmt_cpu(5), "\u{2007}5%");
+        assert_eq!(fmt_cpu(38), "38%");
+        assert_eq!(fmt_cpu(100), "100%");
+    }
+
+    #[test]
+    fn beside_a_cpu_only_the_memory_figure_is_red() {
+        let free = Some(GIB + GIB / 10);
+        let title: Vec<u16> = mac_title(4, true, false, Some(5), free).encode_utf16().collect();
+        let (at, n) = mac_alert_span(4, true, false, Some(5), free).unwrap();
+        assert_eq!(String::from_utf16(&title[at..at + n]).unwrap(), "1.1 GB");
     }
 
     #[test]
     fn critical_pressure_turns_the_memory_figure_red_or_the_dot_without_one() {
         let free = Some(GIB + GIB / 10);
         let red = |count, alert, offline, mem| {
-            let title: Vec<u16> = mac_title(count, alert, offline, mem).encode_utf16().collect();
-            mac_alert_span(count, alert, offline, mem).map(|(at, n)| String::from_utf16(&title[at..at + n]).unwrap())
+            let title: Vec<u16> = mac_title(count, alert, offline, None, mem).encode_utf16().collect();
+            mac_alert_span(count, alert, offline, None, mem).map(|(at, n)| String::from_utf16(&title[at..at + n]).unwrap())
         };
         assert_eq!(red(0, true, false, free).as_deref(), Some("1.1 GB"));
         assert_eq!(red(4, true, false, free).as_deref(), Some("1.1 GB"));

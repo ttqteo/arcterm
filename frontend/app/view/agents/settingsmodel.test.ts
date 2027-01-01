@@ -215,6 +215,7 @@ describe("settingsSections", () => {
             "usage:warmcache",
             "app:tray",
             "app:traymemory",
+            "app:traycpu",
             "notify:os",
             "notify:toast",
             "notify:reply",
@@ -298,7 +299,7 @@ describe("settings pages", () => {
             "about/versions", "about/agents",
         ]);
         expect(cards["general/startup"]).toEqual(["general.startup", "general.rail", "general.usagewarm"]);
-        expect(cards["general/menubar"]).toEqual(["app.tray", "app.traymemory"]);
+        expect(cards["general/menubar"]).toEqual(["app.tray", "app.traymemory", "app.traycpu"]);
         expect(cards["general/notifications"]).toEqual([
             "notifications.os", "notifications.toast", "notifications.reply", "notifications.telegram",
         ]);
@@ -373,8 +374,9 @@ describe("settings pages", () => {
         // today's 60, the nine rows the reorganization added, the two compaction rows, the pet's stay row, Chat's fold
         // , the agent row's RAM, the pet's form and hologram size, and About's build commit, less the two Radar rows
         // that went with Radar, plus DUM-E's toggle, the agent header's three buttons, Remote's eight rows
-        // , the Agent list row and the nav rail's Show labels, Startup's Get Usage ready, and Chat's Listen
-        expect(ids).toHaveLength(94 + RUNTIME_FLAGS.claude.length);
+        // , the Agent list row and the nav rail's Show labels, Startup's Get Usage ready, Chat's Listen,
+        // and a Mac's CPU beside the menu bar icon
+        expect(ids).toHaveLength(95 + RUNTIME_FLAGS.claude.length);
     });
 
     it("finds moved rows by search", () => {

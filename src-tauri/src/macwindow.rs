@@ -89,8 +89,8 @@ mod imp {
     use objc2_app_kit::{
         NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
         NSApplicationDidBecomeActiveNotification, NSAutoresizingMaskOptions, NSBackingStoreType, NSColor,
-        NSFontAttributeName, NSForegroundColorAttributeName, NSMenuItem, NSPanel, NSStatusItem, NSView, NSWindow,
-        NSWindowButton, NSWindowCollectionBehavior, NSWindowStyleMask,
+        NSFont, NSFontAttributeName, NSFontWeightRegular, NSForegroundColorAttributeName, NSMenuItem, NSPanel,
+        NSStatusItem, NSView, NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowStyleMask,
     };
     use objc2_foundation::{ns_string, NSArray, NSMutableAttributedString, NSNotificationCenter, NSRange, NSString};
     use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -633,6 +633,22 @@ mod imp {
         }
     }
 
+    /// Gives the status item's title digits of one width, in the menu bar font's own size: San Francisco's are not, and
+    /// the CPU's figure, new every few seconds, would move the icons at its left each time. Call it before set_title.
+    pub fn even_tray_digits(tray: &tauri::tray::TrayIcon) {
+        let _ = tray.with_inner_tray_icon(|inner| {
+            let (Some(item), Some(mtm)) = (inner.ns_status_item(), MainThreadMarker::new()) else {
+                return;
+            };
+            let Some(button) = item.button(mtm) else {
+                return;
+            };
+            let size = NSFont::menuBarFontOfSize(0.0).pointSize();
+            let font = NSFont::monospacedDigitSystemFontOfSize_weight(size, unsafe { NSFontWeightRegular });
+            button.setFont(Some(&font));
+        });
+    }
+
     /// Colours a part of the status item's title red, keeping the button's own font and the rest of the title in the
     /// menu bar's colour: the memory figure at critical pressure (trayicon::mac_alert_span, UTF-16 start and length).
     /// Call it after set_title(title).
@@ -1092,6 +1108,12 @@ pub fn hide_panel() {
 pub fn close_panel() {
     #[cfg(target_os = "macos")]
     imp::close_panel();
+}
+
+// Runs from the tray's apply, on the main thread, before set_title.
+#[cfg(target_os = "macos")]
+pub fn even_tray_digits(tray: &tauri::tray::TrayIcon) {
+    imp::even_tray_digits(tray);
 }
 
 // Runs from the tray's apply, on the main thread, after set_title.

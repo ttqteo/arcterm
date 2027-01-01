@@ -11,6 +11,7 @@ const (
 	ConfigKey_AppDisableCtrlShiftDisplay = "app:disablectrlshiftdisplay"
 	ConfigKey_AppTray                    = "app:tray"
 	ConfigKey_AppTrayMemory              = "app:traymemory"
+	ConfigKey_AppTrayCpu                 = "app:traycpu"
 
 	ConfigKey_NotifyClear = "notify:*"
 	ConfigKey_NotifyOs    = "notify:os"

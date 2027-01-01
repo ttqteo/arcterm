@@ -254,3 +254,9 @@ export function trayBadge(rows: PeekRow[], pressure: string): { count: number; a
 export function trayMemFree(on: boolean, available: number): number | null {
     return on && available > 0 ? available : null;
 }
+
+/** The CPU beside a Mac's menu bar icon (`app:traycpu`, on unless set off) as a whole percent, or null to show none:
+ *  on Windows, and before wavesrv's first reading. */
+export function trayCpu(on: boolean, mac: boolean, pct: number | null | undefined): number | null {
+    return on && mac && pct != null ? Math.min(100, Math.max(0, Math.round(pct))) : null;
+}

@@ -8,6 +8,7 @@ package machinestats
 
 import (
 	"context"
+	"math"
 	"sync"
 	"time"
 
@@ -77,6 +78,27 @@ func WatchCPU(ctx context.Context, read func() float64, interval time.Duration, 
 // RunCPU keeps the CPU reading Read returns current, once a CPUInterval, until ctx ends.
 func RunCPU(ctx context.Context) {
 	WatchCPU(ctx, readCPU, CPUInterval, cpuLatest.Set)
+}
+
+// WatchCPUFigure calls publish with CPU's whole percent at its first reading and each time it changes, looking at read
+// (RunCPU's last reading, so nothing is sampled for it) every interval until ctx ends.
+func WatchCPUFigure(ctx context.Context, read func() (float64, bool), interval time.Duration, publish func(int)) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	last := -1
+	for {
+		if v, ok := read(); ok {
+			if pct := int(math.Round(v)); pct != last {
+				publish(pct)
+				last = pct
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // readCPU is the whole machine's busy percent since the previous call (0 on the first)

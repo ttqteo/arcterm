@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The cockpit's side of the menu bar / tray popover (spec 2026-10-15-tray-popover-design.md): it keeps the icon's
-// count, red dot and memory free current (set_tray_status), and while the popover is open it sends it a TraySnapshot built from
+// count, red dot, CPU and memory free current (set_tray_status), and while the popover is open it sends it a TraySnapshot built from
 // the cockpit's own stores and carries out what trayActPlan decides for each TrayAct it sends back. The host keeps the
 // popover's page between opens and loads it on a hover, so the page's hello (loaded) and tray:shown (on screen) differ:
 // a hello gets one reading and one snapshot, so the page shows filled at the click. The host
@@ -40,7 +40,7 @@ import { useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { jobQueueAtom } from "./jobqueuestore";
 import { trayActPlan, type TrayStep } from "./trayactmodel";
-import { trayBadge, trayMemFree, traySnapshot, type TrayActed } from "./traysnapshot";
+import { trayBadge, trayCpu, trayMemFree, traySnapshot, type TrayActed } from "./traysnapshot";
 import type { TrayAct, TrayPage } from "./traytypes";
 
 const MACHINE_POLL_MS = 1000;
@@ -98,7 +98,9 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
     const actedNow = useRef(acted);
     const trayOn = (useAtomValue(getSettingsKeyAtom("app:tray")) as boolean | undefined) ?? true;
     const memOn = (useAtomValue(getSettingsKeyAtom("app:traymemory")) as boolean | undefined) ?? true;
+    const cpuOn = (useAtomValue(getSettingsKeyAtom("app:traycpu")) as boolean | undefined) ?? true;
     const [pressure, setPressure] = useState("");
+    const [cpuPct, setCpuPct] = useState<number | null>(null);
     const [memAvailable, setMemAvailable] = useState(0);
     const [open, setOpen] = useState(false);
     // bumped once the reading a page's hello asked for is in: that snapshot goes to the page, shown or not
@@ -116,6 +118,26 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
     // the memory bar's split, and Free up's list: about 24 ms of wavesrv's CPU a read with 10 agents (2027-01-01), every
     // 5 s, and only while the popover shows one of the two
     useConsumersPoll(open && page !== "storage");
+
+    // the CPU beside a Mac's icon: wavesrv sends each new whole percent, looked at every 5 s as the app bar's CPU is, so
+    // nothing here polls; no subscription while the figure is off
+    const cpuShown = trayOn && cpuOn && isMacOS();
+    useEffect(() => {
+        if (!cpuShown) {
+            return;
+        }
+        RpcApi.GetMachineStatsCommand(TabRpcClient)
+            .then((m) => setCpuPct((had) => had ?? m.cpupct ?? null))
+            .catch(() => {});
+        const off = waveEventSubscribeSingle({
+            eventType: "machinecpu",
+            handler: (e) => setCpuPct((e.data as MachineCpuData)?.pct ?? null),
+        });
+        return () => {
+            off();
+            setCpuPct(null); // a figure switched back on starts from a fresh reading
+        };
+    }, [cpuShown]);
 
     // the icon's red dot and memory free: one reading at start, then each change wavesrv publishes (the memory by a
     // tenth of a GiB, read every 10 s)
@@ -151,17 +173,19 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
 
     const badge = trayBadge(peekRows, pressure);
     const memFree = trayMemFree(memOn, memAvailable);
+    const cpu = trayCpu(cpuOn, isMacOS(), cpuPct);
     // a Mac's menu bar wears the Christmas mark while the decor shows (trayicon.rs mac_xmas_icon)
     const xmas = useChristmasDecor();
     useEffect(() => {
         void invoke("set_tray_status", {
             count: badge.count,
             alert: badge.alert,
+            cpu,
             memFree,
             visible: trayOn,
             xmas,
         }).catch(() => {});
-    }, [badge.count, badge.alert, memFree, trayOn, xmas]);
+    }, [badge.count, badge.alert, cpu, memFree, trayOn, xmas]);
 
     useEffect(() => {
         if (!open) {

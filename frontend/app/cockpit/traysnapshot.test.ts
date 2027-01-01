@@ -6,6 +6,7 @@ import {
     arcBytesByDisk,
     diskIndexOf,
     trayBadge,
+    trayCpu,
     trayMemFree,
     traySnapshot,
     type TraySnapshotInput,
@@ -317,6 +318,18 @@ describe("traySnapshot's CPU", () => {
         const m = input().machine!;
         const { cpupct: _, ...noCpu } = m;
         expect(traySnapshot(input({ machine: noCpu as any })).machine?.cpuPct).toBeNull();
+    });
+});
+
+describe("trayCpu", () => {
+    it("is a whole percent on a Mac while the setting is on and wavesrv has a reading", () => {
+        expect(trayCpu(true, true, 37.6)).toBe(38);
+        expect(trayCpu(true, true, 0)).toBe(0);
+        expect(trayCpu(true, true, 100.4)).toBe(100);
+        expect(trayCpu(false, true, 38)).toBeNull();
+        expect(trayCpu(true, false, 38)).toBeNull();
+        expect(trayCpu(true, true, null)).toBeNull();
+        expect(trayCpu(true, true, undefined)).toBeNull();
     });
 });
 

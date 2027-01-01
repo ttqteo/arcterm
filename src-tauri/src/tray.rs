@@ -36,6 +36,8 @@ const BAR_TONE_EVERY: Duration = Duration::from_secs(2);
 struct State {
     count: u32,
     alert: bool,
+    // the CPU beside a Mac's icon; None on Windows, with app:traycpu off and before wavesrv's first reading
+    cpu: Option<u8>,
     // the memory free beside the icon; None when app:traymemory is off or wavesrv gave no reading
     mem: Option<u64>,
     visible: bool,
@@ -144,7 +146,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
 fn icon_image(app: &AppHandle, st: &State) -> Image<'static> {
     let img = if cfg!(target_os = "macos") {
-        let titled = !trayicon::mac_title(st.count, st.alert, st.offline, st.mem).is_empty();
+        let titled = !trayicon::mac_title(st.count, st.alert, st.offline, st.cpu, st.mem).is_empty();
         if st.xmas {
             trayicon::mac_xmas_icon(st.offline, titled, !st.light_bar)
         } else {
@@ -168,14 +170,15 @@ fn apply(app: &AppHandle, st: &State) {
     {
         // a template is tinted all one colour, which would leave the Christmas mark plain
         let _ = tray.set_icon_as_template(!st.xmas);
-        let title = trayicon::mac_title(st.count, st.alert, st.offline, st.mem);
+        let title = trayicon::mac_title(st.count, st.alert, st.offline, st.cpu, st.mem);
+        crate::macwindow::even_tray_digits(&tray);
         // Some(""), never None: tray-icon 0.24.1's set_title(None) leaves the old title on the button
         let _ = tray.set_title(Some(title.clone()));
-        if let Some(red) = trayicon::mac_alert_span(st.count, st.alert, st.offline, st.mem) {
+        if let Some(red) = trayicon::mac_alert_span(st.count, st.alert, st.offline, st.cpu, st.mem) {
             crate::macwindow::tint_tray_alert(&tray, title, red);
         }
     }
-    let _ = tray.set_tooltip(Some(trayicon::tooltip(st.count, st.alert, st.offline, st.mem)));
+    let _ = tray.set_tooltip(Some(trayicon::tooltip(st.count, st.alert, st.offline, st.cpu, st.mem)));
     // `app:tray` off keeps the icon hidden, offline too.
     let _ = tray.set_visible(st.visible);
 }
@@ -227,11 +230,20 @@ fn watch_bar_tone(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn set_tray_status(app: AppHandle, count: u32, alert: bool, mem_free: Option<u64>, visible: bool, xmas: bool) {
+pub fn set_tray_status(
+    app: AppHandle,
+    count: u32,
+    alert: bool,
+    cpu: Option<u8>,
+    mem_free: Option<u64>,
+    visible: bool,
+    xmas: bool,
+) {
     let st = {
         let mut s = state().lock().unwrap();
         s.count = count;
         s.alert = alert;
+        s.cpu = cpu;
         s.mem = mem_free;
         s.visible = visible;
         s.xmas = xmas;

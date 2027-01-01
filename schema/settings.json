@@ -20,6 +20,9 @@
         "app:traymemory": {
           "type": "boolean"
         },
+        "app:traycpu": {
+          "type": "boolean"
+        },
         "notify:*": {
           "type": "boolean"
         },

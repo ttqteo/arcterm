@@ -27,6 +27,14 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2027-01-02
+
+- [ ] (arcterm, Mac) **The CPU beside the menu bar icon** (`traybridge.tsx`, `trayicon.rs` `mac_title`, `macwindow.rs`
+  `even_tray_digits`; unit tests, and the digits' widths measured in AppKit; the icon itself has not run). On a build: the
+  icon reads `38% · 1.1 GB`, near the app bar's CPU, and follows it within 5 seconds; the icons at its left stay put while
+  the figure is under 100; the icon stays selected while the popover is open and the figure changes; Settings → General →
+  CPU beside the icon takes it away and brings it back at once.
+
 ## 2027-01-01
 
 - [ ] (arcterm) **The menu bar popover redrawn** (`traypage.tsx`, `traybridge.tsx`, `trayicon.rs` `mac_alert_span`; unit

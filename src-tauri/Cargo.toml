@@ -48,7 +48,7 @@ mac-notification-sys = "0.6.15"
 # a folded window takes when arcterm comes to the front, and the drag pasteboard (droppaths.rs). Pinned to the versions already in the tree via tao.
 # "exception": an exception AppKit throws while it handles an event is caught (macwindow::catch_event_exceptions).
 objc2 = { version = "=0.6.4", features = ["exception"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow", "NSPanel", "NSStatusItem", "NSStatusBarButton", "NSColor", "NSFont", "NSAttributedString", "NSAppearance", "NSPasteboard", "NSPasteboardItem"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow", "NSPanel", "NSStatusItem", "NSStatusBarButton", "NSColor", "NSFont", "NSFontDescriptor", "NSAttributedString", "NSAppearance", "NSPasteboard", "NSPasteboardItem", "objc2-core-foundation"] }
 # NSUserDefaults: the webview's spelling underlines, off (main.rs no_spelling_underlines); NSURL: the drag pasteboard's
 # file URLs as paths (droppaths.rs).
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSNotification", "NSString", "NSAttributedString", "NSRange", "NSArray", "NSUserDefaults", "NSURL"] }

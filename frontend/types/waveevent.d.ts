@@ -22,6 +22,7 @@ declare global {
         | "system:slept"
         | "jobqueue"
         | "memorypressure"
+        | "machinecpu"
         | "council:changed"
         | "storage:scan"
         | "dag:child-done"
@@ -72,6 +73,7 @@ declare global {
         { event: "system:slept"; data?: SleptData; } | 
         { event: "jobqueue"; data?: JobQueueData; } | 
         { event: "memorypressure"; data?: MemoryPressureData; } | 
+        { event: "machinecpu"; data?: MachineCpuData; } | 
         { event: "council:changed"; data?: CouncilChangedData; } | 
         { event: "storage:scan"; data?: StorageReport; } | 
         { event: "dag:child-done"; data?: string; } | 

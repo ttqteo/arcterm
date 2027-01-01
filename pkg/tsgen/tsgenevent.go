@@ -37,6 +37,7 @@ var WaveEventDataTypes = map[string]reflect.Type{
 	wps.Event_Slept:               reflect.TypeOf(baseds.SleptData{}),
 	wps.Event_JobQueue:            reflect.TypeOf(wshrpc.JobQueueData{}),
 	wps.Event_MemoryPressure:      reflect.TypeOf(wshrpc.MemoryPressureData{}),
+	wps.Event_MachineCpu:          reflect.TypeOf(wshrpc.MachineCpuData{}),
 	wps.Event_CouncilChanged:      reflect.TypeOf(wshrpc.CouncilChangedData{}),
 	wps.DagEventChildDone:         reflect.TypeOf(""), // detail is the task id
 	wps.DagEventGateOpen:          reflect.TypeOf(""), // detail is the gate task id

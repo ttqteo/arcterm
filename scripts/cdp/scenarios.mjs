@@ -66882,7 +66882,8 @@ const settingsPages = {
                         "appearance.officesoundmusic",
                         "appearance.officesoundvolume",
                     ]) &&
-                JSON.stringify(menubar) === JSON.stringify(["app.tray", "app.traymemory"]),
+                // a Mac has the CPU's row too
+                JSON.stringify(menubar.filter((id) => id !== "app.traycpu")) === JSON.stringify(["app.tray", "app.traymemory"]),
             JSON.stringify({ folding, office, menubar })
         );
 
@@ -80649,6 +80650,12 @@ const traySettingsRow = {
             (await h.ev(
                 `(() => { const s = ${memSwitch}; return s ? s.getAttribute("aria-label") + " " + s.getAttribute("aria-checked") : ""; })()`
             )) ?? "";
+        const mac = text.includes("menu bar");
+        const cpuSwitch = `document.querySelector('[data-setting-row="app.traycpu"] [role="switch"]')`;
+        const cpu =
+            (await h.ev(
+                `(() => { const s = ${cpuSwitch}; return s ? s.getAttribute("aria-label") + " " + s.getAttribute("aria-checked") : ""; })()`
+            )) ?? "";
         await h.shot("cdp-shots/tray-settings-row.png");
         return [
             {
@@ -80661,6 +80668,11 @@ const traySettingsRow = {
                 step: "2. under it, the memory free beside the icon, on by default",
                 ok: mem === "Show the memory free beside the icon true",
                 detail: mem || "no [data-setting-row=app.traymemory]",
+            },
+            {
+                step: "3. on a Mac the CPU beside the icon too, on by default; no such row elsewhere",
+                ok: cpu === (mac ? "Show the CPU beside the icon true" : ""),
+                detail: cpu || "no [data-setting-row=app.traycpu]",
             },
         ];
     },

@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- On a Mac the menu bar shows how busy the CPU is beside the memory free (`38% · 1.1 GB`). Settings → General → CPU
+  beside the icon turns it off.
+
 ## 1.20.17 — 2027-01-02
 
 ### Added
