@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { formatCensus, formatMemory, formatWiring } from "./launchcensus";
+import { formatCensus, formatDrawn, formatMemory, formatWiring, type CensusDrawn } from "./launchcensus";
 
 describe("formatCensus", () => {
     it("sums the buffers and lists the terminals biggest first", () => {
@@ -123,5 +123,48 @@ describe("formatMemory", () => {
 
     it("says unread when the sampler has nothing yet", () => {
         expect(formatMemory(undefined)).toBe("[census] memory: unread");
+    });
+});
+
+describe("formatDrawn", () => {
+    const none: CensusDrawn = {
+        nodes: 0,
+        svgs: 0,
+        svgNodes: 0,
+        math: 0,
+        code: 0,
+        images: 0,
+        imageBytes: 0,
+        canvases: 0,
+        canvasBytes: 0,
+        iframes: 0,
+        textChars: 0,
+    };
+
+    it("counts the page by kind, pixels as MB", () => {
+        const page = {
+            ...none,
+            nodes: 1500,
+            svgs: 40,
+            svgNodes: 300,
+            math: 2,
+            code: 5,
+            images: 1,
+            imageBytes: 4 << 20,
+        };
+        expect(formatDrawn({ ...page, canvases: 2, canvasBytes: 3 << 19, iframes: 1, textChars: 9000 }, [])).toEqual([
+            "[census] drawn: 1500 nodes, svg 40 (300 nodes), math 2, code 5, images 1 (~4.0 MB), canvases 2 (~1.5 MB), iframes 1, text 9000 chars",
+        ]);
+    });
+
+    it("lists each mounted Chat, the one with most nodes first", () => {
+        const lines = formatDrawn(none, [
+            { ...none, agentId: "aaaaaaaa-1", items: 3, shown: false, nodes: 200 },
+            { ...none, agentId: "bbbbbbbb-2", items: 16, shown: true, nodes: 900, svgs: 4, svgNodes: 500 },
+        ]);
+        expect(lines[1]).toBe(
+            "[census] chat bbbbbbbb shown: 16 items, 900 nodes, svg 4 (500 nodes), math 0, code 0, images 0 (~0.0 MB), canvases 0 (~0.0 MB), iframes 0, text 0 chars"
+        );
+        expect(lines[2].startsWith("[census] chat aaaaaaaa hidden: 3 items, 200 nodes")).toBe(true);
     });
 });

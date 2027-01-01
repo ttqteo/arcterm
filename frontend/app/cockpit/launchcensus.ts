@@ -8,6 +8,11 @@
 // summary (pkg/loadledger), which counts what was sent; this counts what was kept. The webview held ~600 MB of JS within
 // three minutes on 2026-11-29, and its JS grew from 882 to 1205 MB over the next 30 minutes of use (2026-11-30): the
 // later censuses show which count grows with it. No profiler reaches a release WKWebView.
+//
+// The "drawn" lines count what the page and each mounted Chat have drawn, by kind. In Chromium the cockpit's live JS
+// objects were 49 MB at launch and 70 MB with an agent open while the renderer held ~580 MB in the engine's own
+// allocators (2027-01-01), and the release webview stepped up ~180 MB when the first agent opened with the DOM under
+// 2,000 nodes: these counts are there to show which kind of drawn thing that step follows.
 
 import { allRunsAtom } from "@/app/cockpit/palette-data";
 import { RESMON_RPC_TIMEOUT_MS } from "@/app/cockpit/resmonstore";
@@ -74,6 +79,47 @@ export function formatCensus(
     for (const t of [...terms].sort((a, b) => cells(b) - cells(a))) {
         out.push(
             `[census] term ${t.blockId.slice(0, 8)} ${t.cols}x${t.lines} lines ~${mb(cells(t) * BYTES_PER_CELL)} MB ${t.renderer}`
+        );
+    }
+    return out;
+}
+
+/** What an element's subtree has drawn, by the kinds that cost the engine memory outside the JS heap. */
+export interface CensusDrawn {
+    nodes: number; // elements
+    svgs: number; // svg roots (a mermaid diagram, an icon)
+    svgNodes: number; // elements inside them
+    math: number; // KaTeX formulas
+    code: number; // pre blocks
+    images: number;
+    imageBytes: number; // their decoded pixels, 4 bytes each
+    canvases: number;
+    canvasBytes: number; // their backing stores, 4 bytes a pixel
+    iframes: number;
+    textChars: number;
+}
+
+export interface CensusChat extends CensusDrawn {
+    agentId: string;
+    items: number; // conversation rows drawn
+    shown: boolean; // false while its agent is off screen
+}
+
+function drawnParts(d: CensusDrawn): string {
+    const mb = (n: number) => (n / (1 << 20)).toFixed(1);
+    return (
+        `${d.nodes} nodes, svg ${d.svgs} (${d.svgNodes} nodes), math ${d.math}, code ${d.code}, ` +
+        `images ${d.images} (~${mb(d.imageBytes)} MB), canvases ${d.canvases} (~${mb(d.canvasBytes)} MB), ` +
+        `iframes ${d.iframes}, text ${d.textChars} chars`
+    );
+}
+
+/** Pure: the census's drawn lines, the page first and then each mounted Chat, the one with most nodes first. */
+export function formatDrawn(page: CensusDrawn, chats: CensusChat[]): string[] {
+    const out = [`[census] drawn: ${drawnParts(page)}`];
+    for (const c of [...chats].sort((a, b) => b.nodes - a.nodes)) {
+        out.push(
+            `[census] chat ${c.agentId.slice(0, 8)} ${c.shown ? "shown" : "hidden"}: ${c.items} items, ${drawnParts(c)}`
         );
     }
     return out;
@@ -196,6 +242,37 @@ function transcriptsHeld(): Record<string, string> {
     };
 }
 
+const BYTES_PER_PIXEL = 4;
+
+function drawnIn(root: Element): CensusDrawn {
+    const svgs = root.querySelectorAll("svg");
+    const images = [...root.querySelectorAll("img")];
+    const canvases = [...root.querySelectorAll("canvas")];
+    return {
+        nodes: root.getElementsByTagName("*").length,
+        svgs: svgs.length,
+        svgNodes: root.querySelectorAll("svg *").length,
+        math: root.querySelectorAll(".katex").length,
+        code: root.querySelectorAll("pre").length,
+        images: images.length,
+        imageBytes: images.reduce((s, i) => s + i.naturalWidth * i.naturalHeight * BYTES_PER_PIXEL, 0),
+        canvases: canvases.length,
+        canvasBytes: canvases.reduce((s, c) => s + c.width * c.height * BYTES_PER_PIXEL, 0),
+        iframes: root.querySelectorAll("iframe").length,
+        textChars: root.textContent?.length ?? 0,
+    };
+}
+
+// every mounted Chat (chatpane.tsx data-agent-chat): the Agent surface keeps its agents' Chats mounted off screen
+function chatsDrawn(): CensusChat[] {
+    return [...document.querySelectorAll<HTMLElement>("[data-agent-chat]")].map((el) => ({
+        ...drawnIn(el),
+        agentId: el.dataset.agentChat ?? "",
+        items: el.querySelectorAll("[data-chat-item]").length,
+        shown: el.getClientRects().length > 0,
+    }));
+}
+
 /** Takes a census LAUNCH_CENSUS_MS after it is installed and every CENSUS_EVERY_MS after, writing each line to `log`. */
 export function installLaunchCensus(log: (msg: string) => void): void {
     const startedAt = Date.now();
@@ -210,6 +287,7 @@ export function installLaunchCensus(log: (msg: string) => void): void {
                     runsHeld(),
                     transcriptsHeld()
                 ),
+                ...formatDrawn(drawnIn(document.body), chatsDrawn()),
             ];
             for (const ln of lines) {
                 log(ln);
