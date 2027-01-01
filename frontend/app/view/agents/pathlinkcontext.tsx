@@ -18,15 +18,23 @@ import { lastOpenedPathAtom, linkLook } from "./pathlinkstate";
 
 export interface PathOpener {
     open: (path: string, line?: number) => void;
-    // the file selected in Finder / Explorer
-    reveal: (path: string) => void;
+    // the file selected in Finder / Explorer; absent for an agent on another machine, whose files are not here
+    reveal?: (path: string) => void;
+    // whether a path can be opened at all; absent where every path is worth a try
+    can?: (path: string) => boolean;
 }
 
-const PathLinkContext = createContext<PathOpener | null>(null);
+export const PathLinkContext = createContext<PathOpener | null>(null);
 
 // the opener a path link calls, or null with no agent around: for a piece that opens a file but is not a link (a file card)
 export function usePathOpener(): PathOpener | null {
     return useContext(PathLinkContext);
+}
+
+// the same for one path: null where the opener cannot open it, so it draws as text
+export function useOpenerOf(path: string): PathOpener | null {
+    const opener = useContext(PathLinkContext);
+    return opener?.can?.(path) === false ? null : opener;
 }
 
 export function AgentPathLinks({ agent, children }: { agent: AgentVM; children: ReactNode }) {
@@ -76,7 +84,7 @@ export function PathLink({
     showAtRest?: boolean;
     children: ReactNode;
 }) {
-    const opener = usePathOpener();
+    const opener = useOpenerOf(path);
     const lastOpened = useAtomValue(lastOpenedPathAtom);
     const setLastOpened = useSetAtom(lastOpenedPathAtom);
     if (opener == null) {
@@ -87,6 +95,7 @@ export function PathLink({
         opener.open(path, line);
     };
     const look = linkLook(path, lastOpened);
+    const { reveal } = opener;
     return (
         <span
             role="button"
@@ -112,11 +121,15 @@ export function PathLink({
                 ContextMenuModel.getInstance().showContextMenu(
                     [
                         { label: "Open beside the agent", icon: <FileText size={15} />, click: openPath },
-                        {
-                            label: revealLabel(getApi().getPlatform()),
-                            icon: <FolderOpen size={15} />,
-                            click: () => opener.reveal(path),
-                        },
+                        ...(reveal != null
+                            ? [
+                                  {
+                                      label: revealLabel(getApi().getPlatform()),
+                                      icon: <FolderOpen size={15} />,
+                                      click: () => reveal(path),
+                                  },
+                              ]
+                            : []),
                         { type: "separator" },
                         {
                             label: "Copy path",

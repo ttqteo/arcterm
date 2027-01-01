@@ -85,7 +85,7 @@ func call(ctx context.Context, p tailPeer, timeout time.Duration, method, path s
 			return errors.New(e.Error)
 		}
 		if resp.StatusCode == http.StatusNotFound {
-			return fmt.Errorf("%s runs an older arcterm that cannot answer this: update it there", machine)
+			return olderErr(machine)
 		}
 		return fmt.Errorf("%s answered %s", machine, resp.Status)
 	}
@@ -93,6 +93,10 @@ func call(ctx context.Context, p tailPeer, timeout time.Duration, method, path s
 		return fmt.Errorf("%s sent an answer that is not valid json: %w", machine, err)
 	}
 	return nil
+}
+
+func olderErr(machine string) error {
+	return fmt.Errorf("%s runs an older arcterm that cannot answer this: update it there", machine)
 }
 
 func transportReason(ctx context.Context, err error, timeout time.Duration) string {
@@ -256,6 +260,10 @@ func Files(ctx context.Context, machine string, req FilesRequest) (*wshrpc.Comma
 	}
 	var out wshrpc.CommandPeerAgentsFilesRtnData
 	if err := call(ctx, p, filesTimeout, http.MethodPost, PathFiles, req, &out); err != nil {
+		// how a machine from before this kind of read refuses it
+		if err.Error() == UnknownRead(req.What).Error() {
+			return nil, olderErr(machine)
+		}
 		return nil, unanswered(err)
 	}
 	return &out, nil

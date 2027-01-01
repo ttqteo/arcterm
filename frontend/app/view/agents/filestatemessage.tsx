@@ -38,10 +38,16 @@ export function OsAppButtons({ abs }: { abs: string }) {
             <button type="button" data-file-os-open={abs} onClick={() => getApi().openPath(abs)} className={FILE_BTN}>
                 Open
             </button>
-            <button type="button" onClick={() => getApi().revealPath(abs)} className={FILE_BTN}>
-                {PLATFORM === PlatformMacOS ? "Show in Finder" : "Show in Explorer"}
-            </button>
+            <ShowInFolderButton abs={abs} />
         </>
+    );
+}
+
+export function ShowInFolderButton({ abs }: { abs: string }) {
+    return (
+        <button type="button" onClick={() => getApi().revealPath(abs)} className={FILE_BTN}>
+            {PLATFORM === PlatformMacOS ? "Show in Finder" : "Show in Explorer"}
+        </button>
     );
 }
 

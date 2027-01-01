@@ -3,10 +3,11 @@
 //
 // One message of a peer agent's page (peerpane.tsx), drawn as Chat draws it: diagrams, formulas, the step checklist and a
 // reviewer's verdict in a reply; pills and folded pastes in a prompt. Left out is what acts on this machine or reads its
-// disk: a command has no Run, a path is no link, and a picture or a visual is named with the machine that holds it.
+// disk: a command has no Run, and a picture or a visual is named with the machine that holds it. A path inside the agent's
+// folder opens in its rail (peerrail.tsx), which reads it from that machine; any other path is text.
 
 import { cn } from "@/util/util";
-import { memo, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { youBubbleBox } from "./chatconversation";
 import { splitAttachments } from "./chatfiles";
 import { FilesElsewhereContext, ImageNamed } from "./chatlocalimage";
@@ -15,21 +16,34 @@ import { ChatStepsHost, StepsPart } from "./chatsteplistview";
 import { TaggedPromptText } from "./chattagblock";
 import { ChatVerdictCard } from "./chatverdictcard";
 import { CouncilText } from "./councilchat";
+import { PathLinkContext, type PathOpener } from "./pathlinkcontext";
 import type { PeerMessage } from "./peerparts";
+import { openPeerFile, peerRailId, peerRelPath } from "./peerrailstore";
 
-/** Tells the messages in it which machine they are from, and where each turn's checklist draws (peerStepLists). */
+/** Tells the messages in it which machine and agent they are from, and where each turn's checklist draws (peerStepLists). */
 export function PeerMessagesHost({
     machine,
+    agent: { tabid, cwd },
     steps,
     children,
 }: {
     machine: string;
+    agent: AgentInfo;
     steps: ReadonlyMap<string, PlacedSteps | null>;
     children: ReactNode;
 }) {
+    const opener = useMemo<PathOpener>(
+        () => ({
+            can: (path) => peerRelPath(cwd, path) != null,
+            open: (path, line) => openPeerFile(peerRailId(machine, tabid), peerRelPath(cwd, path) ?? path, line),
+        }),
+        [machine, tabid, cwd]
+    );
     return (
         <FilesElsewhereContext.Provider value={machine}>
-            <ChatStepsHost placed={steps}>{children}</ChatStepsHost>
+            <PathLinkContext.Provider value={opener}>
+                <ChatStepsHost placed={steps}>{children}</ChatStepsHost>
+            </PathLinkContext.Provider>
         </FilesElsewhereContext.Provider>
     );
 }

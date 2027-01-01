@@ -1927,6 +1927,12 @@ func PeerAgentsAnswerCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsAns
 	return err
 }
 
+// command "peeragentsdownload", wshserver.PeerAgentsDownloadCommand
+func PeerAgentsDownloadCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsDownloadData, opts *wshrpc.RpcOpts) (*wshrpc.CommandPeerAgentsDownloadRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPeerAgentsDownloadRtnData](w, "peeragentsdownload", data, opts)
+	return resp, err
+}
+
 // command "peeragentsfiles", wshserver.PeerAgentsFilesCommand
 func PeerAgentsFilesCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsFilesData, opts *wshrpc.RpcOpts) (*wshrpc.CommandPeerAgentsFilesRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPeerAgentsFilesRtnData](w, "peeragentsfiles", data, opts)

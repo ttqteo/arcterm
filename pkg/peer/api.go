@@ -9,6 +9,7 @@ package peer
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -90,6 +91,9 @@ type FilesRequest struct {
 	What string `json:"what"` // a wshrpc.PeerFiles_ value
 	Path string `json:"path,omitempty"`
 }
+
+// UnknownRead is FilesHook's answer to a What it does not know. Files tells an older machine by its text.
+func UnknownRead(what string) error { return fmt.Errorf("unknown read %q", what) }
 
 // ListResponse is this machine's live agents, each row carrying its project's Origin.
 type ListResponse struct {

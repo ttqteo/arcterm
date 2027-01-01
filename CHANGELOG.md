@@ -33,6 +33,18 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A file in the folder of an agent on another machine can be downloaded: Download above the file saves a copy in this
+  computer's Downloads, up to 10 MB, with Show in Finder or Show in Explorer beside it. That machine needs this version.
+
+### Changed
+
+- The Files tab of an agent on another machine shows what git ignores, dimmed, as this machine's does. An ignored folder
+  is read only when you open it, so a `node_modules` costs nothing. That machine needs this version.
+- A file path in the reply of an agent on another machine is a link when the file is in the agent's folder: it opens in
+  the Files tab, at its line when the path names one.
+
 ## 1.20.16 — 2027-01-01
 
 ### Changed

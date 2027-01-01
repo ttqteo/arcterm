@@ -12,20 +12,21 @@ import (
 // PeerCommands is the peer port: this machine's agents offered to, and read from, the person's other machines on the
 // same tailnet (pkg/peer). The Agents commands reach another machine through this machine's wavesrv.
 type PeerCommands interface {
-	PeerStatusCommand(ctx context.Context) (*PeerStatusData, error)                                                      // whether the peer port is on, and how it is doing
-	PeerOnCommand(ctx context.Context) (*PeerStatusData, error)                                                          // turn the peer port on and remember it across launches
-	PeerOffCommand(ctx context.Context) (*PeerStatusData, error)                                                         // turn the peer port off
-	PeerAgentsListCommand(ctx context.Context, data CommandPeerAgentsListData) (*CommandPeerAgentsListRtnData, error)    // the live agents on the other machines, one entry per machine
-	PeerAgentsReadCommand(ctx context.Context, data CommandPeerAgentsReadData) (*CommandAgentsReadRtnData, error)        // a live agent's state and last answer on another machine
-	PeerAgentsSendCommand(ctx context.Context, data CommandPeerAgentsSendData) (*CommandAgentsSendRtnData, error)        // hand a prompt to an agent on another machine
-	PeerAgentsAnswerCommand(ctx context.Context, data CommandPeerAgentsAnswerData) error                                 // answer the question an agent on another machine is asking
-	PeerAgentsFilesCommand(ctx context.Context, data CommandPeerAgentsFilesData) (*CommandPeerAgentsFilesRtnData, error) // read the folder an agent on another machine works in
-	PeerAgentsPermitCommand(ctx context.Context, data CommandPeerAgentsPermitData) error                                 // allow once or deny what an agent on another machine asks permission for
-	PeerAgentsActCommand(ctx context.Context, data CommandPeerAgentsActData) (*CommandPeerAgentsActRtnData, error)       // wake, put to sleep, rename, close, pin or mark an agent on another machine
-	PeerStartOptionsCommand(ctx context.Context, machine string) (*PeerStartOptions, error)                              // the projects and models another machine starts an agent with
-	PeerAgentsStartCommand(ctx context.Context, data CommandPeerAgentsStartData) (*CommandPeerAgentsStartRtnData, error) // start a Claude agent on another machine
-	PeerAgentsFollowCommand(ctx context.Context, data CommandPeerAgentsReadData) chan RespOrErrorUnion[PeerTurn]         // the turn an agent on another machine is in, again after each change
-	PeerLiveCommand(ctx context.Context) ([]PeerAgents, error)                                                           // the machines this one follows live, as last heard; peer:agents events carry each change after it
+	PeerStatusCommand(ctx context.Context) (*PeerStatusData, error)                                                               // whether the peer port is on, and how it is doing
+	PeerOnCommand(ctx context.Context) (*PeerStatusData, error)                                                                   // turn the peer port on and remember it across launches
+	PeerOffCommand(ctx context.Context) (*PeerStatusData, error)                                                                  // turn the peer port off
+	PeerAgentsListCommand(ctx context.Context, data CommandPeerAgentsListData) (*CommandPeerAgentsListRtnData, error)             // the live agents on the other machines, one entry per machine
+	PeerAgentsReadCommand(ctx context.Context, data CommandPeerAgentsReadData) (*CommandAgentsReadRtnData, error)                 // a live agent's state and last answer on another machine
+	PeerAgentsSendCommand(ctx context.Context, data CommandPeerAgentsSendData) (*CommandAgentsSendRtnData, error)                 // hand a prompt to an agent on another machine
+	PeerAgentsAnswerCommand(ctx context.Context, data CommandPeerAgentsAnswerData) error                                          // answer the question an agent on another machine is asking
+	PeerAgentsFilesCommand(ctx context.Context, data CommandPeerAgentsFilesData) (*CommandPeerAgentsFilesRtnData, error)          // read the folder an agent on another machine works in
+	PeerAgentsDownloadCommand(ctx context.Context, data CommandPeerAgentsDownloadData) (*CommandPeerAgentsDownloadRtnData, error) // save a file of an agent's folder on another machine in this machine's Downloads
+	PeerAgentsPermitCommand(ctx context.Context, data CommandPeerAgentsPermitData) error                                          // allow once or deny what an agent on another machine asks permission for
+	PeerAgentsActCommand(ctx context.Context, data CommandPeerAgentsActData) (*CommandPeerAgentsActRtnData, error)                // wake, put to sleep, rename, close, pin or mark an agent on another machine
+	PeerStartOptionsCommand(ctx context.Context, machine string) (*PeerStartOptions, error)                                       // the projects and models another machine starts an agent with
+	PeerAgentsStartCommand(ctx context.Context, data CommandPeerAgentsStartData) (*CommandPeerAgentsStartRtnData, error)          // start a Claude agent on another machine
+	PeerAgentsFollowCommand(ctx context.Context, data CommandPeerAgentsReadData) chan RespOrErrorUnion[PeerTurn]                  // the turn an agent on another machine is in, again after each change
+	PeerLiveCommand(ctx context.Context) ([]PeerAgents, error)                                                                    // the machines this one follows live, as last heard; peer:agents events carry each change after it
 }
 
 // PeerStatusData: Serve is "off", "starting", "up" or "down" (the remotemode.Tunnel* values) for the tailscale serve
@@ -143,12 +144,14 @@ type CommandPeerAgentsStartRtnData struct {
 
 const (
 	PeerFiles_Changes = "changes" // what the agent changed, with its patch
-	PeerFiles_List    = "list"    // the files of its folder
+	PeerFiles_List    = "list"    // the files of its folder, and what git ignores there (a folder ignored as a whole is one entry)
+	PeerFiles_Dir     = "dir"     // what is directly in one folder of it, for an ignored one the tree opens
 	PeerFiles_File    = "file"    // one file's text
+	PeerFiles_Raw     = "raw"     // one file's bytes, for a download
 )
 
-// CommandPeerAgentsFilesData reads the folder of the agent in Tab; What is a PeerFiles_ value, Path (for a file) is
-// relative to that folder.
+// CommandPeerAgentsFilesData reads the folder of the agent in Tab; What is a PeerFiles_ value, Path (for a file or a
+// dir) is relative to that folder.
 type CommandPeerAgentsFilesData struct {
 	Machine string `json:"machine"`
 	Tab     string `json:"tab"`
@@ -156,13 +159,28 @@ type CommandPeerAgentsFilesData struct {
 	Path    string `json:"path,omitempty"`
 }
 
-// CommandPeerAgentsFilesRtnData holds what was asked for: Changes and Patch, List, or File.
+// CommandPeerAgentsFilesRtnData holds what was asked for: Changes and Patch, List, Dir, File, or Raw. Dir's paths are
+// relative to the agent's folder, a folder's ending in "/".
 type CommandPeerAgentsFilesRtnData struct {
 	Cwd     string                      `json:"cwd"`
 	Changes *CommandGitChangesRtnData   `json:"changes,omitempty"`
 	Patch   *CommandGitPatchRtnData     `json:"patch,omitempty"`
 	List    *CommandGitListFilesRtnData `json:"list,omitempty"`
+	Dir     []string                    `json:"dir,omitempty"`
 	File    *CommandGitFileAtRefRtnData `json:"file,omitempty"`
+	Raw     []byte                      `json:"raw,omitempty"`
+}
+
+// CommandPeerAgentsDownloadData names a file of the folder the agent in Tab works in, by its path there.
+type CommandPeerAgentsDownloadData struct {
+	Machine string `json:"machine"`
+	Tab     string `json:"tab"`
+	Path    string `json:"path"`
+}
+
+// CommandPeerAgentsDownloadRtnData: Path is the copy's absolute path on this machine.
+type CommandPeerAgentsDownloadRtnData struct {
+	Path string `json:"path"`
 }
 
 type CommandPeerAgentsListRtnData struct {

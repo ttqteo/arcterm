@@ -317,7 +317,7 @@ function PeerBody({
                                     transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
                                 }}
                             >
-                                <PeerMessagesHost machine={machine} steps={steps}>
+                                <PeerMessagesHost machine={machine} agent={agent} steps={steps}>
                                     {convo.length > 0 ? (
                                         <div className="flex flex-col gap-[14px]">
                                             {answer?.messages != null ? (

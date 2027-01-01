@@ -263,6 +263,33 @@ func TestServerFiles(t *testing.T) {
 	}
 }
 
+// a machine from before a kind of read refuses it by name, which says nothing to the person
+func TestFilesOfAnOlderMachine(t *testing.T) {
+	serverTestHooks(t)
+	prev := FilesHook
+	t.Cleanup(func() { FilesHook = prev })
+	FilesHook = func(_ context.Context, req FilesRequest) (*wshrpc.CommandPeerAgentsFilesRtnData, error) {
+		if req.Path == "gone" {
+			return nil, errors.New("there is no file")
+		}
+		return nil, UnknownRead(req.What)
+	}
+	env := newTestEnv(t)
+	env.urls["desktop-winbox1"] = peerServer(t, "desktop-winbox1").URL
+	if _, err := On(); err != nil {
+		t.Fatal(err)
+	}
+	defer Off()
+	_, err := Files(context.Background(), "desktop-winbox1", FilesRequest{Tab: "t1", What: wshrpc.PeerFiles_Raw})
+	if err == nil || !strings.Contains(err.Error(), "older arcterm") {
+		t.Errorf("an unknown read: %v", err)
+	}
+	_, err = Files(context.Background(), "desktop-winbox1", FilesRequest{Tab: "t1", What: wshrpc.PeerFiles_Raw, Path: "gone"})
+	if err == nil || err.Error() != "there is no file" {
+		t.Errorf("a refusal of its own: %v", err)
+	}
+}
+
 func TestServerPermitAndStart(t *testing.T) {
 	serverTestHooks(t)
 	prevPermit, prevList, prevStart := PermitHook, StartOptionsHook, StartHook

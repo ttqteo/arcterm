@@ -25,6 +25,7 @@ const agent = (name, state, extra = {}) => ({
     title: `The ${name} agent`,
     project: "SIEM",
     projectpath: "/fx/SIEM",
+    cwd: "D:\\fx",
     runid: "",
     harness: "claude",
     state,
@@ -89,7 +90,7 @@ export default function (kit) {
                         const { RpcApi } = await mod("app/store/wshclientapi.ts");
                         window.__peerAnswers = [];
                         window.__peerTurn = { messages: [] };
-                        window.__peerSaid = [{ role: "user", text: "write it up", ts: 1 }, { role: "assistant", text: "First answer.", ts: 2 }];
+                        window.__peerSaid = [{ role: "user", text: "write it up", ts: 1 }, { role: "assistant", text: "First answer. The page is \`D:\\\\fx\\\\local\\\\page.html\`, its source \`src/app.ts:2\`, and \`D:\\\\other\\\\b.ts\` is elsewhere.", ts: 2 }];
                         RpcApi.PeerAgentsReadCommand = async (_c, d) => {
                             if (window.__peerLost) throw new Error("${MACHINE} could not be reached (no answer in 10s): it may be asleep, off, or have its peer port off");
                             const said = window.__peerSaid;
@@ -108,9 +109,13 @@ export default function (kit) {
                             window.__peerFiles.push(d.what);
                             const patch = "diff --git a/src/app.ts b/src/app.ts\\n--- a/src/app.ts\\n+++ b/src/app.ts\\n@@ -1 +1 @@\\n-const a = 1;\\n+const a = 2;\\n";
                             if (d.what === "changes") return { cwd: "/fx", changes: { branch: "main", statusz: "M  src/app.ts\\0", numstat: "1\\t1\\tsrc/app.ts\\n", isrepo: true }, patch: { patch, isrepo: true } };
-                            if (d.what === "list") return { cwd: "/fx", list: { files: ["README.md", "src/app.ts"], isrepo: true } };
-                            return { cwd: "/fx", file: { content: "const a = 2;\\n", isrepo: true } };
+                            if (d.what === "list") return { cwd: "/fx", list: { files: ["README.md", "src/app.ts"], ignored: ["local/", "run.log"], isrepo: true } };
+                            if (d.what === "dir") return { cwd: "/fx", dir: [d.path + "/deep/", d.path + "/page.html"] };
+                            if (d.path === "local/page.html") return { cwd: "/fx", file: { content: "", isrepo: true, toolarge: true, size: 577055 } };
+                            return { cwd: "/fx", file: { content: "const a = 2;\\nconst b = 3;\\n", isrepo: true } };
                         };
+                        window.__peerDownloads = [];
+                        RpcApi.PeerAgentsDownloadCommand = async (_c, d) => { window.__peerDownloads.push(d); return { path: "/fx/Downloads/page (1).html" }; };
                         const R = await mod("app/view/agents/peerrailstore.ts");
                         globalStore.set(R.peerRailOpenAtom, true);
                         globalStore.set(R.peerRailTabAtom, "changes");
@@ -316,6 +321,33 @@ export default function (kit) {
                     c4b.is("a file opens from the tree", text, text);
                     c4b.is("the list and the file were each read once", reads.filter((w) => w === "list").length === 1 && reads.filter((w) => w === "file").length === 1, reads);
                     rec("4b. The rail shows the agent's changes and its folder's files", c4b, { reads });
+
+                    await click(h, "[data-peer-file-back]");
+                    await until(`document.querySelector('[data-peer-file="local"][data-ignored]') != null`, 3000);
+                    const closed = await h.ev(`window.__peerFiles.includes("dir")`);
+                    await click(h, `[data-peer-file="local"]`);
+                    const inside = await until(`document.querySelector('[data-peer-file="local/page.html"][data-ignored]') != null`, 3000);
+                    await shot("4e-ignored");
+                    const link = (end) => `[data-peer-msg="assistant"] [data-path-link$="${end}"]`;
+                    const links = await h.ev(`[...document.querySelectorAll('[data-peer-msg="assistant"] [data-path-link]')].map((e) => e.textContent)`);
+                    await click(h, link("app.ts"));
+                    const line = await until(`document.querySelector('[data-peer-file-view="src/app.ts"] [data-at-line]')?.textContent.includes("const b = 3;")`, 3000);
+                    await shot("4f-link-line");
+                    await click(h, link("page.html"));
+                    await until(`document.querySelector('[data-peer-file-view="local/page.html"]')?.textContent.includes("Too large to show here, 564 KB")`, 3000);
+                    await shot("4g-too-large");
+                    await click(h, "[data-peer-file-download]");
+                    const saved = await until(`document.querySelector("[data-peer-download]")?.textContent.includes("Downloaded page (1).html")`, 3000);
+                    await shot("4h-downloaded");
+                    const downloads = await h.ev(`window.__peerDownloads`);
+                    const c4c = checks();
+                    c4c.eq("an ignored folder is not read before it is opened", closed, false);
+                    c4c.is("open, it shows what it holds, dimmed", inside, inside);
+                    c4c.eq("a path in its folder is a link, one outside is text", links, ["D:\\fx\\local\\page.html", "src/app.ts:2"]);
+                    c4c.is("a link opens the file at its line", line, line);
+                    c4c.eq("one download went, for that file", downloads, [{ machine: MACHINE, tab: id("notes"), path: "local/page.html" }]);
+                    c4c.is("the page says what it was saved as", saved, saved);
+                    rec("4c. Ignored files show dimmed, a path in a reply opens, and a file downloads", c4c, { links, downloads });
                     await click(h, `[data-peer-rail-tab="changes"]`);
 
                     await click(h, `[data-peer-agent="${id("worker")}"]`);
