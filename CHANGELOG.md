@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.16 — 2027-01-01
+
 ### Changed
 
 - A prompt sent to an agent on another machine behaves as one sent here: it is drawn the moment you press Enter, with one
