@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.17 — 2027-01-02
+
 ### Added
 
 - A file in the folder of an agent on another machine can be downloaded: Download above the file saves a copy in this
