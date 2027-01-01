@@ -3,7 +3,8 @@
 // answers are RpcApi stand-ins, so nothing crosses the tailnet and no agent runs.
 //
 // 1 the block draws a folder per project with what belongs to an agent under it; 2 a change arrives by itself, as a new state
-// and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 4 the page follows a live answer and clears
+// and an unread count; 3 a folder folds at once and keeps the agent asking drawn; 3b a pinned agent and one marked for
+// later show so, the menu and the ribbon set and clear the marks on that machine, and an asleep row closes from its ×; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
 // the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
 
@@ -104,6 +105,8 @@ export default function (kit) {
                         const R = await mod("app/view/agents/peerrailstore.ts");
                         globalStore.set(R.peerRailOpenAtom, true);
                         globalStore.set(R.peerRailTabAtom, "changes");
+                        window.__peerActs = [];
+                        RpcApi.PeerAgentsActCommand = async (_c, d) => { window.__peerActs.push(d); return {}; };
                         window.__peerPermits = [];
                         RpcApi.PeerAgentsPermitCommand = async (_c, d) => { window.__peerPermits.push(d); };
                         RpcApi.PeerStartOptionsCommand = async () => ({ projects: [{ name: "SIEM", path: "/fx/SIEM", model: "opus" }], models: [{ id: "opus", label: "Opus" }] });
@@ -198,6 +201,46 @@ export default function (kit) {
                     c3.eq("folded, only the one asking stays", folded, ["/SIEM", "1 worker", "/thesis", "0 notes"]);
                     c3.eq("open again, every row is back", (await h.ev(ROWS)).length, 6);
                     rec("3. A folder folds and opens at once, keeping the agent that asks", c3, { folded });
+
+                    const row = (n) => `[data-peer-agent="${id(n)}"]`;
+                    const marked = roster({ notes: "idle", worker: "asking" }).map((a) =>
+                        a.name === "old" ? { ...a, pinnedts: 5 } : a.name === "lead" ? { ...a, laterts: Date.now() - 2 * 86_400_000 } : a
+                    );
+                    await say(h, { agents: marked });
+                    await until(`document.querySelector('${row("old")} [data-agent-pinned]') != null`, 3000);
+                    const order = await h.ev(ROWS);
+                    const at = await centerOf(h, row("old"));
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+                    await polishNap(300);
+                    const cross = await h.ev(`document.querySelector('${row("old")} [data-peer-close]')?.getBoundingClientRect().width ?? 0`);
+                    await shot("3b-marks");
+                    await click(h, `${row("old")} [data-peer-close]`);
+                    const asksFirst = await until(`document.body.textContent.includes("Close agent on ${MACHINE}")`, 3000);
+                    await h.ev(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Close agent")?.click()`);
+                    await until(`window.__peerActs.length === 1`, 3000);
+                    await click(h, `${row("lead")} [data-agent-later]`);
+                    await until(`window.__peerActs.length === 2`, 3000);
+                    for (const type of ["mousePressed", "mouseReleased"]) {
+                        const on = await centerOf(h, row("notes"));
+                        await h.cdp("Input.dispatchMouseEvent", { type, x: on.x, y: on.y, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 });
+                    }
+                    await until(`document.querySelector('[data-context-menu] [data-menu-item="Pin to top"]') != null`, 3000);
+                    await shot("3b-menu");
+                    await click(h, '[data-context-menu] [data-menu-item="Pin to top"]');
+                    await until(`window.__peerActs.length === 3`, 3000);
+                    const acts = await h.ev(`window.__peerActs`);
+                    const c3b = checks();
+                    c3b.eq("the pinned agent is first in its folder", order.slice(0, 3), ["/SIEM", "0 old", "0 lead"]);
+                    c3b.is("the hovered asleep row shows its ×", cross > 10, cross);
+                    c3b.is("the × asks first", asksFirst, asksFirst);
+                    c3b.eq("each press went to that machine", acts, [
+                        { machine: MACHINE, tab: id("old"), act: "close" },
+                        { machine: MACHINE, tab: id("lead"), act: "done" },
+                        { machine: MACHINE, tab: id("notes"), act: "pin" },
+                    ]);
+                    c3b.is("the ribbon's press opened no page", await h.ev(`document.querySelector("[data-peer-pane]") == null`), "no page");
+                    rec("3b. Pins and later marks show, and are set and cleared from here", c3b, { order, acts });
+                    await say(h, { agents: roster({ notes: "idle", worker: "asking" }) });
 
                     await click(h, `[data-peer-agent="${id("notes")}"]`);
                     await until(`document.querySelector('[data-peer-msg="assistant"]')?.textContent.includes("First answer.")`);

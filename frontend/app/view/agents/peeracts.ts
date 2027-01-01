@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// What the menu of another machine's agent does there (peerblockview.tsx): wake, sleep, rename, close. The other machine
+// What the menu of another machine's agent does there (peerblockview.tsx): wake, sleep, rename, close, pin, mark for later. The other machine
 // decides as it does for its own menu, and its refusal is the toast. Close asks first, whatever the agent is doing: that
 // machine's reopen key is not in reach from here.
 
@@ -18,7 +18,12 @@ import { peerListAtom, readPeerList } from "./peerblockstore";
 // a wake answers once the agent reports in there
 const ACT_TIMEOUT_MS = 90_000;
 
-type Act = { act: "wake" | "sleep" | "rename" | "close"; name?: string; force?: boolean };
+type Act = {
+    act: "wake" | "sleep" | "rename" | "close" | "pin" | "unpin" | "later" | "done";
+    name?: string;
+    force?: boolean;
+    ts?: number;
+};
 
 /** Does one thing to a peer agent; null when it was refused, which is toasted under `failed`. */
 async function actOnPeer(
@@ -49,6 +54,20 @@ export async function wakePeer(machine: string, agent: AgentInfo): Promise<void>
 
 export async function renamePeer(machine: string, agent: AgentInfo, name: string): Promise<void> {
     await actOnPeer(machine, agent, { act: "rename", name: name.trim() }, `Couldn't rename ${peerAgentName(agent)}`);
+}
+
+/** Pins a peer agent on its own machine, or unpins it; that machine holds its cap on pins. */
+export async function pinPeer(machine: string, agent: AgentInfo, on: boolean): Promise<void> {
+    const name = peerAgentName(agent);
+    await actOnPeer(machine, agent, { act: on ? "pin" : "unpin" }, `Couldn't ${on ? "pin" : "unpin"} ${name}`);
+}
+
+/** Marks a peer agent for later on its own machine (`ts` dates the mark, now when left out), or clears the mark; whether it
+ *  did. */
+export async function laterPeer(machine: string, agent: AgentInfo, on: boolean, ts?: number): Promise<boolean> {
+    const name = peerAgentName(agent);
+    const act: Act = on ? { act: "later", ...(ts ? { ts } : {}) } : { act: "done" };
+    return (await actOnPeer(machine, agent, act, `Couldn't ${on ? "mark" : "clear the mark on"} ${name}`)) != null;
 }
 
 /** Puts a peer agent to sleep; with background work under it, that machine sleeps nothing and the person is asked. */

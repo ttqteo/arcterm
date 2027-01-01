@@ -103,6 +103,9 @@ type AgentInfo struct {
 	Perm *baseds.AgentPermissionRequest `json:"perm,omitempty"`
 	// TurnTs (idle) is when its last turn ended, UnixMilli: it tells this idle from one before a turn nobody watched
 	TurnTs int64 `json:"turnts,omitempty"`
+	// PinnedTs and LaterTs are when the person pinned the agent and marked it for later, UnixMilli, 0 when they did not
+	PinnedTs int64 `json:"pinnedts,omitempty"`
+	LaterTs  int64 `json:"laterts,omitempty"`
 }
 
 type CommandAgentsListRtnData struct {

@@ -66,12 +66,13 @@ type PermitRequest struct {
 }
 
 // ActRequest does one thing to the agent in Tab: Act is a wshrpc.PeerAct_ value, Name the new name of a rename ("" goes
-// back to the agent's own), Force a sleep that stops its background tasks too.
+// back to the agent's own), Force a sleep that stops its background tasks too, Ts when a later mark was made (0: now).
 type ActRequest struct {
 	Tab   string `json:"tab"`
 	Act   string `json:"act"`
 	Name  string `json:"name,omitempty"`
 	Force bool   `json:"force,omitempty"`
+	Ts    int64  `json:"ts,omitempty"`
 }
 
 // StartRequest starts an agent in one of the projects PathStart's GET listed, with Goal as its first prompt. Model is a
@@ -110,7 +111,7 @@ var (
 	FilesHook func(ctx context.Context, req FilesRequest) (*wshrpc.CommandPeerAgentsFilesRtnData, error)
 	// PermitHook answers the permission prompt a live agent shows.
 	PermitHook func(ctx context.Context, req PermitRequest) error
-	// ActHook wakes, puts to sleep, renames or closes a live agent.
+	// ActHook wakes, puts to sleep, renames, closes, pins or marks a live agent.
 	ActHook func(ctx context.Context, req ActRequest) (*wshrpc.CommandPeerAgentsActRtnData, error)
 	// StartOptionsHook lists what a new agent here can be started with, and StartHook starts one.
 	StartOptionsHook func(ctx context.Context) (*wshrpc.PeerStartOptions, error)

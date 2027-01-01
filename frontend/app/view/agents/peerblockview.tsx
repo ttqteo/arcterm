@@ -13,6 +13,8 @@ import { ContextMenuModel } from "@/app/store/contextmenu";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import {
+    Bookmark,
+    BookmarkCheck,
     CheckCheck,
     ChevronDown,
     Copy,
@@ -21,6 +23,8 @@ import {
     Hash,
     Moon,
     Pencil,
+    Pin,
+    PinOff,
     Plus,
     RotateCw,
     Sun,
@@ -32,18 +36,26 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
 import { centerModeAtom } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
+import { formatAgeShort } from "./agentsviewmodel";
 import {
     BlockDivider,
+    CLOSE_OFF_RIBBON,
     CONVERSATION_META,
     Guides,
+    justClearedLater,
+    LaterMark,
     levelPad,
+    PinMark,
+    RowCloseButton,
     RuntimeGlyph,
     SleepGlyph,
     Slot,
+    toastLaterCleared,
     type DividerBlock,
 } from "./agenttree";
 import type { ShownState } from "./bgactivity";
-import { closePeer, renamePeer, sleepPeer, wakePeer } from "./peeracts";
+import { laterTitle } from "./latermodel";
+import { closePeer, laterPeer, pinPeer, renamePeer, sleepPeer, wakePeer } from "./peeracts";
 import {
     machineShort,
     peerAgentMeta,
@@ -51,6 +63,7 @@ import {
     peerCanSleep,
     peerCountsLine,
     peerInProject,
+    peerMarksOffered,
     peerProjects,
     peerReadProblem,
     peerRowNote,
@@ -80,7 +93,7 @@ import {
 } from "./peerblockstore";
 import { PeerStart } from "./peerstart";
 import { closePeerStart, openPeerStart, peerStartAtom } from "./peerstartstore";
-import { peerTreeRows } from "./peertree";
+import { peerFoldKeeps, peerTreeRows } from "./peertree";
 import { RenameBox, startRowRename } from "./rowrename";
 import { renamingRowAtom } from "./rowrenameatom";
 import { unreadLabel, unreadTotal } from "./unreadagents";
@@ -403,8 +416,8 @@ function PeerTree({
                     );
                 }
                 if (r.kind === "agent") {
-                    // a folded folder keeps the ones asking drawn, as this machine's do
-                    return shut && r.agent.state !== "asking" ? null : (
+                    // a folded folder keeps the ones asking and the pinned drawn, as this machine's do
+                    return shut && !peerFoldKeeps(r) ? null : (
                         <PeerRow key={r.agent.tabid} model={model} machine={machine} agent={r.agent} depth={r.depth} />
                     );
                 }
@@ -494,7 +507,20 @@ function PeerRow({
     const asking = agent.state === "asking";
     const name = peerAgentName(agent);
     const note = peerRowNote(agent);
-    const open = () => showPeerAgent(model, machine, agent);
+    const pinned = !!agent.pinnedts;
+    const laterAt = agent.laterts;
+    const offered = peerMarksOffered(agent);
+    // the press that cleared the ribbon is not one on the row
+    const open = () => {
+        if (!justClearedLater()) {
+            showPeerAgent(model, machine, agent);
+        }
+    };
+    const clearLater = async () => {
+        if (await laterPeer(machine, agent, false)) {
+            toastLaterCleared(name, () => void laterPeer(machine, agent, true, laterAt));
+        }
+    };
     const renameKey = `${machine}:${agent.tabid}`;
     const renaming = useAtomValue(renamingRowAtom) === renameKey;
     // the row menu of this machine's agents, less what needs their terminal or transcript here
@@ -503,6 +529,30 @@ function PeerRow({
             [
                 ...(live
                     ? [{ label: "Rename", icon: <Pencil size={15} />, click: () => startRowRename(renameKey) }]
+                    : []),
+                ...(live && offered.pin
+                    ? [
+                          {
+                              label: pinned ? "Unpin" : "Pin to top",
+                              icon: pinned ? <PinOff size={15} /> : <Pin size={15} />,
+                              click: () => void pinPeer(machine, agent, !pinned),
+                          },
+                      ]
+                    : []),
+                ...(live && offered.later
+                    ? [
+                          laterAt
+                              ? {
+                                    label: "Done (clear later)",
+                                    icon: <BookmarkCheck size={15} />,
+                                    click: () => void laterPeer(machine, agent, false),
+                                }
+                              : {
+                                    label: "Mark for later",
+                                    icon: <Bookmark size={15} />,
+                                    click: () => void laterPeer(machine, agent, true),
+                                },
+                      ]
                     : []),
                 ...(unread > 0
                     ? [
@@ -560,7 +610,8 @@ function PeerRow({
             onClick={open}
             onContextMenu={menu}
             onKeyDown={(e) => {
-                if (renaming) {
+                // a key pressed on the row's own × or ribbon is that button's
+                if (renaming || e.target !== e.currentTarget) {
                     return;
                 }
                 if (e.key === "Enter" || e.key === " ") {
@@ -570,7 +621,7 @@ function PeerRow({
             }}
             style={depth > 0 ? { paddingLeft: levelPad(depth) } : undefined}
             className={cn(
-                "relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] outline-none transition-colors duration-[140ms] focus-visible:ring-1 focus-visible:ring-accent",
+                "group/agentrow relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] outline-none transition-colors duration-[140ms] focus-visible:ring-1 focus-visible:ring-accent",
                 selected ? "bg-surface-selected" : "hover:bg-surface-hover"
             )}
         >
@@ -586,16 +637,36 @@ function PeerRow({
                 {renaming ? (
                     <RenameBox tabId={renameKey} shown={name} save={(next) => void renamePeer(machine, agent, next)} />
                 ) : (
-                    <span
-                        className={cn(
-                            "min-w-0 flex-1 truncate text-[13px]",
-                            unread > 0 && "font-semibold",
-                            selected || unread > 0 ? "text-primary" : asleep ? "text-ink-faint" : "text-secondary"
-                        )}
-                    >
-                        {name}
+                    // the name's box holds an asleep agent's ×, which takes its room from the name alone
+                    <span className="flex min-w-0 flex-1">
+                        <span
+                            className={cn(
+                                "min-w-0 flex-1 truncate text-[13px]",
+                                unread > 0 && "font-semibold",
+                                selected || unread > 0 ? "text-primary" : asleep ? "text-ink-faint" : "text-secondary"
+                            )}
+                        >
+                            {name}
+                        </span>
+                        {live && asleep ? (
+                            <RowCloseButton
+                                data-peer-close={agent.tabid}
+                                title={`Close this sleeping agent on ${machine}`}
+                                name={name}
+                                className={laterAt ? CLOSE_OFF_RIBBON : undefined}
+                                onClose={() => closePeer(machine, agent)}
+                            />
+                        ) : null}
                     </span>
                 )}
+                {pinned ? <PinMark /> : null}
+                {laterAt ? (
+                    <LaterMark
+                        title={laterTitle(laterAt, Date.now(), formatAgeShort)}
+                        name={name}
+                        onClear={() => void clearLater()}
+                    />
+                ) : null}
                 <UnreadBadge n={unread} />
             </div>
             {asking || note !== "" ? (

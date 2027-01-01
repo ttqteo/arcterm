@@ -16,7 +16,8 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
-// What the person does from another machine to an agent's row here: wake, sleep, rename, close. Each goes through what the
+// What the person does from another machine to an agent's row here: wake, sleep, rename, close, and the marks they put on
+// it (wshserver_peermarks.go). Each goes through what the
 // row's own menu calls, so the same refusals hold.
 
 // vars so tests touch no store
@@ -36,7 +37,8 @@ func PeerAct(ctx context.Context, req peer.ActRequest) (*wshrpc.CommandPeerAgent
 	if err != nil {
 		return nil, err
 	}
-	target, err := resolveAgentTab(buildAgentRoster(facts), req.Tab)
+	rows := buildAgentRoster(facts)
+	target, err := resolveAgentTab(rows, req.Tab)
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +52,14 @@ func PeerAct(ctx context.Context, req peer.ActRequest) (*wshrpc.CommandPeerAgent
 		err = peerRename(ctx, target, req.Name)
 	case wshrpc.PeerAct_Close:
 		err = peerClose(ctx, facts, target)
+	case wshrpc.PeerAct_Pin:
+		err = peerPin(ctx, facts, rows, target)
+	case wshrpc.PeerAct_Unpin:
+		err = clearSessionMark(ctx, waveobj.MetaKey_SessionPins, rowSession(target))
+	case wshrpc.PeerAct_Later:
+		err = peerMarkLater(ctx, facts, target, req.Ts)
+	case wshrpc.PeerAct_Done:
+		err = clearSessionMark(ctx, waveobj.MetaKey_SessionLater, rowSession(target))
 	default:
 		err = fmt.Errorf("this machine does not know how to %q an agent: update arcterm there", req.Act)
 	}
@@ -101,5 +111,5 @@ func peerClose(ctx context.Context, facts *agentRosterFacts, target *agentRow) e
 }
 
 func (ws *WshServer) PeerAgentsActCommand(ctx context.Context, data wshrpc.CommandPeerAgentsActData) (*wshrpc.CommandPeerAgentsActRtnData, error) {
-	return peer.ActFn(ctx, data.Machine, peer.ActRequest{Tab: data.Tab, Act: data.Act, Name: data.Name, Force: data.Force})
+	return peer.ActFn(ctx, data.Machine, peer.ActRequest{Tab: data.Tab, Act: data.Act, Name: data.Name, Force: data.Force, Ts: data.Ts})
 }

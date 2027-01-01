@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { keepOlder, peerNextUnread, peerTreeRows } from "./peertree";
+import { keepOlder, peerFoldKeeps, peerNextUnread, peerTreeRows } from "./peertree";
 
 const agent = (tabid: string, state: string, extra: Partial<AgentInfo> = {}): AgentInfo => ({
     tabid,
@@ -74,6 +74,36 @@ describe("peerTreeRows", () => {
         ]);
         expect(draw(asleep, ["arcterm"])).toHaveLength(9);
         expect(draw(asleep, ["thesis"])).toHaveLength(7);
+    });
+});
+
+describe("pinned agents of another machine", () => {
+    const asleep = (n: number, extra: Partial<AgentInfo> = {}) =>
+        agent(`s${n}`, "sleeping", { sleptat: 100 - n, ...extra });
+
+    it("stand at their folder's top, asleep too, and never under its more", () => {
+        const all = [agent("busy", "working"), ...[1, 2, 3, 4, 5, 6].map((n) => asleep(n)), asleep(7, { pinnedts: 9 })];
+        expect(draw(all)).toEqual(["folder arcterm 8", "s7", "busy", "s1", "s2", "s3", "s4", "s5", "more arcterm 1"]);
+    });
+
+    it("move no folder, bring what is under them, and stay under their own lead", () => {
+        expect(
+            draw([
+                agent("a", "idle"),
+                agent("lead", "idle", { pinnedts: 1 }),
+                agent("w1", "idle", { under: "lead" }),
+                agent("w2", "idle", { under: "lead", pinnedts: 2 }),
+                agent("note", "working", { project: "thesis" }),
+            ])
+        ).toEqual(["folder thesis 1", "note", "folder arcterm 4", "lead", "  w1", "  w2", "a"]);
+    });
+
+    it("stay drawn in a folded folder, as the ones asking do", () => {
+        const kept = (a: AgentInfo, depth = 0) => peerFoldKeeps({ kind: "agent", agent: a, depth });
+        expect(kept(asleep(1, { pinnedts: 1 }))).toBe(true);
+        expect(kept(agent("q", "asking"), 1)).toBe(true);
+        expect(kept(agent("w", "idle", { pinnedts: 1 }), 1)).toBe(false);
+        expect(kept(asleep(1, { laterts: 1 }))).toBe(false);
     });
 });
 

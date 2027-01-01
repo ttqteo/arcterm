@@ -2584,8 +2584,10 @@ function ParentRow({
                             <LaterMark
                                 title={laterTitle(laterAt, now, formatAgeShort)}
                                 name={agent.name}
-                                since={laterAt}
-                                transcriptPath={agent.transcriptPath}
+                                onClear={() => {
+                                    setLater(agent.transcriptPath, false);
+                                    toastLaterCleared(agent.name, () => setLater(agent.transcriptPath, true, laterAt));
+                                }}
                             />
                         ) : null}
                         {/* a lead's second line already holds its workers chip, progress and badges */}
@@ -3602,12 +3604,12 @@ function RunCloseButton({ model, run, className }: { model: AgentsViewModel; run
 }
 
 // a hovered × kept 4px off the end of its box, clear of the later ribbon's press area
-const CLOSE_OFF_RIBBON = "focus-visible:mr-[4px] group-hover/agentrow:mr-[4px]";
+export const CLOSE_OFF_RIBBON = "focus-visible:mr-[4px] group-hover/agentrow:mr-[4px]";
 
-// The × itself, a sleeping agent's, a run's, a plain terminal's and a board's: the last item of the flex box that holds
+// The × itself, a sleeping agent's (another machine's too, peerblockview.tsx), a run's, a plain terminal's and a board's: the last item of the flex box that holds
 // the name, in a row that is `group/agentrow`. It has no width until the row is hovered or it has the keyboard, then the
 // name gives it the room and ends in its own "…" before it. It never lies over the name, which would cut a letter in half.
-function RowCloseButton({
+export function RowCloseButton({
     name,
     onClose,
     className,
@@ -3621,6 +3623,7 @@ function RowCloseButton({
     "data-run-close"?: string;
     "data-terminal-close"?: string;
     "data-tree-board-close"?: string;
+    "data-peer-close"?: string;
 }) {
     return (
         <button
@@ -3643,7 +3646,7 @@ function RowCloseButton({
 }
 
 // The mark after a pinned agent's name: why it sits at the folder's top.
-function PinMark() {
+export function PinMark() {
     return (
         <span role="img" aria-label="Pinned" title="Pinned" data-agent-pinned className="flex flex-none text-ink-faint">
             <Pin size={11} aria-hidden />
@@ -3689,35 +3692,29 @@ function laterMenuItem(transcriptPath: string | undefined, marked: boolean): Con
 // (`relative`), not the name line. It is also the row's Done for the mark: a press clears it, as the menu's "Done
 // (clear later)" does, and its own click never reaches the row. The press area (14x18) is wider than the ribbon so it is
 // not a pixel hunt, and the ribbon drops a little longer under the pointer to say it is a button. The mark only shows
-// once set, so a press can only clear it: a slip is undone from the toast, which puts back the time it was marked.
+// once set, so a press can only clear it: a slip is undone from the toast (toastLaterCleared), which puts back the time it
+// was marked. Another machine's row draws it too (peerblockview.tsx), so what a press clears is the caller's.
 // when a ribbon was last pressed (performance.now()): the ribbon is gone at once, so the second press of a double-click
 // on it lands on the row under it, and would select and open that agent. The row skips presses this soon after.
 let laterPressAt = -Infinity;
 const LATER_PRESS_GUARD_MS = 500;
-const justClearedLater = (): boolean => performance.now() - laterPressAt < LATER_PRESS_GUARD_MS;
+export const justClearedLater = (): boolean => performance.now() - laterPressAt < LATER_PRESS_GUARD_MS;
 
-function LaterMark({
-    title,
-    name,
-    since,
-    transcriptPath,
-}: {
-    title: string;
-    name: string;
-    since: number;
-    transcriptPath: string | undefined;
-}) {
+export function toastLaterCleared(name: string, undo: () => void): void {
+    pushToast({
+        title: "Later mark cleared",
+        message: name,
+        level: "info",
+        check: true,
+        action: { label: "Undo", run: undo },
+    });
+}
+
+export function LaterMark({ title, name, onClear }: { title: string; name: string; onClear: () => void }) {
     const done = (e: React.MouseEvent) => {
         e.stopPropagation();
         laterPressAt = performance.now();
-        setLater(transcriptPath, false);
-        pushToast({
-            title: "Later mark cleared",
-            message: name,
-            level: "info",
-            check: true,
-            action: { label: "Undo", run: () => setLater(transcriptPath, true, since) },
-        });
+        onClear();
     };
     return (
         <button

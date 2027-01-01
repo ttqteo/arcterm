@@ -122,6 +122,8 @@ declare global {
         ask?: AgentAskData;
         perm?: AgentPermissionRequest;
         turnts?: number;
+        pinnedts?: number;
+        laterts?: number;
     };
 
     // wshrpc.AgentLiveReplyUpdate
@@ -3217,6 +3219,7 @@ declare global {
         act: string;
         name?: string;
         force?: boolean;
+        ts?: number;
     };
 
     // wshrpc.CommandPeerAgentsActRtnData

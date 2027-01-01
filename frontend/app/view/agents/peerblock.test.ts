@@ -15,6 +15,7 @@ import {
     peerCountsLine,
     peerGoneAfterMs,
     peerInProject,
+    peerMarksOffered,
     peerProjects,
     peerReadFailure,
     peerReadProblem,
@@ -254,6 +255,19 @@ describe("peerCanSleep", () => {
         expect(peerCanSleep(agent("a", "sleeping"))).toBe(false);
         expect(peerCanSleep(agent("a", "idle", { runid: "r1" }))).toBe(false);
         expect(peerCanSleep(agent("a", "idle", { harness: "codex" }))).toBe(false);
+    });
+});
+
+describe("peerMarksOffered", () => {
+    it("offers both marks, but no pin on a run's lead and neither on its worker", () => {
+        expect(peerMarksOffered(agent("a", "idle"))).toEqual({ pin: true, later: true });
+        expect(peerMarksOffered(agent("a", "idle", { quiet: true, runid: "r1" }))).toEqual({ pin: false, later: true });
+        const worker = { quiet: true, runid: "r1", line: "Status file" };
+        expect(peerMarksOffered(agent("a", "idle", worker))).toEqual({ pin: false, later: false });
+        expect(peerMarksOffered(agent("a", "idle", { ...worker, pinnedts: 1, laterts: 1 }))).toEqual({
+            pin: true,
+            later: true,
+        });
     });
 });
 

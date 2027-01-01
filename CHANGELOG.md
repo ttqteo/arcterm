@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- Another computer's agents in the Agent list show their pins and later marks, and you set or clear both from here. A
+  pinned agent stands at the top of its project, asleep or not. Both computers need this version.
+- A sleeping agent of another computer has a × on its row while you hover it, which closes it there after asking.
+
 ## 1.20.12 — 2026-12-31
 
 ### Fixed

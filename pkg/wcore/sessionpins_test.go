@@ -22,8 +22,8 @@ func TestSessionIdOfTranscript(t *testing.T) {
 		"abc": "abc",
 	}
 	for in, want := range cases {
-		if got := sessionIdOfTranscript(in); got != want {
-			t.Errorf("sessionIdOfTranscript(%q) = %q, want %q", in, got, want)
+		if got := SessionIdOfTranscript(in); got != want {
+			t.Errorf("SessionIdOfTranscript(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

@@ -22,7 +22,8 @@ type Node = { agent: AgentInfo; under: Node[]; rank: number; sleptAt: number };
 
 /** The rows of a machine's block: folders with an agent asking first, then working, then idle, then by name; in each its agents
  *  the same way, those asleep last (newest first). An agent with others under it stands where the most pressing of
- *  them would, so a lead asleep over a worker that asks is not among the asleep. */
+ *  them would, so a lead asleep over a worker that asks is not among the asleep. The pinned agents come first in their
+ *  folder, asleep or not, and never go under its "more"; a pin moves no folder, and no agent from under another. */
 export function peerTreeRows(agents: readonly AgentInfo[], showAll: ReadonlySet<string>): PeerTreeRow[] {
     const nodes = new Map<string, Node>();
     for (const agent of agents) {
@@ -43,16 +44,23 @@ export function peerTreeRows(agents: readonly AgentInfo[], showAll: ReadonlySet<
     const rows: PeerTreeRow[] = [];
     for (const [project, tops] of sorted) {
         rows.push({ kind: "folder", project, count: tops.reduce((sum, n) => sum + size(n), 0) });
-        const awake = tops.filter((n) => n.rank < 3);
-        const asleep = tops.filter((n) => n.rank === 3);
+        const pinned = tops.filter((n) => n.agent.pinnedts);
+        const rest = tops.filter((n) => !n.agent.pinnedts);
+        const awake = rest.filter((n) => n.rank < 3);
+        const asleep = rest.filter((n) => n.rank === 3);
         const open = showAll.has(project);
         const more = asleep.length - ASLEEP_FIRST;
-        [...awake, ...(open ? asleep : asleep.slice(0, ASLEEP_FIRST))].forEach((n) => push(rows, n, 0));
+        [...pinned, ...awake, ...(open ? asleep : asleep.slice(0, ASLEEP_FIRST))].forEach((n) => push(rows, n, 0));
         if (more > 0) {
             rows.push({ kind: "more", project, count: more, open });
         }
     }
     return rows;
+}
+
+/** Whether an agent's row stays drawn while its folder is folded: one asking, or pinned at the folder's top. */
+export function peerFoldKeeps(row: Extract<PeerTreeRow, { kind: "agent" }>): boolean {
+    return row.agent.state === "asking" || (row.depth === 0 && !!row.agent.pinnedts);
 }
 
 // the agent a row nests under; none when it is not listed, or when following the owners up comes back to the row

@@ -201,7 +201,7 @@ var peerConductors = func(ctx context.Context) (map[string]string, error) {
 }
 
 // PeerAgents is peer.ListHook: this machine's roster, each row carrying its project's normalized git origin, the agent
-// it belongs under, and the question it asks the person.
+// it belongs under, the question it asks the person, and the person's own marks on it.
 func PeerAgents(ctx context.Context) ([]wshrpc.AgentInfo, error) {
 	facts, err := loadAgentRosterFacts(ctx)
 	if err != nil {
@@ -210,6 +210,10 @@ func PeerAgents(ctx context.Context) ([]wshrpc.AgentInfo, error) {
 	conductors, err := peerConductors(ctx)
 	if err != nil {
 		log.Printf("peer agents: reading the conductors: %v\n", err)
+	}
+	pins, later, err := sessionMarks(ctx)
+	if err != nil {
+		log.Printf("peer agents: reading the pins and later marks: %v\n", err)
 	}
 	rows := buildAgentRoster(facts)
 	runs := newRemoteRuns(ctx, facts)
@@ -235,6 +239,9 @@ func PeerAgents(ctx context.Context) ([]wshrpc.AgentInfo, error) {
 		}
 		info.Quiet = row.status.Notice || isRunWorker(run) || (run != nil && run.DagORef != "")
 		info.Woken = row.status.Woken
+		if session := rowSession(row); session != "" {
+			info.PinnedTs, info.LaterTs = pins[session], later[session]
+		}
 		if row.State == wshrpc.AgentsState_Idle {
 			// not while it works: each tool's report would send every machine the roster again
 			info.TurnTs = row.status.Ts
@@ -333,7 +340,8 @@ func NotePeerChange(ev wps.WaveEvent) {
 	case wps.Event_WaveObjUpdate:
 		if len(ev.Scopes) == 1 {
 			switch otype, _, _ := strings.Cut(ev.Scopes[0], ":"); otype {
-			case waveobj.OType_Tab, waveobj.OType_Run, waveobj.OType_Effort, waveobj.OType_Block:
+			// a workspace holds the pins and the later marks
+			case waveobj.OType_Tab, waveobj.OType_Run, waveobj.OType_Effort, waveobj.OType_Block, waveobj.OType_Workspace:
 				peer.Changed()
 			}
 		}

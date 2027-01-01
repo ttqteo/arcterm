@@ -23,9 +23,9 @@ import (
 // liveTranscriptPaths is the transcript path of every stored block, as a var so a test can fail it.
 var liveTranscriptPaths = wstore.GetBlockTranscriptPaths
 
-// sessionIdOfTranscript is the session id an agent's pin is filed under: its transcript's file stem, as the app's
-// sessionIdFromTranscript (frontend/app/view/agents/launch.ts) takes it. "" when there is no transcript.
-func sessionIdOfTranscript(path string) string {
+// SessionIdOfTranscript is the session id an agent's pin and its later mark are filed under: its transcript's file stem,
+// as the app's sessionIdFromTranscript (frontend/app/view/agents/launch.ts) takes it. "" when there is no transcript.
+func SessionIdOfTranscript(path string) string {
 	base := path[strings.LastIndexAny(path, `/\`)+1:]
 	return strings.TrimSuffix(base, ".jsonl")
 }
@@ -35,7 +35,7 @@ func blockSessionId(block *waveobj.Block) string {
 	if block == nil {
 		return ""
 	}
-	return sessionIdOfTranscript(block.Meta.GetString(waveobj.MetaKey_AgentTranscriptPath, ""))
+	return SessionIdOfTranscript(block.Meta.GetString(waveobj.MetaKey_AgentTranscriptPath, ""))
 }
 
 // endedSessionPins is which of a workspace's pins go as the closing session does: its own, and every pin whose session
@@ -55,7 +55,7 @@ func endedSessionPins(ctx context.Context, meta waveobj.MetaMapType, closing str
 	} else {
 		live := map[string]bool{}
 		for _, p := range paths {
-			live[sessionIdOfTranscript(p)] = true
+			live[SessionIdOfTranscript(p)] = true
 		}
 		for id := range pins {
 			if !live[id] {

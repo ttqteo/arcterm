@@ -52,6 +52,12 @@ export function peerCanSleep(a: AgentInfo): boolean {
     return (a.state === "idle" || a.state === "asking") && !a.runid && SLEEPABLE.has(a.harness);
 }
 
+/** Which marks a peer agent's menu offers, as its own machine's row menus do: a run's lead and its workers take no pin (their
+ *  rows stand with the run), a worker no later mark. One already set can always be taken off. */
+export function peerMarksOffered(a: AgentInfo): { pin: boolean; later: boolean } {
+    return { pin: !!a.pinnedts || !(a.quiet && a.runid), later: !!a.laterts || !a.line };
+}
+
 /** Why a machine's agents could not be read, when that is anything but the machine being out of reach: null then, and the
  *  block says it is asleep or off. A read that failed here (tailscale not running) must not blame the other machine. */
 export function peerReadProblem(err: string): string | null {
