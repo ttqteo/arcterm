@@ -116,3 +116,27 @@ export function itemOfRecord(items: readonly ChatItem[], uuid: string): number {
             : item.kind === "you" && !("command" in item) && item.uuid === uuid
     );
 }
+
+/** Pure: the item to draw from to show the one at `at`: the prompt of the turn before its own. The pinned prompt's band,
+ *  which holds the count of pins, shows only under a prompt above the view, and the message's own may be in it. With fewer
+ *  turns read above it, the first of them, or `at` itself. */
+export function drawStartOf(items: readonly ChatItem[], at: number, isTurn: (item: ChatItem) => boolean): number {
+    let from = at;
+    for (let i = at, turns = 0; i >= 0 && turns < 2; i--) {
+        if (isTurn(items[i])) {
+            from = i;
+            turns++;
+        }
+    }
+    return from;
+}
+
+/** Pure: how far to scroll (px) for a message `top` px below the view's top to stand `margin` under the band, whose bottom
+ *  is at `reach`. `promptTop` is where a reply's own prompt is, null for a message of yours: a short prompt would stay just
+ *  inside the view, where it shoves the band out (pinnedPromptPush), so the margin gives way until the prompt is past the
+ *  top and the band is its own. */
+export function pinScrollBy(top: number, promptTop: number | null, reach: number, margin: number): number {
+    const by = top - reach - margin;
+    const inView = promptTop == null ? -1 : promptTop - by;
+    return inView >= 0 && inView < margin ? by + inView + 1 : by;
+}

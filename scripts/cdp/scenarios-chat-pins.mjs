@@ -107,14 +107,15 @@ export default function (kit) {
                 await h.ev(`(document.activeElement?.blur?.(), true)`);
                 await polishNap(400);
             };
-            // what the row under a message draws: its buttons by what they are, and how much of each shows
+            // what the row under a message draws: its buttons by what they are, and how much of each the row shows (Copy, an
+            // IconButton, rests at 0.7 of its own everywhere, which is left out)
             const row = (uuid) =>
                 h.ev(`(() => {
                     const r = ${msg(uuid)}?.querySelector("[data-chat-copy]");
                     if (!r) return null;
                     const shown = (el) => {
                         let o = 1;
-                        for (let p = el; p && p !== r.parentElement; p = p.parentElement) o *= Number(getComputedStyle(p).opacity);
+                        for (let p = el.parentElement; p && p !== r.parentElement; p = p.parentElement) o *= Number(getComputedStyle(p).opacity);
                         return Math.round(o * 100) / 100;
                     };
                     return [...r.querySelectorAll("button")].map((b) => ({
@@ -229,12 +230,20 @@ export default function (kit) {
                     if (!el) return null;
                     const r = el.getBoundingClientRect();
                     const b = band?.getBoundingClientRect();
-                    return { top: Math.round(r.top), band: Math.round(b?.bottom ?? -1), view: window.innerHeight };
+                    // the count as the person sees it: what is drawn at its middle is the count, not what shoved it out
+                    const c = ${chip}?.getBoundingClientRect();
+                    const on = c && document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2);
+                    return {
+                        top: Math.round(r.top),
+                        band: Math.round(b?.bottom ?? -1),
+                        view: window.innerHeight,
+                        countSeen: !!on?.closest("[data-chat-pins]"),
+                    };
                 })()`);
                 await h.shot("cdp-shots/chat-pins-6-jump.png");
                 rec(
-                    "6. picking one the lines read so far do not hold reads back to it and brings its top under the band",
-                    reached && at != null && at.top >= at.band - 2 && at.top - at.band < 80,
+                    "6. picking one the lines read so far do not hold reads back to it and brings its top under the band, the count still in sight",
+                    reached && at != null && at.top >= at.band - 2 && at.top - at.band < 80 && at.countSeen,
                     { reached, at }
                 );
 

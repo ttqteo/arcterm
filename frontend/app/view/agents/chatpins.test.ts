@@ -4,10 +4,12 @@
 import { describe, expect, it } from "vitest";
 import type { ChatItem } from "./chatmodel";
 import {
+    drawStartOf,
     itemOfRecord,
     parsePins,
     PIN_SESSIONS_MAX,
     PIN_TEXT_MAX,
+    pinScrollBy,
     pinText,
     togglePin,
     withoutPin,
@@ -105,5 +107,43 @@ describe("itemOfRecord", () => {
     it("a record that is no message of the two is not found", () => {
         expect(itemOfRecord(items, "s1")).toBe(-1);
         expect(itemOfRecord(items, "gone")).toBe(-1);
+    });
+});
+
+describe("drawStartOf", () => {
+    const items: ChatItem[] = [
+        { kind: "agent", key: "agent:0", parts: [] },
+        { kind: "you", key: "you:1", text: "one" },
+        { kind: "agent", key: "agent:2", parts: [] },
+        { kind: "you", key: "you:3", command: "/model" },
+        { kind: "you", key: "you:4", text: "two" },
+        { kind: "agent", key: "agent:5", parts: [] },
+    ];
+    const isTurn = (item: ChatItem) => item.kind === "you" && !("command" in item);
+    it("a reply and its prompt are drawn from the prompt of the turn before", () => {
+        expect(drawStartOf(items, 5, isTurn)).toBe(1);
+        expect(drawStartOf(items, 4, isTurn)).toBe(1);
+    });
+    it("with no turn before its own, from its own prompt", () => {
+        expect(drawStartOf(items, 2, isTurn)).toBe(1);
+        expect(drawStartOf(items, 1, isTurn)).toBe(1);
+    });
+    it("with no prompt read above it, from itself", () => {
+        expect(drawStartOf(items, 0, isTurn)).toBe(0);
+        expect(drawStartOf(items, -1, isTurn)).toBe(-1);
+    });
+});
+
+describe("pinScrollBy", () => {
+    it("a message of yours stands the margin under the band", () => {
+        expect(pinScrollBy(500, null, 40, 20)).toBe(440);
+    });
+    it("a reply whose short prompt would stay just in view goes up until the prompt is past the top", () => {
+        expect(pinScrollBy(500, 442, 40, 20)).toBe(443);
+        expect(pinScrollBy(500, 440, 40, 20)).toBe(441);
+    });
+    it("a prompt already above, or too far down to pass without the band covering the reply, changes nothing", () => {
+        expect(pinScrollBy(500, 300, 40, 20)).toBe(440);
+        expect(pinScrollBy(500, 460, 40, 20)).toBe(440);
     });
 });

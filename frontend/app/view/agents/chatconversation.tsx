@@ -161,7 +161,7 @@ import { PairRelayView, WithheldReplyCard } from "./chatpairrelay";
 import { btwQuestion } from "./chatpending";
 import { pictureMenuItems } from "./chatpictureaction";
 import { ChatPinList } from "./chatpinlist";
-import { itemOfRecord, type ChatPin, type PinSource } from "./chatpins";
+import { drawStartOf, itemOfRecord, pinScrollBy, type ChatPin, type PinSource } from "./chatpins";
 import { chatPinsAtom, removeChatPin, toggleChatPin } from "./chatpinsstore";
 import { ChatPlanReview } from "./chatplanreview";
 import {
@@ -2482,8 +2482,9 @@ export function ChatConversation({
             toggleRoundFold(round);
             return;
         }
-        if (at >= 0 && items.length - at > windowed.length) {
-            setWin((w) => ({ ...w, shown: items.length - at })); // drawn on the next render, when this runs again
+        const need = items.length - drawStartOf(items, at, isTurn);
+        if (at >= 0 && need > windowed.length) {
+            setWin((w) => ({ ...w, shown: need })); // drawn on the next render, when this runs again
             return;
         }
         pinWanted.current = null;
@@ -2502,12 +2503,21 @@ export function ChatConversation({
         }
         root.dispatchEvent(new Event(PROMPT_JUMP_EVENT, { bubbles: true }));
         const box = scroller.getBoundingClientRect();
-        const below = el.getBoundingClientRect().top - box.top - pinnedBandReach(root, scroller);
-        glideTo(
-            scroller,
-            scroller.scrollTop + below * layoutPerScreenPx(scroller.offsetHeight, box.height) - UNREAD_JUMP_MARGIN,
-            !reduceMotion
+        const perPx = layoutPerScreenPx(scroller.offsetHeight, box.height);
+        const topOf = (e: HTMLElement) => (e.getBoundingClientRect().top - box.top) * perPx;
+        const prompt =
+            items[at].kind === "agent"
+                ? [...root.querySelectorAll<HTMLElement>("[data-user-prompt]")]
+                      .filter((p) => (p.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+                      .at(-1)
+                : undefined;
+        const by = pinScrollBy(
+            topOf(el),
+            prompt != null ? topOf(prompt) : null,
+            pinnedBandReach(root, scroller) * perPx,
+            UNREAD_JUMP_MARGIN
         );
+        glideTo(scroller, scroller.scrollTop + by, !reduceMotion);
         const range = firstBlockRange(el);
         if (range != null) {
             paintQuoteSource(range, scroller);
