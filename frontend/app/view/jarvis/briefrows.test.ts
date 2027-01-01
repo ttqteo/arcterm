@@ -82,6 +82,13 @@ describe("queueLine", () => {
         retry: false,
     };
 
+    it("carries the other machine's name, which a search finds, and no field for this machine's row", () => {
+        const line = queueLine({ ...q, machine: "Windows" }, NOW);
+        expect(line.machine).toBe("Windows");
+        expect(filterLines([line, queueLine(q, NOW)], "windows")).toEqual([line]);
+        expect(queueLine(q, NOW)).not.toHaveProperty("machine");
+    });
+
     it("reads a blocked chunk as what it needs, its age and a newer note, still opening its initiative", () => {
         const latest = { ts: NOW - 2 * 60 * MIN, text: "the blocker is gone on DEV", chunk: "S6" };
         const [row] = buildAttentionQueue({

@@ -21,7 +21,6 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { deriveKeyContext } from "@/app/store/keybindings/dispatcher";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { attentionAtom } from "@/app/view/agents/attentionstore";
-import { channelMessagesAtom } from "@/app/view/agents/channelsstore";
 import { useChristmasDecor } from "@/app/view/agents/christmasstore";
 import { floatMiniAtom, floatModeAtom, floatSwitchingAtom } from "@/app/view/agents/floatstore";
 import { railNarrowAtom, railVisibleAtom } from "@/app/view/agents/railstore";
@@ -71,7 +70,6 @@ import {
 } from "./petledge";
 import { petOutfit, petOutfitChoice } from "./petoutfit";
 import { PetPeek, type PeekCorner } from "./petpeek";
-import { queueRows } from "./petpeekmodel";
 import { tightestWindow } from "./petquota";
 import {
     canQuote,
@@ -149,6 +147,7 @@ import {
 } from "./petwalk";
 import { ensureSessionIdeasFeed } from "./sessionideasstore";
 import { petTeleportAtom, type TeleportRun } from "./teleportstore";
+import { waitsHere } from "./waitsmodel";
 import { WorkingDots } from "./workingdots";
 
 // pkg/jarvis/attention.go's three kinds. Named here rather than inlined so the mapping to the creature's
@@ -200,12 +199,11 @@ export function useWorkingCount(model: AgentsViewModel): number {
     return useMemo(() => workingCount(agents), [agents]);
 }
 
-// How many things wait on you, the count on Sprout's chip in Float and folded (the nav badge's in Full)
-export function useWaitingCount(model: AgentsViewModel): number {
+// How many urgent things wait on you on this machine (waitsmodel.ts), the count on Sprout's chip in Float and folded; the
+// menu bar icon's is the same
+export function useWaitingCount(): number {
     const items = useAtomValue(attentionAtom);
-    const agents = useAtomValue(model.agentsAtom);
-    const messages = useAtomValue(channelMessagesAtom);
-    return useMemo(() => queueRows(items, agents, messages).length, [items, agents, messages]);
+    return useMemo(() => waitsHere(items).urgent.length, [items]);
 }
 
 // A click on the bubble: a quote is not news, so clicking it only puts it away; a line said once for an agent opens
@@ -343,7 +341,7 @@ export function PetView({ model }: { model: AgentsViewModel }) {
     const folded = useAtomValue(floatMiniAtom);
     // in Float the nav badge is gone: the count of what waits rides beside Sprout
     const floating = useAtomValue(floatModeAtom);
-    const waiting = useWaitingCount(model);
+    const waiting = useWaitingCount();
     const working = useWorkingCount(model);
     const reduce = useReducedMotion() === true;
     // the hologram draws at its full rate only while it is looked at: on Jarvis in a window with focus, or with its peek

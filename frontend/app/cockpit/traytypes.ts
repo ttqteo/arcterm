@@ -97,6 +97,7 @@ export interface TraySnapshot {
     pausedLeftMs: number | null;
     waits: TrayWait[]; // at most five
     waitsMore: number;
+    canWait: number; // what is not urgent, as one line; the other machines' items are in neither
     working: number;
     usage: TrayUsage | null;
     storage: TrayStorage | null; // null until Settings → Storage has scanned once

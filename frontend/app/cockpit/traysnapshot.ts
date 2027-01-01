@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Builds the tray popover's TraySnapshot from the cockpit's own stores (spec 2026-10-15-tray-popover-design.md), and
-// the icon's badge. The waits are the rows Sprout wears (petpeekmodel.ts queueRows), so the tray and Sprout never
-// disagree about what waits on you. Pure: traybridge.tsx feeds it and sends the result.
+// the icon's badge. The waits are the urgent ones of this machine (waitsmodel.ts) as the rows Sprout wears
+// (petpeekmodel.ts queueRows), so the tray and Sprout never disagree about what waits on you. Pure: traybridge.tsx feeds
+// it and sends the result.
 
 import { usageLevel, type AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { formatResetShort, providerLabel, windowElapsed } from "@/app/view/agents/cockpitrailmodel";
@@ -23,7 +24,8 @@ export interface TraySnapshotInput {
     machine: MachineStatsData | null;
     jobQueue: JobQueueData | null;
     agents: readonly AgentVM[];
-    peekRows: PeekRow[];
+    peekRows: PeekRow[]; // the urgent waits
+    canWait: number; // how many more of this machine's can wait
     donuts: ProviderDonuts[];
     storage: StorageReport | null;
     consumers: CommandGetConsumersRtnData | null;
@@ -211,6 +213,7 @@ export function traySnapshot(i: TraySnapshotInput): TraySnapshot {
         pausedLeftMs: pauseLeft(i.jobQueue, i.now),
         waits,
         waitsMore: Math.max(0, i.peekRows.length - MAX_WAITS),
+        canWait: i.canWait,
         working: i.agents.filter((a) => a.state === "working").length,
         usage,
         storage,

@@ -58,6 +58,8 @@ export type BriefLine = {
     agentId?: string;
     hasReport?: boolean;
     fresh?: boolean;
+    // a waiting row's other machine ("Windows"), absent for this machine's
+    machine?: string;
     group?: "delta" | "shipped";
     // an initiative with no chunks yet: a captured idea, not a tracker, so it has no progress to draw
     idea?: boolean;
@@ -164,6 +166,7 @@ export function queueLine(q: QueueRow, now: number): BriefLine {
         target: target != null ? { queue: target } : null,
         why: q.why,
         age: q.ts != null ? age(q.ts, now) : "",
+        ...(q.machine ? { machine: q.machine } : {}),
         // a note written after the block often says it cleared, which is what Unblock and Done act on
         detail: q.chunk?.latest != null ? `latest ${age(q.chunk.latest.ts, now)} · ${q.chunk.latest.text}` : "",
     };
@@ -927,7 +930,7 @@ export function filterLines<T extends BriefLine>(lines: T[], query: string): T[]
         return lines;
     }
     return lines.filter((l) =>
-        [l.kind, l.title, l.note, l.meta, l.detail, l.state].join(" ").toLowerCase().includes(q)
+        [l.kind, l.title, l.note, l.meta, l.detail, l.state, l.machine].join(" ").toLowerCase().includes(q)
     );
 }
 

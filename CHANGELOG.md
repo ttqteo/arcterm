@@ -38,6 +38,9 @@ and a picture given to a line that is not big.
 - A prompt sent to an agent on another machine behaves as one sent here: it is drawn the moment you press Enter, with one
   Working line until the turn ends. The page went through a spinner, "Sent · waiting for its answer", "Working…" and the
   name of each command; the command is now on hover. A send that fails puts the prompt back in the box.
+- The menu bar icon and Sprout count only what is urgent on this machine: a question, a gate, a blocked task, a plan, a
+  held land. What can wait is one line in the menu bar popover and sits below the urgent rows in Sprout's popup. An
+  initiative that runs on your other machine is in neither; Jarvis still lists it, with that machine's name.
 
 ## 1.20.15 — 2027-01-01
 

@@ -156,6 +156,11 @@ type AttentionItem struct {
 	// map. Empty for an unscoped initiative and for every item that has a channel.
 	Project string `json:"project,omitempty"`
 
+	// Elsewhere names the other machine an initiative's item belongs to ("Windows", "Mac", "Other machine"): the vault
+	// carries initiatives between machines, so a due chunk, a plan or a finished report shows on each. Empty for
+	// this machine's own and when nothing says. The menu bar icon and Sprout count only the empty ones.
+	Elsewhere string `json:"elsewhere,omitempty"`
+
 	// EffortOID/ChunkLabel are the initiative this waiting thing belongs to, read off the owning run's
 	// EffortRef. Only the oid travels: the effort's title is already on the Brief, so joining it here
 	// would be a second source for one fact. Empty when the run is not attributed to an initiative.

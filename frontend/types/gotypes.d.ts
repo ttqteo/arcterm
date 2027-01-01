@@ -317,6 +317,7 @@ declare global {
         learnid?: string;
         projectpath?: string;
         project?: string;
+        elsewhere?: string;
         effortoid?: string;
         chunklabel?: string;
         origintabid?: string;
@@ -5045,6 +5046,8 @@ declare global {
     type EffortConductor = {
         tab: string;
         harness?: string;
+        machine?: string;
+        machineos?: string;
         goal?: string;
         done?: string;
         notdoing?: string;

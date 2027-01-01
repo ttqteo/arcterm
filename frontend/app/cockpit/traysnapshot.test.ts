@@ -63,6 +63,7 @@ function input(over: Partial<TraySnapshotInput> = {}): TraySnapshotInput {
             row("ask:1", "ask", "tray-popover", "Second webview or a native menu?"),
             row("plan:1", "plan-review", "Menu bar popover", null),
         ],
+        canWait: 0,
         donuts: [{ provider: "claude", fivehour: { pct: 62, reset: NOW / 1000 + 6480 }, week: { pct: 31 } }] as any,
         storage: {
             scannedts: NOW,
@@ -129,9 +130,10 @@ describe("traySnapshot", () => {
     });
     it("caps waits at five and counts the rest", () => {
         const rows = Array.from({ length: 7 }, (_, i) => row(`k${i}`, "ask", "a", `q${i}`));
-        const s = traySnapshot(input({ peekRows: rows }));
+        const s = traySnapshot(input({ peekRows: rows, canWait: 3 }));
         expect(s.waits).toHaveLength(5);
         expect(s.waitsMore).toBe(2);
+        expect(s.canWait).toBe(3);
     });
     it("reads Claude's 5h window, and leaves the chip out with no reading", () => {
         const s = traySnapshot(input());

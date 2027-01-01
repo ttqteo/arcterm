@@ -338,7 +338,7 @@ export function SproutMini({ model }: { model: AgentsViewModel }) {
     const christmas = useChristmasDecor();
     const character = petCharacter(useAtomValue(petCharacterAtom));
     const frame = useBobFrame();
-    const liveWaiting = useWaitingCount(model);
+    const liveWaiting = useWaitingCount();
     const liveWorking = useMemo(() => workingCount(agents), [agents]);
     const [forced, setForced] = useState<MiniForce | null>(null);
     // text in the card's pause box: the card stays while it is there

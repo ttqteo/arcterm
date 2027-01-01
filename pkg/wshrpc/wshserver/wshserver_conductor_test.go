@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
+	"github.com/wavetermdev/waveterm/pkg/machineid"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
@@ -259,6 +261,10 @@ func TestEffortAutoStartsTheConductor(t *testing.T) {
 	if e.Conductor == nil || e.Conductor.Tab != want.Tab || e.Conductor.Harness != want.Harness || e.Conductor.Goal != want.Goal ||
 		e.Conductor.HandoffTs != 0 || len(e.Conductor.Pending) != 0 {
 		t.Errorf("record = %+v, want %+v in its kickoff", e.Conductor, want)
+	}
+	// the vault carries the record to the person's other machines, which tell it is not theirs by these
+	if e.Conductor.Machine != machineid.Self() || e.Conductor.MachineOS != runtime.GOOS {
+		t.Errorf("machine = %q on %q, want this one (%q on %q)", e.Conductor.Machine, e.Conductor.MachineOS, machineid.Self(), runtime.GOOS)
 	}
 
 	// a second start while its tab is open is refused, and opens nothing

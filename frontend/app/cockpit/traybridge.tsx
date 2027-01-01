@@ -28,6 +28,7 @@ import { usePlanDonuts } from "@/app/view/agents/usagemeters";
 import { openTarget } from "@/app/view/jarvis/openref";
 import { runAct } from "@/app/view/jarvis/petactrun";
 import { queueRows } from "@/app/view/jarvis/petpeekmodel";
+import { waitsHere } from "@/app/view/jarvis/waitsmodel";
 import { showLibrary } from "@/app/view/library/librarystore";
 import { isMacOS, isWindows } from "@/util/platformutil";
 import { fireAndForget } from "@/util/util";
@@ -87,7 +88,10 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
     const items = useAtomValue(attentionAtom);
     const agents = useAtomValue(model.agentsAtom);
     const messages = useAtomValue(channelMessagesAtom);
-    const peekRows = useMemo(() => queueRows(items, agents, messages), [items, agents, messages]);
+    // this machine's: the urgent ones are the rows and the icon's count, the rest one "can wait" line (waitsmodel.ts)
+    const waits = useMemo(() => waitsHere(items), [items]);
+    const peekRows = useMemo(() => queueRows(waits.urgent, agents, messages), [waits, agents, messages]);
+    const canWait = waits.slow.length;
     const trayOn = (useAtomValue(getSettingsKeyAtom("app:tray")) as boolean | undefined) ?? true;
     const memOn = (useAtomValue(getSettingsKeyAtom("app:traymemory")) as boolean | undefined) ?? true;
     const [pressure, setPressure] = useState("");
@@ -178,8 +182,21 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
 
     const platform = isMacOS() ? "mac" : isWindows() ? "win" : "other";
     const snapshot = useMemo(
-        () => traySnapshot({ platform, machine, jobQueue, agents, peekRows, donuts, storage, consumers, heardAt, now }),
-        [platform, machine, jobQueue, agents, peekRows, donuts, storage, consumers, heardAt, now]
+        () =>
+            traySnapshot({
+                platform,
+                machine,
+                jobQueue,
+                agents,
+                peekRows,
+                canWait,
+                donuts,
+                storage,
+                consumers,
+                heardAt,
+                now,
+            }),
+        [platform, machine, jobQueue, agents, peekRows, canWait, donuts, storage, consumers, heardAt, now]
     );
     const sentFed = useRef(0);
     useEffect(() => {

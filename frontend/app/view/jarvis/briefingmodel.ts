@@ -195,6 +195,8 @@ export interface QueueRow {
     projectPath?: string;
     // a blocked initiative chunk: what Unblock and Done write to, and the open that lands on it
     chunk?: QueueChunk;
+    // the other machine the initiative runs on ("Windows"), absent for this machine's (AttentionItem.elsewhere)
+    machine?: string;
 }
 export type QueueChunk = { effortOref: string; label: string; needs: string; latest?: EffortLastNote };
 
@@ -359,6 +361,7 @@ export function buildAttentionQueue(input: {
             ...(bugs ? { oref: a.oref ?? "", projectPath: a.projectpath ?? "" } : {}),
             // the worker's tab, for Acknowledge, and a conductor item's initiative, for its acts (attentionrun.ts)
             ...(orphan || initiative ? { oref: a.oref ?? "" } : {}),
+            ...(a.elsewhere ? { machine: a.elsewhere } : {}),
         };
     });
     // Blocked chunks and blocked records are attention the server's attention leg never sees. They follow the wire

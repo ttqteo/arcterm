@@ -154,9 +154,20 @@ export function WaitingRow({
                     <span title={sub} className="min-w-0 truncate">
                         {sub}
                     </span>
+                    {line.machine ? (
+                        // after the line that truncates, so a long source never hides whose work it is
+                        <span
+                            data-jarvis-queue-machine
+                            title="This initiative runs on another machine, so the menu bar and Sprout leave it out"
+                            className="flex-none whitespace-nowrap"
+                        >
+                            {sub !== "" ? "· " : ""}
+                            {line.machine}
+                        </span>
+                    ) : null}
                     {line.age !== "" ? (
                         <span data-jarvis-queue-age className="flex-none whitespace-nowrap">
-                            {sub !== "" ? "· " : ""}
+                            {sub !== "" || line.machine ? "· " : ""}
                             {line.age}
                         </span>
                     ) : null}

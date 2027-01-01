@@ -37,8 +37,15 @@ is a state the built popover reaches:
     like the icons beside it), so the system tints it for light and dark menu bars. 4 px per cell filled all 18 pt
     and stood out (2026-10-16).
   - Windows: a white glyph on transparent, square at the tray's size for the monitor's scale (16, 20, 24 or 32 px).
-- **The count is what waits on you:** `queueRows(attentionAtom, agents, channelMessages).length`, the number Sprout
-  wears (`useWaitingCount`, `view/jarvis/petview.tsx`).
+- **The count is the urgent things that wait on you on this machine** (2027-01-01): `waitsHere(attentionAtom).urgent`
+  (`view/jarvis/waitsmodel.ts`), the number Sprout wears (`useWaitingCount`, `view/jarvis/petview.tsx`). Urgent is
+  Sidecar's rule (`isUrgentKind`): an agent or a run is stopped until you act.
+  - Before, it was every row of the queue, and the vault carries initiatives between machines: a Mac counted the PC's
+    finished report and its due chunk. An item read off an initiative another machine's conductor runs has
+    `AttentionItem.elsewhere` ("Windows", "Other machine"; `pkg/jarvis/attentionmachine.go`), and the icon, the popover
+    and Sprout leave it out. The Brief lists it with that label.
+  - The machine is recorded when the conductor's tab opens (`EffortConductor.machine`, `machineid.Self`). An older
+    record is guessed from its worktree's path and from whether its project is registered here.
   - On macOS it is the status item's title beside the glyph (`set_title`).
   - Windows has no tray title, so the count is drawn into the icon as the needs-you badge: an amber circle with
     `on-warning` text, holding 1–9 or 9+, drawn by `trayicon.rs` like the glyph.
@@ -190,6 +197,7 @@ Copy and order follow the boards. The rules behind them:
   - The queue's rows, at most five: the kind (`queueKindLabel`; `ask` in `asking` and semibold, the rest `muted`),
     the title and a muted tail. A row opens its item in the cockpit.
   - Past five, a last row reads "N more" and opens the Brief.
+  - What is not urgent is one line, "N can wait", which opens the Brief too.
   - The header counts the items, and "N agents working" at its right.
   - Empty: "Nothing is waiting on you."
 - **Footer:**

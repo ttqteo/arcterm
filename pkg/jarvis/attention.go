@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -27,10 +28,12 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/council"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/learn"
+	"github.com/wavetermdev/waveterm/pkg/machineid"
 	"github.com/wavetermdev/waveterm/pkg/runqueue"
 	"github.com/wavetermdev/waveterm/pkg/sessionideas"
 	"github.com/wavetermdev/waveterm/pkg/util/shellutil"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
+	"github.com/wavetermdev/waveterm/pkg/wconfig"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
@@ -132,6 +135,8 @@ type AttentionInput struct {
 	// OrphanWorkers are the workers whose parent ended before their answer was read, as gatherOrphanWorkers read their
 	// blocks' marks; each makes an item.
 	OrphanWorkers []OrphanWorker
+	// Machine is this machine, which the initiatives' items are held against (markElsewhere).
+	Machine ThisMachine
 }
 
 // OrphanWorker is one worker whose agent block carries agent:orphants: TabId its tab, Name what the cockpit calls it
@@ -476,6 +481,7 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 	plans := planReviewItems(in.Efforts)
 	queued := queueBlockedItems(in.Queue)
 	inits := initiativeItems(in.Efforts, in.Channels, in.NowMs)
+	markElsewhere(in.Efforts, in.Machine, due, plans, inits)
 	learned := learnItems(in.Learn)
 	councils := councilItems(in.Councils)
 	bugReports := bugReportItems(in.BugReports, in.BugReportsSince)
@@ -1268,6 +1274,10 @@ func GatherAttentionFromLedger(ctx context.Context, chans []*waveobj.Channel, ru
 	}
 	in.Queue = queue
 	in.Today = time.Now().Format(DueLayout)
+	projects := wconfig.GetWatcher().GetFullConfig().Projects
+	in.Machine = ThisMachine{ID: machineid.Self(), GOOS: runtime.GOOS, HasProject: func(name string) bool {
+		return strings.TrimSpace(projects[name].Path) != ""
+	}}
 	return BuildAttention(in), nil
 }
 

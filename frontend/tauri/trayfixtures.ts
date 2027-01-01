@@ -68,6 +68,7 @@ const main: TraySnapshot = {
         { key: "rule:1", kind: "rule", ask: false, title: "Never run prettier on scripts/*.mjs", tail: "learned" },
     ],
     waitsMore: 0,
+    canWait: 0,
     working: 4,
     usage: { pct: 62, elapsedPct: 64, level: "warn", title: "Claude's 5-hour window: resets in 1h 48m · week 31%" },
     storage: {

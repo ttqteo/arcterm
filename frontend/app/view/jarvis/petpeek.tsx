@@ -106,6 +106,7 @@ import { reviewCards, reviewQueue, reviewSummary, reviewSummaryLine } from "./re
 import { enterReview, reviewedAtom } from "./reviewstore";
 import { reviewRows } from "./sessionideasmodel";
 import { sessionIdeasAtom } from "./sessionideasstore";
+import { waitsHere, waitsTitle } from "./waitsmodel";
 
 // Where the peek opens from: the walking creature's corner, the float bar's top right (petfloatmark.tsx), where it
 // drops down, or Sprout folded out of the float (cockpit/sprout-mini.tsx), whose placement prop says which way.
@@ -992,7 +993,9 @@ export function PetPeek({
     }, [cursor]);
 
     const conditions = peekConditions(signals);
-    const rows = queueRows(items, agents, channelMessages);
+    // this machine's, the urgent ones first; another machine's are on the Brief (waitsmodel.ts)
+    const waits = waitsHere(items);
+    const rows = queueRows([...waits.urgent, ...waits.slow], agents, channelMessages);
     const updates = dedupeUpdates(said, items);
     const quiet = rows.length === 0;
     // the ideas line and its chips want the busy card's width even when nothing else waits: at the quiet card's 364px the four
@@ -1318,7 +1321,7 @@ export function PetPeek({
                                                     id={titleId}
                                                     className="min-w-0 flex-1 truncate text-[13px] font-bold text-primary"
                                                 >
-                                                    {quiet ? "Nothing waiting on you" : `${rows.length} waiting on you`}
+                                                    {waitsTitle(waits.urgent.length, waits.slow.length)}
                                                 </h2>
                                                 {/* before Full view, and before Terminal folded; only for Sprout: the
                                                 hologram never walks, so there is no stay to pin (folded always draws

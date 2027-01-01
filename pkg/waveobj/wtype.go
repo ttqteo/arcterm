@@ -1000,7 +1000,12 @@ func (*Effort) GetOType() string { return OType_Effort }
 type EffortConductor struct {
 	Tab     string `json:"tab"`               // the conductor's tab id
 	Harness string `json:"harness,omitempty"` // the agent harness it runs on; "claude" for now
-	Goal    string `json:"goal,omitempty"`    // what `wsh effort auto --goal` said it should achieve, kept so a reopened conductor's launch prompt has it
+	// Machine and MachineOS are the machine its tab is on (machineid.Self and runtime.GOOS), written with Tab: the vault
+	// carries the initiative to the person's other machines, where the tab does not exist. Empty on a record older than
+	// the fields.
+	Machine   string `json:"machine,omitempty"`
+	MachineOS string `json:"machineos,omitempty"`
+	Goal      string `json:"goal,omitempty"` // what `wsh effort auto --goal` said it should achieve, kept so a reopened conductor's launch prompt has it
 	// the kickoff's answers, filled by the hand-off
 	Done     string `json:"done,omitempty"`     // the done line
 	NotDoing string `json:"notdoing,omitempty"` // the non-goals

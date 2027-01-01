@@ -3,10 +3,10 @@
 
 import { IDLE_GRACE_MS, type AgentEntry } from "@/app/view/agents/agentsviewmodel";
 import { queueRows, type PeekRow } from "@/app/view/jarvis/petpeekmodel";
+import { isUrgentKind } from "@/app/view/jarvis/waitsmodel";
 import { describe, expect, it } from "vitest";
 import {
     endsInQuestion,
-    isUrgentKind,
     lastQuestion,
     learnActOf,
     needActsOf,
@@ -419,45 +419,6 @@ describe("needActsOf", () => {
         expect(needLabel("learn-proposal")).toBe("Rule to approve");
         expect(needLabel("session-ideas")).toBe("Ideas");
         expect(needLabel("something-new")).toBe("Waiting");
-    });
-});
-
-// What is urgent (the number on the left) and what can wait (`can wait`): one test per AttentionItem kind of
-// pkg/jarvis/attention.go and attentioninitiative.go, so a new kind that is not added there reads slow, not urgent.
-describe("isUrgentKind", () => {
-    it.each([
-        ["ask"],
-        ["escalation"],
-        ["dag-gate"],
-        ["dag-blocked"],
-        ["plan-review"],
-        ["run-unverified"],
-        ["run-land-held"],
-        ["run-queue-blocked"],
-    ])("%s is urgent: a run or an agent is stopped until you act", (kind) => {
-        expect(isUrgentKind(kind)).toBe(true);
-    });
-
-    it.each([
-        ["chunk-due"],
-        ["learn-proposal"],
-        ["session-ideas"],
-        ["council"],
-        ["bug-reports"],
-        ["clean-slate"],
-        ["worker-orphan"],
-        ["initiative-checkin"],
-        ["initiative-paused"],
-        ["initiative-done"],
-        ["initiative-review"],
-    ])("%s can wait", (kind) => {
-        expect(isUrgentKind(kind)).toBe(false);
-    });
-
-    it("reads a kind it does not know, and an initiative kind added later, as slow", () => {
-        expect(isUrgentKind("something-new")).toBe(false);
-        expect(isUrgentKind("initiative-stalled")).toBe(false);
-        expect(isUrgentKind("")).toBe(false);
     });
 });
 

@@ -1435,6 +1435,16 @@ describe("buildAttentionQueue: an initiative's conductor", () => {
         expect(queueKindLabel(row)).toBe("check-in");
     });
 
+    it("names the other machine the initiative runs on, and nothing for this one's", () => {
+        const [there] = buildAttentionQueue({
+            attention: [initiative("initiative-done", { elsewhere: "Windows" })],
+            efforts,
+        });
+        expect(there.machine).toBe("Windows");
+        const [here] = buildAttentionQueue({ attention: [initiative("initiative-done")], efforts });
+        expect(here).not.toHaveProperty("machine");
+    });
+
     it("reads Initiative paused and draws Resume alone", () => {
         const [row] = buildAttentionQueue({
             attention: [initiative("initiative-paused", { text: "Paused", action: "Resume" })],

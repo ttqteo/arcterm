@@ -394,6 +394,17 @@ function WaitsCard({ s, send }: { s: TraySnapshot; send: Send }) {
                     {s.waitsMore} more
                 </button>
             ) : null}
+            {s.canWait > 0 ? (
+                <button
+                    type="button"
+                    data-tray-canwait
+                    title="Open the Brief"
+                    onClick={() => send({ kind: "open-more" })}
+                    className="cursor-pointer py-1 text-left text-[11.5px] tabular-nums text-muted hover:text-primary"
+                >
+                    {s.canWait} can wait
+                </button>
+            ) : null}
         </div>
     );
 }
