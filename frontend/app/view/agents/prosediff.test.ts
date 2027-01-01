@@ -509,3 +509,77 @@ ${note}
         expect(s.status).toBe("same");
     });
 });
+
+describe("diffProse: an edit the words do not show", () => {
+    const changes = (kind: "latex" | "markdown", before: string, after: string) =>
+        diffProse(toProse(kind, before), toProse(kind, after)).flatMap((s) => s.paragraphs.flatMap((p) => p.sentences));
+    const marked = (c: SentenceChange) =>
+        (c.words ?? []).filter((w) => w.op !== "same").map((w) => [w.op, w.token.kind, w.token.text.trim()]);
+
+    it("marks a link whose target alone changed, with the one it had", () => {
+        const [c] = changes("markdown", "See [the docs](a.md) now.", "See [the docs](b.md) now.");
+        expect(c.op).toBe("modify");
+        expect(c.undrawn).toBeUndefined();
+        expect(marked(c)).toEqual([]);
+        expect(c.words.filter((w) => w.was != null).map((w) => [w.token.text.trim(), w.token.href, w.was])).toEqual([
+            ["the", "b.md", "a.md"],
+            ["docs", "b.md", "a.md"],
+        ]);
+    });
+
+    it("marks it on a link whose text is code, and on \\href", () => {
+        const [md] = changes("markdown", "See [`docs/`](a.md) now.", "See [`docs/`](b.md) now.");
+        expect(md.words.filter((w) => w.was != null).map((w) => [w.token.kind, w.was])).toEqual([["code", "a.md"]]);
+        const href = (url: string) => `See \\href{${url}}{the \\texttt{x} site} now.`;
+        const [tex] = changes("latex", href("http://a.b/c\\#d"), href("http://a.b/e"));
+        expect(tex.words.filter((w) => w.was != null).map((w) => [w.token.kind, w.token.href, w.was])).toEqual([
+            ["link", "http://a.b/e", "http://a.b/c#d"],
+            ["code", "http://a.b/e", "http://a.b/c#d"],
+            ["link", "http://a.b/e", "http://a.b/c#d"],
+        ]);
+    });
+
+    it("says a drawing outside a figure changed", () => {
+        const pic = (x: number) => `Text.\n\n\\begin{tikzpicture}\\draw (0,0) -- (${x},1);\\end{tikzpicture}\n`;
+        const [, c] = changes("latex", pic(1), pic(2));
+        expect([c.op, c.after.text, c.undrawn]).toEqual(["modify", "[Figure]", true]);
+    });
+
+    it("marks it in a table's cell too", () => {
+        const table = (href: string) => `| Doc |\n|---|\n| [one](${href}) |\n`;
+        const row = changes("markdown", table("a.md"), table("b.md"))[1];
+        expect(row.op).toBe("modify");
+        expect(row.cells[0].map((w) => [w.op, w.was])).toEqual([["same", "a.md"]]);
+    });
+
+    it("pairs a link with the one that kept its target when two read the same", () => {
+        const [c] = changes("markdown", "See [it](a.md) or [it](b.md) here now.", "See [it](b.md) here now.");
+        expect(c.words.every((w) => w.was == null)).toBe(true);
+    });
+
+    it("marks a word whose style alone changed", () => {
+        const [md] = changes("markdown", "A very plain word here.", "A very **plain** word here.");
+        expect(marked(md)).toEqual([
+            ["delete", "text", "plain"],
+            ["insert", "strong", "plain"],
+        ]);
+        expect(changes("latex", "A very plain word here.", "A very \\emph{plain} word here.")[0].op).toBe("modify");
+    });
+
+    it("marks a macro that became another", () => {
+        const [c] = changes("latex", "We ran \\numCases cases on it.", "We ran \\numKept cases on it.");
+        expect(marked(c)).toEqual([
+            ["delete", "code", "\\numCases"],
+            ["insert", "code", "\\numKept"],
+        ]);
+    });
+
+    it("leaves a sentence wrapped at another place unchanged", () => {
+        const [c] = changes(
+            "markdown",
+            "See [the docs](a.md) and **bold\nwords** now.",
+            "See [the\ndocs](a.md) and **bold words** now."
+        );
+        expect(c.op).toBe("same");
+    });
+});

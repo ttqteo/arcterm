@@ -45,6 +45,9 @@ and a picture given to a line that is not big.
   unchanged. A row takes a comment like a sentence does, and Code's preview of a `.tex` file draws its tables too.
 - A Doc review says `source changed` beside a LaTeX figure or table when what changed is something it does not draw, such
   as the figure's file.
+- A Doc review marks three edits it used to call unchanged: a link that points somewhere else (`link changed`, with both
+  addresses when you hover it), a word that became bold, italic or code, and a LaTeX macro swapped for another. A macro
+  with no argument now shows by its name, where the sentence had a hole.
 - A Doc review keeps your place: coming back from the terminal, the PDF tab, another agent or another page opens it where
   you left it, and Whole file unfolds the document around the passage you are reading.
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Pure: a prose diff of two reading views (docprose.ts), what the Doc review view's Changes tab draws. Sections pair
-// by title, then by order; paragraphs by order, then by overlap; sentences by LCS on their text. A deleted and an
+// by title, then by order; paragraphs by order, then by overlap; sentences by LCS on their words. A deleted and an
 // inserted sentence at the same place that share most of their words are one edited sentence with a word diff, not
 // a struck sentence beside a new one. A table is a paragraph whose sentences are its rows, its words diffed in each cell.
 
@@ -13,6 +13,7 @@ export type ChangeStatus = "same" | "changed" | "added" | "removed";
 export interface WordChange {
     op: "same" | "insert" | "delete";
     token: ProseToken;
+    was?: string; // a same word of a link whose target changed: the target it had
 }
 
 export interface SentenceChange {
@@ -442,17 +443,19 @@ function pairUp(
     return { pairs: [...same, ...edits], edited: new Set(edits.map(([i]) => i)) };
 }
 
-// an image sentence's text is its alt, so the src takes part too: a replaced image is a change. A table's row is keyed
-// cell by cell: a word that moved to the next cell leaves the row's text as it was.
+// Two sentences are equal when they read the same and every word of them has the same style and the same target: an
+// edit to one of those alone leaves the text as it was. A table's row is keyed cell by cell, since a word that moved to
+// the next cell leaves it too.
 function sentenceKey(s: ProseSentence): string {
-    if (s.cells != null) {
-        return s.cells.map((c) => c.map(tokenKey).join("\u0001")).join("\u0002");
-    }
     if (s.key != null) {
         return [s.text, s.key].join("\u0000");
     }
-    const srcs = s.tokens.filter((t) => t.kind === "image").map((t) => t.href ?? "");
-    return srcs.length === 0 ? s.text : [s.text, ...srcs].join("\u0000");
+    const key = (tokens: ProseToken[]) =>
+        tokens
+            .filter((t) => !isSeparator(t))
+            .map((t) => tokenKey(t) + "\u0000" + (t.href ?? ""))
+            .join("\u0001");
+    return s.cells != null ? s.cells.map(key).join("\u0002") : [s.text, key(s.tokens)].join("\u0002");
 }
 
 function diffSentences(b: ProseSentence[], a: ProseSentence[]): SentenceChange[] {
@@ -487,7 +490,7 @@ function diffSentences(b: ProseSentence[], a: ProseSentence[]): SentenceChange[]
             unitsOf(a[slot.a].tokens.flatMap(edgePieces))
         );
         const modify: SentenceChange = { op: "modify", ...pair, words };
-        return words.every((w) => w.op === "same") ? { ...modify, undrawn: true } : modify;
+        return words.every((w) => w.op === "same" && w.was == null) ? { ...modify, undrawn: true } : modify;
     });
 }
 
@@ -543,7 +546,12 @@ function edgePieces(t: ProseToken): ProseToken[] {
     return texts.map((text) => ({ ...t, text }));
 }
 
-const sameWords = (b: Unit[], a: Unit[]) => align(b.length, a.length, (i, j) => (b[i].key === a[j].key ? 1 : null));
+const isLinked = (t: ProseToken) => t.kind !== "image" && t.href != null;
+const hrefOf = (u: Unit) => u.tokens.find(isLinked)?.href;
+
+// a link's word pairs with the one of the same target first, when two links read the same
+const sameWords = (b: Unit[], a: Unit[]) =>
+    align(b.length, a.length, (i, j) => (b[i].key !== a[j].key ? null : hrefOf(b[i]) === hrefOf(a[j]) ? 1 : 1 - 1e-4));
 
 // shared words over all words, both sides: 2·LCS / (|before| + |after|)
 function similarity(b: Unit[], a: Unit[]): number {
@@ -557,8 +565,14 @@ function diffWords(b: Unit[], a: Unit[]): WordChange[] {
         if (slot.a === undefined) {
             return b[slot.b].tokens.map((token): WordChange => ({ op: "delete", token }));
         }
-        const op = slot.b === undefined ? "insert" : "same";
-        return a[slot.a].tokens.map((token): WordChange => ({ op, token }));
+        if (slot.b === undefined) {
+            return a[slot.a].tokens.map((token): WordChange => ({ op: "insert", token }));
+        }
+        const was = hrefOf(b[slot.b]);
+        const moved = was !== hrefOf(a[slot.a]);
+        return a[slot.a].tokens.map(
+            (token): WordChange => (moved && isLinked(token) ? { op: "same", token, was } : { op: "same", token })
+        );
     });
 }
 

@@ -29,6 +29,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2027-01-01
 
+- [ ] (arcterm) **A Doc review marks a changed link, style and LaTeX macro** (`sentenceKey` and `was` in `prosediff.ts`;
+  unit tests, and the real pane on a test page in Chrome). On a build with this fix, open a Doc review of a note where
+  only a link's address changed: `link changed` stands beside it and hovering it gives both addresses. In a `.tex`, a
+  macro such as `\sys` reads by its name inside the sentence.
 - [ ] (arcterm) **A Doc review's selection bar is small and out of the way** (`selectionBarPlace`, `selectionTail`; unit
   tests, and the real pane on a test page in Chrome and WKWebView). Triple-click a paragraph under a heading: the bar with
   Comment and Edit stands right of its last line and the heading stays readable. Select part of a sentence: it stands just

@@ -10,7 +10,7 @@ export type ProseKind = "latex" | "markdown";
 export type TokenKind = "text" | "em" | "strong" | "code" | "ref" | "cite" | "math" | "link" | "image" | "placeholder";
 
 // one word of text-like kinds, with its trailing whitespace in `text`; math, image and placeholder are one token each.
-// link: href = target. image: text = alt, href = src.
+// link, and code inside a link: href = target. image: text = alt, href = src.
 export interface ProseToken {
     kind: TokenKind;
     text: string;
@@ -101,7 +101,7 @@ interface Piece {
 
 class Emitter {
     pieces: Piece[] = [];
-    bareMacros = false; // a LaTeX macro with no argument is shown by name (a table's cell) rather than dropped
+    named = 0; // how many pieces are a LaTeX macro shown by its name
     private run = 0;
 
     // a character of text in a style; it extends the current word unless whitespace or a construct came between
@@ -272,7 +272,14 @@ function codeParagraph(code: string, start: number, end: number): ProseParagraph
 const MASK = "\u0001";
 const HEADING_LEVEL: Record<string, number> = { section: 1, subsection: 2, subsubsection: 3, paragraph: 4 };
 const NUMBERED_LEVELS = 3; // LaTeX's own secnumdepth: \paragraph and starred headings carry no number
-const FLOATS: Record<string, string> = { figure: "Figure", "figure*": "Figure", table: "Table", "table*": "Table" };
+// environments shown as a placeholder; a tikzpicture is one only where no figure holds it
+const FLOATS: Record<string, string> = {
+    figure: "Figure",
+    "figure*": "Figure",
+    table: "Table",
+    "table*": "Table",
+    tikzpicture: "Figure",
+};
 const CODE_ENVS = new Set(["verbatim", "lstlisting", "minted"]);
 // environments KaTeX renders by name; the token holds the whole \begin…\end so it can render them as they are
 const MATH_ENVS = new Set(["equation", "equation*", "align", "align*", "gather", "gather*", "alignat", "alignat*"]);
@@ -322,13 +329,20 @@ const DROP_MACROS = new Set([
     "columncolor",
     "rule",
 ]);
-// bare macros that lay text out rather than stand for some: silent in a table's cell, where any other is shown by name
+// Macros that, with no argument, lay out the text or the document rather than stand for some text: silent, where any
+// other is shown by name.
 const LAYOUT_MACROS = new Set(
     (
         "centering raggedright raggedleft arraybackslash tiny scriptsize footnotesize small normalsize large Large LARGE " +
         "huge Huge bfseries mdseries itshape slshape upshape scshape rmfamily sffamily ttfamily normalfont bf it tt em " +
         "quad qquad enspace hfill hfil vfill hskip kern strut null relax par newline linebreak nolinebreak noindent " +
-        "protect xspace ignorespaces unskip leavevmode phantom displaystyle textstyle boldmath unboldmath"
+        "protect xspace ignorespaces unskip leavevmode phantom displaystyle textstyle boldmath unboldmath " +
+        "allowbreak break pagebreak nopagebreak newpage clearpage cleardoublepage balance sloppy fussy indent nouppercase " +
+        "rm sf sl sc selectfont vskip vfil vfill smallskip medskip bigskip hrule vrule frenchspacing nonfrenchspacing " +
+        "singlespacing onehalfspacing doublespacing flushbottom raggedbottom onecolumn twocolumn FloatBarrier " +
+        "maketitle tableofcontents listoffigures listoftables lstlistoflistings printglossaries printindex appendix " +
+        "frontmatter mainmatter backmatter fancyhf fancyhead fancyfoot footnotemark date and And AND " +
+        "makeatletter makeatother begingroup endgroup bgroup egroup let def newif if else fi verb"
     ).split(" ")
 );
 const TEX_SYMBOLS: Record<string, string> = {
@@ -342,11 +356,39 @@ const TEX_SYMBOLS: Record<string, string> = {
     ddagger: "‡",
     S: "§",
     P: "¶",
+    copyright: "©",
+    textregistered: "®",
+    texttrademark: "™",
+    textdegree: "°",
+    degree: "°",
+    euro: "€",
     textbackslash: "\\",
+    textasciitilde: "~",
+    textasciicircum: "^",
+    textunderscore: "_",
+    textbar: "|",
+    textendash: "–",
+    textemdash: "—",
+    textellipsis: "…",
+    o: "ø",
+    O: "Ø",
+    l: "ł",
+    L: "Ł",
+    ss: "ß",
+    ae: "æ",
+    AE: "Æ",
+    oe: "œ",
+    OE: "Œ",
+    aa: "å",
+    AA: "Å",
+    dj: "đ",
+    DJ: "Đ",
+    i: "i",
+    j: "j",
     textless: "<",
     textgreater: ">",
 };
-const TEX_WORDS: Record<string, string> = { ldots: "…", dots: "…", LaTeX: "LaTeX", TeX: "TeX" };
+const TEX_WORDS: Record<string, string> = { ldots: "…", dots: "…", LaTeX: "LaTeX", TeX: "TeX", BibTeX: "BibTeX" };
 const THIN_SPACES = new Set([",", ";", ":", " ", "\n", "\r", "\t"]);
 const ESCAPED = new Set(["%", "&", "$", "#", "_", "{", "}"]);
 
@@ -501,6 +543,20 @@ function scanTex(s: string, a: number, b: number, em: Emitter, st: Style): void 
     }
 }
 
+// the style of the text a macro wraps; inside a link everything stays that link
+function texStyle(s: string, name: string, braced: { a: number; b: number }[], st: Style): Style {
+    if (name === "href" && braced.length > 1) {
+        return { kind: "link", href: s.slice(braced[0].a, braced[0].b).replace(/\\([%#&_~])/g, "$1") };
+    }
+    if (name === "texttt") {
+        return { kind: "code", href: st.href };
+    }
+    if (st.kind === "link") {
+        return st;
+    }
+    return EM_MACROS.has(name) ? { kind: "em" } : name === "textbf" ? { kind: "strong" } : st;
+}
+
 // the macro at s[i] === "\\"; returns the index after it and its arguments
 function texMacro(s: string, i: number, limit: number, em: Emitter, st: Style): number {
     const j = i + 1;
@@ -534,6 +590,22 @@ function texMacro(s: string, i: number, limit: number, em: Emitter, st: Style): 
     if (name === "item") {
         return k; // a list item starts its own paragraph (texParagraphs); a stray one is nothing
     }
+    if (name === "verb") {
+        const at = s[k] === "*" ? k + 1 : k;
+        const close = s.indexOf(s[at], at + 1);
+        if (at < limit && close >= 0 && close < limit && !s.slice(at, close).includes("\n")) {
+            const from = em.begin();
+            for (let p = at + 1; p < close; p++) {
+                if (WS.test(s[p])) {
+                    em.space();
+                } else {
+                    em.word(s[p], { kind: "code" }, p, p + 1);
+                }
+            }
+            em.end(from, i, close + 1);
+            return close + 1;
+        }
+    }
     if (TEX_WORDS[name] !== undefined) {
         const from = em.begin();
         for (const ch of TEX_WORDS[name]) {
@@ -556,18 +628,13 @@ function texMacro(s: string, i: number, limit: number, em: Emitter, st: Style): 
             em.atom({ kind: CITE_MACRO.test(name) ? "cite" : "ref", text: `[${keys.join(", ")}]` }, i, end);
         }
     } else if (!DROP_MACROS.has(name) && last) {
-        const style = EM_MACROS.has(name)
-            ? { kind: "em" as const }
-            : name === "textbf"
-              ? { kind: "strong" as const }
-              : name === "texttt"
-                ? { kind: "code" as const }
-                : st;
-        scanTex(s, last.a, last.b, em, style);
+        scanTex(s, last.a, last.b, em, texStyle(s, name, args.braced, st));
     }
-    // `\numCases` or `\numCases{}`: in a cell it is most often a number generated from the data, and a blank would hide it
-    if (em.bareMacros && !DROP_MACROS.has(name) && !LAYOUT_MACROS.has(name) && args.braced.every((g) => g.a === g.b)) {
+    // `\numCases` or `\numCases{}` stands for text defined somewhere else, often a number generated from the data: a blank
+    // would cut the sentence and hide that the macro became another
+    if (!DROP_MACROS.has(name) && !LAYOUT_MACROS.has(name) && args.braced.every((g) => g.a === g.b)) {
         const symbol = TEX_SYMBOLS[name];
+        em.named += symbol ? 0 : 1;
         for (const ch of symbol ?? `\\${name}`) {
             em.word(ch, symbol ? st : { kind: "code" }, i, end);
         }
@@ -819,7 +886,6 @@ function texRows(s: string, from: number, to: number): { rows: TableRow[]; head:
 
 function texCell(s: string, a: number, b: number): ProseToken[] {
     const em = new Emitter();
-    em.bareMacros = true;
     scanTex(s, a, b, em, PLAIN);
     return sentencesOf(em, s, true).flatMap((x) => x.tokens);
 }
@@ -1016,8 +1082,10 @@ function texParagraphs(s: string, a: number, b: number): ProseParagraph[] {
         for (const chunk of texItemRanges(s, pa, pb)) {
             const em = new Emitter();
             scanTex(s, chunk.a, chunk.b, em, PLAIN);
+            const pieces = em.pieces.filter((p) => p.token.text.trim() !== "").length;
+            const commands = !chunk.list && pieces === em.named; // `\coverpage` on its own line: an instruction, no text
             const sentences = sentencesOf(em, s, true);
-            if (sentences.length > 0) {
+            if (sentences.length > 0 && !commands) {
                 out.push(chunk.list ? { sentences, list: true } : { sentences });
             }
         }
@@ -1273,7 +1341,7 @@ function scanMd(s: string, a: number, b: number, em: Emitter, st: Style): void {
                 if (WS.test(s[k])) {
                     em.space();
                 } else {
-                    em.word(s[k], { kind: "code" }, k, k + 1);
+                    em.word(s[k], { kind: "code", href: st.href }, k, k + 1);
                 }
             }
             em.end(from, i, close + n);

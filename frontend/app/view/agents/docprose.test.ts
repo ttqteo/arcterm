@@ -314,9 +314,44 @@ describe("toProse latex: macros", () => {
         expect(kinds(s).find(([k]) => k === "cite")).toEqual(["cite", "[key]"]);
     });
 
-    it("keeps the last braced argument of an unknown macro, and drops one with none", () => {
-        const s = sentence("The \\textsc{Foo} tool \\foo\\bar and \\href{http://x.y}{a link} and \\vspace{2mm}done.");
-        expect(s.text).toBe("The Foo tool and a link and done.");
+    it("keeps the last braced argument of an unknown macro, and names one with none", () => {
+        const s = sentence("The \\textsc{Foo} tool \\foo and \\href{http://x.y}{a link} and \\vspace{2mm}done.");
+        expect(s.text).toBe("The Foo tool \\foo and a link and done.");
+        expect(kinds(s)).toContainEqual(["code", "\\foo"]);
+        expect(sentence("We beat \\sys{}, \\sys's rival.").text).toBe("We beat \\sys, \\sys's rival.");
+    });
+
+    it("says nothing for a macro that only lays text out", () => {
+        const s = sentence("\\noindent\\small A long\\allowbreak{}Name\\quad here.\\clearpage");
+        expect(s.text).toBe("A longName here.");
+    });
+
+    it("draws a macro that stands for a character as that character", () => {
+        expect(sentence("See \\S\\ref{a} by S\\o{}ren, 3\\textdegree.").text).toBe("See §[a] by Søren, 3°.");
+    });
+
+    it("reads \\verb as code, whatever is in it", () => {
+        const s = sentence("Use \\verb|\\foo{a} b| or \\verb+x|y+.");
+        expect(s.text).toBe("Use \\foo{a} b or x|y.");
+        expect(kinds(s).filter(([k]) => k === "code")).toEqual([
+            ["code", "\\foo{a}"],
+            ["code", "b"],
+            ["code", "x|y"],
+        ]);
+    });
+
+    it("names a macro in a heading and a caption", () => {
+        const doc = toProse(
+            "latex",
+            "\\section{Cost of \\sys}\n\\begin{figure}\\caption{How \\sys runs}\\end{figure}\n"
+        );
+        expect(doc.sections[0].title).toBe("Cost of \\sys");
+        expect(sentenceTexts(doc)).toEqual(["[Figure: How \\sys runs]"]);
+    });
+
+    it("makes no paragraph of commands alone", () => {
+        const doc = toProse("latex", "\\section{A}\n\\coverpage\n\n\\makeatletter\\foo \\bar\n\nText.\n");
+        expect(sentenceTexts(doc)).toEqual(["Text."]);
     });
 
     it("reads a space for ~", () => {

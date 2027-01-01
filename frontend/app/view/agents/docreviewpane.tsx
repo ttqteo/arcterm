@@ -68,7 +68,7 @@ import {
     type SelPoint,
 } from "./proseanchor";
 import { diffProse, type SectionChange, type SentenceChange } from "./prosediff";
-import { DELETED, INSERTED, ProseTokens, type OpToken } from "./prosetokens";
+import { CHANGE_NOTE, DELETED, INSERTED, ProseTokens, type OpToken } from "./prosetokens";
 import { SWAP_BAR, SWAP_BTN, SWAP_BTN_ON, SWAP_LABEL, SwapTabs } from "./swapbar";
 import { useReviewPlace } from "./usereviewplace";
 
@@ -1250,7 +1250,7 @@ function SentenceView(p: {
     }
     let tokens: OpToken[];
     if (change.op === "modify") {
-        tokens = (change.words ?? []).map((w) => ({ token: w.token, op: w.op }));
+        tokens = change.words ?? [];
     } else {
         const op =
             change.op === "insert" ? (p.plainInsert ? "same" : "insert") : change.op === "delete" ? "delete" : "same";
@@ -1276,7 +1276,7 @@ function SentenceView(p: {
                 <span
                     data-doc-review-undrawn
                     title="The file changed here, in something this view does not draw. See it in the PDF tab or in Diff."
-                    className="ml-[7px] text-[10.5px] text-diff-added"
+                    className={cn("ml-[7px]", CHANGE_NOTE)}
                 >
                     source changed
                 </span>
