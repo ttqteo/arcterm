@@ -631,7 +631,10 @@ function FileContent({
     const [asked, setAsked] = useState(false);
     const whole = asked || (at != null && at.line > FILE_LINES);
     const atRef = useRef<HTMLDivElement>(null);
-    useEffect(() => atRef.current?.scrollIntoView({ block: "center" }), [at]);
+    useEffect(() => {
+        // in a block: Chrome's scrollIntoView returns a promise, which React would call as the effect's cleanup
+        atRef.current?.scrollIntoView({ block: "center" });
+    }, [at]);
     const text = file.kind === "text" ? file.text : "";
     const lang = langOfPath(path);
     const prose = lang === "md" || lang === "markdown";
