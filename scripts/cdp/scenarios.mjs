@@ -48740,9 +48740,7 @@ const workerCapacity = {
             JSON.stringify(bar2)
         );
 
-        // the Consumers panel opens by the palette's Usage & RAM row and carries the machine's free RAM. Its header is
-        // CompactHeader where the Resource Manager is supported (Windows: "N GB free", the total only in its title) and
-        // MemoryHeader elsewhere ("N GB free of M GB"): both read "N GB free"
+        // the Consumers panel opens by the palette's Usage & RAM row and its header carries the machine's free RAM
         const usage = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
         const header = await polishWaitFor(
             h,
@@ -48951,11 +48949,11 @@ const removeConsumersMock = (h) =>
 
 // the panel's sort, or null once it is closed (the exit animation keeps it a moment with an empty data-sort)
 const CONSUMERS_SORT = `(document.querySelector("[data-consumers-panel]")?.dataset.sort || null)`;
-// Where the Resource Manager runs (Windows) Consumers is the compact panel (CPU, commands, a ⋯ menu); a pinned
-// unsupported snapshot stands the app in for macOS, whose panel has the RAM header, the Model and Tokens columns, the
-// hover actions and the arcterm section. A reload or __resmonFixture.clear() ends it.
-const RESMON_AS_MAC = `window.__resmonFixture?.set({ supported: false, ready: false, ts: 0, cpu: 0, mem: 0, totalmem: 0, busycpu: false, busymem: false, groups: [] })`;
-// The Resource Manager's snapshot for the compact panel (Windows): mine runs `git log --all -p` under Claude Code's bash
+// Consumers shows each agent's CPU and command from the Resource Manager's snapshot. A pinned empty one keeps the real
+// machine's out of a step that reads neither: every CPU reads – and no row names a command. A reload or
+// __resmonFixture.clear() ends it.
+const RESMON_NONE = `window.__resmonFixture?.set({ supported: false, ready: false, ts: 0, cpu: 0, mem: 0, totalmem: 0, busycpu: false, busymem: false, groups: [] })`;
+// The Resource Manager's snapshot: mine runs `git log --all -p` under Claude Code's bash
 // wrapper, the worker runs vitest, pi has no job. Before the second sample (ready false) every CPU reads –.
 const CONSUMERS_MIB = 2 ** 20;
 const consumersProc = (pid, depth, name, args, cpu, mb, tag) => ({
@@ -48986,6 +48984,18 @@ const consumersDialogExpr = (text) =>
     `[...document.querySelectorAll('[role="dialog"]')].find((d) => !d.matches("[data-consumers-panel]") && d.textContent.includes(${JSON.stringify(text)}))`;
 const consumersToastExpr = (...parts) =>
     `[...document.querySelectorAll("[data-notification-toast]")].some((t) => ${JSON.stringify(parts)}.every((p) => t.textContent.includes(p)))`;
+
+// the panel's list as it reads down: each run's key, each agent's id, each own process's label
+const CONSUMERS_LIST = `[...document.querySelectorAll("[data-consumers-panel] :is([data-consumers-run], [data-consumer-row], [data-consumers-own])")].map((e) => e.dataset.consumersRun ?? e.dataset.consumerRow ?? e.dataset.consumersOwn)`;
+// a row's actions are in its ⋯ menu: opens it and says which of them it lists
+const CONSUMERS_ACTIONS = ["Switch to Sonnet", "Sleep", "Stop agent", "Stop worker"];
+const consumersMenuItem = (text) => `[...document.querySelectorAll("span")].find((s) => s.textContent.trim() === ${JSON.stringify(text)})`;
+async function consumersMenu(h, id) {
+    await h.ev(`${consumersRowExpr(id)}?.querySelector("[data-consumer-menu]")?.click()`);
+    await polishWaitFor(h, `!!(${consumersMenuItem("Stop agent")} || ${consumersMenuItem("Stop worker")})`, 3000);
+    return h.ev(`[...document.querySelectorAll("span")].map((s) => s.textContent.trim()).filter((t) => ${JSON.stringify(CONSUMERS_ACTIONS)}.includes(t))`);
+}
+const consumersMenuPick = (h, text) => h.ev(`${consumersMenuItem(text)}?.parentElement?.click()`);
 
 // a person's click at a point: CDP's mouse events hit-test, so the panel's backdrop takes a click that lands on the chip
 async function consumersMouseClick(h, pt) {
@@ -49041,7 +49051,7 @@ const consumersPopover = {
             if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
             ctx.mock = await installConsumersMock(h, ctx.reading);
             if (ctx.mock !== "installed") throw new Error(`mock: ${ctx.mock}`);
-            await h.ev(RESMON_AS_MAC);
+            await h.ev(RESMON_NONE);
         } catch (e) {
             ctx.arrangeError = String(e?.message ?? e);
         }
@@ -49123,25 +49133,29 @@ const consumersPopover = {
             if (!p) return null;
             const run = ${CONSUMERS_RUN};
             return {
-                rows: ${panelRows},
+                list: ${CONSUMERS_LIST},
                 header: p.querySelector("[data-consumers-header]")?.textContent ?? "",
-                inRam: p.querySelector("[data-consumers-in-ram]")?.textContent ?? "",
+                headerTip: p.querySelector("[data-consumers-header]")?.title ?? "",
+                quota: p.querySelector("[data-consumers-quota]")?.textContent ?? "",
+                arc: p.querySelector("[data-consumers-arc]")?.textContent.replace(/\\s+/g, " ").trim() ?? "",
+                arcTip: p.querySelector("[data-consumers-arc]")?.title ?? "",
+                other: p.querySelector("[data-consumers-other]")?.textContent ?? "",
                 run: run?.textContent.replace(/\\s+/g, " ").trim() ?? null,
-                runAfterMine: !!run && !!(${consumersRowExpr("fx-consumers-mine")}?.compareDocumentPosition(run) & Node.DOCUMENT_POSITION_FOLLOWING),
                 worker: ${consumersRowExpr("fx-consumers-worker")}?.querySelector("[data-consumer-open]")?.textContent.trim() ?? null,
                 inRun: !!${consumersRowExpr("fx-consumers-worker")}?.closest("[data-consumers-run-rows]"),
-                ramCols: p.querySelectorAll("[data-consumer-ram]").length,
-                tokenCols: p.querySelectorAll("[data-consumer-tokens]").length,
+                spendCols: p.querySelectorAll("[data-consumer-tokens]").length,
             };
         })()`);
         await h.shot("cdp-shots/consumers-ram.png");
         rec(
-            "3. rows by RAM: the agents you opened first, then the run under a head of its title and sums, its 2.5 GB worker under it as Task t-3, free RAM, the swap and the 5-hour quota in the header, arcterm's share by what it holds in RAM, each row's RAM and tokens side by side",
-            !!ram && JSON.stringify(ram.rows) === JSON.stringify(["fx-consumers-mine", "fx-consumers-pi", ctx.liveTabId, "fx-consumers-worker"]) &&
-                /^Build Consumer lag alerts ?1 agent · 1 working ?2\.5 GB/.test(ram.run ?? "") && ram.runAfterMine &&
+            "3. one list by RAM: the run under a head of its title and sums with its 2.5 GB worker under it as Task t-3, then the agents you opened and arcterm's own processes by what each holds; the header has free RAM, the swap in its tooltip, the 5-hour quota, arcterm's share by what it holds in RAM, and other apps'",
+            !!ram && JSON.stringify(ram.list.filter((k) => k !== "Terminals")) ===
+                JSON.stringify(["85548d0b-fx", "fx-consumers-worker", "Interface", "fx-consumers-mine", "fx-consumers-pi", "Server", ctx.liveTabId, "Host"]) &&
+                /^Build Consumer lag alerts ?1 agent · 1 working/.test(ram.run ?? "") && /2\.5 GB$/.test(ram.run ?? "") &&
                 ram.worker === "Task t-3" && ram.inRun &&
-                ram.header.includes("free of") && ram.header.includes("4.5 GB swap") && ram.header.includes("5h quota 62%") &&
-                /^arcterm 1\.9 GB in RAM · [\d.]+ GB with swap$/.test(ram.inRam) && ram.ramCols === 4 && ram.tokenCols === 4,
+                ram.header === "1.3 GB free of 8 GB" && ram.headerTip.startsWith("4.5 GB swapped out") && ram.quota === "5h 62%" &&
+                /^arcterm 1\.9 GB in RAM · [\d.]+ GB with swap$/.test(ram.arc) && ram.arcTip.includes("Agents: 3.1 GB") &&
+                ram.other === "Other apps 4.8 GB" && ram.spendCols === 4,
             JSON.stringify(ram)
         );
 
@@ -49162,31 +49176,12 @@ const consumersPopover = {
         );
 
         const own = await h.ev(`[...document.querySelectorAll("[data-consumers-own]")].map((o) => [o.dataset.consumersOwn, o.textContent])`);
-        const agentsSum = await h.ev(`document.querySelector("[data-consumers-agents]")?.textContent ?? null`);
+        const ownMenus = await h.ev(`document.querySelectorAll("[data-consumers-own] button").length`);
         rec(
-            "4. arcterm's own processes are listed below with their RAM, then every agent's RAM summed",
+            "4. arcterm's own processes are rows of the list with their RAM, and offer no action",
             JSON.stringify(own.slice(0, 3).map((o) => o[0])) === JSON.stringify(["Interface", "Server", "Host"]) &&
-                own[0][1].includes("684 MB") && own[1][1].includes("121 MB") && own[2][1].includes("47 MB") &&
-                /^Agents\d+(\.\d+)? GB$/.test(agentsSum ?? ""),
-            JSON.stringify({ own, agentsSum })
-        );
-
-        const marks = await h.ev(`(() => {
-            const w = ${consumersRowExpr("fx-consumers-worker")};
-            const mine = ${consumersRowExpr("fx-consumers-mine")};
-            const pi = ${consumersRowExpr("fx-consumers-pi")};
-            return {
-                workerOpus: !!w?.querySelector("[data-consumer-opus]"),
-                workerSonnet: !!w?.querySelector("[data-consumer-sonnet]"),
-                mineSonnet: !!mine?.querySelector("[data-consumer-sonnet]"),
-                piSonnet: !!pi?.querySelector("[data-consumer-sonnet]"),
-                stops: [w, mine, pi].every((r) => !!r?.querySelector("[data-consumer-stop]")),
-            };
-        })()`);
-        rec(
-            "5. the Opus worker is marked and offers → Sonnet; every row has Stop",
-            marks.workerOpus && marks.workerSonnet && !marks.mineSonnet && !marks.piSonnet && marks.stops,
-            JSON.stringify(marks)
+                own[0][1].includes("684 MB") && own[1][1].includes("121 MB") && own[2][1].includes("47 MB") && ownMenus === 0,
+            JSON.stringify({ own, ownMenus })
         );
 
         const tokens = await h.ev(`(() => {
@@ -49199,18 +49194,24 @@ const consumersPopover = {
                 workerTokens: w?.querySelector("[data-consumer-tokens]")?.textContent ?? "",
                 workerBurn: !!w?.querySelector("[data-consumer-burn]"),
                 mineBurn: !!mine?.querySelector("[data-consumer-burn]"),
-                piTokens: pi?.querySelector("[data-consumer-tokens]")?.textContent.includes("—") ?? false,
+                piTokens: pi?.querySelector("[data-consumer-tokens]")?.textContent.trim() === "–",
             };
         })()`);
         rec(
-            "6. one view, no RAM | Tokens toggle: each row's tokens and spend sit beside its RAM; the Opus worker burns fastest and the pi agent's tokens are unread",
+            "5. one view, no RAM | Tokens toggle: each agent's spend sits beside its RAM; the Opus worker burns fastest and the pi agent's tokens are unread",
             !tokens.toggle && tokens.workerTokens.includes("$") && tokens.workerBurn && !tokens.mineBurn && tokens.piTokens,
             JSON.stringify(tokens)
         );
 
         // the worker is working: /model would only land when its turn, its whole task, ends, so → Sonnet asks to re-run
         // the task on Sonnet, then stops the worker and escalates the task to Sonnet
-        await h.ev(`${consumersRowExpr("fx-consumers-worker")}?.querySelector("[data-consumer-sonnet]")?.click()`);
+        const workerMenu = await consumersMenu(h, "fx-consumers-worker");
+        rec(
+            "6. the Opus worker's ⋯ menu offers Switch to Sonnet and Stop worker, and no Sleep",
+            JSON.stringify(workerMenu) === JSON.stringify(["Switch to Sonnet", "Stop worker"]),
+            JSON.stringify(workerMenu)
+        );
+        await consumersMenuPick(h, "Switch to Sonnet");
         const rerunConfirm = await polishWaitFor(h, `!!${consumersDialogExpr(CONSUMERS_SONNET_RERUN)}`, 3000);
         await h.shot("cdp-shots/consumers-sonnet-rerun.png");
         await h.ev(`[...(${consumersDialogExpr(CONSUMERS_SONNET_RERUN)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Re-run on Sonnet"))?.click()`);
@@ -49225,7 +49226,8 @@ const consumersPopover = {
             JSON.stringify({ rerunConfirm, sonnetToast, sonnetCalls })
         );
 
-        await h.ev(`${consumersRowExpr("fx-consumers-worker")}?.querySelector("[data-consumer-stop]")?.click()`);
+        await consumersMenu(h, "fx-consumers-worker");
+        await consumersMenuPick(h, "Stop worker");
         const workerConfirm = await polishWaitFor(h, `!!${consumersDialogExpr(CONSUMERS_STOP_WORKER)}`, 3000);
         await h.shot("cdp-shots/consumers-stop-worker.png");
         await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_WORKER)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Stop worker"))?.click()`);
@@ -49239,15 +49241,16 @@ const consumersPopover = {
             JSON.stringify({ workerConfirm, stopToast, stopCall })
         );
 
-        await h.ev(`${consumersRowExpr("fx-consumers-mine")}?.querySelector("[data-consumer-stop]")?.click()`);
+        const mineMenu = await consumersMenu(h, "fx-consumers-mine");
+        await consumersMenuPick(h, "Stop agent");
         const mineConfirm = await polishWaitFor(h, `!!${consumersDialogExpr(CONSUMERS_STOP_MINE)}`, 3000);
         await h.shot("cdp-shots/consumers-stop-agent.png");
         await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_MINE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Cancel"))?.click()`);
         const cancelled = await polishWaitFor(h, `!${consumersDialogExpr(CONSUMERS_STOP_MINE)} && !!${consumersRowExpr("fx-consumers-mine")}`, 3000);
         rec(
-            "9. Stop on an agent you opened asks the Close confirm; Cancel keeps it",
-            mineConfirm && cancelled,
-            JSON.stringify({ mineConfirm, cancelled })
+            "9. a working Sonnet agent you opened offers Stop agent alone, which asks the Close confirm; Cancel keeps it",
+            JSON.stringify(mineMenu) === JSON.stringify(["Stop agent"]) && mineConfirm && cancelled,
+            JSON.stringify({ mineMenu, mineConfirm, cancelled })
         );
 
         // the next poll fails: within one CONSUMERS_POLL_MS (5 s) the rows stay, dimmed, under the stale line
@@ -49295,7 +49298,7 @@ const consumersPopover = {
         const empty = await polishWaitFor(h, `!!document.querySelector("[data-consumers-panel] [data-consumers-empty]")`, 7000);
         await h.shot("cdp-shots/consumers-empty.png");
         rec(
-            "14. with no agents running the panel says so",
+            "14. with no agents running the panel says so, over arcterm's own processes",
             empty && (await h.ev(`document.querySelector("[data-consumers-empty]")?.textContent.trim()`)) === "No agents running.",
             String(empty)
         );
@@ -49333,7 +49336,7 @@ const consumersPopover = {
         const usageClosed = await waitClosed();
         const usageSurface = await h.activeSurfaceLabel();
         rec(
-            "16. Open Usage closes it and lands on the Usage surface",
+            "16. Usage closes it and lands on the Usage surface",
             usageClosed && usageSurface === SURFACE_LABEL.usage,
             JSON.stringify({ usageClosed, usageSurface })
         );
@@ -49357,7 +49360,8 @@ const consumersPopover = {
         await h.goto("cockpit");
         await openByMeter();
         await polishWaitFor(h, `!!${consumersRowExpr(ctx.liveTabId)}`, 5000);
-        await h.ev(`${consumersRowExpr(ctx.liveTabId)}?.querySelector("[data-consumer-stop]")?.click()`);
+        await consumersMenu(h, ctx.liveTabId);
+        await consumersMenuPick(h, "Stop agent");
         const liveConfirm = await polishWaitFor(h, `!!${consumersDialogExpr(CONSUMERS_STOP_LIVE)}`, 3000);
         await h.ev(`[...(${consumersDialogExpr(CONSUMERS_STOP_LIVE)}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim().startsWith("Close"))?.click()`);
         const liveTabOpen = async () =>
@@ -49379,7 +49383,8 @@ const consumersPopover = {
         await polishWaitFor(h, `!!${CONSUMERS_RUN}`, 5000);
         await h.ev(CONSUMERS_OPEN_RUN);
         await polishWaitFor(h, `!!${consumersRowExpr("fx-consumers-worker")}`, 5000);
-        await h.ev(`${consumersRowExpr("fx-consumers-worker")}?.querySelector("[data-consumer-stop]")?.click()`);
+        await consumersMenu(h, "fx-consumers-worker");
+        await consumersMenuPick(h, "Stop worker");
         const escConfirm = await polishWaitFor(h, `!!${consumersDialogExpr(CONSUMERS_STOP_WORKER)}`, 3000);
         for (const type of ["keyDown", "keyUp"]) {
             await h.cdp("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -49398,8 +49403,8 @@ const consumersPopover = {
         await h.ev(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
         await waitClosed();
 
-        // with the Resource Manager (Windows): the compact panel. Before the second sample the CPU column reads –, and the
-        // commands already show; then each agent's CPU fills in
+        // with the Resource Manager's snapshot: before the second sample the CPU column reads –, and the commands already
+        // show; then each agent's CPU fills in
         await h.ev(`window.__resmonFixture?.set(${JSON.stringify(consumersResmon(false))})`);
         await settle(200);
         const compactUp = await openByMeter();
@@ -49412,16 +49417,14 @@ const consumersPopover = {
             command: ${consumersCells("[data-consumer-command]")},
             arc: document.querySelector("[data-consumers-arc]")?.textContent.replace(/\\s+/g, " ").trim() ?? null,
             own: document.querySelectorAll("[data-consumers-own]").length,
-            agents: !!document.querySelector("[data-consumers-agents]"),
-            hoverButtons: document.querySelectorAll("[data-consumer-sonnet], [data-consumer-sleep], [data-consumer-stop]").length,
         })`);
         await h.shot("cdp-shots/consumers-compact-first.png");
         rec(
-            "20. compact (Windows), before the second sample: every CPU reads –, the header names arcterm's RAM (its CPU not yet), mine names git log --all -p, a one-line arcterm breakdown (Agents and its four own parts), actions in the ⋯ menu",
+            "20. before the second sample: every CPU reads –, the header names arcterm's RAM (its CPU not yet), mine names git log --all -p, and arcterm's four own processes are in the list",
             compactUp && Object.values(first.cpu).every((c) => c === "–") && first.command["fx-consumers-mine"] === "git log --all -p" &&
                 first.command["fx-consumers-worker"] === "node vitest run frontend/app/view/agents" && /^arcterm \d/.test(first.arc ?? "") &&
                 !(first.arc ?? "").includes("CPU") &&
-                first.own === 4 && first.agents && first.hoverButtons === 0,
+                first.own === 4,
             JSON.stringify(first)
         );
 
@@ -49435,7 +49438,7 @@ const consumersPopover = {
         rec(
             "21. the second sample fills each agent's CPU (pi has no job: –) and arcterm's beside its RAM in the header",
             filled && ready.cpu["fx-consumers-worker"] === "14.6%" && ready.cpu["fx-consumers-pi"] === "–" &&
-                /^arcterm \S+ \S+ · 14% CPU$/.test(ready.arc ?? ""),
+                /^arcterm \d.* · 14% CPU$/.test(ready.arc ?? ""),
             JSON.stringify(ready)
         );
 
@@ -49481,7 +49484,7 @@ const consumersPopover = {
 };
 
 // --- consumers-close-picked: ticking agents in the Consumers panel and closing them together, most often the sleeping
-// ones, all of them or one project's. The roster is a fixture (a working agent, an idle one, a run worker, two asleep in
+// ones, all of them at once. The roster is a fixture (a working agent, an idle one, a run worker, two asleep in
 // arcterm and one in notes); getconsumers answers the
 // Consumers mock's reading, and WorkspaceService.CloseTab is swapped in the page for one that records its calls, so
 // nothing real closes. Teardown puts the service, the mock, the roster fixture and the page back.
@@ -49541,7 +49544,7 @@ const removeClosePickedMock = (h) =>
 
 const cpTick = (id) => `document.querySelector('[data-consumer-pick="${id}"]')`;
 const CP_SLEEP_TICK = `document.querySelector("[data-consumers-pick-sleeping]")`;
-const cpProjectTick = (project) => `document.querySelector('[data-consumers-pick-project="${project}"]')`;
+const CP_FOLD = `document.querySelector("[data-consumers-sleeping-toggle]")`;
 const CP_BAR = `document.querySelector("[data-consumers-pickbar]")`;
 // a tick a person sees: drawn with a size (the hidden ones are display:none until a hover or a pick)
 const cpShown = (expr) => `(() => { const el = ${expr}; return !!el && el.getClientRects().length > 0; })()`;
@@ -49561,7 +49564,7 @@ const consumersClosePicked = {
             await consumersMode(h, "reading");
             ctx.close = await installClosePickedMock(h);
             if (ctx.close !== "installed") throw new Error(`CloseTab mock: ${ctx.close}`);
-            await h.ev(RESMON_AS_MAC);
+            await h.ev(RESMON_NONE);
         } catch (e) {
             ctx.arrangeError = String(e?.message ?? e);
         }
@@ -49581,29 +49584,37 @@ const consumersClosePicked = {
         // 300 MB; the sleeping have neither, so they fall to name order)
         const usage = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
         const byTokens = usage.listed && (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens"`, 3000));
-        // the worker sits under its run's head
-        const rows = await polishWaitFor(
+        // the worker sits under its run's head; the sleeping are one folded line, counted by project
+        const folded = await polishWaitFor(
             h,
-            `document.querySelectorAll("[data-consumer-row]").length === 6 && !!document.querySelector('[data-consumers-run="77aa11bb-fx"]')`,
+            `document.querySelectorAll("[data-consumer-row]").length === 3 && !!document.querySelector('[data-consumers-run="77aa11bb-fx"]')`,
             5000
         );
+        const foldLine = await h.ev(`${CP_FOLD}?.textContent.replace(/\\s+/g, " ").trim() ?? null`);
+        await h.shot("cdp-shots/consumers-sleeping-folded.png");
+        rec(
+            "1. the sleeping agents are one folded line that counts them by project, with no row, tick or Wake of theirs drawn",
+            byTokens && folded && foldLine === "3 sleepingarcterm 2 · notes 1" && !(await h.ev(`!!document.querySelector("[data-consumer-wake]")`)),
+            JSON.stringify({ usage, byTokens, folded, foldLine })
+        );
+        await h.ev(`${CP_FOLD}?.click()`);
+        const rows = await polishWaitFor(h, `document.querySelectorAll("[data-consumer-row]").length === 6`, 2000);
         const rest = await h.ev(`({
             ticks: [...document.querySelectorAll("[data-consumer-pick]")].map((t) => t.dataset.consumerPick),
             shown: [...document.querySelectorAll("[data-consumer-pick]")].filter((t) => t.getClientRects().length > 0).length,
             moons: document.querySelectorAll("[data-consumer-moon]").length,
             sleepTick: ${cpShown(CP_SLEEP_TICK)},
             projects: [...document.querySelectorAll("[data-consumers-sleeping-project]")].map((p) => p.dataset.consumersSleepingProject),
-            projectTicks: ${cpShown(cpProjectTick("arcterm"))} && ${cpShown(cpProjectTick("notes"))},
             bar: !!${CP_BAR},
         })`);
         await h.shot("cdp-shots/consumers-close-picked-rest.png");
         rec(
-            "1. at rest every agent no run owns has a hidden tick (the worker none), the moons show, Sleeping has its tick, and its agents sit under a head per project with a tick each",
-            byTokens && rows &&
+            "1b. opened, every agent no run owns has a hidden tick (the worker none), the moons show, the fold offers Select all, and its agents sit under a head per project",
+            rows &&
                 JSON.stringify(rest.ticks) === JSON.stringify(["fx-cp-work", "fx-cp-idle", "fx-cp-z2", "fx-cp-z1", "fx-cp-z3"]) &&
                 rest.shown === 0 && rest.moons === 3 && rest.sleepTick &&
-                JSON.stringify(rest.projects) === JSON.stringify(["arcterm", "notes"]) && rest.projectTicks && !rest.bar,
-            JSON.stringify({ usage, byTokens, rows, ...rest })
+                JSON.stringify(rest.projects) === JSON.stringify(["arcterm", "notes"]) && !rest.bar,
+            JSON.stringify({ rows, ...rest })
         );
 
         // a hover turns that row's dot into its tick
@@ -49615,21 +49626,18 @@ const consumersClosePicked = {
         const hover = await h.ev(`({ idle: ${cpShown(cpTick("fx-cp-idle"))}, work: ${cpShown(cpTick("fx-cp-work"))} })`);
         rec("2. hovering a row shows its tick and only its", hover.idle && !hover.work, JSON.stringify({ at, ...hover }));
 
-        await h.ev(`${cpProjectTick("notes")}?.click()`);
-        const oneProject = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 1 agent")`, 2000);
-        const notes = await h.ev(`({
-            z1: ${cpTick("fx-cp-z1")}?.getAttribute("aria-checked"),
-            z3: ${cpTick("fx-cp-z3")}?.getAttribute("aria-checked"),
-            project: ${cpProjectTick("notes")}?.getAttribute("aria-checked"),
-            head: ${CP_SLEEP_TICK}?.getAttribute("aria-checked"),
-        })`);
-        await h.shot("cdp-shots/consumers-close-picked-project.png");
-        await h.ev(`${cpProjectTick("notes")}?.click()`);
-        const cleared = await polishWaitFor(h, `!${CP_BAR}`, 2000);
+        // Close never takes a row that is out of sight: folding the sleeping drops their ticks
+        await h.ev(`${cpTick("fx-cp-z3")}?.click()`);
+        const one = await polishWaitFor(h, `${CP_BAR}?.textContent.includes("Close 1 agent")`, 2000);
+        await h.ev(`${CP_FOLD}?.click()`);
+        const dropped = await polishWaitFor(h, `!${CP_BAR} && !${cpTick("fx-cp-z3")}`, 2000);
+        await h.ev(`${CP_FOLD}?.click()`);
+        await polishWaitFor(h, `!!${cpTick("fx-cp-z3")}`, 2000);
+        const again = await h.ev(`${cpTick("fx-cp-z3")}?.getAttribute("aria-checked")`);
         rec(
-            "2b. a project's tick picks only its sleeping agents, Sleeping's tick reads part picked, and a second press clears them",
-            oneProject && notes.z3 === "true" && notes.z1 !== "true" && notes.project === "true" && notes.head === "mixed" && cleared,
-            JSON.stringify({ oneProject, cleared, ...notes })
+            "2b. folding the sleeping agents drops the tick on one of them, and it is still off when they open again",
+            one && dropped && again === "false",
+            JSON.stringify({ one, dropped, again })
         );
 
         await h.ev(`${CP_SLEEP_TICK}?.click()`);
@@ -49638,14 +49646,14 @@ const consumersClosePicked = {
             z1: ${cpTick("fx-cp-z1")}?.getAttribute("aria-checked"),
             z2: ${cpTick("fx-cp-z2")}?.getAttribute("aria-checked"),
             z3: ${cpTick("fx-cp-z3")}?.getAttribute("aria-checked"),
-            head: ${CP_SLEEP_TICK}?.getAttribute("aria-checked"),
+            head: ${CP_SLEEP_TICK}?.textContent.trim(),
             shown: [...document.querySelectorAll("[data-consumer-pick]")].filter((t) => t.getClientRects().length > 0).length,
             bar: ${CP_BAR}?.textContent ?? null,
         })`);
         await h.shot("cdp-shots/consumers-close-picked-sleeping.png");
         rec(
-            "3. Sleeping's tick picks all three asleep, every pickable row shows its tick, and the bar offers Close 3 agents",
-            allSleeping && picked.z1 === "true" && picked.z2 === "true" && picked.z3 === "true" && picked.head === "true" &&
+            "3. Select all picks all three asleep and turns into Clear, every pickable row shows its tick, and the bar offers Close 3 agents",
+            allSleeping && picked.z1 === "true" && picked.z2 === "true" && picked.z3 === "true" && picked.head === "Clear" &&
                 picked.shown === 5 && /3 selected/.test(picked.bar ?? ""),
             JSON.stringify(picked)
         );
@@ -50238,35 +50246,34 @@ const agentSleep = {
         await agentPageFixtures.agentPage(h, `${AS_FALL} F.setFallingAsleep(${JSON.stringify(AS_AWAKE_ID)}, null); return true;`);
         await asMode(h, "sleep", "ok");
 
-        // 6. the Consumers panel: a Sleeping group with Wake, Sleep on the awake row (as on macOS). Opened by the
-        // palette's Usage & RAM row, which ranks by tokens; the row order is the same either way, the Sleeping group
-        // being pinned last
+        // 6. the Consumers panel: the sleeping folded under the list, each with Wake, and Sleep in the awake row's menu.
+        // Opened by the palette's Usage & RAM row
         await h.goto("cockpit");
-        await h.ev(RESMON_AS_MAC);
+        await h.ev(RESMON_NONE);
         const usageRow = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
         const opened =
             usageRow.listed &&
-            (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens" && document.querySelectorAll("[data-consumer-row]").length === 2`, 5000));
+            (await polishWaitFor(h, `${CONSUMERS_SORT} === "tokens" && document.querySelectorAll("[data-consumer-row]").length === 1`, 5000));
+        await h.ev(`${CP_FOLD}?.click()`);
+        await polishWaitFor(h, `!!${consumersRowExpr(AS_SLEEPING_ID)}`, 2000);
         const panel = await h.ev(`(() => {
             const p = document.querySelector("[data-consumers-panel]");
             const sl = ${consumersRowExpr(AS_SLEEPING_ID)};
             const aw = ${consumersRowExpr(AS_AWAKE_ID)};
             return {
                 rows: p ? [...p.querySelectorAll("[data-consumer-row]")].map((r) => r.dataset.consumerRow) : [],
-                group: !!p && [...p.querySelectorAll("*")].some((e) => e.children.length === 0 && e.textContent.trim() === "Sleeping"),
+                fold: p?.querySelector("[data-consumers-sleeping-toggle]")?.textContent.trim() ?? null,
                 moon: !!sl?.querySelector("[data-consumer-moon]"),
                 wake: sl?.querySelector("[data-consumer-wake]")?.textContent.trim() ?? null,
-                sleepOnSleeper: !!sl?.querySelector("[data-consumer-sleep]"),
-                // an icon button since the panel's redraw: its name is its aria-label
-                sleepOnAwake: aw?.querySelector("[data-consumer-sleep]")?.getAttribute("aria-label") ?? null,
+                menuOnSleeper: !!sl?.querySelector("[data-consumer-menu]"),
                 wakeOnAwake: !!aw?.querySelector("[data-consumer-wake]"),
             };
         })()`);
         await h.shot("cdp-shots/agent-sleep-consumers.png");
         rec(
-            "6a. the Consumers panel has a Sleeping group last, with Wake, and Sleep on the awake row",
-            opened && panel.rows[0] === AS_AWAKE_ID && panel.rows[1] === AS_SLEEPING_ID && panel.group && panel.moon && panel.wake === "Wake" &&
-                !panel.sleepOnSleeper && panel.sleepOnAwake === "Sleep" && !panel.wakeOnAwake,
+            "6a. the Consumers panel folds the sleeping under the list; opened, the sleeper has its moon and Wake and no menu, the awake row no Wake",
+            opened && panel.rows[0] === AS_AWAKE_ID && panel.rows[1] === AS_SLEEPING_ID && panel.fold === "1 sleeping" && panel.moon &&
+                panel.wake === "Wake" && !panel.menuOnSleeper && !panel.wakeOnAwake,
             JSON.stringify({ usageRow, ...panel })
         );
         const wakesBefore = (await asCalls(h, "agentswake")).length;
@@ -50286,12 +50293,13 @@ const agentSleep = {
         await asRelease(h);
         await asMode(h, "wake", "ok");
         const sleepsBefore = (await asCalls(h, "agentssleep")).length;
-        await h.ev(`${consumersRowExpr(AS_AWAKE_ID)}?.querySelector("[data-consumer-sleep]")?.click()`);
+        await consumersMenu(h, AS_AWAKE_ID);
+        await consumersMenuPick(h, "Sleep");
         // step 5's toast may still be up, so the call itself is what is waited for
         const panelSlept = await polishWaitFor(h, `window.${AS_MOCK_KEY}.calls.filter((c) => c.command === "agentssleep").length > ${sleepsBefore}`, 3000);
         const panelSleep = (await asCalls(h, "agentssleep")).slice(sleepsBefore);
         rec(
-            "6c. Sleep in the panel sends agentssleep for the awake tab",
+            "6c. Sleep in the awake row's menu sends agentssleep for its tab",
             panelSlept && panelSleep.length === 1 && panelSleep[0].data.tab === AS_AWAKE_ID && panelSleep[0].data.force == null,
             JSON.stringify({ panelSlept, panelSleep })
         );
@@ -62002,7 +62010,7 @@ const machineServers = {
         const reopened = await openFromChip();
         const backdropClosed = reopened && (await clickOutside());
         const reopened2 = await openFromChip();
-        await h.ev(RESMON_AS_MAC);
+        await h.ev(RESMON_NONE);
         const usageRow = await paletteRun(h, "Usage & RAM", "cmd:usage-ram");
         const consumersUp = await polishWaitFor(h, `${CONSUMERS_SORT} !== null`, 3000);
         const serversClosed = await waitClosed();

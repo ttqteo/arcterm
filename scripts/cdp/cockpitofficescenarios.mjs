@@ -1231,9 +1231,9 @@ export function makeCockpitOfficeScenarios(fx) {
 
             // 16. RamPanel: the office's cost, and its button. The app bar's RAM chip is gone (it draws on Float's ledge only),
             // so the Consumers panel opens from the palette's Usage & RAM row. The row ranks the list by tokens where the chip
-            // ranked it by RAM, which the Office line under the list does not read. Where the Resource Manager runs (Windows)
-            // the panel is the compact one, which draws that line only once its first reading is in (CompactOwn is null
-            // until then): wait for the line, not a fixed time, then let the panel's reveal finish before the shot
+            // ranked it by RAM, which the Office line under the list does not read. The panel
+            // draws that line only once its first reading is in: wait for the line, not a fixed time, then let the panel's
+            // reveal finish before the shot
             const ram = await openPaletteRow(h, "Usage & RAM", "cmd:usage-ram");
             const ramFault = ram.fault;
             const lineShown = await waitFor(h, `(document.querySelector("[data-consumers-office]")?.textContent ?? "").includes("DOM nodes")`, 10000);

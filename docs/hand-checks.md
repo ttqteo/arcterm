@@ -29,6 +29,13 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2027-01-01
 
+- [ ] (arcterm) **Consumers is one list under a bar of the machine's RAM** (`consumerspanel.tsx`, `listItems` in
+  `consumers.ts`; unit tests, and the real component drawn to a static page in Chrome; the updated `consumers-popover`,
+  `consumers-close-picked` and `agent-sleep` scenarios have not run). `task verify:ui -- consumers-popover
+  consumers-close-picked agent-sleep`, then on a build: click the CPU and RAM box. The heaviest row leads, arcterm's own
+  processes among your agents, and no row moves while it stays open. `N sleeping` opens at once and its rows come into
+  view under a long list; Wake and the tick show on hover; folding it drops the ticks. ⋯ kills a command, sleeps and
+  stops. From the 5h figure, arcterm's own processes are under every agent.
 - [ ] (arcterm) **A Doc review marks a changed link, style and LaTeX macro** (`sentenceKey` and `was` in `prosediff.ts`;
   unit tests, and the real pane on a test page in Chrome). On a build with this fix, open a Doc review of a note where
   only a link's address changed: `link changed` stands beside it and hovering it gives both addresses. In a `.tex`, a

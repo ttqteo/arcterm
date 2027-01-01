@@ -17,8 +17,6 @@ export const RESMON_RPC_TIMEOUT_MS = 5000;
 
 // null until the first snapshot lands
 export const resmonSnapshotAtom = atom<ResMonSnapshotData | null>(null) as PrimitiveAtom<ResMonSnapshotData | null>;
-// Windows only (pkg/resmon): there the Consumers panel shows each agent's CPU and command; elsewhere it shows RAM alone
-export const resmonSupportedAtom = atom((get) => get(resmonSnapshotAtom)?.supported === true);
 // the note under an agent's row after its command's kill, by tab id
 export const resmonNotesAtom = atom<Record<string, { text: string; tone: "note" | "alert" }>>({}) as PrimitiveAtom<
     Record<string, { text: string; tone: "note" | "alert" }>

@@ -157,28 +157,15 @@ Phần RAM đang dùng hiện trên app bar khi cửa sổ rộng từ 1200 px, 
 
 Bấm số quota trên app bar (view **Tokens**), ô CPU và RAM (view **RAM**) hoặc chip cảnh báo khi nó báo RAM (view **RAM**), hoặc chọn **Usage & RAM** trong palette, để mở **Consumers**: bảng thả xuống ngay dưới nút bạn bấm (mở từ palette thì treo ở số quota đang hiện, hoặc ở đầu phải của app bar khi không có số nào trên màn hình), liệt kê mọi agent đang chạy. `Esc` hoặc bấm ra ngoài để đóng. Bảng tự đọc lại mỗi 5 giây khi đang mở; nếu một lần đọc thất bại, nó mờ đi và ghi `Couldn't read usage · last at 14:02`.
 
-![Bảng Consumers ở view RAM: tiêu đề "N GB free of M GB", các hàng agent (chấm trạng thái, tên, project, model, RAM, → Sonnet, Stop), nhóm "Run xxxxxxxx" cho worker, và phần arcterm (Interface, Server, Host, Terminals, Total, with agents)](images/usage-consumers-ram.png)
+![Bảng Consumers (ảnh của bố cục cũ, trước khi gộp thành một danh sách)](images/usage-consumers-ram.png)
 
-| | View **RAM** | View **Tokens** |
-|---|---|---|
-| Tiêu đề | `1.3 GB free of 16 GB` | `Tokens, last 10 min · 5h quota 62%` |
-| Mỗi hàng | RAM của agent | Token và chi phí ước tính trong 10 phút gần nhất, cache read không tính |
-| Cuối bảng | Phần **arcterm**: **Interface**, **Server**, **Host**, **Terminals**, **Agents** (RAM của mọi agent cộng lại), và **Total, with agents** (mọi thứ arcterm chạy, kể cả mọi agent) | — |
-| Dấu ⚠ | — | Agent đốt nhiều nhất, khi quá 500.000 token trong 10 phút ("Spending fastest") |
+Hai view là cùng một bảng, chỉ khác thứ tự lúc mở: **RAM** xếp theo RAM, **Tokens** xếp theo token 10 phút gần nhất (cache read không tính), các tiến trình của arcterm xuống dưới. Thứ tự hàng giữ nguyên trong khi bảng còn mở, nên số đọc mới không làm hàng nhảy. Đầu bảng ghi RAM trống trên tổng, thanh chia RAM giữa arcterm và app khác, và quota 5 giờ. Từng cột, từng hàng và các thao tác trong nút ⋯ xem ở [Cockpit → Panel Consumers](cockpit.md#panel-consumers).
 
-Hai view là hai cách nhìn cùng một danh sách. Thứ tự hàng được chốt lúc bảng mở và giữ nguyên trong khi bảng còn mở, nên đổi view hoặc có số đọc mới không làm hàng nhảy. Worker của một run nằm dưới nhãn `Run <8 ký tự đầu>`; các agent bạn tự mở nằm ở nhóm đầu, không nhãn.
+**Đóng nhiều agent một lần.** Rê chuột lên một hàng, chấm trạng thái (hoặc mặt trăng của agent đang ngủ) thành ô tick; tick một ô là ô tick hiện ở mọi hàng. Mở dòng `N sleeping` rồi bấm **Select all** để chọn hết các agent đang ngủ, bấm **Clear** để bỏ chọn; gập dòng đó lại cũng bỏ chọn chúng. Khi có hàng được tick, thanh dưới danh sách ghi `N selected` kèm **Clear** và **Close N agents**. Nếu trong đó có agent đang working, nút ghi thêm `· 1 working` và hỏi xác nhận trước; còn không thì đóng luôn. Conversation của các agent đã đóng vẫn nằm dưới **Conversations** để resume. Lead và worker của một run không có ô tick: chúng đóng cùng run.
 
-Mỗi hàng có:
+**Usage** ở đầu bảng đưa bạn về surface Usage.
 
-- **tên agent**: bấm để đóng bảng và mở agent đó;
-- **→ Sonnet** (chỉ với agent Claude đang chạy Opus): chuyển session sang Sonnet bằng `/model sonnet`. Nếu agent đang giữa một lượt, toast ghi rằng nó đổi từ lượt kế tiếp;
-- **Stop**: kết thúc session của agent, có hỏi xác nhận (hộp thoại **Close agent** như khi bạn đóng agent thường). Với worker của run, **Stop** hỏi "Stop worker": task dừng và không được thử lại, các task phía sau chờ cho đến khi bạn **Retry** hoặc **Skip** nó trong run.
-
-**Đóng nhiều agent một lần.** Rê chuột lên một hàng, chấm trạng thái (hoặc mặt trăng của agent đang ngủ) thành ô tick; tick một ô là ô tick hiện ở mọi hàng. Ô tick cạnh nhãn **Sleeping** chọn hết các agent đang ngủ, bấm lần nữa để bỏ chọn. Khi có hàng được tick, thanh dưới danh sách ghi `N selected` kèm **Clear** và **Close N agents**. Nếu trong đó có agent đang working, nút ghi thêm `· 1 working` và hỏi xác nhận trước; còn không thì đóng luôn. Conversation của các agent đã đóng vẫn nằm dưới **Conversations** để resume. Lead và worker của một run không có ô tick: chúng đóng cùng run.
-
-**Open Usage** ở chân bảng đưa bạn về surface Usage.
-
-<!-- shot: usage-consumers-tokens.png | Bảng Consumers ở view Tokens: tiêu đề kèm "5h quota", cột "tokens · $", một hàng có dấu cảnh báo "Spending fastest", nút → Sonnet ở hàng Opus | Scenario CDP `consumers-popover`; bấm `[data-usage-meters]`, bảng là `[data-consumers-panel][data-sort="tokens"]`, dấu cảnh báo `[data-consumer-burn]` -->
+<!-- shot: usage-consumers-tokens.png | Bảng Consumers ở view Tokens: đầu bảng với thanh RAM và "5h", cột "10 min", một hàng có dấu cảnh báo "Spending fastest" | Scenario CDP `consumers-popover`; bấm `[data-usage-meters]`, bảng là `[data-consumers-panel][data-sort="tokens"]`, dấu cảnh báo `[data-consumer-burn]` -->
 
 ## Hàng đợi lệnh nặng
 

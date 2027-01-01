@@ -26,7 +26,6 @@ import {
     RESMON_RPC_TIMEOUT_MS,
     resmonNotesAtom,
     resmonSnapshotAtom,
-    resmonSupportedAtom,
     startResMonPolling,
 } from "./resmonstore";
 
@@ -99,13 +98,6 @@ describe("polling", () => {
         expect(globalStore.get(resmonSnapshotAtom)?.cpu).toBe(3);
         expect(warn).toHaveBeenCalledTimes(2);
         warn.mockRestore();
-    });
-    it("reads as supported only once a snapshot says so", () => {
-        expect(globalStore.get(resmonSupportedAtom)).toBe(false);
-        globalStore.set(resmonSnapshotAtom, { ...snap(1), supported: false });
-        expect(globalStore.get(resmonSupportedAtom)).toBe(false);
-        globalStore.set(resmonSnapshotAtom, snap(1));
-        expect(globalStore.get(resmonSupportedAtom)).toBe(true);
     });
 });
 

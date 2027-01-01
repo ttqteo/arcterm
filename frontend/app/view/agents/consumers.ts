@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Pure: the Consumers panel's rows. Joins a GetConsumersCommand reading with the roster and, where the Resource Manager
-// runs (Windows), each agent's CPU and heaviest command from its snapshot; sorts by RAM or by tokens of the window,
-// groups a run's lead, workers and reviewers under their run, and marks what to warn about and which actions a row offers.
-// consumerspanel.tsx draws it. No React, no store.
+// runs (Windows, macOS), each agent's CPU and heaviest command from its snapshot; groups a run's lead, workers and
+// reviewers under their run, ranks agents, runs and arcterm's own processes in one list by RAM or by tokens of the window
+// (listItems), and marks what to warn about and which actions a row offers. consumerspanel.tsx draws it. No React, no store.
 
 import { agentWork, type AgentWork } from "@/app/cockpit/resmon";
 import type { AgentState, AgentVM } from "./agentsviewmodel";
@@ -325,10 +325,77 @@ export function holdOrder(view: ConsumersView, held: string[] | null): { view: C
     return { view: { ...view, groups }, order: flat(groups) };
 }
 
+/** One row of the panel's list: an agent you opened, a run with its agents under it, or one of arcterm's own processes. */
+export type ConsumersItem =
+    | { key: string; kind: "agent"; row: ConsumerRow }
+    | { key: string; kind: "run"; group: ConsumerGroup }
+    | { key: string; kind: "own"; own: OwnUsage };
+
+function itemRam(i: ConsumersItem): number | undefined {
+    return i.kind === "agent" ? i.row.ramBytes : i.kind === "run" ? i.group.run?.ramBytes : i.own.bytes;
+}
+
+function itemWeight(i: ConsumersItem, sort: ConsumersSort): number | undefined {
+    if (sort === "ram" || i.kind === "own") {
+        return itemRam(i);
+    }
+    return i.kind === "agent" ? i.row.tokens : i.group.run?.tokens;
+}
+
+/** The panel's one list, heaviest first: what holds the RAM leads it, whether an agent, a run (by its sum) or arcterm's
+ * own process. Ranked by tokens, arcterm's own, which spend none, stay under every agent. The sleeping are left out: they
+ * hold nothing, and have their own fold. `held` is the order the panel first drew (null on open): a held row keeps its
+ * place whatever a new reading says, and one that started since goes after them. */
+export function listItems(
+    view: ConsumersView,
+    sort: ConsumersSort,
+    held: string[] | null
+): { items: ConsumersItem[]; order: string[] } {
+    const items: ConsumersItem[] = [];
+    for (const g of view.groups) {
+        if (g.run != null) {
+            items.push({ key: g.key, kind: "run", group: g });
+        } else if (g.key !== SLEEPING_GROUP) {
+            items.push(...g.rows.map((row) => ({ key: row.id, kind: "agent" as const, row })));
+        }
+    }
+    items.push(...view.own.map((own) => ({ key: `own:${own.label}`, kind: "own" as const, own })));
+    const at = new Map(held?.map((key, i) => [key, i]));
+    items.sort((a, b) => {
+        const pa = at.get(a.key) ?? Infinity;
+        const pb = at.get(b.key) ?? Infinity;
+        if (pa !== pb) {
+            return pa < pb ? -1 : 1;
+        }
+        if (sort === "tokens" && (a.kind === "own") !== (b.kind === "own")) {
+            return a.kind === "own" ? 1 : -1;
+        }
+        const wa = itemWeight(a, sort);
+        const wb = itemWeight(b, sort);
+        if (wa === undefined || wb === undefined) {
+            return wa === wb ? 0 : wa === undefined ? 1 : -1;
+        }
+        return wb - wa;
+    });
+    return { items, order: items.map((i) => i.key) };
+}
+
+/** How long each row's RAM bar is, 0 to 1: against the heaviest row of the list, so a run's agents read as parts of it. */
+export function ramShares(items: ConsumersItem[]): (bytes: number | undefined) => number {
+    const peak = Math.max(0, ...items.map((i) => itemRam(i) ?? 0));
+    return (bytes) => (bytes === undefined || peak === 0 ? 0 : Math.min(1, bytes / peak));
+}
+
+/** A command as a narrow row names it: an absolute path by its file alone, since its folders pushed the program's own
+ * name out of the row ("node /opt/homebrew/…"). The row's tooltip and the kill keep it in full. */
+export function shortCommand(label: string): string {
+    return label.replace(/(^|\s)(?:~|[A-Za-z]:)?[\\/](?:[^\s\\/]+[\\/])+([^\s\\/]+)/g, "$1$2");
+}
+
 // the bunch of sleeping agents opened with no project, named as the sidebar names its folder (agentsidebarmodel's Home)
 const NO_PROJECT = "Home";
 
-/** The sleeping agents of one project, which the panel ticks at once. */
+/** The sleeping agents of one project, which the panel's fold counts and heads. */
 export interface SleepingProject {
     project: string;
     rows: ConsumerRow[];
@@ -481,9 +548,9 @@ export interface Placement {
     origin: "top right" | "bottom right";
 }
 
+// the widest a panel hung this way is (the Heavy jobs popover), which panelPlacement keeps inside the window
 export const PANEL_WIDTH = 620;
-// the compact panel (Windows): CPU, RAM and spend columns, every action in one menu
-export const COMPACT_WIDTH = 560;
+export const CONSUMERS_WIDTH = 600;
 const PANEL_GAP = 6; // between the opener and the panel
 const PANEL_MARGIN = 8; // the nearest it comes to the window's edge
 /** The most a panel takes: the window less its margins, so a narrow float (about 530px) still shows the whole panel,

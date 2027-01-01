@@ -79,7 +79,7 @@ thì bấm số phiên bản ở góc dưới bên phải (**What's new**), nút
   → [Orchestrator](orchestrator.md)
 - **Hàng đợi lệnh nặng**: build, typecheck, cả bộ test của mọi agent xếp hàng theo RAM; popover **Jobs** (command palette →
   **Jobs**) có **Run now** và **Skip**. → [Usage → Hàng đợi lệnh nặng](usage.md#hàng-đợi-lệnh-nặng)
-- **Đóng nhiều agent một lúc**: panel Consumers, tick các hàng (hoặc **Sleeping**) rồi **Close**.
+- **Đóng nhiều agent một lúc**: panel Consumers, tick các hàng (hoặc mở `N sleeping` rồi **Select all**) rồi **Close**.
 - **Menu bar / khay hệ thống**: xem RAM, CPU, ổ đĩa, giải phóng, chạy hay bỏ qua job đang chờ, mà không phải đưa cửa sổ
   lên.
 - **Trả lời agent từ Telegram**: ghép một bot trong Settings → General → Notifications.

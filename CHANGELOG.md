@@ -38,6 +38,15 @@ and a picture given to a line that is not big.
 - The machine's CPU and RAM and the Jobs chip are on the top bar, left of the 5h quota, in any window from 1200 px wide.
   They were in the footer, which a 13-inch Mac screen is too narrow to show at the default zoom. RAM is now the percent
   in use (the GB are on hover), each figure turns amber on its own, and a click opens what uses the RAM or the queue.
+- Consumers, the panel behind the CPU, RAM and 5h figures, is redrawn. A bar at its top splits the machine's RAM between
+  arcterm, other apps and free. Below it one list, heaviest first, holds your agents, runs and arcterm's own processes,
+  each with a bar for its RAM. Sleeping agents fold into one line that counts them by project, with Select all when open,
+  which takes the place of the tick per project. On Windows and Mac alike an agent's actions are in its ⋯ menu.
+
+### Fixed
+
+- In Consumers a name that fits is no longer cut with "…", and a long command shows its program's name instead of the
+  folders it sits in.
 
 ## 1.20.14 — 2027-01-01
 

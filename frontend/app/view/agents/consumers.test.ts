@@ -13,13 +13,16 @@ import {
     closePickedConfirm,
     closePickedLabel,
     holdOrder,
+    listItems,
     PANEL_WIDTH,
     panelPlacement,
     pickedRows,
     pickState,
     ramBar,
     ramLabel,
+    ramShares,
     runRowName,
+    shortCommand,
     sleepingByProject,
     sonnetRerunMessage,
     sonnetVia,
@@ -490,6 +493,113 @@ describe("holdOrder", () => {
             opened.order
         );
         expect(next.view.groups.map((g) => g.key)).toEqual(["agents", "85548d0b-aaaa"]);
+    });
+});
+
+describe("listItems", () => {
+    const dag = { channelid: "ch", runid: "85548d0b-aaaa", taskid: "t-3" };
+    const sleeping = { since: 1, freedBytes: 0 };
+    const roster = [vm("mine"), vm("pi"), vm("w1"), vm("w2"), vm("nap", { sleeping }), vm("late")];
+    const own = { interfacebytes: 1 * GB, serverbytes: 200 * MB, hostbytes: 50 * MB, terminalsbytes: 20 * MB };
+    const read = (extra: ConsumerAgent[] = [], over: Partial<CommandGetConsumersRtnData> = {}) =>
+        reading(
+            [
+                agent("mine", { rambytes: 212 * MB, tokens: [bucket("claude-sonnet-4-6", 10)] }),
+                agent("pi", { rambytes: 100 * MB, tokensread: false }),
+                agent("w1", { rambytes: 700 * MB, tokens: [bucket("claude-sonnet-4-6", 5000)], dag }),
+                agent("w2", { rambytes: 600 * MB, dag }),
+                agent("nap"),
+                ...extra,
+            ],
+            { ...own, ...over }
+        );
+    const keys = (v: ReturnType<typeof listItems>) => v.items.map((i) => i.key);
+
+    it("ranks agents, whole runs and arcterm's own processes in one list by RAM, and leaves the sleeping out", () => {
+        const list = listItems(buildConsumers(read(), roster, "ram"), "ram", null);
+        expect(keys(list)).toEqual([
+            "85548d0b-aaaa", // 1.3 GB in all, though neither worker passes the interface
+            "own:Interface",
+            "mine",
+            "own:Server",
+            "pi",
+            "own:Host",
+            "own:Terminals",
+        ]);
+        expect(list.items.map((i) => i.kind)).toEqual(["run", "own", "agent", "own", "agent", "own", "own"]);
+    });
+
+    it("puts an unread figure after every read one", () => {
+        const list = listItems(buildConsumers(read([], { interfacebytes: undefined }), roster, "ram"), "ram", null);
+        expect(keys(list).at(-1)).toBe("own:Interface");
+    });
+
+    it("ranked by tokens, keeps arcterm's own under every agent, an unread one included, by their RAM", () => {
+        const list = listItems(buildConsumers(read(), roster, "tokens"), "tokens", null);
+        expect(keys(list)).toEqual([
+            "85548d0b-aaaa",
+            "mine",
+            "pi",
+            "own:Interface",
+            "own:Server",
+            "own:Host",
+            "own:Terminals",
+        ]);
+    });
+
+    it("holds every row's place while the panel is open, a new agent after the held ones", () => {
+        const opened = listItems(buildConsumers(read(), roster, "ram"), "ram", null);
+        const grown = read([agent("late", { rambytes: 5 * GB })], { serverbytes: 4 * GB });
+        const next = listItems(buildConsumers(grown, roster, "ram"), "ram", opened.order);
+        expect(keys(next)).toEqual([...keys(opened), "late"]);
+        expect(next.order).toEqual(keys(next));
+    });
+
+    it("drops an agent that fell asleep since", () => {
+        const opened = listItems(buildConsumers(read(), roster, "ram"), "ram", null);
+        const asleep = roster.map((v) => (v.id === "mine" ? vm("mine", { sleeping }) : v));
+        expect(keys(listItems(buildConsumers(read(), asleep, "ram"), "ram", opened.order))).toEqual(
+            keys(opened).filter((k) => k !== "mine")
+        );
+    });
+});
+
+describe("ramShares", () => {
+    it("measures a row against the heaviest row of the list, a run by its sum", () => {
+        const dag = { channelid: "ch", runid: "85548d0b-aaaa", taskid: "t-3" };
+        const view = buildConsumers(
+            reading([agent("w1", { rambytes: 600 * MB, dag }), agent("w2", { rambytes: 400 * MB, dag })], {
+                serverbytes: 250 * MB,
+            }),
+            [vm("w1"), vm("w2")],
+            "ram"
+        );
+        const share = ramShares(listItems(view, "ram", null).items);
+        expect(share(1000 * MB)).toBe(1);
+        expect(share(250 * MB)).toBe(0.25);
+        expect(share(undefined)).toBe(0);
+        expect(share(2000 * MB)).toBe(1);
+    });
+
+    it("is 0 with nothing read", () => {
+        expect(ramShares([])(5)).toBe(0);
+    });
+});
+
+describe("shortCommand", () => {
+    it("drops the folders of an absolute path, which pushed the program's name out of the row", () => {
+        expect(shortCommand("node /opt/homebrew/lib/node_modules/vite/bin/vite.js --port 5174")).toBe(
+            "node vite.js --port 5174"
+        );
+        expect(shortCommand("/Users/me/.local/bin/uv run x")).toBe("uv run x");
+        expect(shortCommand("node C:\\p\\tools\\run.mjs")).toBe("node run.mjs");
+        expect(shortCommand("node ~/x/run.mjs")).toBe("node run.mjs");
+    });
+
+    it("keeps relative paths, flags and addresses as they are", () => {
+        for (const c of ["git log --all -p", "vitest run frontend/app/view", "cmd /c dir", "curl http://a.b/c/d"]) {
+            expect(shortCommand(c)).toBe(c);
+        }
     });
 });
 

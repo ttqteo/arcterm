@@ -325,31 +325,23 @@ Cửa sổ 5 giờ không bao giờ làm chip hiện: số `5h` trên app bar t�
 
 ### Panel Consumers
 
-Bấm số quota 5 giờ hoặc ô CPU và RAM (hoặc chip cảnh báo khi nó báo RAM, Arc hay cửa sổ tuần) để mở panel **Consumers** treo ngay dưới nút bạn bấm; mở từ command palette (**Usage & RAM**) thì panel treo dưới số quota 5 giờ (số này luôn hiện), hoặc ở đầu phải của app bar khi không có số nào trên màn hình. Panel liệt kê mọi agent đang chạy, worker của run nằm dưới nhóm `Run <id>`. Nút chuyển **RAM** / **Tokens** ở đầu panel đổi cách xem; thứ tự dòng được xếp lúc mở và giữ nguyên khi panel còn mở.
+Bấm số quota 5 giờ hoặc ô CPU và RAM (hoặc chip cảnh báo khi nó báo RAM, Arc hay cửa sổ tuần) để mở panel **Consumers** treo ngay dưới nút bạn bấm; mở từ command palette (**Usage & RAM**) thì panel treo dưới số quota 5 giờ (số này luôn hiện), hoặc ở đầu phải của app bar khi không có số nào trên màn hình. Thứ tự dòng được xếp lúc mở (theo RAM, hoặc theo token khi mở từ quota) và giữ nguyên khi panel còn mở.
 
-| Chế độ | Đầu panel | Mỗi dòng | Cuối panel |
-|---|---|---|---|
-| **RAM** | `<trống> GB free of <tổng> GB` | RAM của agent | Mục *arcterm*: Interface, Server, Host, Terminals, **Agents** (RAM của mọi agent cộng lại) và **Total, with agents** (mọi thứ arcterm chạy, kể cả agent) |
-| **Tokens** | `Tokens, last 10 min · 5h quota N%` | Token và chi phí ước tính trong 10 phút gần nhất (không tính cache read) | — |
+- **Đầu panel** cho biết RAM của máy đi đâu: `1.1 GB free of 8 GB`, một thanh chia RAM thành arcterm, app khác và phần trống, rồi `arcterm 1.6 GB · 4% CPU` và `Other apps 5.4 GB`. RAM trống dưới 512 MB thì số chuyển vàng kèm `running low`. Khi macOS đã nén hoặc đẩy nhiều RAM của arcterm ra swap, dòng này ghi cả hai số (`2.3 GB in RAM · 3.7 GB with swap`). CPU tính trên tổng mọi nhân và hiện sau 2–4 giây đầu. Phần arcterm chuyển vàng kèm `high CPU` / `high memory` khi Arc dùng nhiều.
+- **Một danh sách duy nhất**, thứ nặng nhất ở trên: agent bạn mở, từng run (bấm mũi tên để gập lead và worker của nó), và tiến trình của chính arcterm (**Interface**, **Server**, **Host**, **Terminals**; chữ nhạt, không có thao tác). Mỗi dòng có CPU, chi phí ước tính 10 phút gần nhất, và RAM kèm một thanh so với dòng nặng nhất.
+- **Dòng của agent** có chấm trạng thái, tên (bấm để mở agent) và lệnh nặng nhất nó đang chạy bằng chữ mờ. Model, số token và lệnh đầy đủ nằm trong tooltip. Dấu ⚠ đánh dấu agent đốt nhiều nhất khi vượt 500.000 token trong 10 phút, không tính cache read.
+- **Agent đang ngủ** không tốn RAM nên gập thành một dòng cuối, `8 sleeping`, kèm số agent của từng project. Bấm để mở; rê chuột lên một agent để thấy **Wake**.
 
-Mỗi dòng có chấm trạng thái, tên (bấm để mở agent), project, model và hai nút:
+Nút ⋯ cuối dòng gom mọi thao tác:
 
-- **Stop** — kết thúc phiên của agent (có hỏi xác nhận). Với worker của run, task bị dừng và **không** được thử lại: các task sau nó chờ đến khi bạn **Retry** hoặc **Skip** trong run.
-- **→ Sonnet** — chỉ với agent Claude đang chạy Opus: gõ `/model sonnet`. Nếu agent đang giữa một lượt thì đổi có hiệu lực từ lượt sau.
-- **Sleep** — chỉ với agent Claude, pi hoặc Antigravity đang rảnh, không thuộc run: dừng tiến trình để trả RAM mà vẫn giữ hàng và hội thoại (hỏi trước nếu nó còn việc chạy nền). Agent đang ngủ nằm trong nhóm **Sleeping** cuối panel, với nút **Wake**.
+- **Kill** lệnh đang chạy: hỏi trước; agent vẫn chạy tiếp, kết quả ghi ngay dưới dòng.
+- **Switch to Sonnet**: chỉ với agent Claude đang chạy Opus. Nếu agent đang giữa một lượt thì đổi có hiệu lực từ lượt sau; worker đang chạy thì task chạy lại từ đầu bằng Sonnet, có hỏi trước.
+- **Sleep**: chỉ với agent Claude, pi hoặc Antigravity đang rảnh, không thuộc run. Nó dừng tiến trình để trả RAM mà vẫn giữ hàng và hội thoại (hỏi trước nếu còn việc chạy nền).
+- **Stop agent** / **Stop worker**: kết thúc phiên. Với worker của run, task bị dừng và **không** được thử lại: các task sau nó chờ đến khi bạn **Retry** hoặc **Skip** trong run.
 
-Biểu tượng cảnh báo ở chế độ Tokens đánh dấu agent đốt nhiều nhất khi vượt 500.000 token trong cửa sổ. **Open Usage** ở chân panel chuyển sang surface Usage. `Esc` hoặc bấm ra ngoài để đóng. Panel đọc lại mỗi 5 giây; nếu một lần đọc thất bại, danh sách mờ đi kèm dòng "Couldn't read usage".
+**Usage** ở đầu panel chuyển sang surface Usage. `Esc` hoặc bấm ra ngoài để đóng. Panel đọc lại mỗi 5 giây; nếu một lần đọc thất bại, danh sách mờ đi kèm dòng "Couldn't read usage".
 
-![Panel Consumers ở chế độ RAM (ảnh từ lúc nó còn treo dưới chip RAM, nay đã bỏ): các agent kèm RAM, nút Stop/→ Sonnet, phần arcterm và Total, with agents](images/cockpit-consumers.png)
-
-#### Trên Windows: CPU và lệnh đang chạy
-
-Trên Windows, arcterm đọc được từng tiến trình mà agent khởi chạy, nên panel gọn hơn và có thêm CPU:
-
-- **Đầu panel một dòng:** `6.2 GB free · arcterm 5.9 GB · 4% CPU · 5h 62% · Usage →`. `arcterm` là RAM mà arcterm giữ (tiến trình của nó cộng mọi agent) và CPU nó dùng, tính trên tổng mọi nhân như Task Manager (4% trên máy 12 luồng ≈ nửa nhân); CPU hiện sau 2–4 giây đầu. Rê chuột lên "free" để xem RAM của app khác và tổng RAM. Phần arcterm chuyển vàng kèm `high CPU` / `high memory` khi Arc dùng nhiều, và chip cảnh báo trên app bar cũng hiện `Arc …` kèm ⚠.
-- **Mỗi agent một dòng:** tên, rồi lệnh nặng nhất nó đang chạy bằng chữ mờ (`git log --all -p`, đã bỏ các lớp shell bọc ngoài), CPU, RAM và chi phí 10 phút. Model và số token nằm trong tooltip của dòng. CPU ghi `–` trong 2–4 giây đầu, tới khi có mẫu thứ hai.
-- **Nút ⋯ cuối dòng** gom mọi thao tác: **Kill** lệnh đang chạy (hỏi trước; agent vẫn chạy tiếp, kết quả ghi ngay dưới dòng), **Switch to Sonnet**, **Sleep**, **Stop agent** / **Stop worker**. Agent đang ngủ có nút **Wake**.
-- Không có phần *arcterm* ở chân panel.
+![Panel Consumers (ảnh của bố cục cũ, trước khi gộp thành một danh sách)](images/cockpit-consumers.png)
 
 ## Nav rail bên trái
 
