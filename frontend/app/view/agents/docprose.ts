@@ -23,11 +23,17 @@ export interface ProseSentence {
     tokens: ProseToken[];
     text: string;
     source: { start: number; end: number };
+    cells?: ProseToken[][]; // a table's row: the same tokens, cell by cell
 }
 
+export type ColumnAlign = "left" | "center" | "right" | null;
+
+// `table`: a markdown table, a row a sentence (so a comment quotes the row and the diff marks it), the header row
+// first. Every row has a cell for each of `align`'s columns.
 export interface ProseParagraph {
     sentences: ProseSentence[];
     list?: boolean;
+    table?: { align: ColumnAlign[] };
 }
 
 // level 0 is the text before the first heading; `label` is the short name a comment's location uses: `§3.2` or
@@ -1035,7 +1041,14 @@ type MdBlock =
     | { type: "heading"; level: number; a: number; b: number }
     | { type: "para"; a: number; b: number; list: boolean }
     | { type: "code"; a: number; b: number; code: string }
-    | { type: "table"; a: number; b: number; header: string[] };
+    | { type: "table"; rows: MdRow[]; align: ColumnAlign[] };
+
+// a table's line without the spaces around it, and its cells' ranges
+interface MdRow {
+    a: number;
+    b: number;
+    cells: [number, number][];
+}
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const ATX = /^( {0,3})(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
@@ -1044,6 +1057,60 @@ const LIST_ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)(?=\S)/;
 const QUOTE = /^(?: {0,3}> ?)+/;
 const IMAGE_ONLY = /^[ \t]*!\[[^\]]*\]\([^)]*\)[ \t]*$/;
 const TABLE_DELIM = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+// src[a, b) cut at its pipes; `\|` is a pipe written in a cell, and the ones at the line's ends bound no cell
+function mdRow(src: string, a: number, b: number): MdRow {
+    while (a < b && WS.test(src[a])) {
+        a++;
+    }
+    while (b > a && WS.test(src[b - 1])) {
+        b--;
+    }
+    const cells: [number, number][] = [];
+    let from = src[a] === "|" ? a + 1 : a;
+    for (let i = from; i < b; i++) {
+        if (src[i] === "\\") {
+            i++;
+        } else if (src[i] === "|") {
+            cells.push([from, i]);
+            from = i + 1;
+        }
+    }
+    if (from < b) {
+        cells.push([from, b]);
+    }
+    return { a, b, cells };
+}
+
+function columnAlign(delim: string): ColumnAlign {
+    const left = delim.startsWith(":");
+    const right = delim.endsWith(":");
+    return left && right ? "center" : right ? "right" : left ? "left" : null;
+}
+
+// A table as a paragraph of rows. As many columns as its widest row: Preview drops a cell past the header, but a
+// review that hid one would hide an edit in it.
+function tableParagraph(src: string, rows: MdRow[], align: ColumnAlign[]): ProseParagraph {
+    const columns = Math.max(align.length, ...rows.map((r) => r.cells.length));
+    const pad = <T>(list: T[], fill: () => T): T[] => [...list, ...Array.from({ length: columns - list.length }, fill)];
+    const sentences = rows.map((row): ProseSentence => {
+        const cells = pad(
+            row.cells.map(([a, b]) => cellTokens(src, a, b)),
+            () => []
+        );
+        const tokens = cells.flatMap((c, i): ProseToken[] => (i === 0 ? c : [{ kind: "text", text: " " }, ...c]));
+        return { tokens, text: tokensText(tokens), source: { start: row.a, end: row.b }, cells };
+    });
+    return { sentences, table: { align: pad(align, () => null) } };
+}
+
+function cellTokens(src: string, a: number, b: number): ProseToken[] {
+    const em = new Emitter();
+    scanMd(src, a, b, em, PLAIN);
+    const tokens = sentencesOf(em, src, false).flatMap((s) => s.tokens);
+    // a code span keeps its backslashes, but the one before a pipe is the table's
+    return tokens.map((t) => (t.kind === "code" ? { ...t, text: t.text.replace(/\\\|/g, "|") } : t));
+}
 
 // the file as blocks, plus a copy with list markers and quote arrows blanked (same length), which the inline scan reads
 function mdBlocks(src: string): { blocks: MdBlock[]; masked: string } {
@@ -1132,11 +1199,13 @@ function mdBlocks(src: string): { blocks: MdBlock[]; masked: string } {
             ) {
                 last++;
             }
-            const header = text
-                .split("|")
-                .map((c) => c.trim())
-                .filter(Boolean);
-            blocks.push({ type: "table", a: start, b: lines[last].start + lines[last].text.trimEnd().length, header });
+            const row = (l: { start: number; text: string }) => mdRow(src, l.start, l.start + l.text.length);
+            const delim = row(lines[n + 1]).cells.map(([a, b]) => src.slice(a, b).trim());
+            blocks.push({
+                type: "table",
+                rows: [row(lines[n]), ...lines.slice(n + 2, last + 1).map(row)],
+                align: delim.map(columnAlign),
+            });
             n = last;
             continue;
         }
@@ -1208,7 +1277,7 @@ function mdSections(src: string): ProseSection[] {
                 current().paragraphs.push(block.list ? { sentences, list: true } : { sentences });
             }
         } else if (block.type === "table") {
-            current().paragraphs.push(placeholderParagraph(`[Table: ${block.header.join(", ")}]`, block.a, block.b));
+            current().paragraphs.push(tableParagraph(src, block.rows, block.align));
         } else {
             const p = codeParagraph(block.code, block.a, block.b);
             if (p) {

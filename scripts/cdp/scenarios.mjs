@@ -21187,9 +21187,15 @@ const DRM_MD_HEAD =
 ![big](diagrams/big.png)
 
 **Bước 2 — 02/08: code tay.** Mở rộng \`guard_spec.json\` từ 18 lên tập phân tích.
+
+| Nhánh | Đầu vào | Chi phí |
+| ----- | ------- | ------: |
+| A     | bản vá  |     1.0 |
+| B     | \`log\`   |     1.0 |
 `;
 // section 5: an edited paragraph, a new list item with a relative and an #anchor link, an added svg; the kept png
-// stays, the old png's line goes, and the big png is over the image cap
+// stays, the old png's line goes, and the big png is over the image cap. Its table keeps its headers: one cell changes
+// and a row is added
 const DRM_MD_R1 =
     DRM_MD_INTRO +
     `**Bước 1 — tuần 26/07: dựng số tự động.** Tôi viết script \`eda/\`, sinh ra \`patch_stats.csv\` cho cả 110 ca. Em chạy, đọc số, phát hiện chỗ vô lý.
@@ -21203,6 +21209,12 @@ const DRM_MD_R1 =
 ![big](diagrams/big.png)
 
 **Bước 2 — 02/08: code tay.** Mở rộng \`guard_spec.json\` từ 18 lên tập phân tích.
+
+| Nhánh | Đầu vào | Chi phí |
+| ----- | ------- | ------: |
+| A     | bản vá  |     1.4 |
+| B     | \`log\`   |     1.0 |
+| R     | kiểm thử |     0.0 |
 `;
 const DRM_AUDIT = "# Misses audit\n\nThe failure taxonomy, one group per miss.\n";
 // a chapter with no \documentclass and no magic comment: no root file
@@ -21958,6 +21970,60 @@ const docReviewMode = {
                 (images8.fallback ?? "").includes("big") &&
                 (images8.fallback ?? "").includes("big.png"),
             JSON.stringify(images8)
+        );
+
+        // 8d. Note, table: drawn as a table, the changed cell marked though the headers did not change, the new row added
+        const table8d = await h.ev(`(() => {
+            const t = ${DRM_PANE}.querySelector("[data-doc-review-table]");
+            if (!t) return null;
+            t.scrollIntoView({ block: "center" });
+            return [...t.querySelectorAll("tr")].map((r) => ({
+                op: r.dataset.op,
+                cells: [...r.children].map((c) => c.textContent.trim()),
+            }));
+        })()`);
+        await nap(300);
+        await shot("08d-note-table");
+        rec(
+            "8d. the note's table is drawn with its cells; only the changed cell of row A is marked, and row R is added",
+            JSON.stringify(table8d) ===
+                JSON.stringify([
+                    { op: "same", cells: ["Nhánh", "Đầu vào", "Chi phí"] },
+                    { op: "modify", cells: ["A", "bản vá", "1.0 1.4"] },
+                    { op: "same", cells: ["B", "log", "1.0"] },
+                    { op: "insert", cells: ["R", "kiểm thử", "0.0"] },
+                ]),
+            JSON.stringify(table8d)
+        );
+
+        // 8e. Note, place: another agent and back, then Whole file on and off, keep the row under the section bar
+        const under8e = `(() => {
+            const s = ${DRM_SCROLL};
+            const bar = ${DRM_PANE}?.querySelector("[data-doc-review-sectionbar]");
+            if (!s || !bar) return null;
+            const line = bar.getBoundingClientRect().bottom;
+            const row = [...s.querySelectorAll("[data-doc-row]")].find((r) => r.getBoundingClientRect().bottom > line);
+            return row ? { row: row.dataset.docRow, into: Math.round(line - row.getBoundingClientRect().top) } : null;
+        })()`;
+        const left8e = await h.ev(under8e);
+        await drmFocus(h, DRM_PAPER);
+        await nap(300);
+        await drmFocus(h, DRM_NOTES);
+        await drmLoaded(h);
+        await nap(300);
+        const back8e = await h.ev(under8e);
+        const whole8e = `[...${DRM_PANE}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Whole file")?.click()`;
+        await h.ev(whole8e);
+        await nap(300);
+        const on8e = await h.ev(under8e);
+        await h.ev(whole8e);
+        await nap(300);
+        const off8e = await h.ev(under8e);
+        const held8e = (x) => x != null && x.row === left8e?.row && Math.abs(x.into - left8e.into) <= 2;
+        rec(
+            "8e. the note is where the reader left it after another agent, and on the same row with Whole file on and off",
+            [back8e, on8e, off8e].every(held8e),
+            JSON.stringify({ left8e, back8e, on8e, off8e })
         );
 
         // 9. Note, links: a relative link opens the file on Code; an #anchor scrolls in place

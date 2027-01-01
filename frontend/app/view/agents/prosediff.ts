@@ -4,9 +4,9 @@
 // Pure: a prose diff of two reading views (docprose.ts), what the Doc review view's Changes tab draws. Sections pair
 // by title, then by order; paragraphs by order, then by overlap; sentences by LCS on their text. A deleted and an
 // inserted sentence at the same place that share most of their words are one edited sentence with a word diff, not
-// a struck sentence beside a new one.
+// a struck sentence beside a new one. A table is a paragraph whose sentences are its rows, its words diffed in each cell.
 
-import type { ProseDoc, ProseParagraph, ProseSection, ProseSentence, ProseToken } from "./docprose";
+import type { ColumnAlign, ProseDoc, ProseParagraph, ProseSection, ProseSentence, ProseToken } from "./docprose";
 
 export type ChangeStatus = "same" | "changed" | "added" | "removed";
 
@@ -21,6 +21,13 @@ export interface SentenceChange {
     after?: ProseSentence;
     afterIndex?: number; // the sentence's index among the paragraph's after sentences (not for delete)
     words?: WordChange[]; // modify only
+    cells?: WordChange[][]; // a table's row, whatever its op: a list for each of the table's columns
+}
+
+// a column of a table drawn with both sides' columns: a deleted one keeps its place, struck
+export interface ColumnChange {
+    op: "same" | "insert" | "delete";
+    align: ColumnAlign;
 }
 
 // `index` is the 1-based ¶ number in the after-document; a removed paragraph keeps its before-document number
@@ -28,6 +35,7 @@ export interface ParagraphChange {
     status: ChangeStatus;
     index: number;
     list?: boolean;
+    table?: { columns: ColumnChange[] }; // the sentences are its rows, the header row first
     sentences: SentenceChange[];
 }
 
@@ -255,7 +263,10 @@ function alignSubsets(bs: number[], as: number[], score: (i: number, j: number) 
 function diffParagraphs(b: ProseParagraph[], a: ProseParagraph[]): ParagraphChange[] {
     const bBags = b.map((p) => wordBag(p.sentences));
     const aBags = a.map((p) => wordBag(p.sentences));
-    const pairs = align(b.length, a.length, (i, j) => dice(bBags[i], aBags[j]));
+    const pairs = align(b.length, a.length, (i, j) => {
+        const overlap = dice(bBags[i], aBags[j]);
+        return canPair(b[i], a[j], overlap) ? overlap : null;
+    });
     return interleave(b.length, a.length, pairs).map((slot) => {
         if (slot.b === undefined) {
             return addedParagraph(a[slot.a], slot.a);
@@ -263,37 +274,158 @@ function diffParagraphs(b: ProseParagraph[], a: ProseParagraph[]): ParagraphChan
         if (slot.a === undefined) {
             return removedParagraph(b[slot.b], slot.b);
         }
-        const sentences = diffSentences(b[slot.b].sentences, a[slot.a].sentences);
+        const was = b[slot.b];
+        const now = a[slot.a];
+        const change = was.table != null && now.table != null ? diffTable(was, now) : undefined;
+        const sentences = change?.sentences ?? diffSentences(was.sentences, now.sentences);
         const status: ChangeStatus = sentences.every((s) => s.op === "same") ? "same" : "changed";
-        return withList({ status, index: slot.a + 1, sentences }, a[slot.a]);
+        return withShape({ status, index: slot.a + 1, sentences }, now, change?.columns);
     });
 }
 
-function withList(change: ParagraphChange, p: ProseParagraph): ParagraphChange {
+// Paragraphs of text pair by place alone, however little they share. A table pairs only with a table, and only with
+// one that reads as the same table: two others drawn as one would be a grid of struck cells beside new ones.
+function canPair(b: ProseParagraph, a: ProseParagraph, overlap: number): boolean {
+    if (b.table == null && a.table == null) {
+        return true;
+    }
+    if (b.table == null || a.table == null) {
+        return false;
+    }
+    return overlap >= MODIFY_SIMILARITY || dice(wordBag([b.sentences[0]]), wordBag([a.sentences[0]])) >= 0.5;
+}
+
+function withShape(change: ParagraphChange, p: ProseParagraph, columns?: ColumnChange[]): ParagraphChange {
     if (p.list) {
         change.list = true;
+    }
+    if (p.table != null) {
+        change.table = { columns: columns ?? p.table.align.map((align) => ({ op: "same", align })) };
     }
     return change;
 }
 
+// the row of a table that is added or removed whole, or kept as it was
+function wholeRow(change: SentenceChange): SentenceChange {
+    const op = change.op === "modify" ? "same" : change.op;
+    const cells = (change.after ?? change.before)?.cells;
+    return cells == null ? change : { ...change, cells: cells.map((c) => c.map((token) => ({ op, token }))) };
+}
+
 function addedParagraph(p: ProseParagraph, j: number): ParagraphChange {
-    const sentences = p.sentences.map((after, k): SentenceChange => ({ op: "insert", after, afterIndex: k }));
-    return withList({ status: "added", index: j + 1, sentences }, p);
+    const sentences = p.sentences.map((after, k) => wholeRow({ op: "insert", after, afterIndex: k }));
+    return withShape({ status: "added", index: j + 1, sentences }, p);
 }
 
 function removedParagraph(p: ProseParagraph, i: number): ParagraphChange {
-    const sentences = p.sentences.map((before): SentenceChange => ({ op: "delete", before }));
-    return withList({ status: "removed", index: i + 1, sentences }, p);
+    const sentences = p.sentences.map((before) => wholeRow({ op: "delete", before }));
+    return withShape({ status: "removed", index: i + 1, sentences }, p);
 }
 
 const addedParagraphs = (ps: ProseParagraph[]) => ps.map(addedParagraph);
 const removedParagraphs = (ps: ProseParagraph[]) => ps.map(removedParagraph);
 
 // ---------------------------------------------------------------------------------------------------------------
+// tables
+
+// Columns pair by what they hold, so a renamed header keeps its column and an added one opens a gap; rows pair when
+// they are equal, then, between two equal ones, when they start with the same cell or share most of their words. A
+// header row is always the other's.
+function diffTable(b: ProseParagraph, a: ProseParagraph): { columns: ColumnChange[]; sentences: SentenceChange[] } {
+    const bags = (p: ProseParagraph) => p.table.align.map((_, c) => tokenBag(p.sentences.flatMap((r) => r.cells[c])));
+    const bBags = bags(b);
+    const aBags = bags(a);
+    const slots = interleave(
+        bBags.length,
+        aBags.length,
+        align(bBags.length, aBags.length, (i, j) => dice(bBags[i], aBags[j]))
+    );
+    const columns = slots.map(
+        (slot): ColumnChange =>
+            slot.a === undefined
+                ? { op: "delete", align: b.table.align[slot.b] }
+                : { op: slot.b === undefined ? "insert" : "same", align: a.table.align[slot.a] }
+    );
+    const sameColumns = columns.every((c) => c.op === "same");
+    const lead = slots.find((slot) => slot.b !== undefined && slot.a !== undefined);
+    const leadKey = (row: ProseSentence, c: number | undefined) =>
+        c === undefined ? "" : row.cells[c].map(tokenKey).join("\u0001");
+
+    const bKeys = b.sentences.map(sentenceKey);
+    const aKeys = a.sentences.map(sentenceKey);
+    const bRows = b.sentences.map((r) => wordBag([r]));
+    const aRows = a.sentences.map((r) => wordBag([r]));
+    const { pairs } = pairUp(
+        b.sentences.length,
+        a.sentences.length,
+        (i, j) => (i === 0) === (j === 0) && bKeys[i] === aKeys[j],
+        (i, j) => {
+            if (i === 0 || j === 0) {
+                return i === j ? 1 : null;
+            }
+            const key = leadKey(b.sentences[i], lead?.b);
+            const sameLead = key !== "" && key === leadKey(a.sentences[j], lead?.a);
+            const overlap = dice(bRows[i], aRows[j]);
+            return sameLead || overlap >= MODIFY_SIMILARITY ? overlap + (sameLead ? 1 : 0) : null;
+        }
+    );
+    const draw = (op: WordChange["op"], tokens: ProseToken[] | undefined) =>
+        (tokens ?? []).map((token): WordChange => ({ op, token }));
+    const sentences = interleave(b.sentences.length, a.sentences.length, pairs).map((slot): SentenceChange => {
+        if (slot.b === undefined) {
+            const after = a.sentences[slot.a];
+            const cells = slots.map((c) => draw("insert", c.a === undefined ? undefined : after.cells[c.a]));
+            return { op: "insert", after, afterIndex: slot.a, cells };
+        }
+        if (slot.a === undefined) {
+            const before = b.sentences[slot.b];
+            const cells = slots.map((c) => draw("delete", c.b === undefined ? undefined : before.cells[c.b]));
+            return { op: "delete", before, cells };
+        }
+        const before = b.sentences[slot.b];
+        const after = a.sentences[slot.a];
+        const row = { before, after, afterIndex: slot.a };
+        if (sameColumns && bKeys[slot.b] === aKeys[slot.a]) {
+            return wholeRow({ op: "same", ...row });
+        }
+        const pieces = (cells: ProseToken[][], c: number | undefined) =>
+            c === undefined ? [] : unitsOf(cells[c].flatMap(edgePieces));
+        return {
+            op: "modify",
+            ...row,
+            cells: slots.map((c) => diffWords(pieces(before.cells, c.b), pieces(after.cells, c.a))),
+        };
+    });
+    return { columns, sentences };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // sentences and words
 
-// an image sentence's text is its alt, so the src takes part too: a replaced image is a change
+// The equal items of two lists in order, then, in each gap between two of them, the pairs `edit` scores: what was
+// edited in place.
+function pairUp(
+    n: number,
+    m: number,
+    equal: (i: number, j: number) => boolean,
+    edit: (i: number, j: number) => number | null
+): { pairs: Pair[]; edited: Set<number> } {
+    const same = align(n, m, (i, j) => (equal(i, j) ? 1 : null));
+    const edits: Pair[] = [];
+    let prev: Pair = [-1, -1];
+    for (const next of [...same, [n, m] as Pair]) {
+        edits.push(...alignSubsets(range(prev[0] + 1, next[0]), range(prev[1] + 1, next[1]), edit));
+        prev = next;
+    }
+    return { pairs: [...same, ...edits], edited: new Set(edits.map(([i]) => i)) };
+}
+
+// an image sentence's text is its alt, so the src takes part too: a replaced image is a change. A table's row is keyed
+// cell by cell: a word that moved to the next cell leaves the row's text as it was.
 function sentenceKey(s: ProseSentence): string {
+    if (s.cells != null) {
+        return s.cells.map((c) => c.map(tokenKey).join("\u0001")).join("\u0002");
+    }
     const srcs = s.tokens.filter((t) => t.kind === "image").map((t) => t.href ?? "");
     return srcs.length === 0 ? s.text : [s.text, ...srcs].join("\u0000");
 }
@@ -301,27 +433,20 @@ function sentenceKey(s: ProseSentence): string {
 function diffSentences(b: ProseSentence[], a: ProseSentence[]): SentenceChange[] {
     const bKeys = b.map(sentenceKey);
     const aKeys = a.map(sentenceKey);
-    const same = align(b.length, a.length, (i, j) => (bKeys[i] === aKeys[j] ? 1 : null));
-
     // between two unchanged sentences, deletes and inserts that share enough words pair as edits
     const bUnits = b.map((s) => unitsOf(s.tokens));
     const aUnits = a.map((s) => unitsOf(s.tokens));
-    const edits: Pair[] = [];
-    let prev: Pair = [-1, -1];
-    for (const next of [...same, [b.length, a.length] as Pair]) {
-        const bs = range(prev[0] + 1, next[0]);
-        const as = range(prev[1] + 1, next[1]);
-        edits.push(
-            ...alignSubsets(bs, as, (i, j) => {
-                const sim = similarity(bUnits[i], aUnits[j]);
-                return sim >= MODIFY_SIMILARITY ? sim : null;
-            })
-        );
-        prev = next;
-    }
-    const edited = new Set(edits.map(([i]) => i));
+    const { pairs, edited } = pairUp(
+        b.length,
+        a.length,
+        (i, j) => bKeys[i] === aKeys[j],
+        (i, j) => {
+            const sim = similarity(bUnits[i], aUnits[j]);
+            return sim >= MODIFY_SIMILARITY ? sim : null;
+        }
+    );
 
-    return interleave(b.length, a.length, [...same, ...edits]).map((slot): SentenceChange => {
+    return interleave(b.length, a.length, pairs).map((slot): SentenceChange => {
         if (slot.b === undefined) {
             return { op: "insert", after: a[slot.a], afterIndex: slot.a };
         }
@@ -413,13 +538,15 @@ function diffWords(b: Unit[], a: Unit[]): WordChange[] {
 
 // the words of some sentences as a multiset, for how much two paragraphs or sections overlap
 function wordBag(sentences: ProseSentence[]): Map<string, number> {
+    return tokenBag(sentences.flatMap((s) => s.tokens));
+}
+
+function tokenBag(tokens: ProseToken[]): Map<string, number> {
     const bag = new Map<string, number>();
-    for (const s of sentences) {
-        for (const t of s.tokens) {
-            if (!isSeparator(t)) {
-                const key = tokenKey(t);
-                bag.set(key, (bag.get(key) ?? 0) + 1);
-            }
+    for (const t of tokens) {
+        if (!isSeparator(t)) {
+            const key = tokenKey(t);
+            bag.set(key, (bag.get(key) ?? 0) + 1);
         }
     }
     return bag;

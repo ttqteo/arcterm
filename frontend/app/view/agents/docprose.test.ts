@@ -462,7 +462,7 @@ describe("toProse markdown: paragraphs", () => {
             [true, "numbered one"],
             [true, "numbered two"],
             [false, "quoted line"],
-            [false, "[Table: Name, Value]"],
+            [false, "Name Value"],
             [false, "const x = 1. Not a sentence."],
         ]);
     });
@@ -513,15 +513,54 @@ describe("toProse markdown: paragraphs", () => {
         ]);
     });
 
-    it("turns a table into one [Table: header cells] sentence and a fenced block into one code token", () => {
+    it("reads a table as a row a sentence, and a fenced block as one code token", () => {
         const setup = doc.sections[2];
-        const table = setup.paragraphs[3].sentences[0];
-        expect(table.tokens).toEqual([{ kind: "placeholder", text: "[Table: Name, Value]" }]);
+        const table = setup.paragraphs[3];
+        expect(table.table).toEqual({ align: [null, null] });
+        expect(table.sentences.map((s) => s.text)).toEqual(["Name Value", "a 1"]);
+        expect(table.sentences.map((s) => NOTE.slice(s.source.start, s.source.end))).toEqual([
+            "| Name | Value |",
+            "| a    | 1     |",
+        ]);
         const code = setup.paragraphs[4].sentences[0];
         expect(code.tokens).toEqual([{ kind: "code", text: "const x = 1. Not a sentence." }]);
         expect(setup.paragraphs[4].sentences).toHaveLength(1);
         expect(NOTE.slice(code.source.start, code.source.end).startsWith("```ts")).toBe(true);
         expect(NOTE.slice(code.source.start, code.source.end).endsWith("```")).toBe(true);
+    });
+
+    it("reads a table's cells with their markup, its column alignment, and a pipe written as \\|", () => {
+        const d = toProse(
+            "markdown",
+            "Arm | Cost | Note\n:--- | ---: | :---:\n**A** | $x$ | see [log](log.md). Then \\| stop\n`a\\|b` | | last\n"
+        );
+        const p = d.sections[0].paragraphs[0];
+        expect(p.table).toEqual({ align: ["left", "right", "center"] });
+        const cells = (n: number) => p.sentences[n].cells!.map((c) => c.map((t) => [t.kind, t.text.trim()]));
+        expect(cells(1)).toEqual([
+            [["strong", "A"]],
+            [["math", "x"]],
+            [
+                ["text", "see"],
+                ["link", "log"],
+                ["text", "."],
+                ["text", "Then"],
+                ["text", "|"],
+                ["text", "stop"],
+            ],
+        ]);
+        expect(cells(2)).toEqual([[["code", "a|b"]], [], [["text", "last"]]]);
+    });
+
+    it("gives every row of a table as many cells as its widest row, so no written cell is dropped", () => {
+        const d = toProse("markdown", "| A | B |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |\n");
+        const p = d.sections[0].paragraphs[0];
+        expect(p.table!.align).toHaveLength(3);
+        expect(p.sentences.map((s) => s.cells!.map((c) => c.map((t) => t.text).join("")))).toEqual([
+            ["A", "B", ""],
+            ["1", "", ""],
+            ["1", "2", "3"],
+        ]);
     });
 
     it("does not read a price as math", () => {

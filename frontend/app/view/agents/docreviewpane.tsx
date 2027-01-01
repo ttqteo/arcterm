@@ -33,6 +33,7 @@ import {
     updateComment,
     type DocReviewState,
 } from "./docreviewstore";
+import { DocTable } from "./docreviewtable";
 import {
     anchorTarget,
     commentNumbers,
@@ -68,6 +69,7 @@ import {
 import { diffProse, type SectionChange, type SentenceChange } from "./prosediff";
 import { DELETED, INSERTED, ProseTokens, type OpToken } from "./prosetokens";
 import { SWAP_BAR, SWAP_BTN, SWAP_BTN_ON, SWAP_LABEL, SwapTabs } from "./swapbar";
+import { useReviewPlace } from "./usereviewplace";
 
 // a doc review is always the ask's only question
 const QI = 0;
@@ -343,6 +345,13 @@ function Changes(p: {
     const scrollRef = useRef<HTMLDivElement>(null);
     const bodyRef = useRef<HTMLDivElement>(null);
     const [sel, setSel] = useState<CommentTarget | null>(null);
+    const keepPlace = useReviewPlace(
+        scrollRef,
+        bodyRef,
+        { agentId: agent.id, askId: state.askId },
+        `${load != null}:${state.wholeFile}`,
+        sectionBarHeight
+    );
     const [pendingScroll, setPendingScroll] = useState<{ sectionIndex: number; paragraph?: number } | null>(null);
 
     // section:paragraph → what a selection there anchors to
@@ -477,6 +486,7 @@ function Changes(p: {
         <div
             ref={scrollRef}
             data-doc-review-scroll
+            onScroll={keepPlace}
             className="relative min-h-0 flex-1 overflow-y-auto bg-background px-[28px] pb-[28px] pt-[22px]"
         >
             {load?.current != null && outline.length > 0 ? (
@@ -778,7 +788,8 @@ function SectionBar(p: {
                     aria-haspopup="true"
                     aria-expanded={open}
                     onClick={() => setOpen((o) => !o)}
-                    className="-ml-[8px] flex min-w-0 cursor-pointer items-center gap-[6px] rounded-[6px] px-[8px] py-[3px] text-left text-[12.5px] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    // one height whether it says Sections or a heading: the reader's place is measured from under it
+                    className="-ml-[8px] flex h-[25px] min-w-0 cursor-pointer items-center gap-[6px] rounded-[6px] px-[8px] text-left text-[12.5px] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                     {cur != null ? (
                         <>
@@ -889,7 +900,7 @@ function Row(p: {
     const { row } = p;
     if (row.kind === "unchanged") {
         return (
-            <div data-doc-review-unchanged className="flex items-center gap-[10px] pt-[14px]">
+            <div data-doc-review-unchanged data-doc-row={row.key} className="flex items-center gap-[10px] pt-[14px]">
                 <span className="text-[11px] text-muted">{row.label}</span>
                 <div className="h-px flex-1 bg-edge-mid" />
                 <button
@@ -906,6 +917,7 @@ function Row(p: {
         const s = row.section;
         return (
             <div
+                data-doc-row={row.key}
                 data-doc-section={s.status === "removed" ? undefined : s.index}
                 className={cn(
                     "flex items-baseline gap-[10px] pt-[26px]",
@@ -963,19 +975,36 @@ function ParagraphRow(p: {
             suggestion
         );
     // a wholly added paragraph wears one edge (addedMark), so its sentences draw plain
-    const sentences = paragraph.sentences.map((change, k) => (
-        <SentenceView
-            key={k}
-            change={change}
-            plainInsert={p.row.added !== "words"}
-            mark={change.afterIndex != null ? marks.get(change.afterIndex) : undefined}
-            last={k === paragraph.sentences.length - 1}
-            path={p.path}
-            onLink={p.onLink}
-        />
-    ));
+    const plainInsert = p.row.added !== "words";
+    const sentences =
+        paragraph.table != null ? (
+            <DocTable
+                rows={paragraph.sentences}
+                columns={paragraph.table.columns}
+                plainInsert={plainInsert}
+                marks={marks}
+                chip={(n) => <Chip key={n} n={n} />}
+                image={(alt, src) => <InlineImage alt={alt} src={src} path={p.path} />}
+                onLink={p.onLink}
+            />
+        ) : (
+            paragraph.sentences.map((change, k) => (
+                <SentenceView
+                    key={k}
+                    change={change}
+                    plainInsert={plainInsert}
+                    mark={change.afterIndex != null ? marks.get(change.afterIndex) : undefined}
+                    last={k === paragraph.sentences.length - 1}
+                    path={p.path}
+                    onLink={p.onLink}
+                />
+            ))
+        );
     return (
-        <div className={cn(p.narrow ? "flex flex-col gap-[10px]" : cn(GRID, "items-start"), "pt-[14px]")}>
+        <div
+            data-doc-row={p.row.key}
+            className={cn(p.narrow ? "flex flex-col gap-[10px]" : cn(GRID, "items-start"), "pt-[14px]")}
+        >
             {editing ? (
                 // the paragraph's own source, LaTeX or markdown as it is in the file; the view cannot be edited in
                 // place because it drops the markup (spec: doc-review suggested edits, decision 2)
@@ -1207,13 +1236,16 @@ function SentenceView(p: {
                 </span>
             )}
             {mark?.chips.map((n) => (
-                <span key={n} className={cn(CHIP, "ml-[3px] align-[2px]")}>
-                    {n}
-                </span>
+                <Chip key={n} n={n} />
             ))}
             {p.last ? null : " "}
         </>
     );
+}
+
+// a comment's number, after the last words it covers
+function Chip({ n }: { n: number }) {
+    return <span className={cn(CHIP, "ml-[3px] align-[2px]")}>{n}</span>;
 }
 
 function useImage(path: string): ImageData | null {

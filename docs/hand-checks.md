@@ -29,6 +29,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2027-01-01
 
+- [ ] (arcterm) **A Doc review draws markdown tables and keeps your place** (`docreviewtable.tsx`, `usereviewplace.ts`;
+  unit tests, and the real pane on a test page in Chrome and WKWebView; steps 8d and 8e of the CDP scenario
+  `doc-review-mode` are written but not run). On a build with this fix, open a Doc review of a `.md` whose table changed:
+  the table is drawn, a changed cell shows the old words struck beside the new ones, and selecting a cell then `c`
+  comments on that row. Scroll to the middle, press `r` twice, then open another agent and come back: the same passage is
+  under the section bar each time. Whole file on and off: that passage stays where it was.
 - [ ] (arcterm) **An agent on Claude Code's "Trust this folder?" prompt reads asking in the tree** (`trustReport` and
   `trustScan` in `pkg/blockcontroller/trustprompt.go`; Go tests, and a replay of a resumed agent's real stored output,
   only). On a build with this fix, resume a Claude agent in a folder Claude Code does not trust yet and leave it

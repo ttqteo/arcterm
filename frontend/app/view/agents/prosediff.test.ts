@@ -357,3 +357,99 @@ Fresh text here.`
         expect(totals(changes)).toEqual({ insert: 2, delete: 0, modify: 0 });
     });
 });
+
+describe("diffProse: tables", () => {
+    const table = (...rows: string[][]) =>
+        [rows[0], rows[0].map(() => "---"), ...rows.slice(1)].map((r) => `| ${r.join(" | ")} |`).join("\n");
+    const doc = (...blocks: string[]) => md(`# A\n\n${blocks.join("\n\n")}\n`);
+    const cellWords = (s: SentenceChange) => s.cells!.map((c) => c.map((w) => [w.op, w.token.text.trim()]));
+    const base = [
+        ["Arm", "Gets", "Cost"],
+        ["A", "more reasoning", "1"],
+        ["B", "run evidence", "1"],
+    ];
+
+    it("marks a changed cell under unchanged headers: the row is edited, and only that cell's words are", () => {
+        const [s] = diffProse(
+            doc("Text.", table(...base)),
+            doc("Text.", table(base[0], base[1], ["B", "run evidence", "2"]))
+        );
+        expect(s.status).toBe("changed");
+        expect(s.counts).toEqual({ insert: 0, delete: 0, modify: 1 });
+        const p = s.paragraphs[1];
+        expect(p.table!.columns.map((c) => c.op)).toEqual(["same", "same", "same"]);
+        expect(p.sentences.map((r) => r.op)).toEqual(["same", "same", "modify"]);
+        expect(cellWords(p.sentences[2])).toEqual([
+            [["same", "B"]],
+            [
+                ["same", "run"],
+                ["same", "evidence"],
+            ],
+            [
+                ["delete", "1"],
+                ["insert", "2"],
+            ],
+        ]);
+    });
+
+    it("sees a word that moved to the next cell", () => {
+        const [s] = diffProse(
+            doc(table(["Arm", "Gets"], ["A", "one two"])),
+            doc(table(["Arm", "Gets"], ["A one", "two"]))
+        );
+        expect(ops(s)).toEqual(["same", "modify"]);
+    });
+
+    it("leaves an unchanged table unmarked", () => {
+        const [s] = diffProse(doc(table(...base)), doc(table(...base)));
+        expect(s.status).toBe("same");
+        expect(s.paragraphs[0].sentences.map((r) => [r.op, r.cells!.length])).toEqual([
+            ["same", 3],
+            ["same", 3],
+            ["same", 3],
+        ]);
+    });
+
+    it("pairs a rewritten row by its first cell, and adds and removes the others", () => {
+        const [s] = diffProse(
+            doc(table(...base)),
+            doc(table(base[0], ["A", "a wholly new wording of it", "7"], ["R", "the test alone", "0"]))
+        );
+        expect(s.paragraphs).toHaveLength(1);
+        expect(ops(s)).toEqual(["same", "modify", "delete", "insert"]);
+        expect(s.paragraphs[0].sentences.map((r) => r.afterIndex)).toEqual([0, 1, undefined, 2]);
+    });
+
+    it("shows an added and a removed column in its place, in every row", () => {
+        const [s] = diffProse(
+            doc(table(...base)),
+            doc(table(["Arm", "Role", "Gets"], ["A", "main", "more reasoning"], ["B", "main", "run evidence"]))
+        );
+        expect(s.paragraphs[0].table!.columns.map((c) => c.op)).toEqual(["same", "insert", "same", "delete"]);
+        expect(ops(s)).toEqual(["modify", "modify", "modify"]);
+        expect(cellWords(s.paragraphs[0].sentences[1])).toEqual([
+            [["same", "A"]],
+            [["insert", "main"]],
+            [
+                ["same", "more"],
+                ["same", "reasoning"],
+            ],
+            [["delete", "1"]],
+        ]);
+    });
+
+    it("never pairs a table with a paragraph, nor two tables that share next to nothing", () => {
+        const [s] = diffProse(
+            doc(table(["Question", "Measured", "Read"], ["Q1", "cost", "lower is better"])),
+            doc("The scope is the cost of one review.", table(["Branch", "Input", "Role"], ["A", "code", "main"]))
+        );
+        expect(s.paragraphs.map((p) => [p.status, p.table != null])).toEqual(
+            expect.arrayContaining([
+                ["removed", true],
+                ["added", false],
+                ["added", true],
+            ])
+        );
+        expect(s.paragraphs).toHaveLength(3);
+    });
+});

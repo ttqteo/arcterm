@@ -33,6 +33,14 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- A Doc review of a markdown file draws its tables, where it showed only `[Table: …]` with the column names. A changed
+  cell, row or column is marked in place, and an edit inside a table whose headers stayed the same no longer reads as
+  unchanged. A row takes a comment like a sentence does.
+- A Doc review keeps your place: coming back from the terminal, the PDF tab, another agent or another page opens it where
+  you left it, and Whole file unfolds the document around the passage you are reading.
+
 ## 1.20.13 — 2027-01-01
 
 ### Added

@@ -60,9 +60,10 @@ export function reviewRows(changes: SectionChange[], comments: ProseComment[], w
     const newDoc = isNewDoc(changes);
     const rows: ReviewRow[] = [];
     let run: SectionChange[] = [];
-    const flush = () => {
+    // keyed by its first section's position, so a place kept on the fold finds that section once it unfolds
+    const flush = (end: number) => {
         if (run.length > 0) {
-            rows.push({ kind: "unchanged", key: `run${rows.length}`, label: runLabel(run) });
+            rows.push({ kind: "unchanged", key: `run${end - run.length}`, label: runLabel(run) });
             run = [];
         }
     };
@@ -71,7 +72,7 @@ export function reviewRows(changes: SectionChange[], comments: ProseComment[], w
             run.push(section);
             return;
         }
-        flush();
+        flush(i);
         // keyed by position: a removed section and the after section at its index share an index
         rows.push({
             kind: "section",
@@ -91,7 +92,7 @@ export function reviewRows(changes: SectionChange[], comments: ProseComment[], w
             });
         });
     });
-    flush();
+    flush(changes.length);
     return rows;
 }
 
