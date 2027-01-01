@@ -24,7 +24,7 @@ import { RailModeButton } from "@/app/view/agents/railmodebutton";
 import { windowWidthAtom } from "@/app/view/agents/railstore";
 import { writeConfig } from "@/app/view/agents/settingsui";
 import { SpiderMark, useSpiderDecor } from "@/app/view/agents/themedecorview";
-import { HeaderUsage } from "@/app/view/agents/usagemeters";
+import { HeaderMachine, HeaderUsage } from "@/app/view/agents/usagemeters";
 import { autoSproutOn, minimizeChoice } from "@/app/view/agents/windowsize";
 import { treeFoldedAtom } from "@/app/view/boards/boardsplitstore";
 import { petForm } from "@/app/view/jarvis/hologrammodel";
@@ -41,9 +41,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { debounce } from "throttle-debounce";
 import { CompactAlertChip } from "./compactalertchip";
+import { JobQueueChip } from "./jobqueuechip";
 import { openSidecar } from "./sidecaropen";
 import { versionInfoAtom } from "./versioninfo";
-import { useWideWindow } from "./widewindow";
+import { useFiguresInBar, useWideWindow } from "./widewindow";
 
 // Handoff top app bar (38px). Replaces CockpitTitlebar + the old "+ New Agent" strip.
 // Windows adaptation (spec D1): functional min/max/close on the right; no mac traffic-lights.
@@ -111,6 +112,7 @@ export function showFoldMenu(e: React.MouseEvent): void {
 export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     const mac = isMacOS();
     const wide = useWideWindow();
+    const figuresHere = useFiguresInBar();
     // the lights hide in macOS fullscreen, so their room goes with them
     const fullscreen = useAtomValue(atoms.isFullScreen);
     const newAgentKeys = useBindingKeys("new-agent");
@@ -242,10 +244,14 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 className="relative flex h-full shrink-0 items-center gap-2.5"
             >
                 <VersionMismatchPill />
-                {/* the quota, beside New at every width: each provider's 5h and weekly windows on a wide window, whose
-                    footer draws the rest of the status (the free RAM, the CPU and the Jobs chip, footerstatus.tsx);
-                    the 5h one alone on a narrow window, and there one chip for everything else, only while it needs the person: low RAM, remote down, the
-                    job queue, a weekly window, Arc busy, servers with no owner (compactalert.ts) */}
+                {/* from 1200 CSS px (widewindow.ts): the Jobs chip, only while the queue has something to say, then the
+                    machine's CPU and RAM. The chip is the leftmost, so its coming and going moves no box after it */}
+                {figuresHere ? <JobQueueChip /> : null}
+                {figuresHere ? <HeaderMachine /> : null}
+                {/* the quota, beside New at every width: each provider's 5h and weekly windows on a wide window; the 5h
+                    one alone on a narrow window, and there one chip for everything else, only while it needs the person:
+                    low RAM and the job queue where the boxes above are not drawn, remote down, a weekly window, Arc busy,
+                    servers with no owner (compactalert.ts) */}
                 <HeaderUsage model={model} wide={wide} />
                 {wide ? null : <CompactAlertChip model={model} />}
                 {/* one button, one dialog: it opens on whatever the last open left picked, and the digits switch
@@ -296,16 +302,13 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     );
 }
 
-/** What a panel opened from the palette hangs from: its own chip while that is on screen (the usage button, a warning
- * chip, the footer's Servers chip), else the footer's figures (a wide window: the Jobs chip and the RAM are the footer's,
- * and the panel opens upward from them), else the bar's right end, where the narrow window's chips sit. Null without an app bar
+/** What a panel opened from the palette hangs from: its own chip while that is on screen (the usage button, the Jobs chip, a
+ * warning chip, the footer's Servers chip), else the bar's right end, where the bar's chips sit. Null without an app bar
  * (Float): the panel then opens at Float's corner, as one opened from code does (panelPlacement). */
 export function appBarOpener(chip: string): Element | null {
-    for (const sel of [chip, "[data-footer-figures]"]) {
-        const shown = document.querySelector(sel);
-        if (shown != null && shown.getClientRects().length > 0) {
-            return shown;
-        }
+    const shown = document.querySelector(chip);
+    if (shown != null && shown.getClientRects().length > 0) {
+        return shown;
     }
     return document.querySelector("[data-app-bar-end]");
 }

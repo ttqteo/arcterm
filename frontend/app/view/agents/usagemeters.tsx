@@ -6,12 +6,11 @@
 // much is used (usageLevel, not by pace: a fast start read red at 27%). No bar and no countdown, so the quota stays in sight
 // without taking the room the bar's other boxes need; every window's line (the weekly ones too, a model's own weekly
 // window, a Team seat's Fable share, is left to the Usage surface), its tokens, its reset time and the 5-hour countdown are
-// on hover. A click opens the Consumers panel ranked by tokens (consumerspanel.tsx). There the weekly window and the free
-// RAM are not drawn at rest: they raise the warning chip when they warn (compactalert.ts).
+// on hover. A click opens the Consumers panel ranked by tokens (consumerspanel.tsx). There the weekly window is not drawn at
+// rest: it raises the warning chip when it warns (compactalert.ts).
 // A wide window's bar has PlanUsage, the same box with every window in it: each provider's logo, then its 5-hour and
 // weekly windows as small bars, each with a tick at how much of its window has passed, the percent, and the 5-hour countdown.
-// Its footer keeps the free RAM and the CPU as plain text (FooterCapacity, drawn by footerstatus.tsx); a click there ranks
-// the Consumers panel by RAM, and the panel opens upward from the footer (panelPlacement).
+// The machine's CPU and RAM stand left of it in a box of the same make, from FIGURES_BAR_PX on (HeaderMachine).
 // Float has no app bar: its ledge shows FloatUsage, the free RAM short, then each provider's first
 // window alone (the 5-hour one), the rest in its tooltip, one borderless button onto the same Consumers panel.
 
@@ -44,6 +43,7 @@ import {
 } from "./ratelimitstore";
 import { RuntimeMark } from "./runtimemark";
 import { loadWindowTokens, windowTokensAtom, type WindowTokens } from "./windowtokenstore";
+import { machineFigures, machineTitle } from "./workercapacity";
 import { WorkerCapacityChip } from "./workercapacitychip";
 import { useWorkerCapacity } from "./workercapacitystore";
 
@@ -102,8 +102,9 @@ export function useMeterItems(model: AgentsViewModel): MeterItem[] {
     return meterItems(donuts, windowTokens, now);
 }
 
-// the box of the bar's usage button, at either width
-const BAR_USAGE =
+// the box of the bar's figures: the usage button at either width, the machine's CPU and RAM, and the Jobs chip
+// (jobqueuechip.tsx)
+export const BAR_BOX =
     "flex h-[26px] shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded border border-edge-mid bg-transparent px-2.5 hover:border-edge-strong hover:bg-surface-raised";
 
 /** The app bar's usage button, beside New. `wide` is a wide window's (widewindow.ts): every plan window as a bar, with the
@@ -117,24 +118,45 @@ export function HeaderUsage({ model, wide }: { model: AgentsViewModel; wide: boo
     return wide ? <PlanUsage model={model} omit={omit} /> : <FiveHourUsage model={model} omit={omit} />;
 }
 
-/** The footer's RAM and CPU, from a wide window on (footerstatus.tsx), as plain text ("11.3 GB free · 11% CPU"): no box. A
+/** The app bar's machine box, left of the usage button from FIGURES_BAR_PX on (widewindow.ts useFiguresInBar): the CPU and
+ *  the RAM in use, each a muted name and a percent that turns amber when it warns (machineFigures). Hover has the GB; a
  *  click opens the Consumers panel ranked by RAM. */
-export function FooterCapacity() {
+export function HeaderMachine() {
     const cap = useWorkerCapacity();
-    // what Arc and its agents use, where the Resource Manager reads it (Windows): the figure warns when Arc is busy
-    const arc = readout(useAtomValue(resmonSnapshotAtom));
+    const snap = useAtomValue(resmonSnapshotAtom);
+    // what Arc and its agents use, where the Resource Manager reads it (Windows): a figure warns when Arc holds it high
+    const arc = readout(snap);
     if (cap == null) {
         return null;
     }
+    const busy = arc.busy != null && snap != null ? { cpu: snap.busycpu, mem: snap.busymem } : undefined;
+    const tip = `CPU and RAM: click for what uses them\n\n${machineTitle(cap, arc.ready ? arc : null)}`;
     return (
         <button
             type="button"
-            data-footer-capacity
+            data-app-machine
             aria-haspopup="dialog"
+            title={tip}
             onClick={(e) => toggleConsumers("ram", e.currentTarget)}
-            className="flex h-[22px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded px-1 text-[11.5px] tabular-nums hover:bg-surface-hover"
+            className={BAR_BOX}
         >
-            <WorkerCapacityChip cap={cap} busy={arc.busy} arc={arc.ready ? arc : null} plain />
+            {machineFigures(cap, busy).map((f, i) => (
+                <Fragment key={f.key}>
+                    {i > 0 ? <span aria-hidden className="h-3.5 w-px bg-edge-mid" /> : null}
+                    <span data-machine-figure={f.key} className="flex items-center gap-1">
+                        <span className="text-[10.5px] text-muted">{f.label}</span>
+                        {/* room for two digits always, so the agent's header does not shift as a figure crosses 10% */}
+                        <span
+                            className={cn(
+                                "min-w-[3ch] text-right text-[11px] font-semibold tabular-nums",
+                                f.warn ? "text-warning" : "text-primary"
+                            )}
+                        >
+                            {f.value}
+                        </span>
+                    </span>
+                </Fragment>
+            ))}
         </button>
     );
 }
@@ -154,7 +176,7 @@ function PlanUsage({ model, omit }: { model: AgentsViewModel; omit?: string }) {
             title={tipPlain(tip)}
             data-tip={tip}
             onClick={(e) => toggleConsumers("tokens", e.currentTarget)}
-            className={BAR_USAGE}
+            className={BAR_BOX}
         >
             <span data-usage-meters className="flex items-center gap-2.5">
                 {items.map((m, i) => {
@@ -219,7 +241,7 @@ function FiveHourUsage({ model, omit }: { model: AgentsViewModel; omit?: string 
             title={tipPlain(tip)}
             data-tip={tip}
             onClick={(e) => toggleConsumers("tokens", e.currentTarget)}
-            className={BAR_USAGE}
+            className={BAR_BOX}
         >
             <span data-usage-meters className="flex items-center gap-2.5">
                 {fiveHour.map((m, i) => (
@@ -280,7 +302,7 @@ export function FloatUsage({ model }: { model: AgentsViewModel }) {
             }
             className="mr-1.5 flex h-[26px] flex-none cursor-pointer items-center gap-1.5 rounded-[7px] border-0 bg-transparent px-1.5 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-            {cap != null ? <WorkerCapacityChip cap={cap} busy={arc.busy} arc={arc.ready ? arc : null} short /> : null}
+            {cap != null ? <WorkerCapacityChip cap={cap} arc={arc.ready ? arc : null} /> : null}
             {cap != null && shown.length > 0 ? <span aria-hidden className="h-3.5 w-px bg-edge-mid" /> : null}
             {shown.map((m) => {
                 const lvl = usageLevel(m.pct);

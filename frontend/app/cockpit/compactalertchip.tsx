@@ -23,20 +23,25 @@ import { AnimatePresence, motion } from "motion/react";
 import { compactAlert, type CompactAlert } from "./compactalert";
 import { jobQueueAtom, toggleJobQueue } from "./jobqueuestore";
 import { resmonSnapshotAtom } from "./resmonstore";
+import { useFiguresInBar } from "./widewindow";
 
 const TONE: Record<CompactAlert["tone"], string> = { warn: "text-warning", hot: "text-error" };
 
-// A narrow window's one warning chip on the app bar (compactalert.ts picks it; a wide window's bar draws none, its footer
-// carries the figures): nothing while all is well, and what the bar does not draw at rest (the free RAM, the job queue, a
-// weekly window, Arc, the remote, the servers) when it needs the person. It folds open and shut on the spring the Jarvis slot uses, so New and Sidecar slide aside rather than jump. The
-// bar's gap rides inside the fold: the fold pulls back one gap (-ml) and the chip puts it back (ml), so a fold at width
+// A narrow window's one warning chip on the app bar (compactalert.ts picks it; a wide window's bar draws none): nothing while
+// all is well, and what the bar does not draw at rest (a weekly window, Arc, the remote, the servers, and the job queue and
+// the free RAM where the bar has no boxes for them) when it needs the person. It folds open and shut on the spring the Jarvis
+// slot uses, so New and Sidecar slide aside rather than jump. The bar's gap rides inside the fold: the fold pulls back one gap (-ml) and the chip puts it back (ml), so a fold at width
 // 0 takes no room at all.
 export function CompactAlertChip({ model }: { model: AgentsViewModel }) {
+    const cap = useWorkerCapacity();
+    const jobs = useAtomValue(jobQueueAtom);
+    // the bar's own RAM figure and Jobs chip turn amber (HeaderMachine, JobQueueChip), so this does not say it a second time
+    const figuresHere = useFiguresInBar();
     const alert = compactAlert({
         usage: useMeterItems(model),
-        cap: useWorkerCapacity(),
+        cap: figuresHere ? null : cap,
         arc: useAtomValue(resmonSnapshotAtom),
-        jobs: useAtomValue(jobQueueAtom),
+        jobs: figuresHere ? null : jobs,
         remote: useAtomValue(remoteStatusAtom),
         // 0 while the Servers reading is unread; the popover and this chip build the same view (usemachineservers.ts)
         serversNoOwner: useMachineServersView(model)?.noOwnerCount ?? 0,

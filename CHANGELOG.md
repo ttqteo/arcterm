@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The machine's CPU and RAM and the Jobs chip are on the top bar, left of the 5h quota, in any window from 1200 px wide.
+  They were in the footer, which a 13-inch Mac screen is too narrow to show at the default zoom. RAM is now the percent
+  in use (the GB are on hover), each figure turns amber on its own, and a click opens what uses the RAM or the queue.
+
 ## 1.20.14 — 2027-01-01
 
 ### Changed

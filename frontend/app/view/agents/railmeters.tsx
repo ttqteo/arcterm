@@ -1,14 +1,15 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The folded agent rail's meters, under its icons: the machine (CPU, RAM) and, past a rule, the Claude account's quota
-// (5h, 7d), each a thin vertical bar with its label and number (railmetersmodel.ts). Only the folded strip draws them; the
-// open rail is unchanged. While the quota is here the app bar leaves Claude's windows to it (railMetersShownAtom).
+// The folded agent rail's meters, under its icons: the machine (CPU, RAM), only in a window too narrow for the app bar's own
+// CPU and RAM box (widewindow.ts useFiguresInBar), and, past a rule, the Claude account's quota (5h, 7d), each a thin
+// vertical bar with its label and number (railmetersmodel.ts). Only the folded strip draws them; the open rail is unchanged. While the quota is here the app bar leaves Claude's windows to it (railMetersShownAtom).
 // A click opens the Consumers panel, the app bar button's panel: ranked by RAM from the machine, by tokens from the quota.
 //
 // A short window drops CPU and RAM first: the box is a size container that takes the strip's height left under the icons,
 // and the machine group shows only from 312px of it (MACHINE_GROUP). No measuring in JS.
 
+import { useFiguresInBar } from "@/app/cockpit/widewindow";
 import { cn } from "@/util/util";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useEffect } from "react";
@@ -55,7 +56,9 @@ function Meter({ m, sort }: { m: RailMeter; sort: "ram" | "tokens" }) {
 }
 
 export function RailMeters({ model }: { model: AgentsViewModel }) {
-    const machine = machineMeters(useWorkerCapacity(FAST_POLL_MS));
+    const inBar = useFiguresInBar();
+    const cap = useWorkerCapacity(inBar ? undefined : FAST_POLL_MS);
+    const machine = inBar ? [] : machineMeters(cap);
     const claude = usePlanDonuts(model).find((d) => d.provider === "claude");
     const quota = quotaMeters(claude, useAtomValue(model.nowAtom));
     const setShown = useSetAtom(railMetersShownAtom);

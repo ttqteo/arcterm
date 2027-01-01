@@ -3,7 +3,6 @@
 
 import { describe, expect, it } from "vitest";
 import {
-    capacityChipLabel,
     capacityTitle,
     capacityWarnTitle,
     cpuChipLabel,
@@ -11,8 +10,11 @@ import {
     formatGB,
     hotCpu,
     lowRam,
+    machineFigures,
+    machineTitle,
     newAgentRamWarning,
     overCapacity,
+    ramUsedPct,
     type WorkerCapacity,
 } from "./workercapacity";
 
@@ -67,10 +69,37 @@ describe("overCapacity", () => {
     });
 });
 
-describe("capacityChipLabel", () => {
-    it("says the free RAM", () => {
-        expect(capacityChipLabel(cap())).toBe("1.3 GB free");
-        expect(capacityChipLabel(cap({ availablebytes: GIB, moreworkers: 0 }))).toBe("1 GB free");
+describe("ramUsedPct", () => {
+    it("is the share of RAM in use, from 0 to 100", () => {
+        expect(ramUsedPct(cap({ availablebytes: 1 * GIB }))).toBe(87.5);
+        expect(ramUsedPct(cap({ availablebytes: 9 * GIB }))).toBe(0);
+    });
+    it("is nothing without a total", () => {
+        expect(ramUsedPct(cap({ totalbytes: 0 }))).toBeNull();
+    });
+});
+
+describe("machineFigures", () => {
+    it("is the CPU, then the RAM in use, each a whole percent", () => {
+        expect(machineFigures(cap({ cpupct: 31.2, availablebytes: 1 * GIB }))).toEqual([
+            { key: "cpu", label: "CPU", value: "31%", warn: false },
+            { key: "ram", label: "RAM", value: "88%", warn: false },
+        ]);
+    });
+    it("leaves the CPU out before its first reading", () => {
+        expect(machineFigures(cap()).map((f) => f.key)).toEqual(["ram"]);
+    });
+    it("warns each on its own: the CPU from 90%, the RAM under 512 MB free and not by its percent", () => {
+        const warns = (over: Partial<WorkerCapacity>) => machineFigures(cap(over)).map((f) => f.warn);
+        expect(warns({ cpupct: 94 })).toEqual([true, false]);
+        expect(warns({ cpupct: 20, availablebytes: 0.6 * GIB })).toEqual([false, false]); // 93% in use
+        expect(warns({ cpupct: 20, availablebytes: 0.4 * GIB })).toEqual([false, true]);
+    });
+    it("warns the figure Arc itself holds high", () => {
+        const warns = (busy: { cpu: boolean; mem: boolean }) =>
+            machineFigures(cap({ cpupct: 20 }), busy).map((f) => f.warn);
+        expect(warns({ cpu: true, mem: false })).toEqual([true, false]);
+        expect(warns({ cpu: false, mem: true })).toEqual([false, true]);
     });
 });
 
@@ -109,6 +138,15 @@ describe("tooltips", () => {
         expect(capacityTitle(cap({ measured: false }))).toContain("(default)");
         expect(capacityTitle(cap({ moreworkers: 0 }))).toContain("~0 more fit");
         expect(capacityTitle(cap({ cpupct: 42 }))).toMatch(/\nCPU 42% \(the whole machine\)$/);
+    });
+    it("adds what Arc and its agents use where that is read, and why it is busy", () => {
+        expect(machineTitle(cap(), null)).toBe(capacityTitle(cap()));
+        expect(machineTitle(cap(), { cpu: "12%", mem: "1.4 GB", busy: null })).toMatch(
+            /\nArc and its agents: 12% CPU · 1\.4 GB$/
+        );
+        expect(machineTitle(cap(), { cpu: "70%", mem: "1.4 GB", busy: "high CPU" })).toMatch(
+            /\nArc and its agents: 70% CPU · 1\.4 GB, high CPU$/
+        );
     });
     it("the stepper warning says how many fit", () => {
         expect(capacityWarnTitle(cap({ moreworkers: 1 }))).toBe("~1 more fits in RAM (1.3 GB free)");

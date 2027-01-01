@@ -1,17 +1,21 @@
 // agent-rail-meters: the folded agent rail's meters (railmeters.tsx). An idle claude agent with its rail folded, the Claude
-// quota pinned to 5h 9% and weekly 98% in the saved readings; CPU and RAM are the machine's own (the capacity poll). The
-// strip draws CPU and RAM, a rule, then 5h and 7d, each labelled with a number and no "%", the weekly one red; no context
+// quota pinned to 5h 9% and weekly 98% in the saved readings; CPU and RAM are the machine's own (the capacity poll). In a
+// window under 1200 CSS px the strip draws CPU and RAM, a rule, then 5h and 7d, each labelled with a number and no "%", the weekly one red; no context
 // gauge is left in it; the app bar leaves the Claude quota to the strip. A short window drops CPU and RAM and keeps 5h and
-// 7d. Opening the rail takes the meters away and gives the app bar its quota back. kit is scenarios.mjs's RT_KIT.
+// 7d. From 1200 the app bar has the CPU and RAM box and the strip keeps 5h and 7d alone. Opening the rail takes the meters
+// away and gives the app bar its quota back. kit is scenarios.mjs's RT_KIT.
 
 import { agentPage, focusAgent, restoreRoster, setRoster, tabFixtures } from "./agent-page-fixtures.mjs";
 
 const NAME = "agent-rail-meters";
 const AGENT_NAME = "rail meters";
 const WAIT_MS = 10_000;
-const TALL = { width: 1280, height: 950, deviceScaleFactor: 1, mobile: false };
+// under 1200 CSS px at any zoom from 1 up (widewindow.ts FIGURES_BAR_PX)
+const TALL = { width: 1180, height: 950, deviceScaleFactor: 1, mobile: false };
+// past it at the app's 1.1 zoom (1364 CSS px)
+const WITH_BOX = { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false };
 // too short for all four under the strip's icons (312px of room, railmeters.tsx), tall enough for 5h and 7d
-const SHORT = { width: 1280, height: 600, deviceScaleFactor: 1, mobile: false };
+const SHORT = { width: 1180, height: 600, deviceScaleFactor: 1, mobile: false };
 
 // the saved Claude reading, under the active account's own key (boot moves claude:default there, and drops the rest)
 const pinQuota = (h) =>
@@ -189,9 +193,27 @@ export default function (kit) {
                         s3.machineShown === false && quota3.length === 2 && quota3.every((m) => m.visible),
                         JSON.stringify(s3)
                     );
+
+                    // 4. with room for the bar's own box the strip leaves CPU and RAM to it
+                    await h.cdp("Emulation.setDeviceMetricsOverride", WITH_BOX);
+                    await agentPage(
+                        h,
+                        `const R = await mod("app/view/agents/railstore.ts");
+                        globalStore.set(R.railVisibleAtom, false);
+                        return true;`
+                    );
+                    await polishWaitFor(h, `!!document.querySelector("[data-app-bar] [data-app-machine]")`, WAIT_MS);
+                    const sBox = await h.ev(readStrip);
+                    const box = await h.ev(`document.querySelector("[data-app-bar] [data-app-machine]")?.innerText.replace(/\\s+/g, " ").trim() ?? null`);
+                    await h.shot("cdp-shots/agent-rail-meters-3-box.png");
+                    rec(
+                        "4. from 1200 CSS px the app bar draws CPU and RAM and the folded rail only 5h and 7d",
+                        /RAM \d+%/.test(box ?? "") && JSON.stringify((sBox.meters || []).map((m) => m.key)) === JSON.stringify(["5h", "7d"]),
+                        JSON.stringify({ box, strip: sBox })
+                    );
                     await h.cdp("Emulation.setDeviceMetricsOverride", TALL);
 
-                    // 4. the open rail is unchanged: no meters, and the app bar has its quota back
+                    // 5. the open rail is unchanged: no meters, and the app bar has its quota back
                     await agentPage(
                         h,
                         `const R = await mod("app/view/agents/railstore.ts");
@@ -200,13 +222,13 @@ export default function (kit) {
                     );
                     await pinQuota(h);
                     await polishWaitFor(h, `${barUsage} != null`, WAIT_MS);
-                    const meters4 = await h.ev(`!!document.querySelector(${JSON.stringify(RAIL)} + " [data-rail-meters]")`);
-                    const bar4 = await h.ev(barUsage);
-                    await h.shot("cdp-shots/agent-rail-meters-3-open.png");
+                    const metersOpen = await h.ev(`!!document.querySelector(${JSON.stringify(RAIL)} + " [data-rail-meters]")`);
+                    const barOpen = await h.ev(barUsage);
+                    await h.shot("cdp-shots/agent-rail-meters-4-open.png");
                     rec(
-                        "4. with the rail open there are no meters in it and the app bar shows the 5h figure again",
-                        !meters4 && /5h\s*9%/.test(bar4 ?? ""),
-                        JSON.stringify({ meters: meters4, bar: bar4 })
+                        "5. with the rail open there are no meters in it and the app bar shows the 5h figure again",
+                        !metersOpen && /5h\s*9%/.test(barOpen ?? ""),
+                        JSON.stringify({ meters: metersOpen, bar: barOpen })
                     );
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));

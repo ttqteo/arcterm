@@ -394,14 +394,15 @@ on-demand case, and reuse an existing header control before adding a region.
   from the sidebar's edge. Another surface keeps the bar as it was, on
   `bg-surface` with its own border. The quota stands before New at every width:
   each provider's 5h and weekly bars, each with a pace tick, from 1536 CSS px
-  (`widewindow.ts`; the person asked for the bars back, 2026-12-17), the 5h figure alone below it, where one warning chip joins it when something warns;
-  from 1536 the rest of the status is the footer's. Below 1200px the bar drops its words.
+  (`widewindow.ts`; the person asked for the bars back, 2026-12-17), the 5h figure alone below it, where one warning chip joins it when something warns.
+  Left of the quota, from 1200 CSS px at any width, stand the Jobs chip (only while the queue has something) and the
+  machine's CPU and RAM as two percents in one box (the person asked for them up from the footer, 2027-01-01: at the
+  default zoom a maximized window on a 13-inch Mac has no footer). Each percent turns amber on its own, the CPU from 90%, the RAM under 512 MB
+  free and never by its percent. Below 1200px these go and the bar drops its words.
 - **Hints footer** — 28px, from 1536 CSS px only: live key hints on the left;
-  on the right, as plain text with no box and no bars, the Jobs chip and the
-  free RAM and CPU (the warning colours kept), then remote, servers, bug report, shortcuts and
-  version. Short of room, the key hints give way first. A click on a figure
-  opens its panel upward. A narrower window ends at the
-  surface.
+  on the right remote, servers, bug report, shortcuts and version. The figures
+  are the app bar's. Short of room, the key hints give way first. A narrower
+  window ends at the surface.
 - **Nav rail** — fixed 78px wide (56px on narrow windows via
   `navRailCollapsed(windowWidth)` in `navrailwidth.ts`).
 - **Agent surface tree** — a "Conversation History" row and a "Canvas gallery" row

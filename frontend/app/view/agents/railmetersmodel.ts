@@ -8,7 +8,7 @@
 import { atom } from "jotai";
 import { formatResetClock, usageBarVisible } from "./cockpitrailmodel";
 import type { ProviderDonuts } from "./ratelimitstore";
-import type { WorkerCapacity } from "./workercapacity";
+import { ramUsedPct, type WorkerCapacity } from "./workercapacity";
 
 /** True while the folded rail draws the Claude quota (railmeters.tsx): the app bar then leaves Claude's windows out
  *  (usagemeters.tsx), so the same number is not shown twice. */
@@ -54,16 +54,10 @@ export function machineMeters(cap: WorkerCapacity | null): RailMeter[] {
     if (cap.cpupct != null) {
         out.push(meter("cpu", "CPU", cap.cpupct, (p) => `CPU ${p}%`));
     }
-    if (cap.totalbytes > 0) {
+    const ram = ramUsedPct(cap);
+    if (ram != null) {
         const used = Math.max(0, cap.totalbytes - cap.availablebytes);
-        out.push(
-            meter(
-                "ram",
-                "RAM",
-                (used / cap.totalbytes) * 100,
-                (p) => `RAM ${p}% · ${gb(used)} of ${gb(cap.totalbytes)} GB`
-            )
-        );
+        out.push(meter("ram", "RAM", ram, (p) => `RAM ${p}% · ${gb(used)} of ${gb(cap.totalbytes)} GB`));
     }
     return out;
 }

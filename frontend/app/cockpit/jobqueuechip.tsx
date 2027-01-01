@@ -1,6 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { BAR_BOX } from "@/app/view/agents/usagemeters";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { Hand, Layers, Pause, ShieldCheck, TriangleAlert } from "lucide-react";
@@ -23,9 +24,9 @@ import { jobQueueAtom, toggleJobQueue } from "./jobqueuestore";
 // without an event to say so
 const LONG_WAIT_CHECK_MS = 15_000;
 
-// The Jobs chip, in a wide window's footer (footerstatus.tsx draws it first among the figures) and on Float's ledge (a
-// narrow app bar draws the queue only as its warning chip, compactalert.ts): how many heavy
-// shell jobs run and how many wait their turn; a click opens the Jobs popover, upward from the footer (panelPlacement).
+// The Jobs chip, on the app bar left of the CPU and RAM from 1200 CSS px (widewindow.ts; a narrower bar draws the queue only
+// as its warning chip, compactalert.ts) and on Float's ledge: how many heavy shell jobs run and how many wait their turn; a
+// click opens the Jobs popover.
 // Nothing while the queue is empty, unless it is held ("held") or a pause is on: then it counts the pause down; or, for RECENT_BYPASS_MS after
 // a command ran without a slot, "N ran unqueued" in the warning tone. It takes the warning tone
 // once a job has waited past LONG_WAIT_MS.
@@ -65,8 +66,10 @@ export function JobQueueChip({ compact = false }: { compact?: boolean } = {}) {
             title={compact ? `${label}\n${chipTitle(data, now)}` : chipTitle(data, now)}
             onClick={(e) => toggleJobQueue(e.currentTarget)}
             className={cn(
-                "flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-[11.5px] font-semibold tabular-nums hover:bg-surface-hover",
-                warn ? "text-warning" : "text-muted"
+                compact
+                    ? "flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-[11.5px] font-semibold tabular-nums hover:bg-surface-hover"
+                    : cn(BAR_BOX, "gap-1.5 text-[11px] font-semibold tabular-nums"),
+                warn ? "text-warning" : compact ? "text-muted" : "text-secondary"
             )}
         >
             <Icon data-job-queue-warn={warn ? "" : undefined} size={12} aria-hidden />

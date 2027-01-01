@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The app bar's warning chip (specs 2026-12-16-compact-cockpit-design.md and -2-design.md), in a narrow window only
-// (widewindow.ts; a wide one draws each of these on the bar or in the footer): it is where the things that left the bar
-// show up when they need the person, and nothing at rest. This picks the one warning to
-// draw, heaviest first: low free RAM, remote down, the job queue's warning, a non-Claude plan's weekly window above 85%,
+// (widewindow.ts). From 1200px the bar draws the RAM and the job queue itself, so compactalertchip.tsx hands this neither
+// there. It is where the things the bar does not draw show up when they need the person, and nothing at rest. This picks
+// the one warning to draw, heaviest first: low free RAM, remote down, the job queue's warning, a non-Claude plan's weekly window above 85%,
 // the job queue held or paused, Arc busy, then servers with no owner. The machine's own CPU, amber usage and any 5h
 // window never show it: the 5h meter on the bar turns red by itself, and Claude's weekly window is the Chat limit
 // strip's. compactalertchip.tsx draws what this returns.
@@ -38,8 +38,10 @@ export interface UsageReading {
 
 export interface AlertInput {
     usage: readonly UsageReading[];
+    /** null before a reading, and where the app bar draws the RAM itself */
     cap: WorkerCapacity | null;
     arc: ResMonSnapshotData | null;
+    /** null before a reading, and where the app bar draws the Jobs chip itself */
     jobs: JobQueueData | null;
     remote: RemoteStatusData | null;
     /** the Servers reading's noOwnerCount; 0 while it is unread */

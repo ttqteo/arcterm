@@ -299,9 +299,9 @@ async function clickHeaderFloat(h) {
     })()`);
 }
 
-// A window below 1536 CSS px (widewindow.ts), where the status figures stand in the app bar (each provider's 5h figure, and one
-// warning chip for the rest) and there is no footer. From 1536 the footer draws free RAM, CPU, every plan window and the Jobs chip
-// and the bar draws none of them, which app-bar-narrow reads; a scenario that judges the bar's own figures or the warning chip
+// A window below 1536 CSS px (widewindow.ts), where the status figures stand in the app bar (the Jobs chip and
+// the CPU and RAM box from 1200, each provider's 5h figure, and one warning chip for the rest) and there is no footer. From
+// 1536 there is one, which app-bar-narrow reads; a scenario that judges the bar's own figures or the warning chip
 // (worker-capacity, consumers-popover, jobqueue-chip) runs in this one. The override is in window px and the page has its own
 // zoom, so it is measured first. The harness puts its pinned viewport back after the scenario.
 async function belowFooterWidth(h, css = 1400) {
@@ -48638,9 +48638,25 @@ const CAPACITY_LOW_CHIP = "0.4 GB free";
 // the machine's CPU past the 90% mark (HOT_CPU_PCT): alone it raises no warning
 const CAPACITY_HOT_CPU = { ...CAPACITY_FULL, cpupct: 95.2 };
 const CAPACITY_MOCK_KEY = "__arcCapacityMock";
+// the app bar's CPU and RAM box (usagemeters.tsx HeaderMachine): each figure's words and whether it is amber, its tooltip, and
+// whether it stands before New and before the quota (where the quota draws); null while it is not drawn
+const APP_BAR_MACHINE = `(() => {
+    const box = document.querySelector("[data-app-bar] [data-app-machine]");
+    if (!box || box.getClientRects().length === 0) return null;
+    const before = (sel) => { const el = document.querySelector("[data-app-bar] " + sel); return el == null ? null : (box.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; };
+    return {
+        figures: [...box.querySelectorAll("[data-machine-figure]")].map((f) => [
+            [...f.children].map((c) => c.textContent.trim()).join(" "),
+            f.querySelector(".text-warning") != null,
+        ]),
+        tip: box.getAttribute("title") ?? box.getAttribute("data-tip") ?? "",
+        beforeNew: before("[data-launcher-open]"),
+        beforeUsage: before("[data-app-usage]"),
+    };
+})()`;
 
-// The app bar keeps the 5h meter at every width and its warning chip below 1536 CSS px; the Jobs and RAM figures left it for
-// the footer (from 1536, widewindow.ts), so a scenario that judges the bar's own figures runs below that (belowFooterWidth),
+// The app bar keeps the 5h meter at every width, the Jobs chip and the CPU and RAM box from 1200 CSS px and its warning
+// chip below 1536 (widewindow.ts), so a scenario that judges the bar's own figures runs below that (belowFooterWidth),
 // and none needs a wide window to see a chip. This stays for a scenario that wants the window at a known 1600 CSS px,
 // whatever the app's 1.1 zoom (chrome.ts DefaultZoom makes verify.mjs's 1600px window about 1454 CSS px); verify.mjs puts its
 // own viewport back after each scenario.
@@ -48689,17 +48705,18 @@ const removeCapacityMock = (h) =>
         return "restored";
     })()`);
 
-// Worker capacity on the app bar: wavesrv answers GetWorkerCapacityCommand, and the bar draws the free RAM only as its
-// warning chip (`ram`, compactalert.ts, a window below 1536px), on low free RAM and not on +0: it draws no RAM chip at rest
-// (that one is on Float's ledge, which float-ledge-tabs reads, and in a wide window's footer, which app-bar-narrow reads). Step 4 mocks +0 with 1 GB free and sees no chip, step 5 mocks 0.4 GB free and sees
-// `0.4 GB free` in the warning tone, step 6 mocks a hot CPU alone and sees none. The Consumers panel carries the free RAM
-// the chip's tooltip carried, which the palette's Usage & RAM row opens.
+// Worker capacity on the app bar: wavesrv answers GetWorkerCapacityCommand, and the bar draws it in one of two places. From 1200
+// CSS px it has the CPU and RAM box (HeaderMachine). Below, where steps 1 to 6 run, the bar draws the free RAM only as its
+// warning chip (`ram`, compactalert.ts), on low free RAM and not on +0. Step 4 mocks +0 with 1 GB free and sees no chip,
+// step 5 mocks 0.4 GB free and sees `0.4 GB free` in the warning tone, step 6 mocks a hot CPU alone and sees none. Step 7 is
+// at 1400px: the box reads both percents, each amber on its own, and no RAM chip says it again. The Consumers panel carries
+// the free RAM, which the palette's Usage & RAM row opens.
 const workerCapacity = {
     name: "worker-capacity",
     surface: "cockpit",
     async arrange(h) {
-        // the warning chip is the narrow window's: from 1536px the footer draws the figures and no chip (belowFooterWidth)
-        await belowFooterWidth(h);
+        // the RAM's warning chip is for a window too narrow for the CPU and RAM box (widewindow.ts FIGURES_BAR_PX)
+        await belowFooterWidth(h, 1100);
         return {};
     },
     async assert(h) {
@@ -48714,14 +48731,12 @@ const workerCapacity = {
             JSON.stringify(cap)
         );
 
-        // the RAM chip on the bar is gone: nothing of it draws at rest, whatever the machine reads. In the narrow window this runs
-        // in the page draws none at all; a wide window's footer draws the one (app-bar-narrow reads it there)
         const bar2 = await h.ev(
-            `(() => ({ inBar: !!document.querySelector("[data-app-bar] [data-worker-capacity]"), any: document.querySelectorAll("[data-worker-capacity]").length, wide: window.innerWidth >= 1536 }))()`
+            `(() => ({ box: document.querySelectorAll("[data-app-machine]").length, chip: document.querySelectorAll("[data-worker-capacity]").length, width: window.innerWidth }))()`
         );
         rec(
-            "2. the app bar draws no RAM chip at rest (and, below 1536px, nothing of it anywhere)",
-            !bar2.inBar && (bar2.wide ? bar2.any === 1 : bar2.any === 0),
+            "2. below 1200px the app bar draws no CPU and RAM box at rest, nor the RAM anywhere else",
+            bar2.width < 1200 && bar2.box === 0 && bar2.chip === 0,
             JSON.stringify(bar2)
         );
 
@@ -48802,6 +48817,28 @@ const workerCapacity = {
             mockedHot === "installed" && seenHot && hot == null,
             `mock=${mockedHot} seen=${seenHot} ${JSON.stringify(hot)}`
         );
+
+        // the same hot CPU, then low RAM, in a window with the box
+        await belowFooterWidth(h, 1400);
+        const readBox = () => h.ev(APP_BAR_MACHINE);
+        const hotBox = await readBox();
+        await h.shot("cdp-shots/worker-capacity-box-hot-cpu.png");
+        await removeCapacityMock(h);
+        await installCapacityMock(h, { ...CAPACITY_LOW, cpupct: 31 });
+        const seenLowBox = await awaitReading(CAPACITY_LOW.availablebytes);
+        await settle(700);
+        const lowBox = await readBox();
+        const lowChip = await ramAlert();
+        await h.shot("cdp-shots/worker-capacity-box-low-ram.png");
+        rec(
+            "7. at 1400px the bar's box reads `CPU 95%` in amber beside a plain `RAM 88%`, then a plain `CPU 31%` beside `RAM 95%` in amber, left of the 5h figure, with no RAM warning chip",
+            JSON.stringify(hotBox?.figures) === JSON.stringify([["CPU 95%", true], ["RAM 88%", false]]) &&
+                seenLowBox &&
+                JSON.stringify(lowBox?.figures) === JSON.stringify([["CPU 31%", false], ["RAM 95%", true]]) &&
+                lowBox.beforeNew &&
+                lowChip == null,
+            JSON.stringify({ hotBox, lowBox, lowChip })
+        );
         return steps;
     },
     async teardown(h) {
@@ -48811,7 +48848,7 @@ const workerCapacity = {
 };
 
 // --- consumers-popover: the Consumers panel (docs/superpowers/specs/2026-10-08-consumers-panel-design.md). The steps that
-// read the RAM order open it by the app bar's low-RAM warning chip (a capacity mock reads 0.4 GB free); the others by the
+// read the RAM order open it by the app bar's CPU and RAM box (a capacity mock reads 0.4 GB free); the others by the
 // plan-usage meters (the 5h meter's own click), which rank by tokens, and step 13 by the palette's Usage & RAM row. The roster is a fixture (an agent you
 // opened, a run worker on Opus, a pi agent, and a real throwaway terminal tab); getconsumers, agentssetmodel and
 // dagaction are mocked, so the order, grouping, warnings and every action are known, and only the throwaway tab is
@@ -49017,28 +49054,27 @@ const consumersPopover = {
         const sort = () => h.ev(CONSUMERS_SORT);
         const waitClosed = () => polishWaitFor(h, `${CONSUMERS_SORT} === null`, 2000);
         const calls = () => h.ev(`window.${CONSUMERS_MOCK_KEY}?.calls ?? []`);
-        // The RAM order has one real control on the full window: the warning chip the app bar raises on low free RAM (its
-        // RAM chip draws on Float's ledge only). A capacity mock over the Consumers one reads 0.4 GB free, and is read at
-        // once instead of at the next poll; dropRamChip takes it off again once the panel is closed.
+        // The RAM order's control on the full window is the app bar's CPU and RAM box. A capacity mock over the Consumers one
+        // reads 0.4 GB free, and is read at once instead of at the next poll; dropRamMock takes it off again once the panel
+        // is closed.
         const loadCapacity = () =>
             lookEval(h, `
                 await (await mod("app/view/agents/workercapacitystore.ts")).loadWorkerCapacity();
                 return true;
             `);
-        const openByRamChip = async () => {
+        const ramAmber = `document.querySelector('[data-app-machine] [data-machine-figure="ram"] .text-warning') != null`;
+        const openByMachineBox = async () => {
             const mocked = await installCapacityMock(h, CAPACITY_LOW);
             await loadCapacity();
-            const raised = await polishWaitFor(h, `document.querySelector('[data-app-alert="ram"]')?.getClientRects().length > 0`, 6000);
-            // the chip folds open on the spring
-            await settle(700);
-            await h.ev(`document.querySelector('[data-app-alert="ram"]')?.click()`);
+            const raised = await polishWaitFor(h, ramAmber, 6000);
+            await h.ev(`document.querySelector("[data-app-machine]")?.click()`);
             const sorted = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 3000);
             return { mocked, raised, sorted };
         };
-        const dropRamChip = async () => {
+        const dropRamMock = async () => {
             await removeCapacityMock(h);
             await loadCapacity();
-            return polishWaitFor(h, `!document.querySelector('[data-app-alert="ram"]')`, 6000);
+            return polishWaitFor(h, `!(${ramAmber})`, 6000);
         };
         // Step 13 opens by the palette's Usage & RAM row, which ranks by tokens (app-bar-narrow judges where the row hangs
         // the panel); `paletteRan` keeps what paletteRun saw of the palette and its scrim leaving, for that step's detail.
@@ -49070,11 +49106,11 @@ const consumersPopover = {
         );
 
         // the mock starts in "hold": the first poll waits, so the panel shows its loading lines
-        const opened = await openByRamChip();
+        const opened = await openByMachineBox();
         const loading = await h.ev(`!!document.querySelector("[data-consumers-panel] [data-consumers-loading]")`);
         await h.shot("cdp-shots/consumers-loading.png");
         rec(
-            "2. the low-RAM warning chip opens the panel sorted by RAM, with loading lines until the first reading",
+            "2. the app bar's CPU and RAM box, its RAM amber on low RAM, opens the panel sorted by RAM, with loading lines until the first reading",
             opened.mocked === "installed" && opened.raised && opened.sorted && loading === true,
             JSON.stringify({ opened, loading })
         );
@@ -49232,9 +49268,9 @@ const consumersPopover = {
 
         await h.ev(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
         rec("11. Escape closes it", await waitClosed(), String(await sort()));
-        // the RAM order is read: the mock comes off and the warning chip goes (a machine really low on RAM keeps it, which
-        // step 12's detail shows and nothing below needs)
-        const ramChipDropped = await dropRamChip();
+        // the RAM order is read: the mock comes off and the RAM figure is plain again (a machine really low on RAM keeps it
+        // amber, which step 12's detail shows and nothing below needs)
+        const ramMockDropped = await dropRamMock();
 
         // the saved window makes the 5h meter draw: a real click on it opens the panel, and a second one, which the panel's
         // backdrop takes, closes it
@@ -49246,7 +49282,7 @@ const consumersPopover = {
         rec(
             "12. a second click on the 5h meter closes the panel it opened",
             meterUp && reopened && !!meterAt && (await waitClosed()),
-            JSON.stringify({ meterUp, reopened, meterAt, ramChipDropped })
+            JSON.stringify({ meterUp, reopened, meterAt, ramMockDropped })
         );
 
         const reopened2 = await openByPalette();
@@ -62560,17 +62596,18 @@ const capacityWarn = {
 // the usage meters (5h and wk bars, the countdown) pushed Close past the right edge and "All projects" wrapped onto two
 // lines. On 2026-12-16 a 1366px window (1242 CSS px at the app's 1.1 zoom) lost Close again. So the widths between are
 // walked too, in CSS px (the page's own width, the zoom taken out), with a saved plan reading so the meter draws.
-// From 1536 CSS px (widewindow.ts) the footer is mounted and draws the Jobs chip, the free RAM and CPU and each provider's
-// plan windows as plain text before its Servers chip (spec 2026-12-17-agent-header-compact, section 5), the bar draws none
-// of them and there is no warning chip. Below it: each provider's 5h figure always shows on the bar (its logo, 5h and a percent, no bar), the
-// search box, the Jobs chip and the RAM chip are not drawn, and one warning chip stands in for everything else, only while
-// something warns (low RAM, remote down, a long job wait, a non-Claude weekly window past 85%, a held or paused queue, Arc
+// From 1200 CSS px (widewindow.ts) the bar has the Jobs chip, then the machine's CPU and RAM box, left of the quota. From 1536
+// the footer is mounted (none of these in it), the bar draws every plan window and there is no warning chip. Below it: each
+// provider's 5h figure always shows on the bar (its logo, 5h and a percent, no bar), the search box is not drawn, and one
+// warning chip stands in for everything else, only while something warns (low RAM and the job queue where the boxes are not
+// drawn, remote down, a long job wait, a non-Claude weekly window past 85%, a held or paused queue, Arc
 // busy, servers with no owner). The readings are pinned, so the machine's own state cannot raise a warning: a calm capacity
 // and servers list (one mock answers both), no Resource Manager reading, no remote status, a queue with one job running,
 // and saved plan readings under 85% for Claude and Codex. Each warning is then stubbed through the app's own stores.
 const APP_BAR_NARROW = { width: 1000, height: 950, deviceScaleFactor: 1, mobile: false };
 const APP_BAR_WIDTHS = [1200, 1242, 1366, 1535, 1536, 1600];
-// CSS px: a narrow window, as the person's (1370px at the 1.1 zoom), and a wide one
+// CSS px: a narrow window, as the person's (1370px at the 1.1 zoom), a wide one, and one too narrow for the Jobs, CPU and RAM boxes
+const APP_BAR_SMALL = 1100;
 const APP_BAR_COMPACT = 1240;
 const APP_BAR_WIDE = 1600;
 // a queue with one job running, and the same with a job queued past the 5-minute warning (jobqueue.ts LONG_WAIT_MS)
@@ -62666,8 +62703,8 @@ const removeAppBarMock = (h) =>
     })()`);
 // what the bar draws, in the page: which status chip shows (getClientRects is empty for one CSS hides), the 5h meter's
 // text, logos and percents, the warning chip's kind, text and logo, and whether every button ends inside the window. From
-// 1536 CSS px the footer draws the Jobs chip, the RAM and the CPU, and the bar's quota every plan window, so
-// the `foot*` fields read the chips in the footer, in their order, and `figures` counts each of them on the whole page
+// 1536 CSS px there is a footer, and the bar's quota draws every plan window; the `foot*` fields read that none of the figures
+// is in the footer, and `figures` counts the quota, the CPU and RAM box and the Jobs chip on the whole page
 const APP_BAR_STATUS = `(() => {
     const bar = document.querySelector("[data-app-bar]");
     if (!bar) return null;
@@ -62679,28 +62716,26 @@ const APP_BAR_STATUS = `(() => {
     const meterText = (meters?.textContent ?? "").replace(/\\s+/g, " ").trim();
     const foot = document.querySelector("[data-hints-footer]");
     const fShown = (sel) => { const el = foot?.querySelector(sel); return el != null && el.getClientRects().length > 0; };
-    const fJobs = foot?.querySelector("[data-job-queue-chip]");
-    const fRam = foot?.querySelector("[data-worker-capacity]");
-    const fCap = foot?.querySelector("[data-footer-capacity]");
+    const jobsChip = bar.querySelector("[data-job-queue-chip]");
     const usageBtn = bar.querySelector("[data-app-usage]");
-    const fServers = foot?.querySelector("[data-machine-servers-chip]");
     const follows = (a, b) => a != null && b != null && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    const fStyle = fCap ? getComputedStyle(fCap) : null;
+    const machine = ${APP_BAR_MACHINE};
     return {
         footJobs: fShown("[data-job-queue-chip]"),
-        footJobsWarns: fJobs?.querySelector("[data-job-queue-warn]") != null,
-        footRam: fShown("[data-worker-capacity]"),
-        footRamText: (fRam?.textContent ?? "").replace(/\\s+/g, " ").trim(),
-        footRamWarns: fRam?.classList.contains("text-warning") ?? false,
+        jobsText: (jobsChip?.textContent ?? "").replace(/\\s+/g, " ").trim(),
+        jobsWarns: jobsChip?.querySelector("[data-job-queue-warn]") != null,
+        // the machine's figures are the bar's alone
+        footRam: /\\bCPU\\b|\\bGB\\b/.test(foot?.textContent ?? ""),
         footUsage: fShown("[data-app-usage]"),
         footBars: foot ? foot.querySelectorAll("[data-usage-bar], [role='progressbar']").length : 0,
-        // plain text: no border and no fill on the button
-        footPlain: fStyle != null && fStyle.borderTopWidth === "0px" && fStyle.backgroundColor === "rgba(0, 0, 0, 0)",
-        // Jobs, then the RAM and CPU, then the servers chip
-        footOrder: follows(fJobs, fRam) && follows(fRam, fServers),
+        // Jobs, then the CPU and RAM box
+        jobsBeforeMachine: follows(jobsChip, bar.querySelector("[data-app-machine]")),
+        // the CPU and RAM box: its figures, and that it stands left of the quota and New
+        machine: machine?.figures ?? null,
+        machineLeft: machine != null && machine.beforeNew === true && machine.beforeUsage !== false,
         // the quota stands before New on the bar
         usageBeforeNew: follows(usageBtn, bar.querySelector("[data-launcher-open]")),
-        figures: ["[data-app-usage]", "[data-worker-capacity]", "[data-job-queue-chip]"].map(
+        figures: ["[data-app-usage]", "[data-app-machine]", "[data-job-queue-chip]"].map(
             (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length > 0).length
         ),
         width: window.innerWidth,
@@ -62708,7 +62743,6 @@ const APP_BAR_STATUS = `(() => {
         lastRight: Math.round(Math.max(...rights)),
         search: buttons.some((b) => /search|type a goal|ctrl\\+p/i.test((b.textContent ?? "") + " " + (b.getAttribute("aria-label") ?? ""))),
         jobs: shown("[data-job-queue-chip]"),
-        ram: shown("[data-worker-capacity]"),
         usage: shown("[data-app-usage]"),
         meterText,
         pcts: [...meterText.matchAll(/(\\d+)%/g)].map((m) => Number(m[1])),
@@ -62899,7 +62933,7 @@ const appBarNarrow = {
         }
         // the quota is the bar's at every width, and the footer comes at 1536 (widewindow.ts statusPlace)
         steps.push({
-            step: "from 1200 to 1600 CSS px every button ends inside the window, and the 5h figures show on the app bar before New at every width, never in the footer",
+            step: "from 1200 to 1600 CSS px every button ends inside the window, and the CPU and RAM box and then the 5h figures show on the app bar before New at every width, never in the footer",
             ok: walked.every(
                 (w) =>
                     w != null &&
@@ -62907,13 +62941,16 @@ const appBarNarrow = {
                     w.lastRight <= w.width &&
                     w.usage &&
                     w.usageBeforeNew &&
+                    w.machine != null &&
+                    w.machineLeft &&
                     !w.footUsage &&
+                    !w.footRam &&
                     w.footer === (w.width >= 1536 ? 1 : 0)
             ),
-            detail: JSON.stringify(walked.map((w) => w && [w.width, w.overflow, w.lastRight, w.usage, w.footUsage])),
+            detail: JSON.stringify(walked.map((w) => w && [w.width, w.overflow, w.lastRight, w.usage, w.machine, w.footUsage, w.footRam])),
         });
 
-        // --- at rest: the 5h meter and nothing else in a narrow window, the full status and the footer in a wide one ---
+        // --- at rest: the queue, CPU, RAM and the 5h meter and nothing else in a narrow window, the full status and the footer in a wide one ---
         const setWidth = async (width) => {
             await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(width * zoom) });
             await settle(400);
@@ -62923,8 +62960,12 @@ const appBarNarrow = {
         const atRest = (s) =>
             s != null &&
             !s.search &&
-            !s.jobs &&
-            !s.ram &&
+            s.jobs &&
+            !s.jobsWarns &&
+            s.jobsBeforeMachine &&
+            s.machine != null &&
+            s.machine.every(([, warns]) => !warns) &&
+            s.machineLeft &&
             s.alert == null &&
             s.footer === 0 &&
             s.usage &&
@@ -62936,13 +62977,15 @@ const appBarNarrow = {
             /codex/i.test(s.logos[1]) &&
             s.pcts.length === 2 &&
             /5h\s*\d+%/.test(s.meterText);
-        // from 1536 CSS px the bar draws each provider's logo with its 5h and wk windows before New, and no RAM, CPU, Jobs chip
-        // or warning chip; the footer draws Jobs, then the RAM and CPU as plain text, before its servers chip
+        // from 1536 CSS px the bar draws the Jobs chip, the CPU and RAM box, then each provider's logo with its 5h and wk windows,
+        // before New, and no warning chip; the footer draws none of them
         const wideRest = (s) =>
             s != null &&
             !s.search &&
-            !s.jobs &&
-            !s.ram &&
+            s.jobs &&
+            s.jobsBeforeMachine &&
+            s.machine != null &&
+            s.machineLeft &&
             s.usage &&
             s.usageBeforeNew &&
             s.fiveHours === 2 &&
@@ -62955,12 +62998,10 @@ const appBarNarrow = {
             s.paces === 4 &&
             s.footer === 1 &&
             s.footerHas.every(Boolean) &&
-            s.footJobs &&
-            s.footRam &&
+            !s.footJobs &&
+            !s.footRam &&
             !s.footUsage &&
             s.footBars === 0 &&
-            s.footPlain &&
-            s.footOrder &&
             s.figures.every((n) => n === 1) &&
             s.overflow <= 0 &&
             s.lastRight <= s.width;
@@ -62971,19 +63012,18 @@ const appBarNarrow = {
             await h.shot(`cdp-shots/app-bar-rest-${width}.png`);
         }
         steps.push({
-            step: `at ${APP_BAR_COMPACT}px at rest: no search button, no Jobs chip, no RAM chip, no warning chip, no footer; the 5h meter shows each provider's logo, 5h and a percent, no bar`,
+            step: `at ${APP_BAR_COMPACT}px at rest: no search button, no warning chip, no footer; the Jobs chip and the CPU and RAM box read in plain tones, and the 5h meter shows each provider's logo, 5h and a percent, no bar`,
             ok: pinned === true && calmCapacity && atRest(rests[APP_BAR_COMPACT]),
             detail: JSON.stringify({ pinned, mocked, calmCapacity, rest: rests[APP_BAR_COMPACT] }),
         });
         steps.push({
-            step: `at ${APP_BAR_WIDE}px at rest: the app bar draws each provider's logo with a 5h and a wk bar, a pace tick on each, before New, and no Jobs chip, RAM, CPU, search button or warning chip; the footer draws, as plain text before its Servers chip, the Jobs chip and the free RAM and CPU, each figure once on the page, with Servers, bug report and shortcuts after them`,
+            step: `at ${APP_BAR_WIDE}px at rest: the app bar draws the Jobs chip, the CPU and RAM box, then each provider's logo with a 5h and a wk bar, a pace tick on each, before New, and no search button or warning chip, each figure once on the page; the footer draws none of them, only Servers, bug report and shortcuts`,
             ok: wideRest(rests[APP_BAR_WIDE]),
             detail: JSON.stringify(rests[APP_BAR_WIDE]),
         });
         // one bar along the bottom of every surface: the footer, or on the Cockpit its own hints bar with the same status.
-        // The figures (the RAM and CPU, the Jobs chip) show once on each, in that bar, and the quota once, on the app bar. With Ctrl held the
-        // key hints footer shows on every surface: on the Cockpit under its own bar, which keeps the figures (the hints
-        // footer leaves them out there), on the others in the place of the footer at rest
+        // The Jobs chip, the CPU and RAM box and the quota show once on each, on the app bar. With Ctrl held the
+        // key hints footer shows on every surface: on the Cockpit under its own bar, on the others in the place of the footer at rest
         const FOOTERS = `[data-hints-footer], [data-cockpit-hints], [data-office-bar]`;
         const readFooters = () =>
             h.ev(`(() => {
@@ -62991,10 +63031,6 @@ const appBarNarrow = {
                 const bars = vis(${JSON.stringify(FOOTERS)});
                 const b = bars[0]?.getBoundingClientRect();
                 const last = bars[bars.length - 1]?.getBoundingClientRect();
-                const holders = vis("[data-worker-capacity]").map((e) => {
-                    const bar = e.closest(${JSON.stringify(FOOTERS)});
-                    return ["data-hints-footer", "data-cockpit-hints", "data-office-bar"].find((n) => bar?.hasAttribute(n)) ?? null;
-                });
                 return {
                     n: bars.length,
                     bug: bars[0]?.querySelector("[data-bug-report-button]") != null,
@@ -63002,9 +63038,10 @@ const appBarNarrow = {
                     lastAtBottom: last != null && Math.abs(last.bottom - window.innerHeight) <= 1,
                     usage: vis("[data-app-usage]").length,
                     usageInBar: vis("[data-app-bar] [data-app-usage]").length,
-                    ram: vis("[data-worker-capacity]").length,
+                    machine: vis("[data-app-machine]").length,
+                    machineInBar: vis("[data-app-bar] [data-app-machine]").length,
                     jobs: vis("[data-job-queue-chip]").length,
-                    holders,
+                    jobsInBar: vis("[data-app-bar] [data-job-queue-chip]").length,
                 };
             })()`);
         const holdCtrl = (down) =>
@@ -63025,9 +63062,9 @@ const appBarNarrow = {
             await holdCtrl(false);
             await settle(300);
         }
-        const onceIn = (b) => b.usage === 1 && b.usageInBar === 1 && b.ram === 1 && b.jobs === 1 && b.holders.length === 1;
+        const onceIn = (b) => b.usage === 1 && b.usageInBar === 1 && b.machine === 1 && b.machineInBar === 1 && b.jobs === 1 && b.jobsInBar === 1;
         steps.push({
-            step: `at ${APP_BAR_WIDE}px every surface ends in one footer at the window's bottom, with the bug button in it, the RAM and CPU and the Jobs chip show once there and the quota once on the app bar; with Ctrl held the figures still show once, and on the Cockpit only in its own bar`,
+            step: `at ${APP_BAR_WIDE}px every surface ends in one footer at the window's bottom, with the bug button in it, and the Jobs chip, the CPU and RAM box and the quota show once, on the app bar; with Ctrl held each still shows once`,
             ok:
                 Object.values(wideBars).every((b) => b.n === 1 && b.bug && b.atBottom && onceIn(b)) &&
                 Object.entries(wideBarsHeld).every(
@@ -63035,7 +63072,7 @@ const appBarNarrow = {
                         b.bug &&
                         b.lastAtBottom &&
                         onceIn(b) &&
-                        (surface === "cockpit" ? b.n === 2 && b.holders[0] === "data-cockpit-hints" : b.n === 1)
+                        b.n === (surface === "cockpit" ? 2 : 1)
                 ),
             detail: JSON.stringify({ rest: wideBars, ctrlHeld: wideBarsHeld }),
         });
@@ -63062,35 +63099,32 @@ const appBarNarrow = {
             detail: JSON.stringify(footServers),
         });
 
-        // the figures in the footer open their panels upward. A reading with a CPU share and plenty of free RAM, so
-        // the plain text reads as at rest ("11.3 GB free · 11% CPU") and no warning tone is on
+        // the CPU and RAM box reads the machine and opens its panel under the bar: a reading with a CPU share and room in the RAM
         const closeFootPanel = async (sel) => {
             await h.ev(PEEKS_ESC);
             return polishWaitFor(h, `!document.querySelector(${JSON.stringify(sel)})`, 2000);
         };
-        await setAppBarMock(h, { capacity: { ...CAPACITY_FULL, availablebytes: 11.3 * 2 ** 30, cpupct: 11 } });
+        await setAppBarMock(h, { capacity: { ...CAPACITY_FULL, availablebytes: 2 * 2 ** 30, cpupct: 11 } });
         await refreshReadings();
         await settle(900);
         const footRead = await h.ev(APP_BAR_STATUS);
-        await h.ev(`document.querySelector("[data-hints-footer] [data-worker-capacity]")?.click()`);
-        const footRamOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 3000);
+        const machineTip = await h.ev(`(${APP_BAR_MACHINE})?.tip ?? ""`);
+        await h.ev(`document.querySelector("[data-app-machine]")?.click()`);
+        const machineOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 3000);
         await settle(400);
-        const footRamAt = await h.ev(aboveFooter("[data-consumers-panel]"));
-        await h.shot("cdp-shots/app-bar-wide-footer-ram.png");
-        const footRamClosed = await closeFootPanel("[data-consumers-panel]");
+        const machineAt = await h.ev(appBarPanelAt("[data-consumers-panel]"));
+        await h.shot("cdp-shots/app-bar-wide-machine.png");
+        const machineClosed = await closeFootPanel("[data-consumers-panel]");
         steps.push({
-            step: `at ${APP_BAR_WIDE}px the footer's RAM reads "11.3 GB free · 11% CPU" as plain text with no warning tone, and a click on it opens Consumers ranked by RAM above the footer`,
+            step: `at ${APP_BAR_WIDE}px the app bar's box reads \`CPU 11%\` and \`RAM 75%\` in plain tones with \`2 GB free of 8 GB\` on hover, and a click on it opens Consumers ranked by RAM under the bar`,
             ok:
-                footRead != null &&
-                /^11\.3 GB free\s*·\s*11% CPU$/.test(footRead.footRamText) &&
-                !footRead.footRamWarns &&
-                footRead.footPlain &&
-                footRamOpen &&
-                footRamAt != null &&
-                footRamAt.bottom <= footRamAt.footTop &&
-                footRamAt.top >= 0 &&
-                footRamClosed,
-            detail: JSON.stringify({ footRamText: footRead?.footRamText, footRamWarns: footRead?.footRamWarns, footPlain: footRead?.footPlain, footRamOpen, footRamAt, footRamClosed }),
+                JSON.stringify(footRead?.machine) === JSON.stringify([["CPU 11%", false], ["RAM 75%", false]]) &&
+                machineTip.includes("2 GB free of 8 GB") &&
+                machineOpen &&
+                machineAt != null &&
+                machineAt.top >= machineAt.barBottom &&
+                machineClosed,
+            detail: JSON.stringify({ machine: footRead?.machine, machineTip, machineOpen, machineAt, machineClosed }),
         });
 
         // the quota on the bar: each provider's logo with its 5h window and the time it has left, then its wk window; a click
@@ -63117,24 +63151,24 @@ const appBarNarrow = {
             detail: JSON.stringify({ meterText: footRead?.meterText, logos: footRead?.logos, bars: footRead?.bars, footTokensOpen, footTokensAt, footTokensClosed }),
         });
 
-        // the Jobs chip is the first of the figures, and a click opens the Jobs popover above the footer
-        await h.ev(`document.querySelector("[data-hints-footer] [data-job-queue-chip]")?.click()`);
-        const footJobsOpen = await polishWaitFor(h, `!!document.querySelector("[data-job-queue-panel]")`, 2000);
+        // the Jobs chip is the first of the figures, and a click opens the Jobs popover under the bar
+        await h.ev(`document.querySelector("[data-app-bar] [data-job-queue-chip]")?.click()`);
+        const barJobsOpen = await polishWaitFor(h, `!!document.querySelector("[data-job-queue-panel]")`, 2000);
         await settle(400);
-        const footJobsAt = await h.ev(aboveFooter("[data-job-queue-panel]"));
-        await h.shot("cdp-shots/app-bar-wide-footer-jobs.png");
-        const footJobsClosed = await closeFootPanel("[data-job-queue-panel]");
+        const barJobsAt = await h.ev(appBarPanelAt("[data-job-queue-panel]"));
+        await h.shot("cdp-shots/app-bar-wide-jobs.png");
+        const barJobsClosed = await closeFootPanel("[data-job-queue-panel]");
         steps.push({
-            step: `at ${APP_BAR_WIDE}px the footer's Jobs chip comes first of the figures, and a click on it opens the Jobs popover above the footer`,
+            step: `at ${APP_BAR_WIDE}px the app bar's Jobs chip comes before the CPU and RAM box, and a click on it opens the Jobs popover under the bar`,
             ok:
                 footRead != null &&
-                footRead.footJobs &&
-                footRead.footOrder &&
-                footJobsOpen &&
-                footJobsAt != null &&
-                footJobsAt.bottom <= footJobsAt.footTop &&
-                footJobsClosed,
-            detail: JSON.stringify({ footJobs: footRead?.footJobs, footOrder: footRead?.footOrder, footJobsOpen, footJobsAt, footJobsClosed }),
+                footRead.jobs &&
+                footRead.jobsBeforeMachine &&
+                barJobsOpen &&
+                barJobsAt != null &&
+                barJobsAt.top >= barJobsAt.barBottom &&
+                barJobsClosed,
+            detail: JSON.stringify({ jobsText: footRead?.jobsText, jobsBeforeMachine: footRead?.jobsBeforeMachine, barJobsOpen, barJobsAt, barJobsClosed }),
         });
 
         // the palette's Usage & RAM hangs the Consumers panel from the bar's quota: its top under the bar, its right edge within
@@ -63178,33 +63212,41 @@ const appBarNarrow = {
         };
         const chipClick = () => h.ev(`document.querySelector("[data-app-alert]")?.click()`);
 
-        // low RAM: the chip shows in a narrow window and a click opens Consumers by RAM, hanging under the bar
+        // low RAM: the box's RAM turns amber at both widths and no chip repeats it; a window too narrow for the box has the
+        // chip, and a click on it opens Consumers by RAM, hanging under the bar
         await setAppBarMock(h, { capacity: CAPACITY_LOW });
         await refreshReadings();
-        const ram1240 = await alertIs("ram");
+        await polishWaitFor(h, `(${APP_BAR_MACHINE})?.figures.some(([, warns]) => warns)`, 4000);
+        await settle(700);
+        const ram1240 = await h.ev(APP_BAR_STATUS);
+        await h.shot("cdp-shots/app-bar-warn-ram.png");
         await setWidth(APP_BAR_WIDE);
         const ram1600 = await h.ev(APP_BAR_STATUS);
-        await h.shot("cdp-shots/app-bar-warn-ram.png");
-        await setWidth(APP_BAR_COMPACT);
-        await alertIs("ram");
+        await setWidth(APP_BAR_SMALL);
+        const ram1100 = await alertIs("ram");
+        await h.shot("cdp-shots/app-bar-warn-ram-chip.png");
         await chipClick();
         const ramOpen = await polishWaitFor(h, `${CONSUMERS_SORT} === "ram"`, 3000);
         const ramAt = await h.ev(appBarPanelAt("[data-consumers-panel]"));
         const ramClosed = await closePanel("[data-consumers-panel]");
-        const ramOk = (s) => s?.alert === "ram" && s.alertText === CAPACITY_LOW_CHIP && s.alertWarns && s.overflow <= 0 && s.lastRight <= s.width;
+        // the window stays this narrow for the warnings below: from 1200 the queue's are the Jobs chip's own, read at the end
+        const ramInBox = (s) => JSON.stringify(s?.machine) === JSON.stringify([["RAM 95%", true]]) && s.alert == null && s.overflow <= 0 && s.lastRight <= s.width;
         steps.push({
-            step: `stubbed low RAM: the chip shows ${CAPACITY_LOW_CHIP} in a narrow window and a click opens Consumers by RAM; a wide one has the RAM in the footer, in the warning tone, and no chip on the bar`,
+            step: `stubbed low RAM: at ${APP_BAR_COMPACT}px and ${APP_BAR_WIDE}px the box reads RAM 95% in amber with no warning chip; at ${APP_BAR_SMALL}px there is no box, the chip shows ${CAPACITY_LOW_CHIP} and a click opens Consumers by RAM`,
             ok:
-                ramOk(ram1240) &&
-                ram1600?.alert == null &&
-                !ram1600?.ram &&
-                ram1600?.footRam &&
-                ram1600.footRamWarns &&
+                ramInBox(ram1240) &&
+                ramInBox(ram1600) &&
+                ram1100?.machine === null &&
+                ram1100.alert === "ram" &&
+                ram1100.alertText === CAPACITY_LOW_CHIP &&
+                ram1100.alertWarns &&
+                ram1100.overflow <= 0 &&
+                ram1100.lastRight <= ram1100.width &&
                 ramOpen &&
                 ramAt != null &&
                 ramAt.top >= ramAt.barBottom &&
                 ramClosed,
-            detail: JSON.stringify({ ram1240, ram1600, ramOpen, ramAt, ramClosed }),
+            detail: JSON.stringify({ ram1240, ram1600, ram1100, ramOpen, ramAt, ramClosed }),
         });
         await setAppBarMock(h, { capacity: CAPACITY_FULL });
         await refreshReadings();
@@ -63276,7 +63318,7 @@ const appBarNarrow = {
         });
         await stubRemote(null);
         await h.goto("agent");
-        await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(APP_BAR_COMPACT * zoom) });
+        await h.cdp("Emulation.setDeviceMetricsOverride", { ...APP_BAR_NARROW, width: Math.ceil(APP_BAR_SMALL * zoom) });
         const remoteGone = await gone();
         steps.push({ step: "with the remote reading gone the warning chip goes", ok: remoteGone.alert == null, detail: JSON.stringify(remoteGone) });
 
@@ -63428,18 +63470,21 @@ const appBarNarrow = {
         await h.ev(PEEKS_ESC);
         await polishWaitFor(h, `!document.querySelector("[data-whats-new]")`, 3000);
 
-        // a wide window shows the warning on its own Jobs chip, and no warning chip beside it
+        // where the bar has its own Jobs chip, that turns to the warning, and no warning chip stands beside it
         await inject(appBarQueue(Date.now(), true));
-        await setWidth(APP_BAR_WIDE);
-        await settle(700);
-        const wide = await h.ev(APP_BAR_STATUS);
-        // the Jobs chip is the footer's now: its warning tone is read there, and the bar has none
-        const jobsWarn = await h.ev(`document.querySelector("[data-hints-footer] [data-job-queue-chip] [data-job-queue-warn]") != null`);
-        await h.shot("cdp-shots/app-bar-wide.png");
+        const jobsWarnAt = {};
+        for (const width of [APP_BAR_COMPACT, APP_BAR_WIDE]) {
+            await setWidth(width);
+            await settle(700);
+            jobsWarnAt[width] = await h.ev(APP_BAR_STATUS);
+            await h.shot(`cdp-shots/app-bar-jobs-warn-${width}.png`);
+        }
         steps.push({
-            step: `at ${APP_BAR_WIDE} CSS px a job waiting past 5 minutes turns the footer's Jobs chip to its warning tone, with no Jobs chip or warning chip on the bar`,
-            ok: wide != null && wide.footJobs && wide.footJobsWarns && jobsWarn && !wide.jobs && !wide.search && wide.footRam && wide.footUsage && !wide.ram && !wide.usage && wide.alert == null && wide.overflow <= 0,
-            detail: JSON.stringify({ wide, jobsWarn }),
+            step: `at ${APP_BAR_COMPACT}px and ${APP_BAR_WIDE}px a job waiting past 5 minutes turns the bar's Jobs chip to its warning tone, with no warning chip, and every button still ends inside the window`,
+            ok: Object.values(jobsWarnAt).every(
+                (w) => w != null && w.jobs && w.jobsWarns && !w.footJobs && !w.search && w.usage && w.alert == null && w.overflow <= 0 && w.lastRight <= w.width
+            ),
+            detail: JSON.stringify(jobsWarnAt),
         });
         return steps;
     },
@@ -67581,7 +67626,8 @@ const agyHarness = {
 };
 
 // --- jobqueue-chip: the Jobs popover and the app bar's warning chip (docs/superpowers/specs/2026-10-09-heavy-job-queue-design.md).
-// The app bar draws no Jobs chip: the popover opens by the palette's Jobs row, and the queue reaches the bar only as the
+// It runs in a window under 1200 CSS px, where the app bar has no Jobs chip of its own (app-bar-narrow reads that one): the
+// popover opens by the palette's Jobs row, and the queue reaches the bar only as the
 // warning chip (`jobs` for a long wait, `held` for a held or paused queue, compactalert.ts). The text Float's compact chip
 // would draw is read from the app's own chipText and chipTitle on the live queue.
 // Four real `jobslot` streams are held from the page, so wavesrv's queue is the real one: with one slot the first runs and
@@ -67605,9 +67651,9 @@ const jobqueueChip = {
     async arrange(h) {
         const ctx = { cwd: mkdtempSync(join(tmpdir(), "verify-jobqueue-")) };
         try {
-            // the bar's warning chip is the narrow window's: from 1536px the Jobs chip is the footer's and shows its warning in its
-            // own tone (belowFooterWidth)
-            await belowFooterWidth(h);
+            // the queue's warning chip is for a window under 1200px: from there the bar's own Jobs chip shows the warning in its
+            // own tone (widewindow.ts FIGURES_BAR_PX)
+            await belowFooterWidth(h, 1100);
             const settingsBefore = (await h.rpc("getfullconfig", null))?.settings ?? {};
             ctx.slotsBefore = settingsBefore["jobs:slots"] ?? null;
             ctx.modeBefore = settingsBefore["jobs:mode"] ?? null;

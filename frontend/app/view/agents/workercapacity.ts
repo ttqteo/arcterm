@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// How many more workers the machine's free RAM holds, as the app bar chip and the worker steppers say it. The
+// How many more workers the machine's free RAM holds, as the capacity tooltips and the worker steppers say it. The
 // formula is the backend's (pkg/workercap); this file decides what a pick adds and how to word it.
 
 export type WorkerCapacity = CommandGetWorkerCapacityRtnData;
@@ -32,16 +32,18 @@ function moreFit(n: number): string {
  * waits in the job queue. */
 export const LOW_RAM_BYTES = 512 * 1024 ** 2;
 
-/** The app bar chip's text: the free RAM, which is what a glance wants. How many workers that holds is in the
- * tooltip. */
-export function capacityChipLabel(cap: WorkerCapacity): string {
-    return `${formatGB(cap.availablebytes)} free`;
+/** The share of the machine's RAM in use (total less what is available), 0 to 100; null without a total. */
+export function ramUsedPct(cap: WorkerCapacity): number | null {
+    if (!(cap.totalbytes > 0)) {
+        return null;
+    }
+    return (Math.max(0, cap.totalbytes - cap.availablebytes) / cap.totalbytes) * 100;
 }
 
 /** The machine's CPU above this reads hot: the Sidecar strain band's CPU_HOT_PCT. */
 export const HOT_CPU_PCT = 90;
 
-/** The machine's CPU as the chip shows it after the RAM, a whole percent ("42%"); a share above zero never reads 0%.
+/** The machine's CPU as the app bar and Float show it, a whole percent ("42%"); a share above zero never reads 0%.
  * Null before wavesrv's first CPU reading: no number, no guess. */
 export function cpuChipLabel(cap: WorkerCapacity): string | null {
     const pct = cap.cpupct;
@@ -56,14 +58,41 @@ export function hotCpu(cap: WorkerCapacity): boolean {
     return cap.cpupct != null && cap.cpupct >= HOT_CPU_PCT;
 }
 
-/** Whether the chip warns: when the free RAM it shows is low, not when one more worker does not fit. That holds
+/** Whether the RAM figure warns: when the free RAM is low, not when one more worker does not fit. That holds
  * back a heavy job's extra (2 GB by default), so on an 8 GB machine it is nearly always true; the steppers and
  * the New agent modal warn about it where a pick adds one. */
 export function lowRam(cap: WorkerCapacity): boolean {
     return cap.availablebytes < LOW_RAM_BYTES;
 }
 
-/** The app bar chip's tooltip, one fact per line. */
+/** One figure of the app bar's machine box (usagemeters.tsx HeaderMachine). */
+export interface MachineFigure {
+    key: "cpu" | "ram";
+    label: string;
+    value: string;
+    warn: boolean;
+}
+
+/** The machine's CPU (left out before its first reading), then its RAM in use. Each warns on its own: hotCpu, lowRam, or
+ * Arc itself holding it high (`busy`, the Resource Manager's). The RAM does not warn by its percent: an 8 GB Mac reads past
+ * 80% all day. */
+export function machineFigures(
+    cap: WorkerCapacity,
+    busy: { cpu: boolean; mem: boolean } = { cpu: false, mem: false }
+): MachineFigure[] {
+    const out: MachineFigure[] = [];
+    const cpu = cpuChipLabel(cap);
+    if (cpu != null) {
+        out.push({ key: "cpu", label: "CPU", value: cpu, warn: hotCpu(cap) || busy.cpu });
+    }
+    const ram = ramUsedPct(cap);
+    if (ram != null) {
+        out.push({ key: "ram", label: "RAM", value: `${Math.round(ram)}%`, warn: lowRam(cap) || busy.mem });
+    }
+    return out;
+}
+
+/** The capacity's tooltip, one fact per line. */
 export function capacityTitle(cap: WorkerCapacity): string {
     return [
         `${formatGB(cap.availablebytes)} free of ${formatGB(cap.totalbytes)}`,
@@ -73,6 +102,19 @@ export function capacityTitle(cap: WorkerCapacity): string {
     ]
         .filter(Boolean)
         .join("\n");
+}
+
+/** capacityTitle, then what Arc and its agents use where the Resource Manager reads it (Windows; null elsewhere), with why
+ * it reads busy. */
+export function machineTitle(
+    cap: WorkerCapacity,
+    arc: { cpu: string; mem: string; busy: string | null } | null
+): string {
+    if (arc == null) {
+        return capacityTitle(cap);
+    }
+    const why = arc.busy != null ? `, ${arc.busy}` : "";
+    return `${capacityTitle(cap)}\nArc and its agents: ${arc.cpu} CPU · ${arc.mem}${why}`;
 }
 
 /** The worker stepper's warning tooltip. */
