@@ -1,13 +1,14 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Canned snapshots for tray.html?fixture=<name>: one per board of the tray-popover canvas, for the CDP scenarios
-// (scripts/cdp/scenarios.mjs tray-*). Not data anyone sees in the app.
+// Canned snapshots for tray.html?fixture=<name>: one per board of the menu-bar-popover canvas and of the subpages, for
+// the CDP scenarios (scripts/cdp/scenarios.mjs tray-*). Not data anyone sees in the app.
 
 import type { TrayPage, TraySnapshot } from "@/app/cockpit/traytypes";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
+const DGB = 1000 ** 3; // a disk counts in decimal GB
 
 export interface TrayFixture {
     snapshot: TraySnapshot | null;
@@ -16,64 +17,39 @@ export interface TrayFixture {
     lastHeard?: number;
 }
 
+const MIN = 60_000;
+const SINCE = 1_800_000_000_000;
+
 const main: TraySnapshot = {
     platform: "mac",
     machine: {
-        memTotal: 16 * GB,
-        memAvailable: 1.2 * GB,
+        memTotal: 8 * GB,
+        memAvailable: 1.3 * GB,
         pressure: "high",
-        cpuPct: 38,
-        swapTotal: 4 * GB,
-        swapUsed: 2.6 * GB,
-        disks: [{ name: "Macintosh HD", root: "/", total: 245 * GB, free: 127 * GB, arcBytes: 16.4 * GB }],
+        cpuPct: 17,
+        swapTotal: 6 * GB,
+        swapUsed: 4.6 * GB,
+        disks: [{ name: "Macintosh HD", root: "/", total: 245 * DGB, free: 80.1 * DGB, arcBytes: 7.4 * DGB }],
     },
-    jobs: [
-        {
-            id: "j1",
-            name: "go test ./pkg/orchestrate",
-            bytes: 2.1 * GB,
-            running: true,
-            position: null,
-            elapsedMs: 72_000,
-            source: "tray-popover",
-            reason: "",
-            engine: false,
-            canOpen: true,
-        },
-        {
-            id: "j2",
-            name: "task check:ts",
-            bytes: 1.6 * GB,
-            running: false,
-            position: 1,
-            elapsedMs: 40_000,
-            source: "office-pixel-art",
-            reason: "memory pressure high, one at a time",
-            engine: false,
-            canOpen: true,
-        },
-    ],
+    jobs: [],
     jobsMode: "auto",
     pausedLeftMs: null,
-    waits: [
-        { key: "ask:1", kind: "ask", ask: true, title: "Second webview or a native menu?", tail: "tray-popover" },
-        {
-            key: "ask:2",
-            kind: "ask",
-            ask: true,
-            title: "Keep the 2× sprite scale, or redraw every sprite at 1× for the smaller office canvas?",
-            tail: "office-pixel-art",
-        },
-        { key: "plan:1", kind: "plan", ask: false, title: "Menu bar popover", tail: "3 proposed" },
-        { key: "rule:1", kind: "rule", ask: false, title: "Never run prettier on scripts/*.mjs", tail: "learned" },
-    ],
+    waits: [],
     waitsMore: 0,
     canWait: 0,
-    working: 4,
-    usage: { pct: 62, elapsedPct: 64, level: "warn", title: "Claude's 5-hour window: resets in 1h 48m · week 31%" },
+    canWaitKinds: [],
+    working: 1,
+    usage: {
+        pct: 9,
+        elapsedPct: 45,
+        level: "ok",
+        left: "2h 45m",
+        weekPct: 31,
+        title: "Claude's 5-hour window: resets in 2h45 · week 31%",
+    },
     storage: {
-        arcBytes: 16.4 * GB,
-        cleanableBytes: 6.2 * GB,
+        arcBytes: 7.4 * DGB,
+        cleanableBytes: 7.2 * DGB,
         storeBytes: 0.6 * GB,
         rows: [
             {
@@ -144,76 +120,118 @@ const main: TraySnapshot = {
         ],
         ownBytes: 0.6 * GB,
         arcBytes: 6.1 * GB,
-        otherBytes: 8.7 * GB,
+        inRamBytes: 1.6 * GB,
+        otherBytes: 0.6 * GB,
     },
     heardAt: null,
 };
 
+// board CanWait: nothing urgent, so what can wait is one line on its own
+const canwait: TraySnapshot = { ...main, canWait: 2, canWaitKinds: ["rule", "council"] };
+
+// a Mac with room, no swap file, no Claude plan reading and no storage scan yet
 const quiet: TraySnapshot = {
     ...main,
-    machine: {
-        ...main.machine!,
-        pressure: "normal",
-        memAvailable: 9.4 * GB,
-        cpuPct: 6,
-        swapTotal: 0,
-        swapUsed: 0,
-        disks: [{ name: "Macintosh HD", root: "/", total: 245 * GB, free: 131 * GB, arcBytes: 12.1 * GB }],
-    },
-    storage: { ...main.storage!, arcBytes: 12.1 * GB, cleanableBytes: 0.3 * GB },
-    jobs: [],
-    waits: [],
-    working: 2,
-    usage: { pct: 12, elapsedPct: 22, level: "ok", title: "Claude's 5-hour window: resets in 3h 54m · week 33%" },
+    machine: { ...main.machine!, pressure: "normal", memAvailable: 4.9 * GB, cpuPct: 6, swapTotal: 0, swapUsed: 0 },
+    consumers: null,
+    storage: null,
+    usage: null,
+    working: 0,
 };
 
-const critical: TraySnapshot = {
+const ask = (key: string, title: string, tail: string, ageMs: number, options: string[]) => ({
+    key,
+    since: SINCE,
+    kind: "ask",
+    ask: true,
+    title,
+    tail,
+    ageMs,
+    options,
+    act: "Open",
+    busy: false,
+    sent: null,
+    error: "",
+});
+
+// board Busy: the RAM about to run out, two questions, a gate, a job running and one queued
+const busy: TraySnapshot = {
     ...main,
-    machine: { ...main.machine!, pressure: "critical", memAvailable: 0.3 * GB, cpuPct: 71 },
-    jobs: [
-        { ...main.jobs[0], elapsedMs: 220_000 },
+    machine: { ...main.machine!, pressure: "critical", memAvailable: 0.4 * GB, cpuPct: 64, swapUsed: 6.1 * GB },
+    consumers: { ...main.consumers!, inRamBytes: 3.6 * GB },
+    usage: { ...main.usage!, pct: 71, elapsedPct: 64, level: "warn", left: "1h 48m" },
+    working: 3,
+    waits: [
+        ask("ask:queue", "Giữ hàng đợi khi RAM căng, hay cho job chạy luôn?", "Job queue", 4 * MIN, [
+            "Giữ hàng đợi",
+            "Chạy luôn",
+        ]),
+        ask("ask:final", "Final còn ba scenario chưa chạy được, bỏ cái nào?", "Resource Manager", 9 * MIN, [
+            "Giữ cả ba",
+            "Bỏ jarvis-pet",
+            "Bỏ christmas-theme và consumers-popover",
+        ]),
         {
-            id: "j2",
+            key: "dag-gate:rm",
+            since: SINCE,
+            kind: "gate",
+            ask: false,
+            title: "Build Resource Manager",
+            tail: "",
+            ageMs: 12 * MIN,
+            options: [],
+            act: "Approve",
+            busy: false,
+            sent: null,
+            error: "",
+        },
+    ],
+    canWait: 1,
+    canWaitKinds: ["rule"],
+    jobs: [
+        {
+            id: "j1",
             name: "task check:ts",
             bytes: 1.6 * GB,
-            running: false,
-            position: 1,
-            elapsedMs: 125_000,
-            source: "office-pixel-art",
-            reason: "memory pressure critical",
+            running: true,
+            position: null,
+            elapsedMs: 72_000,
+            source: "Resource Manager",
+            reason: "",
             engine: false,
             canOpen: true,
         },
         {
-            id: "j3",
-            name: "npm run build",
-            bytes: 1.2 * GB,
+            id: "j2",
+            name: "cargo test",
+            bytes: 1.1 * GB,
             running: false,
-            position: 2,
-            elapsedMs: 50_000,
-            source: "notes-cleanup",
+            position: 1,
+            elapsedMs: 40_000,
+            source: "Sidecar drag",
             reason: "memory pressure critical",
             engine: false,
             canOpen: true,
         },
+    ],
+};
+
+// the first question answered here, its words on the row until the agent has taken them; the gate's press was refused
+const sent: TraySnapshot = {
+    ...busy,
+    waits: [
+        { ...busy.waits[0], sent: "Giữ hàng đợi" },
+        busy.waits[1],
+        { ...busy.waits[2], error: "the run is not waiting at this gate" },
     ],
 };
 
 const paused: TraySnapshot = {
     ...main,
-    machine: { ...main.machine!, pressure: "normal", memAvailable: 5.8 * GB, cpuPct: 52 },
-    pausedLeftMs: 52 * 60_000,
-    jobs: [
-        main.jobs[0],
-        {
-            ...main.jobs[1],
-            running: true,
-            position: null,
-            reason: "started at once: the queue is paused",
-            elapsedMs: 40_000,
-        },
-    ],
-    usage: { pct: 91, elapsedPct: 92, level: "hot", title: "Claude's 5-hour window: resets in 22m · week 78%" },
+    machine: { ...main.machine!, cpuPct: 38 },
+    pausedLeftMs: 52 * MIN,
+    working: 2,
+    usage: { ...main.usage!, pct: 91, elapsedPct: 64, level: "hot", left: "1h 48m", weekPct: 52 },
 };
 
 const windows: TraySnapshot = {
@@ -221,20 +239,24 @@ const windows: TraySnapshot = {
     platform: "win",
     machine: {
         ...main.machine!,
-        // what a 32 GB PC reports: the figure that once ran past the Memory card's edge
+        pressure: "normal",
+        // what a 32 GB PC reports: the widest figures the half-width tile must hold whole
         memTotal: 31.8 * GB,
-        memAvailable: 12.4 * GB,
-        // the widest swap figure the line beside Free up must hold whole
+        memAvailable: 19.2 * GB,
+        cpuPct: 22,
         swapTotal: 19 * GB,
         swapUsed: 12.4 * GB,
         // a second drive holding the repos: the worktrees and build output are arcterm's share of D:, not of C:
         disks: [
-            { name: "Local Disk (C:)", root: "C:\\", total: 476 * GB, free: 312 * GB, arcBytes: 7.0 * GB },
-            // a 1 TB drive: 931.5 GiB, which the card reads in decimal as 1000 GB
-            { name: "Data (D:)", root: "D:\\", total: 931.5 * GB, free: 416 * GB, arcBytes: 12.0 * GB },
+            { name: "Local Disk (C:)", root: "C:\\", total: 511 * DGB, free: 335 * DGB, arcBytes: 7.4 * DGB },
+            { name: "Data (D:)", root: "D:\\", total: 1000 * DGB, free: 447 * DGB, arcBytes: 13 * DGB },
         ],
     },
-    storage: { ...main.storage!, arcBytes: 19.0 * GB, cleanableBytes: 7.4 * GB },
+    consumers: { ...main.consumers!, inRamBytes: 5.1 * GB },
+    storage: { ...main.storage!, arcBytes: 20.4 * DGB, cleanableBytes: 7.9 * DGB },
+    canWait: 2,
+    canWaitKinds: ["done", "due"],
+    working: 4,
 };
 
 export const TRAY_FIXTURES: Record<string, TrayFixture> = {
@@ -242,7 +264,9 @@ export const TRAY_FIXTURES: Record<string, TrayFixture> = {
     freeup: { snapshot: main, page: "freeup" },
     storage: { snapshot: main, page: "storage" },
     quiet: { snapshot: quiet },
-    critical: { snapshot: critical },
+    canwait: { snapshot: canwait },
+    busy: { snapshot: busy },
+    sent: { snapshot: sent },
     paused: { snapshot: paused },
     // local time, so the offline page's clock reads 14:29 in any zone
     offline: { snapshot: null, offline: true, lastHeard: new Date(2026, 9, 15, 14, 29).getTime() },

@@ -171,8 +171,8 @@ fn apply(app: &AppHandle, st: &State) {
         let title = trayicon::mac_title(st.count, st.alert, st.offline, st.mem);
         // Some(""), never None: tray-icon 0.24.1's set_title(None) leaves the old title on the button
         let _ = tray.set_title(Some(title.clone()));
-        if title.starts_with(trayicon::MAC_ALERT) {
-            crate::macwindow::tint_tray_alert(&tray, title);
+        if let Some(red) = trayicon::mac_alert_span(st.count, st.alert, st.offline, st.mem) {
+            crate::macwindow::tint_tray_alert(&tray, title, red);
         }
     }
     let _ = tray.set_tooltip(Some(trayicon::tooltip(st.count, st.alert, st.offline, st.mem)));

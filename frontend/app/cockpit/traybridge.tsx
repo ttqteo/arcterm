@@ -28,6 +28,7 @@ import { usePlanDonuts } from "@/app/view/agents/usagemeters";
 import { openTarget } from "@/app/view/jarvis/openref";
 import { runAct } from "@/app/view/jarvis/petactrun";
 import { queueRows } from "@/app/view/jarvis/petpeekmodel";
+import { petActStateAtom } from "@/app/view/jarvis/petstore";
 import { waitsHere } from "@/app/view/jarvis/waitsmodel";
 import { showLibrary } from "@/app/view/library/librarystore";
 import { isMacOS, isWindows } from "@/util/platformutil";
@@ -39,7 +40,7 @@ import { useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { jobQueueAtom } from "./jobqueuestore";
 import { trayActPlan, type TrayStep } from "./trayactmodel";
-import { trayBadge, trayMemFree, traySnapshot } from "./traysnapshot";
+import { trayBadge, trayMemFree, traySnapshot, type TrayActed } from "./traysnapshot";
 import type { TrayAct, TrayPage } from "./traytypes";
 
 const MACHINE_POLL_MS = 1000;
@@ -91,7 +92,10 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
     // this machine's: the urgent ones are the rows and the icon's count, the rest one "can wait" line (waitsmodel.ts)
     const waits = useMemo(() => waitsHere(items), [items]);
     const peekRows = useMemo(() => queueRows(waits.urgent, agents, messages), [waits, agents, messages]);
-    const canWait = waits.slow.length;
+    const canWait = useMemo(() => waits.slow.map((i) => i.kind), [waits]);
+    // what each press on a waiting row did; the ref is what a second press reads before React has drawn the first
+    const [acted, setActed] = useState<Record<string, TrayActed>>({});
+    const actedNow = useRef(acted);
     const trayOn = (useAtomValue(getSettingsKeyAtom("app:tray")) as boolean | undefined) ?? true;
     const memOn = (useAtomValue(getSettingsKeyAtom("app:traymemory")) as boolean | undefined) ?? true;
     const [pressure, setPressure] = useState("");
@@ -109,7 +113,9 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
     const storage = useStorageReport(false);
     const consumers = useAtomValue(consumersReadingAtom).data;
     const now = useAtomValue(model.nowAtom);
-    useConsumersPoll(open && page === "freeup");
+    // the memory bar's split, and Free up's list: about 24 ms of wavesrv's CPU a read with 10 agents (2027-01-01), every
+    // 5 s, and only while the popover shows one of the two
+    useConsumersPoll(open && page !== "storage");
 
     // the icon's red dot and memory free: one reading at start, then each change wavesrv publishes (the memory by a
     // tenth of a GiB, read every 10 s)
@@ -190,13 +196,14 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
                 agents,
                 peekRows,
                 canWait,
+                acted,
                 donuts,
                 storage,
                 consumers,
                 heardAt,
                 now,
             }),
-        [platform, machine, jobQueue, agents, peekRows, canWait, donuts, storage, consumers, heardAt, now]
+        [platform, machine, jobQueue, agents, peekRows, canWait, acted, donuts, storage, consumers, heardAt, now]
     );
     const sentFed = useRef(0);
     useEffect(() => {
@@ -218,6 +225,28 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
                     setHeardAt(Date.now());
                 })
                 .catch(() => {});
+        const mark = (key: string, a: TrayActed) => {
+            const here = new Set(latest.current.peekRows.map((r) => r.key));
+            const kept = Object.entries(actedNow.current).filter(([k]) => here.has(k)); // a row that left takes its entry
+            actedNow.current = { ...Object.fromEntries(kept), [key]: a };
+            setActed(actedNow.current);
+        };
+        // one press a row at a time: a second one while the first is on its way would answer twice
+        const settle = async ({ key, since, label, act }: Extract<TrayStep, { kind: "settle" }>) => {
+            const prior = actedNow.current[key];
+            if (prior?.since === since && (prior.status === "running" || (prior.status === "done" && label != null))) {
+                return;
+            }
+            mark(key, { since, label, status: "running", error: "" });
+            await runAct(model, act);
+            const said = globalStore.get(petActStateAtom)[act.id];
+            mark(
+                key,
+                said?.status === "error"
+                    ? { since, label, status: "error", error: said.text || "It did not go through" }
+                    : { since, label, status: "done", error: "" }
+            );
+        };
         // between tray:shown and tray:closed; a reading that lands after the close must not reopen the feed
         let shown = false;
         const carryOut = async (step: TrayStep) => {
@@ -242,6 +271,9 @@ export function TrayBridge({ model }: { model: AgentsViewModel }) {
                     return;
                 case "act":
                     await runAct(model, step.act);
+                    return;
+                case "settle":
+                    await settle(step);
                     return;
                 case "target":
                     await openTarget(model, step.target);

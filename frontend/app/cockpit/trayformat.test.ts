@@ -3,13 +3,19 @@ import {
     autoCleanLine,
     cpuLoad,
     disksFree,
+    driveFigures,
+    driveName,
     fmtDisk,
     fmtSize,
+    jobsWord,
     levelWord,
+    openAsk,
+    optionOfKey,
     pageState,
     split,
     swapUsed,
 } from "./trayformat";
+import type { TrayWait } from "./traytypes";
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -42,6 +48,54 @@ describe("disksFree", () => {
     it("reads one disk's free alone and several by drive", () => {
         expect(disksFree([disk("/", 127e9)])).toBe("127 GB free");
         expect(disksFree([disk("C:\\", 48e9), disk("D:\\", 480e9)])).toBe("C: 48 GB · D: 480 GB free");
+    });
+});
+
+describe("several drives", () => {
+    it("names a Windows drive by its letter and another by its volume", () => {
+        expect(driveName({ name: "Local Disk (C:)", root: "C:\\" })).toBe("C:");
+        expect(driveName({ name: "Backup", root: "/Volumes/Backup" })).toBe("Backup");
+    });
+    it("says the unit once when both figures share it", () => {
+        expect(driveFigures({ free: 335e9, total: 511e9 })).toEqual({ free: "335", total: "511 GB" });
+        expect(driveFigures({ free: 51e6, total: 511e9 })).toEqual({ free: "51 MB", total: "511 GB" });
+    });
+});
+
+describe("jobsWord", () => {
+    it("counts the running and the queued, and leaves out a zero", () => {
+        const [run, wait] = [{ running: true }, { running: false }];
+        expect(jobsWord([run, wait, wait])).toBe("1 running, 2 queued");
+        expect(jobsWord([wait])).toBe("1 queued");
+        expect(jobsWord([run])).toBe("1 running");
+        expect(jobsWord([])).toBe("");
+    });
+});
+
+describe("the question that is open", () => {
+    const wait = (key: string, options: string[], sent: string | null = null) =>
+        ({ key, options, sent }) as unknown as TrayWait;
+    it("is the first that takes an answer, or the one picked", () => {
+        const waits = [wait("gate", []), wait("a", ["x", "y"]), wait("b", ["z"])];
+        expect(openAsk(waits, null)?.key).toBe("a");
+        expect(openAsk(waits, "b")?.key).toBe("b");
+        expect(openAsk(waits, "gone")?.key).toBe("a");
+        expect(openAsk([wait("gate", [])], null)).toBeNull();
+    });
+    it("waits while an answer is on its way, so a second press never answers the next one", () => {
+        const waits = [wait("a", ["x"], "x"), wait("b", ["z"])];
+        expect(openAsk(waits, null)).toBeNull();
+        expect(openAsk(waits, "a")).toBeNull();
+        expect(openAsk(waits, "b")?.key).toBe("b");
+    });
+    it("takes a bare digit for its option, and no other key", () => {
+        const w = wait("a", ["x", "y"]);
+        expect(optionOfKey(w, "1")).toBe(0);
+        expect(optionOfKey(w, "2")).toBe(1);
+        expect(optionOfKey(w, "3")).toBeNull();
+        expect(optionOfKey(w, "0")).toBeNull();
+        expect(optionOfKey(w, "Enter")).toBeNull();
+        expect(optionOfKey(null, "1")).toBeNull();
     });
 });
 

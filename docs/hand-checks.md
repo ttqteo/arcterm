@@ -29,6 +29,16 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2027-01-01
 
+- [ ] (arcterm) **The menu bar popover redrawn** (`traypage.tsx`, `traybridge.tsx`, `trayicon.rs` `mac_alert_span`; unit
+  tests, and the real page drawn from its fixtures in a WKWebView, where the `tray-*` scenarios passed; the popover itself,
+  the icon and a real answer have not run). On a build: with a question open in an agent, the icon counts it, the popover
+  shows its options, and `1` answers it: "Sent: …", then the row fades and the agent goes on. Approve a gate there. The
+  memory bar fills within a second of opening and slides after. At critical pressure the GB figure beside the icon is red on
+  a light and a dark menu bar, with no dot; Settings → General → Free memory beside the icon off brings the dot back.
+- [ ] (arcterm) **The icon and Sprout count this machine's urgent items** (`waitsmodel.ts`, `attentionmachine.go`; unit
+  tests). On a build: the finished report and the due chunk of the PC's initiatives are in the Brief
+  with `Other machine` and `Windows` beside their age, and in neither the icon's count, the popover nor Sprout's popup.
+  A conductor started from now on writes `machine` and `machineos` in its initiative's file.
 - [ ] (arcterm) **Consumers is one list under a bar of the machine's RAM** (`consumerspanel.tsx`, `listItems` in
   `consumers.ts`; unit tests, and the real component drawn to a static page in Chrome; the updated `consumers-popover`,
   `consumers-close-picked` and `agent-sleep` scenarios have not run). `task verify:ui -- consumers-popover

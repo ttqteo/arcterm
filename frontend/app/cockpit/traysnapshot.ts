@@ -6,7 +6,7 @@
 // (petpeekmodel.ts queueRows), so the tray and Sprout never disagree about what waits on you. Pure: traybridge.tsx feeds
 // it and sends the result.
 
-import { usageLevel, type AgentVM } from "@/app/view/agents/agentsviewmodel";
+import { formatReset, usageLevel, type AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { formatResetShort, providerLabel, windowElapsed } from "@/app/view/agents/cockpitrailmodel";
 import type { ProviderDonuts } from "@/app/view/agents/ratelimitstore";
 import { CARD_COPY, CARD_ORDER, SHARED_CATEGORIES } from "@/app/view/agents/storagemodel";
@@ -19,13 +19,23 @@ const MAX_WAITS = 5;
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const IN_PLACE = new Set(["runworktrees", "sessions", "housekeeping"]);
 
+/** What a press on a waiting row did, by the row's key: for the wait that began at `since` alone, so the next question
+ * in the same agent starts clean. `label` is the answer pressed, null for the row's own button. */
+export interface TrayActed {
+    since: number;
+    label: string | null;
+    status: "running" | "done" | "error";
+    error: string;
+}
+
 export interface TraySnapshotInput {
     platform: TrayPlatform;
     machine: MachineStatsData | null;
     jobQueue: JobQueueData | null;
     agents: readonly AgentVM[];
     peekRows: PeekRow[]; // the urgent waits
-    canWait: number; // how many more of this machine's can wait
+    canWait: readonly string[]; // the wire kinds of this machine's that can wait
+    acted: Readonly<Record<string, TrayActed>>;
     donuts: ProviderDonuts[];
     storage: StorageReport | null;
     consumers: CommandGetConsumersRtnData | null;
@@ -101,13 +111,23 @@ export function traySnapshot(i: TraySnapshotInput): TraySnapshot {
         engine: j.engine === true,
         canOpen: openTargetFor(j, i.agents) != null,
     }));
-    const waits = i.peekRows.slice(0, MAX_WAITS).map((r) => ({
-        key: r.key,
-        kind: kindWord(r.kind),
-        ask: r.kind === "ask" || r.kind === "escalation",
-        title: r.detail ?? r.source,
-        tail: r.detail != null ? r.source : "",
-    }));
+    const waits = i.peekRows.slice(0, MAX_WAITS).map((r) => {
+        const acted = i.acted[r.key]?.since === r.waitingsince ? i.acted[r.key] : undefined;
+        return {
+            key: r.key,
+            since: r.waitingsince,
+            kind: kindWord(r.kind),
+            ask: r.kind === "ask" || r.kind === "escalation",
+            title: r.detail ?? r.source,
+            tail: r.detail != null ? r.source : "",
+            ageMs: r.waitingsince > 0 ? Math.max(0, i.now - r.waitingsince) : 0,
+            options: r.answers.map((a) => a.label),
+            act: r.primary?.label ?? null,
+            busy: acted?.status === "running" && acted.label == null,
+            sent: acted != null && acted.status !== "error" ? acted.label : null,
+            error: acted?.status === "error" ? acted.error : "",
+        };
+    });
     const claude = i.donuts.find((d) => d.provider === "claude");
     const pct = claude?.fivehour.pct;
     const elapsed = claude == null ? undefined : windowElapsed(claude.fivehour.reset, FIVE_HOURS_MS, i.now);
@@ -118,6 +138,8 @@ export function traySnapshot(i: TraySnapshotInput): TraySnapshot {
                   pct,
                   elapsedPct: elapsed == null ? null : elapsed * 100, // windowElapsed is a 0-1 fraction
                   level: usageLevel(pct),
+                  left: claude.fivehour.reset ? formatReset(claude.fivehour.reset, i.now) : null,
+                  weekPct: claude.week.pct ?? null,
                   title:
                       "Claude's 5-hour window: " +
                       (claude.fivehour.reset
@@ -185,6 +207,7 @@ export function traySnapshot(i: TraySnapshotInput): TraySnapshot {
             rows,
             ownBytes: own,
             arcBytes: arc,
+            inRamBytes: c.inrambytes ?? null,
             otherBytes: Math.max(0, c.totalbytes - c.availablebytes - arc),
         };
     }
@@ -213,7 +236,8 @@ export function traySnapshot(i: TraySnapshotInput): TraySnapshot {
         pausedLeftMs: pauseLeft(i.jobQueue, i.now),
         waits,
         waitsMore: Math.max(0, i.peekRows.length - MAX_WAITS),
-        canWait: i.canWait,
+        canWait: i.canWait.length,
+        canWaitKinds: [...new Set(i.canWait.map((k) => kindWord(k)))],
         working: i.agents.filter((a) => a.state === "working").length,
         usage,
         storage,

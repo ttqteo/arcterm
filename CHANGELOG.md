@@ -41,6 +41,11 @@ and a picture given to a line that is not big.
 - The menu bar icon and Sprout count only what is urgent on this machine: a question, a gate, a blocked task, a plan, a
   held land. What can wait is one line in the menu bar popover and sits below the urgent rows in Sprout's popup. An
   initiative that runs on your other machine is in neither; Jarvis still lists it, with that machine's name.
+- The menu bar popover has a new layout: memory, storage, CPU and Claude's 5 hours in four tiles, with a bar of what
+  arcterm holds of your RAM and your drive. A question is answered right there, by its button or the keys 1-9, and a gate
+  or a failed task has its own button. Heavy jobs shows only while a job runs or waits, or the queue is paused.
+- When memory is about to run out, the memory figure in the menu bar turns red. The red dot is gone, unless you hide the
+  figure.
 
 ## 1.20.15 — 2027-01-01
 

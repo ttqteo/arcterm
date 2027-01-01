@@ -10,6 +10,7 @@ package conductor
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -112,10 +113,14 @@ func Added(c *waveobj.EffortConductor, chunks []waveobj.EffortChunk) []string {
 // firstLineMax is the most runes FirstLine keeps.
 const firstLineMax = 200
 
-// FirstLine is the first non-empty line of a report, trimmed, at most 200 runes: what a card shows of it.
+// headingMark is a markdown heading's marker ("# ", "## "), which a card, drawing plain text, would show as it is.
+var headingMark = regexp.MustCompile(`^#{1,6}\s+`)
+
+// FirstLine is the first non-empty line of a report, trimmed, without a heading's marker, at most 200 runes: what a card
+// shows of it.
 func FirstLine(report string) string {
 	for _, line := range strings.Split(report, "\n") {
-		line = strings.TrimSpace(line)
+		line = headingMark.ReplaceAllString(strings.TrimSpace(line), "")
 		if line == "" {
 			continue
 		}

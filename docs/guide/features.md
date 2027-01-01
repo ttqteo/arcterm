@@ -80,8 +80,9 @@ thì bấm số phiên bản ở góc dưới bên phải (**What's new**), nút
 - **Hàng đợi lệnh nặng**: build, typecheck, cả bộ test của mọi agent xếp hàng theo RAM; popover **Jobs** (command palette →
   **Jobs**) có **Run now** và **Skip**. → [Usage → Hàng đợi lệnh nặng](usage.md#hàng-đợi-lệnh-nặng)
 - **Đóng nhiều agent một lúc**: panel Consumers, tick các hàng (hoặc mở `N sleeping` rồi **Select all**) rồi **Close**.
-- **Menu bar / khay hệ thống**: xem RAM, CPU, ổ đĩa, giải phóng, chạy hay bỏ qua job đang chờ, mà không phải đưa cửa sổ
-  lên.
+- **Menu bar / khay hệ thống**: xem RAM (phần arcterm giữ, phần app khác), CPU, ổ đĩa và cửa sổ 5 giờ của Claude, giải
+  phóng, trả lời câu hỏi của agent bằng nút hoặc phím `1`–`9`, chạy hay bỏ qua job đang chờ, mà không phải đưa cửa sổ lên.
+  Chỉ việc gấp của máy này hiện ở đó; việc còn lại là một dòng `N can wait` mở Jarvis.
 - **Trả lời agent từ Telegram**: ghép một bot trong Settings → General → Notifications.
   → [Settings](settings.md#trả-lời-câu-hỏi-của-agent-từ-telegram)
 

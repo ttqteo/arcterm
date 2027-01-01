@@ -633,9 +633,10 @@ mod imp {
         }
     }
 
-    /// Colours the first character of the status item's title (trayicon::MAC_ALERT) red, keeping the button's own
-    /// font, so the red dot shows beside the count at critical memory pressure. Call it after set_title(title).
-    pub fn tint_tray_alert(tray: &tauri::tray::TrayIcon, title: String) {
+    /// Colours a part of the status item's title red, keeping the button's own font and the rest of the title in the
+    /// menu bar's colour: the memory figure at critical pressure (trayicon::mac_alert_span, UTF-16 start and length).
+    /// Call it after set_title(title).
+    pub fn tint_tray_alert(tray: &tauri::tray::TrayIcon, title: String, (at, len): (usize, usize)) {
         let _ = tray.with_inner_tray_icon(move |inner| {
             let (Some(item), Some(mtm)) = (inner.ns_status_item(), MainThreadMarker::new()) else {
                 return;
@@ -645,12 +646,12 @@ mod imp {
             };
             let text = NSMutableAttributedString::from_nsstring(&NSString::from_str(&title));
             let whole = NSRange::new(0, text.length());
-            let dot = NSRange::new(0, "●".encode_utf16().count());
+            let red = NSRange::new(at, len);
             unsafe {
                 if let Some(font) = button.font() {
                     text.addAttribute_value_range(NSFontAttributeName, &font, whole);
                 }
-                text.addAttribute_value_range(NSForegroundColorAttributeName, &NSColor::systemRedColor(), dot);
+                text.addAttribute_value_range(NSForegroundColorAttributeName, &NSColor::systemRedColor(), red);
             }
             button.setAttributedTitle(&text);
         });
@@ -1095,8 +1096,8 @@ pub fn close_panel() {
 
 // Runs from the tray's apply, on the main thread, after set_title.
 #[cfg(target_os = "macos")]
-pub fn tint_tray_alert(tray: &tauri::tray::TrayIcon, title: String) {
-    imp::tint_tray_alert(tray, title);
+pub fn tint_tray_alert(tray: &tauri::tray::TrayIcon, title: String, red: (usize, usize)) {
+    imp::tint_tray_alert(tray, title, red);
 }
 
 // Runs on the main thread, from the tray's apply and its tone watch.

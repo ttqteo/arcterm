@@ -2,32 +2,43 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The tray popover's main page, its loading and offline pages, and the parts the subpages share (spec
-// 2026-10-15-tray-popover-design.md; boards in .superpowers/design/tray-popover). It draws a TraySnapshot and sends
+// 2026-10-15-tray-popover-design.md; boards in .superpowers/design/menu-bar-popover): four tiles for the machine, what is
+// urgent on it, the heavy jobs while there are any, and the way into the window. It draws a TraySnapshot and sends
 // TrayActs; frontend/tauri/tray.tsx wires both to the cockpit. traysubpages.tsx draws Free up and Clean up.
 
+import { MOTION } from "@/app/element/motiontokens";
+import { formatAge } from "@/app/view/agents/agentsviewmodel";
 import { cn } from "@/util/util";
-import { ChevronLeft, Cpu, HardDrive, MemoryStick, Pause, Settings } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronLeft, Pause, Settings2 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatElapsed, formatLeft, PACE_CHOICES, PAUSE_CHOICES } from "./jobqueue";
 import {
     cpuLoad,
+    driveFigures,
+    driveName,
     fmtDisk,
     fmtSize,
+    jobsWord,
     LEVEL_DOT,
     LEVEL_TEXT,
     levelWord,
+    openAsk,
+    optionOfKey,
     split,
     swapUsed,
     USAGE_BAR,
     USAGE_TEXT,
 } from "./trayformat";
-import type { TrayAct, TrayDisk, TrayJob, TrayLevel, TrayPage, TraySnapshot } from "./traytypes";
+import type { TrayAct, TrayDisk, TrayJob, TrayLevel, TrayPage, TraySnapshot, TrayUsage, TrayWait } from "./traytypes";
 
 export type Send = (act: TrayAct) => void;
 
 export const CARD = "flex min-w-0 flex-col gap-2 rounded border border-edge-mid bg-surface-raised px-3 py-2.5";
+const TILE = "flex min-w-0 flex-col gap-2 rounded border border-edge-mid bg-surface-raised p-2.5";
+const FACTS = "flex flex-col gap-[3px] text-[11px] text-muted";
 export const ROW_BUTTON =
-    "cursor-pointer rounded border border-edge-mid px-1.5 py-[1px] text-[11px] text-secondary hover:border-edge-strong hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+    "h-[22px] flex-none cursor-pointer whitespace-nowrap rounded-[6px] border border-edge-mid px-2 text-[11px] text-secondary hover:border-edge-strong hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 export const OPEN_BUTTON =
     "cursor-pointer rounded px-1 text-[12px] text-muted hover:bg-surface-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 const SELECT =
@@ -74,47 +85,47 @@ export function SubHeader({ title, back, right }: { title: string; back: () => v
     );
 }
 
-// Memory and CPU are one line each, as a system menu bar app draws them: the queue's rules and the CPU's minute are in
-// Heavy jobs and Activity Monitor
-function MemoryCard({ s, onFreeUp }: { s: TraySnapshot; onFreeUp: () => void }) {
-    const m = s.machine;
-    const level = m?.pressure ?? "unknown";
+const TITLE = "flex-1 text-[12px] font-semibold text-secondary";
+const FACT = "text-secondary";
+const SLIDE =
+    "h-full transition-[width] duration-[140ms] ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none";
+
+/** arcterm's share of a total, then the rest of what is used. */
+function SplitBar({ arc, other, otherTitle }: { arc: number; other: number; otherTitle: string }) {
     return (
-        <div data-tray-card="memory" className={CARD}>
-            <div className="flex items-center gap-1.5">
-                <MemoryStick size={13} className="text-muted" aria-hidden />
-                <span className="flex-1 text-[12px] font-semibold text-secondary">Memory</span>
-                <PressureWord level={level} platform={s.platform} />
-            </div>
-            {/* wraps: "12.4 GB free of 31.8 GB" is wider than the half-width card */}
-            <span className="text-[12px] tabular-nums text-muted">
-                {m ? (
-                    <>
-                        <span className="font-semibold text-primary">{fmtSize(m.memAvailable)}</span> free of{" "}
-                        {fmtSize(m.memTotal)}
-                    </>
-                ) : (
-                    "—"
-                )}
-            </span>
-            <div className="mt-auto flex items-center gap-1.5">
-                {/* swap is apart from the RAM above: on a full Mac it is what makes everything slow */}
-                <span
-                    data-tray-swap
-                    title={
-                        s.platform === "win"
-                            ? "Memory Windows has moved out to its paging file; it is not in the figure above"
-                            : "Memory macOS has moved out to disk; it is not in the figure above"
-                    }
-                    className="min-w-0 flex-1 truncate text-[11px] tabular-nums text-muted"
-                >
-                    {/* no "used": beside Free up, "Swap: 12.4 GB used" is cut short in the half card */}
-                    {m ? (
-                        <>
-                            Swap: <span className="text-secondary">{swapUsed(m.swapUsed, m.swapTotal)}</span>
-                        </>
-                    ) : null}
-                </span>
+        <span className="flex h-1.5 gap-px overflow-hidden rounded-[3px] bg-edge-mid">
+            <span title="arcterm and its agents" className={cn(SLIDE, "bg-accent")} style={{ width: `${arc}%` }} />
+            <span title={otherTitle} className={cn(SLIDE, "bg-ink-faint")} style={{ width: `${other}%` }} />
+        </span>
+    );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <span className="flex justify-between gap-2">
+            <span className="flex-none">{label}</span>
+            {children}
+        </span>
+    );
+}
+
+function FreeOf({ free, total }: { free: string; total: string }) {
+    return (
+        <span className="whitespace-nowrap text-[12px] text-muted">
+            <span className="font-semibold text-primary">{free}</span> free of {total}
+        </span>
+    );
+}
+
+function MemoryTile({ s, onFreeUp }: { s: TraySnapshot; onFreeUp: () => void }) {
+    const m = s.machine;
+    // what arcterm holds in RAM, not its footprint: a Mac's also counts what was swapped out, and would pass the bar
+    const arc = s.consumers?.inRamBytes ?? s.consumers?.arcBytes ?? null;
+    const bar = m ? split(m.memTotal, m.memTotal - m.memAvailable, arc ?? 0) : { arc: 0, other: 0 };
+    return (
+        <div data-tray-card="memory" className={TILE}>
+            <div className="flex h-[22px] items-center">
+                <span className={TITLE}>Memory</span>
                 <button
                     type="button"
                     data-tray-freeup
@@ -125,55 +136,71 @@ function MemoryCard({ s, onFreeUp }: { s: TraySnapshot; onFreeUp: () => void }) 
                     Free up
                 </button>
             </div>
-        </div>
-    );
-}
-
-function CpuCard({ s }: { s: TraySnapshot }) {
-    return (
-        <div data-tray-card="cpu" className={CARD}>
-            <div className="flex items-center gap-1.5">
-                <Cpu size={13} className="text-muted" aria-hidden />
-                <span className="flex-1 text-[12px] font-semibold text-secondary">CPU</span>
+            {m ? (
+                <FreeOf free={fmtSize(m.memAvailable)} total={fmtSize(m.memTotal)} />
+            ) : (
+                <span className="text-[12px] text-muted">—</span>
+            )}
+            <SplitBar arc={bar.arc} other={bar.other} otherTitle="Other apps" />
+            <div className={FACTS}>
+                <Fact label="Pressure">
+                    {m != null && m.pressure !== "unknown" ? (
+                        <PressureWord level={m.pressure} platform={s.platform} />
+                    ) : (
+                        <span className={FACT}>—</span>
+                    )}
+                </Fact>
+                <Fact label="arcterm">
+                    <span title="What arcterm and its agents hold in RAM" className={FACT}>
+                        {arc != null ? fmtSize(arc) : "—"}
+                    </span>
+                </Fact>
+                <Fact label="Swap">
+                    {/* swap is apart from the RAM above: on a full Mac it is what makes everything slow */}
+                    <span
+                        data-tray-swap
+                        title={
+                            s.platform === "win"
+                                ? "Memory Windows has moved out to its paging file; it is not in the figure above"
+                                : "Memory macOS has moved out to disk; it is not in the figure above"
+                        }
+                        className={FACT}
+                    >
+                        {m ? swapUsed(m.swapUsed, m.swapTotal) : "—"}
+                    </span>
+                </Fact>
             </div>
-            <span title="The whole machine, over the last second" className="text-[12px] tabular-nums text-muted">
-                Load: <span className="font-semibold text-primary">{cpuLoad(s.machine?.cpuPct ?? null)}</span>
-            </span>
         </div>
     );
 }
 
-function DiskRow({ d }: { d: TrayDisk }) {
+function DriveRow({ d }: { d: TrayDisk }) {
     const bar = split(d.total, d.total - d.free, d.arcBytes);
+    const figures = driveFigures(d);
     return (
-        <div data-tray-disk={d.root} className="flex flex-col gap-1">
-            <div className="flex items-baseline gap-1.5">
-                <span className="min-w-0 flex-1 truncate text-[11.5px] text-secondary">{d.name}</span>
-                <span className="whitespace-nowrap text-[11px] tabular-nums text-muted">
-                    <span className="text-[12.5px] font-semibold text-primary">{fmtDisk(d.free)}</span> free of{" "}
-                    {fmtDisk(d.total)}
+        <span data-tray-disk={d.root} className="flex flex-col gap-1">
+            <span className="flex justify-between gap-2 whitespace-nowrap text-[11.5px] text-muted">
+                <span title={d.name} className="min-w-0 truncate text-secondary">
+                    {driveName(d)}
                 </span>
-            </div>
-            <div className="flex h-[5px] overflow-hidden rounded-[3px] bg-background">
-                <div
-                    title={`arcterm and its agents: ${fmtDisk(d.arcBytes)}`}
-                    className="h-full bg-secondary"
-                    style={{ width: `${bar.arc}%` }}
-                />
-                <div title="Everything else" className="h-full bg-ink-faint" style={{ width: `${bar.other}%` }} />
-            </div>
-        </div>
+                <span className="flex-none">
+                    <span className="font-semibold text-primary">{figures.free}</span> of {figures.total} free
+                </span>
+            </span>
+            <SplitBar arc={bar.arc} other={bar.other} otherTitle="Everything else" />
+        </span>
     );
 }
 
-function StorageCard({ s, onCleanUp }: { s: TraySnapshot; onCleanUp: () => void }) {
+function StorageTile({ s, onCleanUp }: { s: TraySnapshot; onCleanUp: () => void }) {
     const disks = s.machine?.disks ?? [];
+    const one = disks.length === 1 ? disks[0] : null;
+    const bar = one ? split(one.total, one.total - one.free, one.arcBytes) : { arc: 0, other: 0 };
     const st = s.storage;
     return (
-        <div data-tray-card="storage" className={CARD}>
-            <div className="flex items-center gap-1.5">
-                <HardDrive size={13} className="text-muted" aria-hidden />
-                <span className="flex-1 text-[12px] font-semibold text-secondary">Storage</span>
+        <div data-tray-card="storage" className={TILE}>
+            <div className="flex h-[22px] items-center">
+                <span className={TITLE}>Storage</span>
                 <button
                     type="button"
                     data-tray-cleanup
@@ -184,66 +211,298 @@ function StorageCard({ s, onCleanUp }: { s: TraySnapshot; onCleanUp: () => void 
                     Clean up
                 </button>
             </div>
-            {disks.length === 0 ? (
+            {one ? (
+                <>
+                    <FreeOf free={fmtDisk(one.free)} total={fmtDisk(one.total)} />
+                    <SplitBar arc={bar.arc} other={bar.other} otherTitle="Everything else" />
+                </>
+            ) : disks.length === 0 ? (
                 <span className="text-[12px] text-muted">—</span>
             ) : (
-                disks.map((d) => <DiskRow key={d.root} d={d} />)
+                disks.map((d) => <DriveRow key={d.root} d={d} />)
             )}
-            <span className="flex items-center gap-1 text-[10.5px] tabular-nums text-muted">
+            <div className={FACTS}>
+                {one ? (
+                    <Fact label="Drive">
+                        <span data-tray-disk={one.root} title={one.name} className={cn(FACT, "min-w-0 truncate")}>
+                            {one.name}
+                        </span>
+                    </Fact>
+                ) : null}
                 {st ? (
                     <>
-                        <span className="h-[5px] w-2 rounded-[2px] bg-secondary" />
-                        arcterm {fmtDisk(st.arcBytes)} · {fmtDisk(st.cleanableBytes)} can be cleaned
+                        <Fact label="arcterm">
+                            <span className={FACT}>{fmtDisk(st.arcBytes)}</span>
+                        </Fact>
+                        <Fact label="Can be cleaned">
+                            <span className={FACT}>{fmtDisk(st.cleanableBytes)}</span>
+                        </Fact>
                     </>
                 ) : (
-                    "Not scanned yet"
+                    <span>Not scanned yet</span>
                 )}
+            </div>
+        </div>
+    );
+}
+
+function CpuTile({ s, wide }: { s: TraySnapshot; wide: boolean }) {
+    const pct = s.machine?.cpuPct ?? null;
+    return (
+        <div data-tray-card="cpu" className={cn(TILE, wide && "col-span-2")}>
+            <div className="flex items-baseline">
+                <span className={TITLE}>CPU</span>
+                <span className="text-[12px] font-semibold text-primary">{cpuLoad(pct)}</span>
+            </div>
+            <span className="h-1.5 overflow-hidden rounded-[3px] bg-edge-mid">
+                <span className={cn(SLIDE, "block bg-muted")} style={{ width: `${Math.min(100, pct ?? 0)}%` }} />
             </span>
+            <span title="The whole machine" className="text-[11px] text-muted">
+                Load, last second
+            </span>
+        </div>
+    );
+}
+
+function UsageTile({ u }: { u: TrayUsage }) {
+    return (
+        <div data-tray-card="usage" data-tray-usage title={u.title} className={TILE}>
+            <div className="flex items-baseline">
+                <span className={TITLE}>Claude 5h</span>
+                <span className={cn("text-[12px] font-semibold", USAGE_TEXT[u.level])}>{Math.round(u.pct)}%</span>
+            </div>
+            <span className="relative h-1.5 rounded-[3px] bg-edge-mid">
+                <span
+                    className={cn(SLIDE, "absolute inset-y-0 left-0 rounded-[3px]", USAGE_BAR[u.level])}
+                    style={{ width: `${Math.min(100, u.pct)}%` }}
+                />
+                {u.elapsedPct != null ? (
+                    <span
+                        title="How much of the 5 hours has passed"
+                        className="absolute -top-0.5 -ml-px h-2.5 w-0.5 rounded-[1px] bg-ink-hi"
+                        style={{ left: `${u.elapsedPct}%` }}
+                    />
+                ) : null}
+            </span>
+            <span className="flex justify-between gap-2 whitespace-nowrap text-[11px] text-muted">
+                {u.left != null ? (
+                    <span>
+                        <span className={FACT}>{u.left}</span> left
+                    </span>
+                ) : (
+                    <span>No reset yet</span>
+                )}
+                {u.weekPct != null ? (
+                    <span>
+                        week <span className={FACT}>{Math.round(u.weekPct)}%</span>
+                    </span>
+                ) : null}
+            </span>
+        </div>
+    );
+}
+
+function CanWaitLine({ kinds, n, send, alone }: { kinds: string[]; n: number; send: Send; alone: boolean }) {
+    return (
+        <button
+            type="button"
+            data-tray-canwait
+            title="Open the Brief"
+            onClick={() => send({ kind: "open-more" })}
+            className={cn(
+                "flex w-full cursor-pointer items-center gap-1.5 text-left text-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                alone
+                    ? "h-8 rounded border border-edge-mid bg-surface-raised px-3 text-[12px] hover:border-edge-strong hover:bg-surface-hover"
+                    : "rounded-[6px] text-[11.5px]"
+            )}
+        >
+            <span className="flex-none tabular-nums text-secondary">{n} can wait</span>
+            <span className="min-w-0 flex-1 truncate">{kinds.join(", ")}</span>
+            <span aria-hidden>↗</span>
+        </button>
+    );
+}
+
+function WaitRow({ w, open, onOpen, send }: { w: TrayWait; open: boolean; onOpen: () => void; send: Send }) {
+    const asks = w.options.length > 0;
+    return (
+        <div data-tray-wait={w.key} className="flex flex-col gap-2">
+            <div className="flex items-center gap-2.5">
+                <button
+                    type="button"
+                    data-tray-wait-open
+                    title="Open it in arcterm"
+                    onClick={() => send({ kind: "open-wait", key: w.key })}
+                    className="flex min-w-0 flex-1 cursor-pointer flex-col gap-px rounded-[6px] text-left text-primary hover:text-ink-hi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                    <span title={w.title} className="line-clamp-2 break-words text-[12.5px]">
+                        {w.title}
+                    </span>
+                    <span className="max-w-full truncate text-[11px] text-muted">
+                        <span className={w.ask ? "font-semibold text-asking" : "text-secondary"}>{w.kind}</span>
+                        {w.tail ? ` · ${w.tail}` : ""} · {formatAge(w.ageMs)}
+                    </span>
+                </button>
+                {w.sent != null || open ? null : asks ? (
+                    <button type="button" data-tray-answer onClick={onOpen} className={ROW_BUTTON}>
+                        Answer
+                    </button>
+                ) : w.act != null ? (
+                    <button
+                        type="button"
+                        data-tray-act
+                        disabled={w.busy}
+                        onClick={() => send({ kind: "act-wait", key: w.key, since: w.since })}
+                        className={cn(ROW_BUTTON, "disabled:pointer-events-none disabled:opacity-60")}
+                    >
+                        {w.act}
+                    </button>
+                ) : null}
+            </div>
+            {open ? (
+                // side by side reads as one choice of two; more would cut their words
+                <div className={cn("flex gap-1.5", w.options.length > 2 && "flex-col")}>
+                    {w.options.map((label, i) => (
+                        <button
+                            key={i}
+                            type="button"
+                            data-tray-option={i + 1}
+                            title={label}
+                            onClick={() => send({ kind: "answer", key: w.key, since: w.since, option: i })}
+                            className={cn(
+                                "flex h-[26px] min-w-0 cursor-pointer items-center gap-[7px] rounded-[6px] border border-edge-strong px-2 text-left text-[12px] text-primary hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                                w.options.length > 2 ? "flex-none" : "flex-1"
+                            )}
+                        >
+                            {i < 9 ? <span className="flex-none font-mono text-[10px] text-muted">{i + 1}</span> : null}
+                            <span className="min-w-0 truncate">{label}</span>
+                        </button>
+                    ))}
+                </div>
+            ) : null}
+            {w.sent != null ? (
+                <div role="status" data-tray-sent className="flex h-[26px] items-center gap-1 text-[12px] text-muted">
+                    Sent: <span className="min-w-0 truncate text-secondary">{w.sent}</span>
+                </div>
+            ) : null}
+            {w.error ? (
+                <div role="alert" className="break-words text-[11px] text-error">
+                    {w.error}
+                </div>
+            ) : null}
+        </div>
+    );
+}
+
+// What is urgent on this machine, answered where it stands; what can wait is one line that opens the Brief, alone when
+// nothing is urgent. Nothing waiting draws nothing.
+function Waits({ s, send }: { s: TraySnapshot; send: Send }) {
+    const [picked, setPicked] = useState<string | null>(null);
+    const reduce = useReducedMotion();
+    const total = s.waits.length + s.waitsMore;
+    // the card outlives its last row by that row's fade
+    const [leaving, setLeaving] = useState(false);
+    const had = useRef(total > 0);
+    useEffect(() => {
+        if (had.current && total === 0) {
+            setLeaving(true);
+        }
+        had.current = total > 0;
+    }, [total]);
+    const open = openAsk(s.waits, picked);
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            // a digit in the jobs menu picks a slot count
+            if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLSelectElement) {
+                return;
+            }
+            const option = optionOfKey(open, e.key);
+            if (open != null && option != null) {
+                e.preventDefault();
+                send({ kind: "answer", key: open.key, since: open.since, option });
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [open, send]);
+
+    const canWait =
+        s.canWait > 0 ? <CanWaitLine kinds={s.canWaitKinds} n={s.canWait} send={send} alone={total === 0} /> : null;
+    if (total === 0 && !leaving && !had.current) {
+        return canWait;
+    }
+    return (
+        <div data-tray-card="waits" className={cn(CARD, "gap-2.5")}>
+            <div className="flex items-baseline gap-1.5 text-[12px]">
+                <span className="font-semibold text-secondary">Waiting on you</span>
+                <span className="tabular-nums text-muted">{total > 0 ? total : ""}</span>
+            </div>
+            <AnimatePresence initial={false} onExitComplete={() => setLeaving(false)}>
+                {s.waits.map((w) => (
+                    <motion.div
+                        key={w.key}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: reduce ? 0 : MOTION.durMicro, ease: MOTION.easeFluid }}
+                    >
+                        <WaitRow w={w} open={open?.key === w.key} onOpen={() => setPicked(w.key)} send={send} />
+                    </motion.div>
+                ))}
+            </AnimatePresence>
+            {s.waitsMore > 0 ? (
+                <button
+                    type="button"
+                    data-tray-more
+                    title="Open the Brief"
+                    onClick={() => send({ kind: "open-more" })}
+                    className="cursor-pointer rounded-[6px] text-left text-[11.5px] tabular-nums text-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                    {s.waitsMore} more
+                </button>
+            ) : null}
+            {canWait}
         </div>
     );
 }
 
 function JobRow({ j, send }: { j: TrayJob; send: Send }) {
     return (
-        <div
-            data-tray-job={j.id}
-            data-state={j.running ? "running" : "queued"}
-            className="flex flex-col gap-[2px] py-1"
-        >
-            <div className="flex items-center gap-2">
+        <div data-tray-job={j.id} data-state={j.running ? "running" : "queued"} className="flex flex-col gap-[2px]">
+            <div className="flex items-baseline gap-2 tabular-nums">
                 {j.running ? (
                     <span aria-label="running" className="h-[7px] w-[7px] flex-none rounded-full bg-working" />
                 ) : (
                     <span
                         title={`Number ${j.position ?? "?"} in the queue`}
-                        className="w-[7px] flex-none text-[10.5px] tabular-nums text-muted"
+                        className="w-[7px] flex-none text-[10.5px] text-muted"
                     >
                         {j.position ?? ""}
                     </span>
                 )}
-                <span className="min-w-0 flex-1 truncate text-[12.5px] text-primary" title={j.name}>
-                    {j.name}
-                </span>
-                <span
-                    title="The RAM the queue sets aside for it (the Jobs popover says whether it was measured)"
-                    className="text-[12px] tabular-nums text-secondary"
-                >
-                    {fmtSize(j.bytes)}
-                </span>
-                <span className="whitespace-nowrap text-[12px] tabular-nums text-secondary">
-                    {j.running ? formatElapsed(j.elapsedMs) : `waiting ${formatElapsed(j.elapsedMs)}`}
-                </span>
                 {j.canOpen ? (
                     <button
                         type="button"
-                        aria-label={`Open ${j.source} in arcterm`}
-                        title={`Open ${j.source}`}
+                        data-tray-open-job
+                        title={`${j.name} · open ${j.source}`}
                         onClick={() => send({ kind: "open-job", id: j.id })}
-                        className={OPEN_BUTTON}
+                        className="min-w-0 flex-1 cursor-pointer truncate rounded-[6px] text-left text-[12.5px] text-primary hover:text-ink-hi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                        ↗
+                        {j.name}
                     </button>
-                ) : null}
+                ) : (
+                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-primary" title={j.name}>
+                        {j.name}
+                    </span>
+                )}
+                <span
+                    title="The RAM the queue sets aside for it (the Jobs popover says whether it was measured)"
+                    className="text-[11.5px] text-secondary"
+                >
+                    {fmtSize(j.bytes)}
+                </span>
+                <span className="whitespace-nowrap text-[11.5px] text-secondary">
+                    {j.running ? formatElapsed(j.elapsedMs) : `waiting ${formatElapsed(j.elapsedMs)}`}
+                </span>
             </div>
             <div className="flex items-center gap-1.5 pl-[15px]">
                 <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
@@ -279,48 +538,47 @@ function JobRow({ j, send }: { j: TrayJob; send: Send }) {
     );
 }
 
+// Only while a job runs or waits, or the queue is paused: with nothing to queue, the pace is in Settings → Runs and the
+// pause in the Jobs popover (command palette).
 function JobsCard({ s, send }: { s: TraySnapshot; send: Send }) {
+    if (s.jobs.length === 0 && s.pausedLeftMs == null) {
+        return null;
+    }
     return (
-        <div data-tray-card="jobs" className={cn(CARD, "gap-1")}>
-            <div className="flex items-center gap-1.5 pb-0.5">
-                <span className="flex-1 text-[12px] font-semibold text-secondary">Heavy jobs</span>
+        <div data-tray-card="jobs" className={cn(CARD, "py-2")}>
+            <div className="flex items-center gap-1.5 text-[12px]">
+                <span className="font-semibold text-secondary">Heavy jobs</span>
+                <span className="flex-1 tabular-nums text-muted">{jobsWord(s.jobs)}</span>
                 <select
-                    aria-label="Slots"
-                    title="How many heavy jobs run at once. Auto starts each as soon as the RAM it needs is free; Off never makes one wait"
+                    aria-label="Heavy jobs: how many at once, or pause"
+                    title="How many heavy jobs run at once. Auto starts each as soon as the RAM it needs is free; Off never makes one wait. Pause starts every job at once for a while, then queues them again"
                     value={s.jobsMode}
-                    onChange={(e) => send({ kind: "slots", value: e.target.value })}
+                    onChange={(e) => {
+                        const pause = PAUSE_CHOICES.find((p) => `pause:${p.label}` === e.target.value);
+                        send(pause ? { kind: "pause", ms: pause.ms } : { kind: "slots", value: e.target.value });
+                    }}
                     className={SELECT}
                 >
-                    {PACE_CHOICES.map((c) => (
-                        <option key={c.value} value={c.value}>
-                            {c.label}
-                        </option>
-                    ))}
-                </select>
-                {s.pausedLeftMs == null ? (
-                    <select
-                        aria-label="Pause the queue"
-                        title="Start every heavy job at once for a while, whatever RAM is free, then queue them again"
-                        value=""
-                        onChange={(e) => {
-                            const c = PAUSE_CHOICES.find((p) => p.label === e.target.value);
-                            if (c) {
-                                send({ kind: "pause", ms: c.ms });
-                            }
-                        }}
-                        className={SELECT}
-                    >
-                        <option value="">Pause…</option>
-                        {PAUSE_CHOICES.map((c) => (
-                            <option key={c.label} value={c.label}>
+                    <optgroup label="At once">
+                        {PACE_CHOICES.map((c) => (
+                            <option key={c.value} value={c.value}>
                                 {c.label}
                             </option>
                         ))}
-                    </select>
-                ) : null}
+                    </optgroup>
+                    {s.pausedLeftMs == null ? (
+                        <optgroup label="Pause the queue">
+                            {PAUSE_CHOICES.map((c) => (
+                                <option key={c.label} value={`pause:${c.label}`}>
+                                    Pause {c.label}
+                                </option>
+                            ))}
+                        </optgroup>
+                    ) : null}
+                </select>
             </div>
             {s.pausedLeftMs != null ? (
-                <div data-tray-paused className="flex items-center gap-1.5 pb-1 pt-0.5 text-[11.5px] text-muted">
+                <div data-tray-paused className="flex items-center gap-1.5 text-[11.5px] text-muted">
                     <Pause size={11} aria-hidden className="flex-none" />
                     <span className="flex-1 tabular-nums">
                         Paused, {formatLeft(s.pausedLeftMs)} left: every job starts at once
@@ -335,82 +593,14 @@ function JobsCard({ s, send }: { s: TraySnapshot; send: Send }) {
                     </button>
                 </div>
             ) : null}
-            {s.jobs.length === 0 ? (
-                <span className="py-1 text-[12px] text-muted">No heavy jobs running.</span>
-            ) : (
-                s.jobs.map((j) => <JobRow key={j.id} j={j} send={send} />)
-            )}
-        </div>
-    );
-}
-
-function WaitsCard({ s, send }: { s: TraySnapshot; send: Send }) {
-    const total = s.waits.length + s.waitsMore;
-    return (
-        <div data-tray-card="waits" className={cn(CARD, "gap-0.5")}>
-            <div className="flex items-center gap-1.5 pb-1">
-                <span className="text-[12px] font-semibold text-secondary">Waiting on you</span>
-                <span className="flex-1 text-[11px] tabular-nums text-muted">{total > 0 ? total : ""}</span>
-                {s.working > 0 ? (
-                    <span className="flex items-center gap-1 text-[10.5px] tabular-nums text-muted">
-                        <span className="h-1.5 w-1.5 rounded-full bg-working" />
-                        {s.working === 1 ? "1 agent working" : `${s.working} agents working`}
-                    </span>
-                ) : null}
-            </div>
-            {total === 0 ? <span className="py-1 text-[12px] text-muted">Nothing is waiting on you.</span> : null}
-            {s.waits.map((w) => (
-                <button
-                    key={w.key}
-                    type="button"
-                    data-tray-wait={w.key}
-                    title="Open it in arcterm"
-                    onClick={() => send({ kind: "open-wait", key: w.key })}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded py-1 text-left hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                    <span
-                        className={cn(
-                            "min-w-8 flex-none text-[11px]",
-                            w.ask ? "font-semibold text-asking" : "text-muted"
-                        )}
-                    >
-                        {w.kind}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-primary">
-                        {w.title} {w.tail ? <span className="text-[11px] text-muted">{w.tail}</span> : null}
-                    </span>
-                    <span aria-hidden className="text-[12px] text-muted">
-                        ↗
-                    </span>
-                </button>
+            {s.jobs.map((j) => (
+                <JobRow key={j.id} j={j} send={send} />
             ))}
-            {s.waitsMore > 0 ? (
-                <button
-                    type="button"
-                    data-tray-more
-                    onClick={() => send({ kind: "open-more" })}
-                    className="cursor-pointer py-1 text-left text-[11.5px] text-muted hover:text-primary"
-                >
-                    {s.waitsMore} more
-                </button>
-            ) : null}
-            {s.canWait > 0 ? (
-                <button
-                    type="button"
-                    data-tray-canwait
-                    title="Open the Brief"
-                    onClick={() => send({ kind: "open-more" })}
-                    className="cursor-pointer py-1 text-left text-[11.5px] tabular-nums text-muted hover:text-primary"
-                >
-                    {s.canWait} can wait
-                </button>
-            ) : null}
         </div>
     );
 }
 
 function Footer({ s, send }: { s: TraySnapshot; send: Send }) {
-    const u = s.usage;
     const gear = s.platform === "mac" ? "Menu bar settings" : "Tray settings";
     return (
         <div className="flex items-center gap-2">
@@ -418,34 +608,16 @@ function Footer({ s, send }: { s: TraySnapshot; send: Send }) {
                 type="button"
                 data-tray-open
                 onClick={() => send({ kind: "open-arcterm" })}
-                className={cn(FOOT_BUTTON, "flex-1")}
+                className={cn(FOOT_BUTTON, "flex flex-1 items-center justify-center gap-1.5")}
             >
                 Open arcterm
+                {s.working > 0 ? (
+                    <>
+                        <span aria-hidden className="ml-1 h-[7px] w-[7px] rounded-full bg-working" />
+                        <span className="tabular-nums text-muted">{s.working} working</span>
+                    </>
+                ) : null}
             </button>
-            {u ? (
-                <span
-                    data-tray-usage
-                    title={u.title}
-                    className="flex h-7 items-center gap-2 rounded border border-edge-mid bg-surface-raised px-2.5"
-                >
-                    <span className="text-[11.5px] text-secondary">Claude 5h</span>
-                    <span className="relative h-[5px] w-[52px] rounded-[3px] bg-background">
-                        <span
-                            className={cn("absolute inset-y-0 left-0 rounded-[3px]", USAGE_BAR[u.level])}
-                            style={{ width: `${Math.min(100, u.pct)}%` }}
-                        />
-                        {u.elapsedPct != null ? (
-                            <span
-                                className="absolute -top-0.5 -ml-px h-[9px] w-0.5 rounded-[1px] bg-ink-hi"
-                                style={{ left: `${u.elapsedPct}%` }}
-                            />
-                        ) : null}
-                    </span>
-                    <span className={cn("text-[12px] font-semibold tabular-nums", USAGE_TEXT[u.level])}>
-                        {Math.round(u.pct)}%
-                    </span>
-                </span>
-            ) : null}
             <button
                 type="button"
                 aria-label={gear}
@@ -453,7 +625,7 @@ function Footer({ s, send }: { s: TraySnapshot; send: Send }) {
                 onClick={() => send({ kind: "open-tray-settings" })}
                 className={cn(FOOT_BUTTON, "flex w-7 items-center justify-center")}
             >
-                <Settings size={14} className="text-muted" aria-hidden />
+                <Settings2 size={14} className="text-muted" aria-hidden />
             </button>
         </div>
     );
@@ -462,13 +634,14 @@ function Footer({ s, send }: { s: TraySnapshot; send: Send }) {
 export function MainPage({ s, send, setPage }: { s: TraySnapshot; send: Send; setPage: (p: TrayPage) => void }) {
     return (
         <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-2 gap-2">
-                <MemoryCard s={s} onFreeUp={() => setPage("freeup")} />
-                <CpuCard s={s} />
+            <div className="grid grid-cols-2 gap-2 tabular-nums">
+                <MemoryTile s={s} onFreeUp={() => setPage("freeup")} />
+                <StorageTile s={s} onCleanUp={() => setPage("storage")} />
+                <CpuTile s={s} wide={s.usage == null} />
+                {s.usage ? <UsageTile u={s.usage} /> : null}
             </div>
-            <StorageCard s={s} onCleanUp={() => setPage("storage")} />
+            <Waits s={s} send={send} />
             <JobsCard s={s} send={send} />
-            <WaitsCard s={s} send={send} />
             <Footer s={s} send={send} />
         </div>
     );

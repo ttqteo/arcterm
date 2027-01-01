@@ -63,7 +63,8 @@ function input(over: Partial<TraySnapshotInput> = {}): TraySnapshotInput {
             row("ask:1", "ask", "tray-popover", "Second webview or a native menu?"),
             row("plan:1", "plan-review", "Menu bar popover", null),
         ],
-        canWait: 0,
+        canWait: [],
+        acted: {},
         donuts: [{ provider: "claude", fivehour: { pct: 62, reset: NOW / 1000 + 6480 }, week: { pct: 31 } }] as any,
         storage: {
             scannedts: NOW,
@@ -116,30 +117,70 @@ describe("traySnapshot", () => {
         const s = traySnapshot(input({ jobQueue }));
         expect(s.jobs[0]).toMatchObject({ running: true, reason: "started at once: the queue is paused" });
     });
-    it("turns peek rows into waits: the question as title, its asker as tail", () => {
-        const s = traySnapshot(input());
+    it("turns peek rows into waits: the question as title, its asker as tail, its age and its button", () => {
+        const ask = {
+            ...row("ask:1", "ask", "tray-popover", "Second webview or a native menu?"),
+            waitingsince: NOW - 240_000,
+            answers: [{ label: "A webview" }, { label: "A menu" }],
+            primary: { verb: "open", label: "Open" },
+        } as any;
+        const plan = { ...row("plan:1", "plan-review", "Menu bar popover", null), waitingsince: NOW - 60_000 };
+        const s = traySnapshot(input({ peekRows: [ask, plan] }));
         expect(s.waits[0]).toEqual({
             key: "ask:1",
+            since: NOW - 240_000,
             kind: "ask",
             ask: true,
             title: "Second webview or a native menu?",
             tail: "tray-popover",
+            ageMs: 240_000,
+            options: ["A webview", "A menu"],
+            act: "Open",
+            busy: false,
+            sent: null,
+            error: "",
         });
-        expect(s.waits[1]).toEqual({ key: "plan:1", kind: "plan", ask: false, title: "Menu bar popover", tail: "" });
+        expect(s.waits[1]).toMatchObject({
+            kind: "plan",
+            ask: false,
+            title: "Menu bar popover",
+            tail: "",
+            options: [],
+            act: null,
+        });
         expect(s.working).toBe(2);
     });
-    it("caps waits at five and counts the rest", () => {
+    it("says what a press on a row did, for the wait it was pressed on alone", () => {
+        const since = NOW - 240_000;
+        const peekRows = [{ ...row("ask:1", "ask", "x", "q"), waitingsince: since }];
+        const wait = (a: object) =>
+            traySnapshot(input({ peekRows, acted: { "ask:1": { since, label: null, error: "", ...a } } as any }))
+                .waits[0];
+        expect(wait({ label: "A menu", status: "running" })).toMatchObject({ sent: "A menu", busy: false, error: "" });
+        expect(wait({ label: "A menu", status: "done" })).toMatchObject({ sent: "A menu", error: "" });
+        expect(wait({ label: "A menu", status: "error", error: "gone" })).toMatchObject({ sent: null, error: "gone" });
+        expect(wait({ status: "running" })).toMatchObject({ sent: null, busy: true });
+        // settled, and still listed: the button can be pressed again
+        expect(wait({ status: "done" })).toMatchObject({ sent: null, busy: false });
+        // the same agent asks something else: the key is the same, the wait is not
+        expect(wait({ since: since - 1, label: "A menu", status: "done" })).toMatchObject({ sent: null, error: "" });
+    });
+    it("caps waits at five and counts the rest; what can wait is a count and its kinds, one each", () => {
         const rows = Array.from({ length: 7 }, (_, i) => row(`k${i}`, "ask", "a", `q${i}`));
-        const s = traySnapshot(input({ peekRows: rows, canWait: 3 }));
+        const s = traySnapshot(
+            input({ peekRows: rows, canWait: ["learn-proposal", "council", "learn-proposal", "initiative-done"] })
+        );
         expect(s.waits).toHaveLength(5);
         expect(s.waitsMore).toBe(2);
-        expect(s.canWait).toBe(3);
+        expect(s.canWait).toBe(4);
+        expect(s.canWaitKinds).toEqual(["rule", "council", "done"]);
     });
-    it("reads Claude's 5h window, and leaves the chip out with no reading", () => {
+    it("reads Claude's 5h window, and leaves the tile out with no reading", () => {
         const s = traySnapshot(input());
         expect(s.usage?.pct).toBe(62);
         expect(s.usage?.elapsedPct).toBeCloseTo(64, 5); // 1h48m left of 5h: a percent, not windowElapsed's fraction
         expect(s.usage?.level).toBe("warn");
+        expect(s.usage).toMatchObject({ left: "1h 48m", weekPct: 31 });
         expect(s.usage?.title).toContain("week 31%");
         expect(traySnapshot(input({ donuts: [] })).usage).toBeNull();
     });

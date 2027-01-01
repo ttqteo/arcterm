@@ -85,6 +85,42 @@ describe("trayActPlan", () => {
         expect(plan({ kind: "open-wait", key: "gate:1" })).toEqual({ raise: true, step: { kind: "act", act: open } });
         expect(plan({ kind: "open-wait", key: "gone" })).toEqual({ raise: true, step: { kind: "nothing" } });
     });
+    it("answers a question and presses a row's button in place, without raising the window", () => {
+        const answer = { id: "ask:2:answer:2", verb: "answer", label: "A menu", agentId: "a1", option: 1 };
+        const approve = { id: "g", verb: "approve-task", label: "Approve" };
+        const peekRows = [
+            { key: "ask:2", waitingsince: 7, primary: open, links: [], answers: [{ ...answer, option: 0 }, answer] },
+            { key: "gate:2", waitingsince: 8, primary: approve, links: [open], answers: [] },
+        ] as any;
+        expect(plan({ kind: "answer", key: "ask:2", since: 7, option: 1 }, { peekRows })).toEqual({
+            raise: false,
+            step: { kind: "settle", key: "ask:2", since: 7, label: "A menu", act: answer },
+        });
+        expect(plan({ kind: "act-wait", key: "gate:2", since: 8 }, { peekRows })).toEqual({
+            raise: false,
+            step: { kind: "settle", key: "gate:2", since: 8, label: null, act: approve },
+        });
+    });
+    it("does nothing for a press meant for a question that has gone or changed", () => {
+        const peekRows = [
+            { key: "ask:2", waitingsince: 9, primary: open, links: [], answers: [{ label: "A" }] },
+        ] as any;
+        const nothing = { raise: false, step: { kind: "nothing" } };
+        expect(plan({ kind: "answer", key: "ask:2", since: 7, option: 0 }, { peekRows })).toEqual(nothing);
+        expect(plan({ kind: "answer", key: "ask:2", since: 9, option: 4 }, { peekRows })).toEqual(nothing);
+        expect(plan({ kind: "act-wait", key: "gone", since: 9 }, { peekRows })).toEqual(nothing);
+    });
+    it("raises the window for a button that opens something or asks first", () => {
+        const pressed = (primary: object) =>
+            plan(
+                { kind: "act-wait", key: "k", since: 1 },
+                { peekRows: [{ key: "k", waitingsince: 1, primary, links: [], answers: [] }] as any }
+            );
+        const landAnyway = { id: "l", verb: "land", label: "Land anyway", force: true };
+        expect(pressed(open)).toEqual({ raise: true, step: { kind: "act", act: open } });
+        expect(pressed(landAnyway)).toEqual({ raise: true, step: { kind: "act", act: landAnyway } });
+        expect(pressed({ ...landAnyway, label: "Land again", force: undefined })?.raise).toBe(false);
+    });
     it("opens a job's target and an agent by block id", () => {
         expect(plan({ kind: "open-job", id: "j1" })).toEqual({
             raise: true,

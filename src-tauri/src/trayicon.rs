@@ -239,8 +239,8 @@ pub fn badge_text(count: u32) -> String {
     }
 }
 
-/// What leads the macOS title at critical memory pressure: a dot Task 4 colours red through the status item's
-/// attributed title, or "!" when that cannot be done (the spec's fallback, `! 4`).
+/// What leads the macOS title at critical memory pressure when no memory figure stands there to turn red
+/// (`app:traymemory` off, or no reading): a dot, red through the status item's attributed title (mac_alert_span).
 pub const MAC_ALERT: &str = "●";
 
 /// Memory as the popover reads it (trayformat.ts fmtSize): binary units, GB from 0.1 GB up, one decimal under 100 GB
@@ -261,8 +261,8 @@ pub fn fmt_mem(bytes: u64) -> String {
     }
 }
 
-/// The text beside the macOS glyph: the red dot, what waits on you, then the memory free (`mem`, None when
-/// `app:traymemory` is off or there is no reading).
+/// The text beside the macOS glyph: what waits on you, then the memory free (`mem`, None when `app:traymemory` is off or
+/// there is no reading). At critical memory pressure that figure is red (mac_alert_span); with none, a dot leads.
 pub fn mac_title(count: u32, alert: bool, offline: bool, mem: Option<u64>) -> String {
     if offline {
         return String::new();
@@ -275,10 +275,26 @@ pub fn mac_title(count: u32, alert: bool, offline: bool, mem: Option<u64>) -> St
         body.push(fmt_mem(m));
     }
     let body = body.join(" · ");
-    match (alert, body.is_empty()) {
+    match (alert && mem.is_none(), body.is_empty()) {
         (true, true) => MAC_ALERT.to_string(),
         (true, false) => format!("{MAC_ALERT} {body}"),
         (false, _) => body,
+    }
+}
+
+/// The part of `mac_title` that is red, as AppKit counts it: a start and a length in UTF-16 units. The memory figure at
+/// critical pressure, the leading dot when there is no figure, None otherwise. High pressure colours nothing.
+pub fn mac_alert_span(count: u32, alert: bool, offline: bool, mem: Option<u64>) -> Option<(usize, usize)> {
+    if !alert || offline {
+        return None;
+    }
+    let len = |s: &str| s.encode_utf16().count();
+    match mem {
+        Some(m) => {
+            let figure = len(&fmt_mem(m));
+            Some((len(&mac_title(count, alert, offline, mem)) - figure, figure)) // the figure ends the title
+        }
+        None => Some((0, len(MAC_ALERT))),
     }
 }
 
@@ -525,12 +541,27 @@ mod tests {
         let free = Some(GIB + GIB / 10);
         assert_eq!(mac_title(0, false, false, free), "1.1 GB");
         assert_eq!(mac_title(4, false, false, free), "4 · 1.1 GB");
-        assert_eq!(mac_title(0, true, false, free), format!("{MAC_ALERT} 1.1 GB"));
-        assert_eq!(mac_title(4, true, false, free), format!("{MAC_ALERT} 4 · 1.1 GB"));
+        assert_eq!(mac_title(0, true, false, free), "1.1 GB");
+        assert_eq!(mac_title(4, true, false, free), "4 · 1.1 GB");
         assert_eq!(mac_title(4, true, true, free), "");
         assert_eq!(tooltip(0, false, false, free), "arcterm: 1.1 GB free");
         assert_eq!(tooltip(4, true, false, free), "arcterm: memory pressure critical, 1.1 GB free, 4 waiting on you");
         assert_eq!(tooltip(4, false, true, free), "arcterm: its server is not answering");
+    }
+
+    #[test]
+    fn critical_pressure_turns_the_memory_figure_red_or_the_dot_without_one() {
+        let free = Some(GIB + GIB / 10);
+        let red = |count, alert, offline, mem| {
+            let title: Vec<u16> = mac_title(count, alert, offline, mem).encode_utf16().collect();
+            mac_alert_span(count, alert, offline, mem).map(|(at, n)| String::from_utf16(&title[at..at + n]).unwrap())
+        };
+        assert_eq!(red(0, true, false, free).as_deref(), Some("1.1 GB"));
+        assert_eq!(red(4, true, false, free).as_deref(), Some("1.1 GB"));
+        assert_eq!(red(12, true, false, None).as_deref(), Some(MAC_ALERT));
+        assert_eq!(red(0, true, false, None).as_deref(), Some(MAC_ALERT));
+        assert_eq!(red(4, false, false, free), None);
+        assert_eq!(red(4, true, true, free), None);
     }
 
     #[test]

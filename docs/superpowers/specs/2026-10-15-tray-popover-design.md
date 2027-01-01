@@ -6,17 +6,18 @@ Claude's 5-hour window. Its two subpages free memory and disk for real: they sto
 left behind. You can see why the Mac is slow, and act on it, without bringing the cockpit forward. The person asked
 for it after looking at CleanMyMac's menu: "the compact part of the machine, with this."
 
-Prototype: `.superpowers/design/tray-popover/project/` (gitignored). Every board
-is a state the built popover reaches:
+**Redrawn 2027-01-01** (prototype `.superpowers/design/menu-bar-popover/project/`, gitignored, which replaces
+`tray-popover`). The sections below describe the redrawn page. Every board is a state the built popover reaches:
 
-- `Main`: macOS, memory pressure high, one job running, one queued, four items waiting.
-- `A-FreeUp`: the Free up subpage.
-- `A-Storage`: the Clean up subpage.
-- `A-Quiet`: normal pressure, no jobs, nothing waiting, no count on the icon.
-- `A-Critical`: pressure critical, a red dot beside the count.
-- `A-PausedHot`: the queue paused, Claude's 5h at 91%.
-- `A-Offline`: wavesrv not answering.
-- `Win-Main`: Windows, the popover above the taskbar.
+- `Main`: macOS, memory pressure high, nothing urgent, no job. `CanWait`: the same with things that can wait.
+- `Busy`: pressure critical, two questions and a gate, one job running and one queued.
+- `Paused`: the queue paused with no job, Claude's 5h at 91%.
+- `Offline`: wavesrv not answering.
+- `Windows`: two drives, the popover above the taskbar.
+- `Icon`: what stands beside the menu bar glyph in each state.
+
+Free up, Clean up, the loading page and the Windows tray icon kept their first design (`tray-popover`'s `A-FreeUp`,
+`A-Storage`).
 
 ## Decisions
 
@@ -50,13 +51,14 @@ is a state the built popover reaches:
   - Windows has no tray title, so the count is drawn into the icon as the needs-you badge: an amber circle with
     `on-warning` text, holding 1–9 or 9+, drawn by `trayicon.rs` like the glyph.
   - At 0 the title is empty and the icon has no badge.
-- **Memory pressure critical adds a red dot** beside the count (board `A-Critical`), so the icon alone tells you the
-  machine is about to stall.
-  - macOS tints a template image whole, so the dot cannot sit in the glyph. The host sets the status item's
-    attributed title: a red `●` before the count, through AppKit (`macwindow.rs` `tint_tray_alert`). On Windows the
-    dot is drawn into the icon.
-  - If the attributed title cannot be built, the title reads `! 4`.
-- **Offline dims the glyph** to 45% and drops the count (board `A-Offline`). The host sets this itself when wavesrv's
+- **Memory pressure critical turns the memory figure red** beside the icon (2027-01-01, board `Icon`), so the icon alone
+  tells you the machine is about to stall. High colours nothing, and the rest stays in the menu bar's own colour: a
+  template icon among the system's.
+  - Before, a red `●` led the title. Beside a count it read as "something new", and the figure it was about stood plain.
+  - With no figure to colour (`app:traymemory` off, or no reading) the dot still leads.
+  - The host colours that part of the status item's attributed title through AppKit (`trayicon.rs` `mac_alert_span`,
+    `macwindow.rs` `tint_tray_alert`). On Windows the dot is drawn into the icon, as before.
+- **Offline dims the glyph** to 45% and drops the count (board `Offline`). The host sets this itself when wavesrv's
   stderr closes (`[tauri] wavesrv stderr closed`), since no frontend can then tell it.
 - **A setting turns it off:** `app:tray`, default on, shown in Settings → General as "Show arcterm in the menu bar"
   ("in the tray" on Windows). The popover's gear opens Settings → General, where that row sits.
@@ -168,44 +170,43 @@ So it is the popover's only source:
 
 Copy and order follow the boards. The rules behind them:
 
-- **Memory card:**
-  - The status word is Normal, High or Critical (`working`, `asking` and `error` colours, each with its dot). With
-    no reading there is no word.
-  - One line under it: "1.2 GB free of 16 GB". **Changed 2026-10-17:** the big figure, the bar and the queue's
-    caption went, for the one-line cards of a system menu bar app; Heavy jobs already says why a job waits.
-  - Beside Free up: "Swap: 6.3 GB" in use, or "Swap: none" before a Mac's first swap file (added 2026-10-17); a
-    "used" after it is cut short in the half card. On a full
-    Mac the swap, not the free figure, is what makes everything slow.
-  - **Free up** opens the subpage.
-- **CPU card:** one line, "Load: 38%", the last second's. The minute's line went with the memory card's bar
-  (2026-10-17); Activity Monitor has the history.
-- **Storage card:**
-  - Free and total of the system volume, and **Clean up**.
-  - A split bar: arcterm's share is the storage report's total plus `storebytes`; everything else is the rest of
-    the used space.
-  - "arcterm N GB · M GB can be cleaned", where M is the sum of `cleanablebytes` over the categories the popover
-    cleans in place (Run worktrees, Old Claude sessions, and Logs, cache and trash).
-  - The report is the last scan (`GetStorageCommand`). The popover never starts a scan.
-- **Heavy jobs:**
-  - The Jobs popover's rows (`cockpit/jobqueuepanel.tsx`): running or place in the queue, the command, its peak
-    RAM, its time, and ↗ to its agent or run. A second line names the agent and why the job waits.
-  - **Run now** and **Skip** on a queued job; no Skip on the engine's own jobs.
-  - The header holds the Slots select and a Pause select (1h, 4h). While paused, a row under the header reads
-    "Paused, 52m left: every job starts at once" with **Resume**.
-  - With no jobs, the body reads "No heavy jobs running."
-- **Waiting on you:**
-  - The queue's rows, at most five: the kind (`queueKindLabel`; `ask` in `asking` and semibold, the rest `muted`),
-    the title and a muted tail. A row opens its item in the cockpit.
-  - Past five, a last row reads "N more" and opens the Brief.
-  - What is not urgent is one line, "N can wait", which opens the Brief too.
-  - The header counts the items, and "N agents working" at its right.
-  - Empty: "Nothing is waiting on you."
-- **Footer:**
-  - **Open arcterm**.
-  - The Claude 5h chip: the label, a short meter with the elapsed tick, and the percent, coloured by `usageLevel`
-    like the app bar's meter. Its tooltip gives the reset time and the week. With no Claude plan reading, the chip
-    is left out.
-  - The gear.
+- **Four tiles lead**, two by two: Memory, Storage, CPU, Claude 5h. It is a menu bar app about the machine, so the
+  machine comes before the work. With no Claude plan reading the last one is left out and CPU takes the row.
+- **Memory tile:** "1.3 GB free of 8 GB", a bar of arcterm (`accent`) and the other apps (`ink-faint`), then Pressure
+  (Normal, High or Critical with its dot and colour), arcterm and Swap. **Free up** opens the subpage.
+  - arcterm's share is what it holds in RAM (`inrambytes`), as in the Consumers panel. A footprint also counts what a Mac
+    swapped out, and under pressure would pass the bar.
+  - The bar is a `GetConsumersCommand` poll, every 5 s while the main page or Free up shows, none while the popover is
+    shut. Measured 2027-01-01 on the 8 GB Mac with 10 agents: 24 ms of wavesrv's CPU a read, 0.5% of a core.
+  - Swap has its own line: on a full Mac it, not the free figure, is what makes everything slow.
+- **Storage tile:** free and total of the one drive with its bar and name, or a line and a bar for each of several
+  ("C: 335 of 511 GB free"); arcterm's share, what can be cleaned, and **Clean up**.
+  - arcterm's share is the storage report's total plus `storebytes`. What can be cleaned is the sum of `cleanablebytes`
+    over the categories the popover cleans in place (Run worktrees, Old Claude sessions, and Logs, cache and trash).
+  - The report is the last scan (`GetStorageCommand`); with none, "Not scanned yet". The popover never starts a scan.
+- **CPU tile:** the last second's load, whole-machine, and its bar.
+- **Claude 5h tile:** the percent coloured by `usageLevel`, the bar with the elapsed tick, what is left of the window and
+  the week's percent.
+- **Waiting on you**, drawn only while something urgent waits on this machine (the icon's count):
+  - A row is its title (two lines at most) over its kind, whose it is and how long it has waited. A click on it opens it
+    in the cockpit.
+  - **A question one key can answer is answered here:** its options are buttons numbered 1-9, and a bare digit picks one.
+    One question is open at a time, the first; another opens by its **Answer**. More than two options stack.
+  - Any other row has its own button (Approve, Retry, Acknowledge, Land again, Start now, Review). One that opens
+    something or asks first raises the main window (`trayactmodel.ts` `needsWindow`).
+  - An answered row reads "Sent: …" until its agent has taken it, then fades out. No other question opens by itself
+    meanwhile, and an act carries the time its wait began, so a second press never answers the next question. A press
+    that did not go through says why on the row.
+  - Past five rows, "N more". What is not urgent is one line with its kinds, "2 can wait  rule, council", alone when
+    nothing is urgent. Both open the Brief.
+- **Heavy jobs**, drawn only while a job runs or waits, or the queue is paused:
+  - A row: running or its place in the queue, the command (a click opens its agent or run), its peak RAM and its time; then
+    whose it is, why it waits, **Run now** and **Skip** (no Skip on the engine's own jobs).
+  - One menu holds the pace (Auto, 1-4, Off) and the pause (1h, 4h). While paused a row reads "Paused, 52m left: every job
+    starts at once" with **Resume**, and the menu has no pause.
+  - With nothing queued the pace is in Settings → Runs, and the pause in the Jobs popover (command palette).
+- **Footer:** **Open arcterm** with the agents at work ("● 3 working", which was a card of its own in the first draft),
+  and the gear.
 - **Free up subpage:**
   - The summary: free of total, and the split bar arcterm against other apps.
   - Each agent by footprint, heaviest first, with ↗.
@@ -224,7 +225,8 @@ Copy and order follow the boards. The rules behind them:
   - The store shows, never cleaned.
 - **Keyboard:** the popover takes focus when it opens. Tab walks the controls, Enter acts, and Esc goes back or
   closes. It adds no global shortcut.
-- **Motion:** none beyond the shared popover reveal (`PopoverReveal`'s tokens); reduced motion respected.
+- **Motion:** the shared popover reveal (`PopoverReveal`'s tokens), a bar's slide to its new width and an answered row's
+  fade, 140 ms each; reduced motion respected. A card comes and goes at once, since the native window's height follows it.
 
 ### Out of scope
 
@@ -241,17 +243,17 @@ the popover, and purging memory (it only drops file cache, which fills again).
   and a pid outside the tree.
 - **CDP scenarios** (`scripts/cdp/scenarios.mjs`):
   - `tray.html` loads in headless Chrome with a fixture snapshot (`?fixture=<name>`), one scenario per board:
-    `tray-main`, `tray-freeup`, `tray-storage`, `tray-quiet`, `tray-critical`, `tray-paused`, `tray-offline`,
-    `tray-windows`; `tray-settings-row` finds the toggle in Settings → General.
-  - A `tray-actions` scenario clicks Run now, Skip, Stop and a clean-confirm, and asserts the `tray:act` events
-    sent.
+    `tray-main`, `tray-canwait`, `tray-busy`, `tray-paused`, `tray-offline`, `tray-windows`, and `tray-freeup`,
+    `tray-storage`, `tray-sent`, `tray-quiet` for the states with no board; `tray-settings-row` finds the toggle in
+    Settings → General.
+  - A `tray-actions` scenario clicks Run now, Skip, an answer, Approve, Stop and a clean-confirm, answers a question by
+    its digit, and asserts the `tray:act` events sent.
   - These run on the Mac's `task dev:browser` path; none needs the Tauri host.
 - **Hand checks on the Mac** (`host: true` territory). The Final judges only the popover's page: the icon and the
   window's behaviour belong to the Tauri host, which the Mac's headless-Chrome Final does not run, so these stay hand
   checks and the run reports them unverified. Their logic is unit-tested in Rust.
   - the template icon on a light and a dark menu bar;
-  - the icon's states: the count (`Main`), none at 0 (`A-Quiet`), the red dot (`A-Critical`), the dimmed glyph
-    (`A-Offline`);
+  - the icon's states: the count, none at 0, the red memory figure, the dimmed glyph (board `Icon`);
   - the popover under the icon on a full-screen Space;
   - the cockpit staying put when the popover opens;
   - the cold open's time, which `tray.rs` logs to `waveapp.log`, against the 0.5 s line;

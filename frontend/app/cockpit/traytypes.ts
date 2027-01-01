@@ -43,17 +43,26 @@ export interface TrayJob {
 
 export interface TrayWait {
     key: string;
-    kind: string; // briefingmodel kindWord: "ask", "gate", "plan", "rule", …
+    since: number; // when it began waiting, ms; an act carries it, so one meant for a question never lands on the next
+    kind: string; // briefingmodel kindWord: "ask", "gate", "plan", …
     ask: boolean;
     title: string;
-    tail: string;
+    tail: string; // whose it is; "" when the title says it
+    ageMs: number;
+    options: string[]; // a question's answers, pressed in place; none when one press cannot answer it
+    act: string | null; // the button that settles it, or opens it where settling needs the window
+    busy: boolean; // its button was pressed and wavesrv has not answered
+    sent: string | null; // the answer pressed here, until the row leaves
+    error: string; // why the last press did not go through
 }
 
 export interface TrayUsage {
     pct: number;
     elapsedPct: number | null; // how much of the 5-hour window has passed, for the tick
     level: "ok" | "warn" | "hot";
-    title: string; // the chip's tooltip: the reset and the week
+    left: string | null; // "2h 45m" until the window resets; null with no reset yet
+    weekPct: number | null;
+    title: string; // the tile's tooltip: the reset and the week
 }
 
 export interface TrayStorageRow {
@@ -85,7 +94,8 @@ export interface TrayConsumerRow {
 export interface TrayConsumers {
     rows: TrayConsumerRow[]; // heaviest first
     ownBytes: number | null; // arcterm's app, server and webview
-    arcBytes: number | null; // the agents plus ownBytes
+    arcBytes: number | null; // the agents plus ownBytes: footprints, which on a Mac also count what was swapped out
+    inRamBytes: number | null; // what all of it holds in RAM now: the main page's bar
     otherBytes: number | null; // the rest of the used memory
 }
 
@@ -98,10 +108,11 @@ export interface TraySnapshot {
     waits: TrayWait[]; // at most five
     waitsMore: number;
     canWait: number; // what is not urgent, as one line; the other machines' items are in neither
+    canWaitKinds: string[]; // its kinds, one each: "rule", "council"
     working: number;
     usage: TrayUsage | null;
     storage: TrayStorage | null; // null until Settings → Storage has scanned once
-    consumers: TrayConsumers | null; // read only while Free up shows
+    consumers: TrayConsumers | null; // read while the main page or Free up shows; null before the first reading
     heardAt: number | null; // when the cockpit last got an answer from wavesrv: the offline page's "Last heard"
 }
 
@@ -112,6 +123,8 @@ export type TrayAct =
     | { kind: "close" }
     | { kind: "open-arcterm" }
     | { kind: "open-wait"; key: string }
+    | { kind: "answer"; key: string; since: number; option: number } // a question's option, by its place in the list
+    | { kind: "act-wait"; key: string; since: number } // the row's own button
     | { kind: "open-more" }
     | { kind: "open-job"; id: string }
     | { kind: "open-agent"; blockId: string }

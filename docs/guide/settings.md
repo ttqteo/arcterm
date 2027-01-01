@@ -133,7 +133,7 @@ Trang **About**, thẻ **Coding agents** liệt kê mỗi harness đã cài vớ
 | **Startup** | **Startup surface** | Surface mở khi khởi động. **Last opened** (mặc định) mở lại surface bạn rời; hoặc Cockpit, Jarvis, Usage, Code, Diff. |
 | | **Show details rail by default** | Rail chi tiết của từng agent trên Agent (file đổi, artifact, upload, terminal). |
 | **Menu bar** | **Menu bar icon** (`app:tray`) | Biểu tượng của arcterm cạnh đồng hồ: việc gấp đang chờ bạn trên máy này, bộ nhớ, CPU và đĩa, một cú bấm là mở. |
-| | **Free memory beside the icon** (`app:traymemory`) | Dung lượng RAM còn trống, như thẻ Memory của popover đọc, cạnh biểu tượng (trên macOS), hoặc trong tooltip của biểu tượng khay (nơi khác). Theo kịp trong 10 giây. |
+| | **Free memory beside the icon** (`app:traymemory`) | Dung lượng RAM còn trống, như thẻ Memory của popover đọc, cạnh biểu tượng (trên macOS), hoặc trong tooltip của biểu tượng khay (nơi khác). Theo kịp trong 10 giây. Trên macOS, số này chuyển đỏ khi áp lực bộ nhớ ở mức critical; tắt mục này thì một chấm đỏ thay nó. |
 | **Notifications** | **OS notifications** (`notify:os`) | Thông báo hệ thống khi arcterm ở nền; bấm vào mở agent. |
 | | **In-app toasts** (`notify:toast`) | Toast khi arcterm ở trước, trừ khi bạn đang nhìn đúng agent đó. |
 | | **When an agent finishes** (`notify:reply`) | Báo cả khi agent xong một lượt, không chỉ khi nó cần bạn. Worker của run không bao giờ báo. |

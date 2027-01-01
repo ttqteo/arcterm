@@ -80472,13 +80472,13 @@ async function onTrayPage(h, fixture, fn) {
 const TRAY_READ = `(() => {
     const p = document.querySelector('[data-tray-page]');
     const spill = [...document.querySelectorAll('[data-tray-card]')].filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.getAttribute('data-tray-card'));
-    // innerText keeps a truncated line whole, so the swap line beside Free up is measured itself
-    const swap = document.querySelector('[data-tray-swap]');
-    const swapCut = swap != null && swap.scrollWidth > swap.clientWidth;
-    return { page: p?.getAttribute('data-tray-page') ?? null, width: p ? Math.round(p.getBoundingClientRect().width) : 0, text: p?.innerText ?? '', spill, swapCut };
+    const cards = [...document.querySelectorAll('[data-tray-card]')].map((c) => c.getAttribute('data-tray-card'));
+    // the text less its line breaks: a tile's label and its figure are two elements
+    return { page: p?.getAttribute('data-tray-page') ?? null, width: p ? Math.round(p.getBoundingClientRect().width) : 0, text: (p?.innerText ?? '').replace(/\\s+/g, ' '), spill, cards };
 })()`;
 
-function trayScenario(name, fixture, page, checks) {
+// cards: the main page's cards in order, null for a page with none to check
+function trayScenario(name, fixture, page, cards, checks) {
     return {
         name,
         surface: "agent",
@@ -80491,7 +80491,7 @@ function trayScenario(name, fixture, page, checks) {
                 const steps = [
                     { step: `1. tray.html?fixture=${fixture} draws its ${page} page, 360 px wide`, ok: r.page === page && r.width === 360, detail: `page=${r.page} width=${r.width}` },
                     { step: "2. no card's text runs past its edge", ok: r.spill.length === 0, detail: `spill=${r.spill.join(",") || "none"}` },
-                    { step: "3. the swap line beside Free up is not cut short", ok: !r.swapCut, detail: r.swapCut ? "truncated" : "whole" },
+                    { step: "3. it draws the cards its state calls for, and no other", ok: cards == null || r.cards.join(",") === cards, detail: r.cards.join(",") },
                 ];
                 checks.forEach(([label, want], i) =>
                     steps.push({ step: `${i + 4}. ${label}`, ok: r.text.includes(want), detail: want })
@@ -80504,57 +80504,69 @@ function trayScenario(name, fixture, page, checks) {
     };
 }
 
-const trayMain = trayScenario("tray-main", "main", "main", [
-    ["memory pressure reads High", "High"],
-    ["memory reads its free figure on one line", "1.2 GB free of 16 GB"],
-    ["the CPU card reads its load on one line", "Load: 38%"],
-    ["memory shows the swap in use", "Swap: 2.6 GB"],
-    ["the queued job offers Run now and Skip", "Run now"],
-    ["Storage names the disk", "Macintosh HD"],
-    ["four items wait on you", "Waiting on you"],
-    ["the 5h chip shows its percent", "62%"],
+const TRAY_TILES = "memory,storage,cpu,usage";
+const trayMain = trayScenario("tray-main", "main", "main", TRAY_TILES, [
+    ["memory reads its free figure on one line", "1.3 GB free of 8 GB"],
+    ["memory pressure reads High", "Pressure High"],
+    ["what arcterm holds in RAM", "arcterm 1.6 GB"],
+    ["the swap in use", "Swap 4.6 GB"],
+    ["Storage names the disk", "Drive Macintosh HD"],
+    ["and what can be cleaned", "Can be cleaned 7.2 GB"],
+    ["the CPU tile reads its load", "CPU 17%"],
+    ["the 5h tile reads its percent, what is left and the week", "Claude 5h 9% 2h 45m left week 31%"],
+    ["the way in counts the agents at work", "1 working"],
 ]);
-const trayFreeup = trayScenario("tray-freeup", "freeup", "freeup", [
+const trayFreeup = trayScenario("tray-freeup", "freeup", "freeup", null, [
     ["the subpage is Free up memory", "Free up memory"],
     ["an agent's heaviest command is offered", "heaviest: go test ./pkg/orchestrate"],
     ["each agent row shows its kind", "Claude agent"],
     ["other apps point to Activity Monitor", "Open Activity Monitor"],
 ]);
-const trayStorage = trayScenario("tray-storage", "storage", "storage", [
+const trayStorage = trayScenario("tray-storage", "storage", "storage", null, [
     ["the subpage is Clean up storage", "Clean up storage"],
     ["run worktrees clean in place", "Clean all"],
     ["the store is never cleaned", "Never cleaned"],
     // disks read in decimal GB (fmtDisk): the fixture's 1.1 GiB
     ["the last auto-clean is reported", "auto-clean took 1.2 GB"],
 ]);
-const trayQuiet = trayScenario("tray-quiet", "quiet", "main", [
-    ["memory pressure reads Normal", "Normal"],
-    ["a Mac with no swap file reads none", "Swap: none"],
-    ["no heavy jobs", "No heavy jobs running."],
-    ["nothing waits", "Nothing is waiting on you."],
+const trayQuiet = trayScenario("tray-quiet", "quiet", "main", "memory,storage,cpu", [
+    ["memory pressure reads Normal", "Pressure Normal"],
+    ["a Mac with no swap file reads none", "Swap none"],
+    ["a machine never scanned says so", "Not scanned yet"],
 ]);
-const trayCritical = trayScenario("tray-critical", "critical", "main", [
-    ["memory pressure reads Critical", "Critical"],
-    ["the free figure reads in GB, not 307 MB", "0.3 GB"],
-    ["the CPU card reads its load", "Load: 71%"],
-    ["queued jobs say why", "memory pressure critical"],
+const trayBusy = trayScenario("tray-busy", "busy", "main", `${TRAY_TILES},waits,jobs`, [
+    ["memory pressure reads Critical", "Pressure Critical"],
+    ["the free figure reads in GB, not 410 MB", "0.4 GB free"],
+    ["the urgent ones are counted", "Waiting on you 3"],
+    ["the first question shows its answers", "1 Giữ hàng đợi 2 Chạy luôn"],
+    ["the next one waits behind Answer", "Answer"],
+    ["a gate is approved in place", "Approve"],
+    ["what can wait is one line with its kinds", "1 can wait rule"],
+    ["the jobs are counted", "1 running, 1 queued"],
+    ["the queued job says whose it is and offers Run now", "Run now"],
 ]);
-const trayPaused = trayScenario("tray-paused", "paused", "main", [
-    ["the queue reads paused with time left", "Paused, 52m left"],
+const traySent = trayScenario("tray-sent", "sent", "main", `${TRAY_TILES},waits,jobs`, [
+    ["the answered question keeps its row and says what was sent", "Sent: Giữ hàng đợi"],
+    ["a press that was refused says why", "the run is not waiting at this gate"],
+]);
+const trayCanwait = trayScenario("tray-canwait", "canwait", "main", TRAY_TILES, [
+    ["with nothing urgent, what can wait is a line of its own", "2 can wait rule, council"],
+]);
+const trayPaused = trayScenario("tray-paused", "paused", "main", `${TRAY_TILES},jobs`, [
+    ["the queue reads paused with time left, and no job", "Paused, 52m left"],
     ["Resume is offered", "Resume"],
-    ["the 5h chip shows 91%", "91%"],
+    ["the 5h tile shows 91%", "91%"],
 ]);
-const trayOffline = trayScenario("tray-offline", "offline", "offline", [
+const trayOffline = trayScenario("tray-offline", "offline", "offline", null, [
     ["it says the server is not answering", "arcterm's server is not answering"],
     ["Restart arcterm is offered", "Restart arcterm"],
     ["it says when the server was last heard", "Last heard 14:29"],
 ]);
-const trayWindows = trayScenario("tray-windows", "windows", "main", [
-    ["the disk is Local Disk (C:)", "Local Disk (C:)"],
-    ["a second drive gets its own row", "Data (D:)"],
-    ["each drive reads its own free figure", "447 GB free of 1000 GB"],
-    ["memory is out of 31.8 GB, a total wider than the half card", "free of 31.8 GB"],
-    ["the widest swap figure shows", "Swap: 12.4 GB"],
+const trayWindows = trayScenario("tray-windows", "windows", "main", TRAY_TILES, [
+    ["each drive reads its own free figure", "C: 335 of 511 GB free"],
+    ["a second drive gets its own row", "D: 447 of 1000 GB free"],
+    ["memory is out of 31.8 GB, the widest total", "19.2 GB free of 31.8 GB"],
+    ["the widest swap figure shows", "Swap 12.4 GB"],
 ]);
 
 const trayActions = {
@@ -80564,14 +80576,21 @@ const trayActions = {
         return {};
     },
     async assert(h) {
-        return onTrayPage(h, "main", async () => {
+        return onTrayPage(h, "busy", async () => {
             const click = (sel) => h.ev(`document.querySelector(${JSON.stringify(sel)})?.click() ?? null`);
+            const key = (k) => h.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true }))`);
             await click("[data-tray-run-now]");
             await click("[data-tray-skip]");
+            await click('[data-tray-option="2"]'); // the open question's second answer
+            await click("[data-tray-answer]"); // opens the next question, and sends nothing
+            await new Promise((r) => setTimeout(r, 200));
+            await key("3"); // a bare digit answers the one that is open now
+            await key("9"); // past its options: nothing
+            await click("[data-tray-act]");
             await click("[data-tray-freeup]");
             await new Promise((r) => setTimeout(r, 200));
             await click("[data-tray-stop]");
-            const esc = () => h.ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+            const esc = () => key("Escape");
             await esc();
             await new Promise((r) => setTimeout(r, 200));
             const afterEsc = await h.ev(`document.querySelector('[data-tray-page]')?.getAttribute('data-tray-page') ?? null`);
@@ -80587,7 +80606,7 @@ const trayActions = {
             await new Promise((r) => setTimeout(r, 100));
             const acts = await h.ev(`JSON.stringify(window.__trayActs ?? [])`);
             const kinds = JSON.parse(acts).map((a) => a.kind + (a.page ? `:${a.page}` : ""));
-            const want = ["run-now", "skip", "page:freeup", "stop", "page:main", "page:storage", "clean", "page:main", "close"];
+            const want = ["run-now", "skip", "answer", "answer", "act-wait", "page:freeup", "stop", "page:main", "page:storage", "clean", "page:main", "close"];
             await h.shot("cdp-shots/tray-actions-popover.png");
             return [
                 { step: "1. a click sends each act, in order", ok: JSON.stringify(kinds) === JSON.stringify(want), detail: kinds.join(", ") },
@@ -80595,6 +80614,11 @@ const trayActions = {
                 { step: "3. Stop names the agent and the pid", ok: acts.includes('"blockId":"b1"') && acts.includes('"pid":4101'), detail: acts },
                 { step: "4. Esc on a subpage goes back to main", ok: afterEsc === "main", detail: `page=${afterEsc}` },
                 { step: "5. Esc on main sends close", ok: kinds[kinds.length - 1] === "close", detail: kinds.slice(-2).join(", ") },
+                {
+                    step: "6. an answer names its question and option: a click on the first, then the digit 3 on the next",
+                    ok: acts.includes('"key":"ask:queue","since":1800000000000,"option":1') && acts.includes('"key":"ask:final","since":1800000000000,"option":2'),
+                    detail: JSON.stringify(JSON.parse(acts).filter((a) => a.kind === "answer")),
+                },
             ];
         });
     },
@@ -87745,7 +87769,9 @@ export const SCENARIOS = [
     trayFreeup,
     trayStorage,
     trayQuiet,
-    trayCritical,
+    trayBusy,
+    traySent,
+    trayCanwait,
     trayPaused,
     trayOffline,
     trayWindows,

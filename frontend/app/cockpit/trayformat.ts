@@ -4,7 +4,7 @@
 // The tray popover's display rules (spec 2026-10-15-tray-popover-design.md): sizes, the memory card's words, the
 // bars' widths and the CPU load. traypage.tsx and traysubpages.tsx draw them. No React.
 
-import type { TrayDisk, TrayLevel, TrayStorage } from "./traytypes";
+import type { TrayDisk, TrayJob, TrayLevel, TrayStorage, TrayWait } from "./traytypes";
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -28,6 +28,41 @@ export function fmtSize(bytes: number): string {
 /** Disk, in decimal units as Finder and System Settings count them: a 245 GB drive reads 245 GB, not 228. */
 export function fmtDisk(bytes: number): string {
     return sizeIn(bytes, MB, GB);
+}
+
+/** A drive's line in a machine with several: "335" and "511 GB", so it reads "335 of 511 GB free"; each keeps its unit
+ * when they differ ("51 MB" of "511 GB"). */
+export function driveFigures(d: Pick<TrayDisk, "free" | "total">): { free: string; total: string } {
+    const [free, unit] = fmtDisk(d.free).split(" ");
+    const total = fmtDisk(d.total);
+    return { free: total.endsWith(` ${unit}`) ? free : `${free} ${unit}`, total };
+}
+
+/** A drive's short name: "C:" for a Windows drive, whose label is long; else the volume's own name. */
+export function driveName(d: Pick<TrayDisk, "name" | "root">): string {
+    return /^[a-z]:/i.test(d.root) ? d.root.slice(0, 2) : d.name;
+}
+
+/** "1 running, 2 queued", "1 queued"; "" with no job. */
+export function jobsWord(jobs: readonly Pick<TrayJob, "running">[]): string {
+    const running = jobs.filter((j) => j.running).length;
+    const queued = jobs.length - running;
+    return [running > 0 ? `${running} running` : "", queued > 0 ? `${queued} queued` : ""]
+        .filter((p) => p !== "")
+        .join(", ");
+}
+
+/** The question whose answers show: the one picked, else the first that still wants one. One at a time, so the digits
+ * have one meaning. None opens by itself while an answer is on its way, or a second press of the same key would answer
+ * the next question. */
+export function openAsk(waits: readonly TrayWait[], picked: string | null): TrayWait | null {
+    const wants = waits.filter((w) => w.options.length > 0 && w.sent == null);
+    return wants.find((w) => w.key === picked) ?? (waits.some((w) => w.sent != null) ? null : (wants[0] ?? null));
+}
+
+/** The option a bare digit picks, by its place in the list; null for any other key. */
+export function optionOfKey(w: TrayWait | null, key: string): number | null {
+    return w != null && /^[1-9]$/.test(key) && Number(key) <= w.options.length ? Number(key) - 1 : null;
 }
 
 /** Clean up's head: "127 GB free" for one disk, "C: 48 GB · D: 480 GB free" for several. */
@@ -114,7 +149,7 @@ export const LEVEL_BAR: Record<TrayLevel, string> = {
     critical: "bg-error",
     unknown: "bg-muted",
 };
-// the 5h chip, as the app bar's meter colours its percent (usagemeters.tsx LEVEL_TXT) and the Usage surface its bars
+// the 5h tile, as the app bar's meter colours its percent (usagemeters.tsx LEVEL_TXT) and the Usage surface its bars
 // (usagesurface.tsx LEVEL_FILL): neutral while ok, amber and red as the signal
 export const USAGE_BAR = { ok: "bg-muted", warn: "bg-warning", hot: "bg-error" } as const;
 export const USAGE_TEXT = { ok: "text-primary", warn: "text-warning", hot: "text-error" } as const;
