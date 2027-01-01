@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.15 — 2027-01-01
+
 ### Changed
 
 - The machine's CPU and RAM and the Jobs chip are on the top bar, left of the 5h quota, in any window from 1200 px wide.
