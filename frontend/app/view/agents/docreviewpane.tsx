@@ -46,6 +46,7 @@ import {
     outlineEntries,
     resolveRelative,
     reviewRows,
+    selectionBarPlace,
     sentenceMarks,
     sentLine,
     showsLabel,
@@ -93,10 +94,13 @@ const SECONDARY_BTN =
 const OFF_BTN =
     "flex cursor-default items-center gap-2 rounded-[8px] bg-surface-hover px-3.5 py-[7px] text-[12.5px] font-semibold text-muted";
 const KBD = "rounded-[4px] bg-background/20 px-[5px] font-mono text-[10.5px]";
+// one action of the bar over a selection: small, since it stands on the text above
+const SEL_BTN =
+    "flex h-[20px] cursor-pointer items-center gap-[5px] rounded-[5px] px-[7px] text-[11.5px] font-semibold leading-none hover:bg-surface-hover";
 const CHIP =
     "inline-flex h-[17px] w-[17px] items-center justify-center rounded-full bg-accent text-[10.5px] font-bold leading-none text-background";
 
-// the selection reduced to one paragraph's sentences, and where its Comment button floats
+// the selection reduced to one paragraph's sentences, and where its Comment and Edit bar floats
 interface CommentTarget {
     section: number;
     paragraph: number;
@@ -368,7 +372,7 @@ function Changes(p: {
         return map;
     }, [rows]);
 
-    // what the selection covers, clipped to its first paragraph, and where its Comment button floats
+    // what the selection covers, clipped to its first paragraph, and where its bar floats
     useEffect(() => {
         const update = () => {
             const s = window.getSelection();
@@ -406,8 +410,7 @@ function Changes(p: {
                 first: clip.first,
                 last: clip.last,
                 text,
-                top: r.top - box.top + scroller.scrollTop - 36,
-                left: Math.max(0, r.left - box.left + scroller.scrollLeft),
+                ...selectionBarPlace(r, box, scroller, sectionBarHeight(scroller), selectionTail(range)),
             });
         };
         document.addEventListener("selectionchange", update);
@@ -544,38 +547,71 @@ function Changes(p: {
                 )}
             </div>
             {sel != null ? (
-                <button
-                    type="button"
-                    data-doc-review-comment
-                    title={`Comment on the selection (${formatChordString("c")})`}
-                    // keep the selection: a press on the button would otherwise collapse it before the click
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={comment}
-                    className="absolute z-10 flex cursor-pointer items-center gap-[6px] rounded-[7px] bg-accent px-[10px] py-[5px] text-[12.5px] font-semibold text-background shadow-lg hover:bg-accenthover"
+                <div
+                    role="toolbar"
+                    aria-label="Selection"
+                    data-doc-review-selbar
+                    className="absolute z-10 flex gap-[1px] rounded-[7px] border border-edge-mid bg-surface-raised p-[2px] shadow-popover-sm"
                     style={{ top: sel.top, left: sel.left }}
-                >
-                    <MessageSquarePlus size={13} strokeWidth={2.2} aria-hidden />
-                    Comment
-                    <span className={KBD}>{formatChordString("c")}</span>
-                </button>
-            ) : null}
-            {sel != null ? (
-                <button
-                    type="button"
-                    data-doc-review-edit-sel
-                    title={`Suggest an edit to this paragraph's source (${formatChordString("e")})`}
+                    // keep the selection: a press on a button would otherwise collapse it before the click
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={suggest}
-                    className="absolute z-10 flex cursor-pointer items-center gap-[6px] rounded-[7px] border border-edge-mid bg-surface-raised px-[10px] py-[4px] text-[12.5px] font-semibold text-secondary shadow-lg hover:border-edge-strong hover:text-primary"
-                    style={{ top: sel.top, left: sel.left + 128 }}
                 >
-                    <Pencil size={12} strokeWidth={2.2} aria-hidden />
-                    Edit
-                    <span className={cn(KBD, "bg-surface-hover")}>{formatChordString("e")}</span>
-                </button>
+                    <button
+                        type="button"
+                        data-doc-review-comment
+                        title={`Comment on the selection (${formatChordString("c")})`}
+                        onClick={comment}
+                        className={cn(SEL_BTN, "text-accent-soft")}
+                    >
+                        <MessageSquarePlus size={12} strokeWidth={2} aria-hidden />
+                        Comment
+                        <span className="font-normal text-muted">{formatChordString("c")}</span>
+                    </button>
+                    <button
+                        type="button"
+                        data-doc-review-edit-sel
+                        title={`Suggest an edit to this paragraph's source (${formatChordString("e")})`}
+                        onClick={suggest}
+                        className={cn(SEL_BTN, "text-secondary hover:text-primary")}
+                    >
+                        <Pencil size={11} strokeWidth={2} aria-hidden />
+                        Edit
+                        <span className="font-normal text-muted">{formatChordString("e")}</span>
+                    </button>
+                </div>
             ) : null}
         </div>
     );
+}
+
+// the last line of a selection that runs to its paragraph's end, or undefined. A triple click ends at the start of the
+// next paragraph, with none of its text: that is this paragraph's end too.
+function selectionTail(range: Range): { top: number; bottom: number; right: number; limit: number } | undefined {
+    const start = range.startContainer;
+    const p = (start instanceof Element ? start : start.parentElement)?.closest("[data-p]");
+    if (p == null) {
+        return undefined;
+    }
+    const inside = p.contains(range.endContainer);
+    const end = document.createRange();
+    end.selectNodeContents(p);
+    end.collapse(false);
+    // the text between the selection's end and the paragraph's, whichever comes first
+    const between = document.createRange();
+    const [from, to] = inside ? [range, end] : [end, range];
+    between.setStart(from.endContainer, from.endOffset);
+    between.setEnd(to.endContainer, to.endOffset);
+    if (between.toString().trim() !== "") {
+        return undefined;
+    }
+    const lines = range.cloneRange();
+    if (!inside) {
+        lines.setEnd(end.endContainer, end.endOffset);
+    }
+    const box = p.getBoundingClientRect();
+    // the paragraph's pencil is in it too, in the gutter left of the text
+    const last = [...lines.getClientRects()].filter((r) => r.width > 0 && r.left >= box.left - 1).at(-1);
+    return last && { top: last.top, bottom: last.bottom, right: last.right, limit: box.right };
 }
 
 // a DOM point in the prose as a sentence: its own `data-s`, or, inside a struck sentence or the gap between two,

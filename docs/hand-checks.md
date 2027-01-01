@@ -29,6 +29,10 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2027-01-01
 
+- [ ] (arcterm) **A Doc review's selection bar is small and out of the way** (`selectionBarPlace`, `selectionTail`; unit
+  tests, and the real pane on a test page in Chrome and WKWebView). Triple-click a paragraph under a heading: the bar with
+  Comment and Edit stands right of its last line and the heading stays readable. Select part of a sentence: it stands just
+  above. `c` and `e` still work.
 - [ ] (arcterm) **A Doc review and Code's preview draw LaTeX tables** (`texRows` in `docprose.ts`; unit tests, every
   `tabular` of 68 local papers read, and both views on a test page in Chrome). On a build with this fix, open a Doc review
   of a `.tex` where a number in a table changed: the table is under its `[Table: …]` line with the old number struck beside

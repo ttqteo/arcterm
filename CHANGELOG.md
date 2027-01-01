@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Selecting text in a Doc review shows one small bar with Comment and Edit in place of two large buttons. When you select
+  to the end of a paragraph it stands beside the last line, so it no longer covers the heading above.
+
 ### Fixed
 
 - A Doc review draws the tables of a markdown or LaTeX file, where it showed only `[Table: …]`. A changed cell, row or

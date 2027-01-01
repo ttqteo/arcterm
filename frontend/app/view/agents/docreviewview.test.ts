@@ -15,13 +15,14 @@ import {
     metaLine,
     outlineEntries,
     resolveRelative,
+    type ReviewRow,
     reviewRows,
     runLabel,
     sectionHeading,
+    selectionBarPlace,
     sentenceMarks,
     sentLine,
     trayState,
-    type ReviewRow,
 } from "./docreviewview";
 import type { ProseComment } from "./proseanchor";
 import { diffProse, type SectionChange } from "./prosediff";
@@ -429,5 +430,33 @@ describe("resolveRelative", () => {
         expect(resolveRelative("/r/notes/next_step.md", "../paper/main.tex")).toBe("/r/paper/main.tex");
         expect(resolveRelative("/r/notes/a.md", "./misses%20audit.md#top")).toBe("/r/notes/misses audit.md");
         expect(resolveRelative("/r/notes/a.md", "/abs/x.md")).toBe("/abs/x.md");
+    });
+});
+
+describe("selectionBarPlace", () => {
+    const box = { top: 100, left: 20 };
+    const scroller = { scrollTop: 500, clientWidth: 900 };
+
+    it("stands just above the selection, in the scroller's content", () => {
+        expect(selectionBarPlace({ top: 300, bottom: 320, left: 60 }, box, scroller, 38)).toEqual({
+            top: 671,
+            left: 40,
+        });
+    });
+
+    it("goes under a selection that starts right below the pinned section bar", () => {
+        expect(selectionBarPlace({ top: 145, bottom: 165, left: 60 }, box, scroller, 38).top).toBe(568);
+    });
+
+    it("stands beside the last line of a selection that ends its paragraph, when it fits there", () => {
+        const sel = { top: 300, bottom: 380, left: 60 };
+        const tail = { top: 360, bottom: 380, right: 400, limit: 700 };
+        expect(selectionBarPlace(sel, box, scroller, 38, tail)).toEqual({ top: 757, left: 388 });
+        expect(selectionBarPlace(sel, box, scroller, 38, { ...tail, right: 600 })).toEqual({ top: 671, left: 40 });
+    });
+
+    it("stays inside the pane on both sides", () => {
+        expect(selectionBarPlace({ top: 300, bottom: 320, left: 880 }, box, scroller, 38).left).toBe(730);
+        expect(selectionBarPlace({ top: 300, bottom: 320, left: 10 }, box, scroller, 38).left).toBe(0);
     });
 });

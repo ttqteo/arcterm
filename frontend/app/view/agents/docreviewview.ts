@@ -138,6 +138,36 @@ export interface SentenceMark {
     chips: number[]; // comments that end on it
 }
 
+// the bar over a selection (docreviewpane.tsx): its height with the gap to the text, and the most it is wide
+const SEL_BAR_H = 26;
+const SEL_BAR_GAP = 3;
+const SEL_BAR_TAIL_GAP = 8;
+const SEL_BAR_W = 170;
+
+// Where the bar goes in the scroller's content. Beside the last line when the selection runs to the paragraph's end and
+// the rest of that line is free (`tail`, whose `limit` is the paragraph's right edge), since there it covers nothing;
+// else just above the selection, or just under it when the pinned section bar would cover it there.
+export function selectionBarPlace(
+    sel: { top: number; bottom: number; left: number },
+    box: { top: number; left: number },
+    scroller: { scrollTop: number; clientWidth: number },
+    pinned: number,
+    tail?: { top: number; bottom: number; right: number; limit: number }
+): { top: number; left: number } {
+    if (tail != null && tail.right + SEL_BAR_TAIL_GAP + SEL_BAR_W <= tail.limit) {
+        return {
+            top: (tail.top + tail.bottom - SEL_BAR_H) / 2 - box.top + scroller.scrollTop,
+            left: tail.right + SEL_BAR_TAIL_GAP - box.left,
+        };
+    }
+    const above = sel.top - box.top - SEL_BAR_H - SEL_BAR_GAP;
+    const top = above >= pinned ? above : sel.bottom - box.top + SEL_BAR_GAP;
+    return {
+        top: top + scroller.scrollTop,
+        left: Math.max(0, Math.min(sel.left - box.left, scroller.clientWidth - SEL_BAR_W)),
+    };
+}
+
 // keyed by after-sentence index within one paragraph; every covered sentence is underlined, the last one chipped
 export function sentenceMarks(comments: ProseComment[], numbers: Map<string, number>): Map<number, SentenceMark> {
     const marks = new Map<number, SentenceMark>();
