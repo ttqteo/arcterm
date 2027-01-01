@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.13 — 2027-01-01
+
 ### Added
 
 - Another computer's agents in the Agent list show their pins and later marks, and you set or clear both from here. A
