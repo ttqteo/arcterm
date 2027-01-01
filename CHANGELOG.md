@@ -33,6 +33,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A prompt sent to an agent on another machine behaves as one sent here: it is drawn the moment you press Enter, with one
+  Working line until the turn ends. The page went through a spinner, "Sent · waiting for its answer", "Working…" and the
+  name of each command; the command is now on hover. A send that fails puts the prompt back in the box.
+
 ## 1.20.15 — 2027-01-01
 
 ### Changed

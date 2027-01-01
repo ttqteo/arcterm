@@ -755,7 +755,7 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   `task verify:ui -- peer-tree`, then with this version on both machines: a turn that ends over there turns its row idle
   within a second or two and counts as unread; an `AskUserQuestion` there is answered from the page here and the agent goes
   on; the rail lists the same changed files as that agent's own rail there, and opens one of them; a Bash prompt there is allowed from its page and the command runs; **+** on the block starts an
-  agent there whose page opens; while it works, its page shows its words as they are written and the command it runs; put that machine to sleep and wake it: the block says offline within a minute, then comes back by itself.
+  agent there whose page opens; while it works, its page shows its words as they are written; a prompt sent from its page shows one Working line from Enter to the end of the turn, with no other status before, between or after (step 5e4 of `peer-tree`, not run yet), and Waking… first when it was asleep; put that machine to sleep and wake it: the block says offline within a minute, then comes back by itself.
 - [ ] (arcterm) **Pins and later marks across two machines** (`wshserver_peermarks.go`, `peerblockview.tsx`; Go and unit
   tests, and step 3b of `peer-tree` against a stand-in machine; nothing has crossed two real ones). With this version on both machines: pin an agent over
   there and it moves to its project's top here within a second or two; pin and mark one from here and its row over there

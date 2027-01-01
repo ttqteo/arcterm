@@ -33,7 +33,6 @@ import {
     peerStateWord,
     peerWantsOlder,
     sentEndNote,
-    sentNote,
 } from "./peerblock";
 import {
     notePeerPage,
@@ -52,10 +51,11 @@ import { peerMessages, peerStepLists } from "./peerparts";
 import { PeerPermission } from "./peerperm";
 import { PeerRail } from "./peerrail";
 import { peerPlaceAt, peerPlaceTop, savedPeerPlace, savePeerPlace, type MessageBox } from "./peerscrollplace";
-import { isSentPrompt, peerDoing, withPeerTurn, withPromptsAsWritten } from "./peerturn";
+import { newestTs, peerDoing, peerWorkingLine, sentPromptRead, withPeerTurn, withPromptsAsWritten } from "./peerturn";
 import { followPeerTurn, peerTurnAtom } from "./peerturnstore";
 import { pinnedLabel } from "./pinnedlabel";
 import { PinnedPromptBar, usePinnedPrompt } from "./pinnedpromptbar";
+import { WorkingGlyph } from "./workingglyph";
 
 export function PeerPane({ model }: { model: AgentsViewModel }) {
     const shown = useAtomValue(model.surfaceAtom) === "agent";
@@ -108,8 +108,10 @@ export function PeerPane({ model }: { model: AgentsViewModel }) {
     );
 }
 
-// waiting: the page is looking for its answer
-type Sent = { text: string; note: string; waiting: boolean; midTurn?: boolean };
+// A prompt sent from the page, until the conversation holds it (sentPromptRead). `after`: the newest message drawn when it
+// was sent. `waiting`: the page looks for its answer; once that gave up, `note` says why. `midTurn`: the agent was at
+// work, so its bubble is dimmed until it is read, as Chat's queued one is.
+type Sent = { id: number; text: string; after: number; waiting: boolean; midTurn: boolean; note: string };
 
 function PeerBody({
     machine,
@@ -140,41 +142,6 @@ function PeerBody({
     // a wait for an answer ends with the page
     useEffect(() => () => stopPeerWait(machine, agent.tabid), [machine, agent.tabid]);
 
-    const canSend = !offline && !sending && draft.trim() !== "";
-    const send = async () => {
-        if (!canSend) {
-            return;
-        }
-        const text = draft.trim();
-        setSending(true);
-        setSendErr("");
-        try {
-            const rtn = await sendToPeer(machine, agent.tabid, text);
-            const midTurn = rtn?.midturn === true;
-            setSent({ text, note: sentNote(midTurn), waiting: true, midTurn });
-            setDraft("");
-            setSending(false);
-            if (rtn == null) {
-                return;
-            }
-            const end = await waitPeerAnswer(machine, agent, rtn);
-            if (end == null) {
-                return;
-            }
-            // an answer is drawn in the conversation, read again with the prompt in it
-            setSent((cur) =>
-                cur?.text !== text
-                    ? cur
-                    : end === "answered"
-                      ? null
-                      : { text, note: sentEndNote(end, machine), waiting: false }
-            );
-        } catch (e) {
-            setSendErr(String(e).replace(/^Error:\s*/, ""));
-        } finally {
-            setSending(false);
-        }
-    };
     const reading = answer == null || answer.reading;
     const { failed, canReread, knowsAnswer } = peerReadView({ err: answer?.err ?? "", reading, live, offline });
     const read = peerConversation(answer?.messages ?? [], answer?.answer ?? "");
@@ -185,15 +152,68 @@ function PeerBody({
     const followed = useAtomValue(peerTurnAtom(`${machine}:${agent.tabid}`));
     const turn = live && (inTurn || reading) ? followed : null;
     const convo = withPromptsAsWritten(withPeerTurn(read, turn));
-    const doing = turn != null && agent.state === "working" && !offline ? peerDoing(turn) : null;
-    // once a read brought the prompt just sent, the conversation draws it and only its note stays under it
-    const sentRead = sent != null && isSentPrompt(convo.filter((m) => m.role === "user").at(-1)?.text, sent.text);
-    // what the agent does says that it got the prompt: one line, not two. A prompt sent mid-turn still says it waits
-    const noted = sent != null && !(sent.waiting && doing != null && (sentRead || !sent.midTurn));
+    // once a read brought the prompt just sent, the conversation draws it and the agent's own state says the rest
+    const sentRead = sent != null && sentPromptRead(convo, sent);
+    useEffect(() => {
+        if (sentRead) {
+            setSent(null);
+        }
+    }, [sentRead]);
+    const bubble = sentRead ? null : sent;
+    const working = peerWorkingLine({ state: agent.state, awaited: bubble?.waiting === true, offline });
     const scrollRef = useRef<HTMLDivElement>(null);
+    const canSend = !offline && !sending && draft.trim() !== "";
+    // drawn as sent at once, as Chat does: the box empties, the bubble and the working line stand until the agent's own turn
+    // takes over. A send that failed puts the prompt back in the box
+    const send = async () => {
+        if (!canSend) {
+            return;
+        }
+        const text = draft.trim();
+        const id = Date.now();
+        setSending(true);
+        setSendErr("");
+        setDraft("");
+        setSent({ id, text, after: newestTs(convo), waiting: true, midTurn: inTurn, note: "" });
+        const el = scrollRef.current;
+        if (el != null) {
+            // at the end, so the page follows the bubble there (usePeerScroll)
+            el.scrollTop = el.scrollHeight;
+        }
+        let rtn: CommandAgentsSendRtnData;
+        try {
+            rtn = await sendToPeer(machine, agent.tabid, text);
+        } catch (e) {
+            setSent(null);
+            setDraft((typed) => (typed.trim() === "" ? text : `${text}\n${typed}`));
+            setSendErr(String(e).replace(/^Error:\s*/, ""));
+            return;
+        } finally {
+            setSending(false);
+        }
+        setSent((cur) => (cur?.id === id ? { ...cur, midTurn: rtn.midturn } : cur));
+        const end = await waitPeerAnswer(machine, agent, rtn);
+        if (end == null) {
+            return;
+        }
+        setSent((cur) =>
+            cur?.id !== id
+                ? cur
+                : end === "answered"
+                  ? null
+                  : { ...cur, waiting: false, note: sentEndNote(end, machine) }
+        );
+    };
     const loadOlder = () => void readPeerOlder(machine, agent.tabid);
     const placeId = `${machine}:${agent.tabid}`;
-    usePeerScroll(scrollRef, placeId, shown, answer, convo);
+    usePeerScroll(
+        scrollRef,
+        placeId,
+        shown,
+        answer,
+        convo,
+        `${bubble?.text ?? ""}|${bubble?.note ?? ""}|${working ?? ""}`
+    );
     // the prompt of the turn being read stays pinned to the top, as in Chat. `pins` is the text of each data-user-prompt
     // bubble, in document order; the bar gets no list of them, so it draws no counter: only the last messages are read
     const columnRef = useRef<HTMLDivElement>(null);
@@ -372,45 +392,33 @@ function PeerBody({
                             It waits on you in its terminal on {machine}.
                         </div>
                     ) : null}
-                    <AnimatePresence initial={false}>
-                        {sent != null && (noted || !sentRead) ? (
-                            <motion.div
-                                key={sent.text}
-                                {...sentMotion}
-                                data-peer-sent
-                                className="flex origin-bottom-right flex-col items-end gap-[6px] self-end"
-                            >
-                                {sentRead ? null : <PeerPrompt text={sent.text} machine={machine} />}
-                                {noted ? (
-                                    <div role="status" className="flex items-center gap-[6px] text-[11px] text-muted">
-                                        {sent.waiting && doing == null ? (
-                                            <Loader2
-                                                size={11}
-                                                strokeWidth={1.8}
-                                                aria-hidden
-                                                className="animate-spin motion-reduce:animate-none"
-                                            />
-                                        ) : null}
-                                        {sent.note}
-                                    </div>
-                                ) : null}
-                            </motion.div>
-                        ) : null}
-                    </AnimatePresence>
-                    {doing != null ? (
+                    {bubble != null ? (
+                        <motion.div
+                            key={bubble.id}
+                            {...sentMotion}
+                            data-peer-sent
+                            className="flex max-w-[75%] origin-bottom-right flex-col items-end gap-[6px] self-end"
+                        >
+                            <div className={cn("max-w-full", bubble.midTurn && "opacity-55")}>
+                                <PeerPrompt text={bubble.text} machine={machine} />
+                            </div>
+                            {bubble.note !== "" ? (
+                                <div role="status" data-peer-sent-note className="text-[11px] text-muted">
+                                    {bubble.note}
+                                </div>
+                            ) : null}
+                        </motion.div>
+                    ) : null}
+                    {working != null ? (
                         <div
                             role="status"
-                            data-peer-doing
-                            className="flex min-w-0 items-center gap-[7px] text-[12px] text-muted"
+                            data-peer-working
+                            title={(turn != null ? peerDoing(turn) : null) ?? undefined}
+                            className="flex items-center gap-2 self-start text-[12px] text-muted"
                         >
-                            <Loader2
-                                size={12}
-                                strokeWidth={1.8}
-                                aria-hidden
-                                className="flex-none animate-spin motion-reduce:animate-none"
-                            />
-                            <span className={cn("min-w-0 truncate", doing.mono && "font-mono text-[11.5px]")}>
-                                {doing.text}
+                            <WorkingGlyph />
+                            <span className="volt-text flex min-w-0">
+                                <span className="min-w-0 truncate shimmer-jarvis">{working}</span>
                             </span>
                         </div>
                     ) : null}
@@ -472,7 +480,7 @@ function PeerBody({
                             data-peer-send
                             disabled={!canSend}
                             onClick={() => void send()}
-                            aria-label={sending ? `Sending to ${name}` : `Send to ${name} on ${machine}`}
+                            aria-label={`Send to ${name} on ${machine}`}
                             title={`Send (${formatChordString("Enter")})`}
                             className={cn(
                                 "flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-accent",
@@ -481,16 +489,7 @@ function PeerBody({
                                     : "cursor-default bg-surface-hover text-ink-faint"
                             )}
                         >
-                            {sending ? (
-                                <Loader2
-                                    size={14}
-                                    strokeWidth={2}
-                                    aria-hidden
-                                    className="animate-spin motion-reduce:animate-none"
-                                />
-                            ) : (
-                                <ArrowUp size={14} strokeWidth={2} aria-hidden />
-                            )}
+                            <ArrowUp size={14} strokeWidth={2} aria-hidden />
                         </button>
                     </div>
                 </div>
@@ -526,18 +525,20 @@ function toPeerPlace(el: HTMLElement, id: string): void {
 }
 
 /** The page's scroll: it opens where the person left it, else at the end of the conversation, and follows the newest
- *  message while they are at the end; what they are reading stays in place when messages come after it or go in front. */
+ *  message while they are at the end; what they are reading stays in place when messages come after it or go in front.
+ *  `tail` is what stands under the messages (a prompt just sent, the working line), followed as they are. */
 function usePeerScroll(
     ref: React.RefObject<HTMLDivElement | null>,
     id: string,
     shown: boolean,
     answer: PeerAnswerState | null,
-    convo: readonly SessionPeekMessage[]
+    convo: readonly SessionPeekMessage[],
+    tail: string
 ) {
     const prev = useRef<{ end: string; first: string; oldest: number; height: number } | null>(null);
     // the newest message and the oldest: a new newest is a fresh read, a new oldest with the same newest is an older page
     // (its length too: a reply being written grows)
-    const end = `${answer?.answerTs ?? 0}:${answer?.messages == null ? "-" : "m"}:${convo.at(-1)?.ts ?? 0}:${convo.length}:${convo.at(-1)?.text.length ?? 0}`;
+    const end = `${answer?.answerTs ?? 0}:${answer?.messages == null ? "-" : "m"}:${convo.at(-1)?.ts ?? 0}:${convo.length}:${convo.at(-1)?.text.length ?? 0}:${tail}`;
     const oldest = convo[0]?.ts ?? 0;
     const first = convo.length > 0 ? `${oldest}:${convo.length}` : "";
     useLayoutEffect(() => {

@@ -216,20 +216,12 @@ export function peerWaitStep(
     return { end: null, started: now };
 }
 
-/** What the page says under a prompt it sent while it waits for the answer: the agent was mid-turn and reads it once
- *  that turn ends, or it was free and is on it. */
-export function sentNote(midTurn: boolean): string {
-    return midTurn
-        ? "Sent · it was working, so it reads this when its turn ends · waiting for its answer"
-        : "Sent · waiting for its answer";
-}
-
-/** What the page says under a prompt it sent once the wait for its answer gave up (an answer replaces the note with
- *  the conversation read again). */
+/** What the page says under a prompt it sent once the wait for its answer gave up; "" when the agent asks, which the page
+ *  shows by itself. An answer takes the prompt's bubble away: the conversation read again holds both. */
 export function sentEndNote(end: Exclude<PeerWaitEnd, "answered">, machine: string): string {
     switch (end) {
         case "asking":
-            return `Sent · it is asking you something in its terminal on ${machine}`;
+            return "";
         case "no-start":
             return `Sent, but it did not start a turn in ${PEER_WAKE_CONFIRM_MS / 1000} s · look at its terminal on ${machine}`;
         case "timeout":

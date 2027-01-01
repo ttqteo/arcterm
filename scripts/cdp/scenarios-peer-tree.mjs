@@ -7,7 +7,7 @@
 // later show so, the menu and the ribbon set and clear the marks on that machine, and an asleep row closes from its ×; 3c a folded
 // folder keeps the agent at work and the unread one drawn, until it is read; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
-// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
+// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, with no counter, and a click goes back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e4 a prompt sent from the page is drawn at once with one Working line until the turn ends, and one that failed goes back in the box; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
@@ -94,7 +94,14 @@ export default function (kit) {
                             if (window.__peerLost) throw new Error("${MACHINE} could not be reached (no answer in 10s): it may be asleep, off, or have its peer port off");
                             const said = window.__peerSaid;
                             const last = said.at(-1);
-                            return { tabid: d.tab, state: "idle", answer: last.role === "assistant" ? last.text : "", answerts: last.ts, messages: { messages: said, capped: false, before: 0, answered: false } };
+                            return { tabid: d.tab, state: window.__peerState ?? "idle", answer: last.role === "assistant" ? last.text : "", answerts: last.ts, messages: { messages: said, capped: false, before: 0, answered: false } };
+                        };
+                        // held until the scenario lets it through: the time a send takes to cross
+                        window.__peerSendGo = null;
+                        RpcApi.PeerAgentsSendCommand = async (_c, d) => {
+                            while (window.__peerSendGo == null) await new Promise((r) => setTimeout(r, 50));
+                            if (window.__peerSendGo === "fail") throw new Error("the send did not cross");
+                            return { tabid: d.tab, sentts: window.__peerSendGo, midturn: false };
                         };
                         window.__peerFiles = [];
                         RpcApi.PeerAgentsFilesCommand = async (_c, d) => {
@@ -391,7 +398,7 @@ export default function (kit) {
                     await h.ev(`window.__peerTurn = { messages: [{ role: "user", text: "Message 38. go on", ts: 138 }, { role: "assistant", text: "Checking the tests first.", ts: 200 }], live: "The first one fails bec", tool: "Bash", toolarg: "npm test" }; true`);
                     const LAST = `[...document.querySelectorAll('[data-peer-msg]')].slice(-2).map((m) => m.textContent.trim())`;
                     const going = await until(`${LAST}.join("|") === "Checking the tests first.|The first one fails bec"`, 4000);
-                    const doing = await h.ev(`document.querySelector("[data-peer-doing]")?.textContent.trim()`);
+                    const doing = await h.ev(`(() => { const w = document.querySelector("[data-peer-working]"); return [w?.textContent.trim(), w?.title]; })()`);
                     await shot("5e-turn");
                     await h.ev(`window.__peerSaid = [...window.__peerSaid.slice(0, 39), { role: "assistant", text: "Fixed.", ts: 300 }]; true`);
                     await say(h, { agents: roster({ notes: "idle" }) });
@@ -399,7 +406,7 @@ export default function (kit) {
                     await polishNap(200);
                     const c5e = checks();
                     c5e.is("what it said and the reply it is writing are drawn", going, await h.ev(LAST));
-                    c5e.eq("the command it runs is named", doing, "$ npm test");
+                    c5e.eq("one line says it works, the command it runs on hover", doing, ["Working", "$ npm test"]);
                     c5e.is("the finished turn is its answer", finished, await h.ev(LAST));
                     c5e.eq("nothing is followed once it is done", await h.ev(`window.__peerFollows`), 0);
                     rec("5e. A working agent's turn shows as it goes", c5e, { doing });
@@ -430,6 +437,59 @@ export default function (kit) {
                     const c5e3 = checks();
                     c5e3.is("the answer given meanwhile is drawn", caughtUp, await h.ev(LAST));
                     rec("5e3. A page reopened after a turn nobody watched reads again", c5e3, {});
+
+                    // the same words as the prompt before it: that one is not taken for the one just sent
+                    const AGAIN = "and the tests?";
+                    const SENT = `({ box: document.querySelector("[data-peer-send-box]").value, bubble: document.querySelector("[data-peer-sent]")?.textContent.trim() ?? null, line: document.querySelector("[data-peer-working]")?.textContent.trim() ?? null })`;
+                    const pressEnter = async () => {
+                        for (const type of ["keyDown", "keyUp"]) {
+                            await h.cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+                        }
+                    };
+                    // every status the page shows from the send to the end of the turn, each time it changes
+                    await h.ev(`(() => {
+                        window.__peerWords = [];
+                        const look = () => {
+                            if (window.__peerWords == null) return;
+                            const now = [...document.querySelectorAll("[data-peer-working], [data-peer-sent-note]")].map((e) => e.textContent.trim()).join("+");
+                            if (window.__peerWords.at(-1) !== now) window.__peerWords.push(now);
+                            requestAnimationFrame(look);
+                        };
+                        look();
+                        return true;
+                    })()`);
+                    await click(h, "[data-peer-send-box]");
+                    await h.cdp("Input.insertText", { text: AGAIN });
+                    await pressEnter();
+                    await until(`document.querySelector("[data-peer-sent]") != null`, 2000);
+                    const crossing = await h.ev(SENT);
+                    await polishNap(400);
+                    await shot("5e4-sent");
+                    await h.ev(`window.__peerTurn = { messages: [{ role: "user", text: ${q(AGAIN)}, ts: 397 }, { role: "assistant", text: "Running them.", ts: 398 }], tool: "Bash", toolarg: "npm test" }; window.__peerState = "working"; window.__peerSendGo = 396; true`);
+                    await say(h, { agents: roster({ notes: "working", turnts: 2 }) });
+                    const taken = await until(`${LAST}.join("|") === ${q(`${AGAIN}|Running them.`)} && document.querySelector("[data-peer-sent]") == null`, 4000);
+                    await polishNap(300);
+                    await shot("5e4-working");
+                    await h.ev(`window.__peerSaid = [...window.__peerSaid, { role: "user", text: ${q(AGAIN)}, ts: 397 }, { role: "assistant", text: "They still pass.", ts: 399 }]; window.__peerState = "idle"; true`);
+                    await say(h, { agents: roster({ notes: "idle", turnts: 3 }) });
+                    const ended = await until(`${LAST}.at(-1) === "They still pass."`, 4000);
+                    // past the page's own look at the agent, every 3 s after a send (PEER_WAIT_POLL_MS)
+                    await polishNap(3500);
+                    const words = await h.ev(`(() => { const w = window.__peerWords; window.__peerWords = null; return w; })()`);
+                    await h.ev(`window.__peerSendGo = "fail"; true`);
+                    await click(h, "[data-peer-send-box]");
+                    await h.cdp("Input.insertText", { text: "one more" });
+                    await pressEnter();
+                    await until(`document.querySelector("[data-peer-send-err]") != null`, 3000);
+                    const failedSend = await h.ev(SENT);
+                    await shot("5e4-failed");
+                    const c5e4 = checks();
+                    c5e4.eq("the prompt is drawn as sent while it crosses", crossing, { box: "", bubble: AGAIN, line: "Working" });
+                    c5e4.is("the conversation takes the bubble's place once it is read", taken, await h.ev(LAST));
+                    c5e4.is("the finished turn is its answer", ended, await h.ev(LAST));
+                    c5e4.eq("one status from the send to the end of the turn", words, ["", "Working", ""]);
+                    c5e4.eq("a send that failed puts the prompt back", failedSend, { box: "one more", bubble: null, line: null });
+                    rec("5e4. A prompt sent from the page shows one status, as in Chat", c5e4, { words });
 
                     const fence = (lang, body) => "```" + lang + "\n" + body + "\n```";
                     const rich = [

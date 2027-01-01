@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { isSentPrompt, peerDoing, withPeerTurn, withPromptsAsWritten } from "./peerturn";
+import {
+    isSentPrompt,
+    newestTs,
+    peerDoing,
+    peerWorkingLine,
+    sentPromptRead,
+    withPeerTurn,
+    withPromptsAsWritten,
+} from "./peerturn";
 
 const user = (text: string, ts: number) => ({ role: "user", text, ts });
 const said = (text: string, ts: number) => ({ role: "assistant", text, ts });
@@ -40,14 +48,51 @@ describe("withPeerTurn", () => {
     });
 });
 
+describe("peerWorkingLine", () => {
+    it("says Working from the send to the end of the turn, whatever the agent runs", () => {
+        expect(peerWorkingLine({ state: "idle", awaited: true, offline: false })).toBe("Working");
+        expect(peerWorkingLine({ state: "working", awaited: true, offline: false })).toBe("Working");
+        expect(peerWorkingLine({ state: "working", awaited: false, offline: false })).toBe("Working");
+        expect(peerWorkingLine({ state: "idle", awaited: false, offline: false })).toBeNull();
+    });
+
+    it("says Waking while the send wakes an asleep agent", () => {
+        expect(peerWorkingLine({ state: "sleeping", awaited: true, offline: false })).toBe("Waking…");
+        expect(peerWorkingLine({ state: "sleeping", awaited: false, offline: false })).toBeNull();
+    });
+
+    it("leaves an agent that asks, and a machine out of reach, to their own words", () => {
+        expect(peerWorkingLine({ state: "asking", awaited: true, offline: false })).toBeNull();
+        expect(peerWorkingLine({ state: "working", awaited: true, offline: true })).toBeNull();
+    });
+});
+
 describe("peerDoing", () => {
-    it("says the tool it runs and on what", () => {
+    it("says the tool it runs and on what, null when none runs", () => {
         const doing = (tool: string, toolarg?: string) => peerDoing({ messages: [], tool, toolarg });
-        expect(doing("Bash", "go test\n ./...")).toEqual({ text: "$ go test ./...", mono: true });
-        expect(doing("Edit", "C:\\src\\app.ts").text).toBe("edit app.ts");
-        expect(doing("Read", "/src/app.ts").text).toBe("read app.ts");
-        expect(doing("mcp__x__y").text).toBe("mcp__x__y");
-        expect(peerDoing({ messages: [] }).text).toBe("Working…");
+        expect(doing("Bash", "go test\n ./...")).toBe("$ go test ./...");
+        expect(doing("PowerShell", "dir")).toBe("$ dir");
+        expect(doing("Edit", "C:\\src\\app.ts")).toBe("edit app.ts");
+        expect(doing("Read", "/src/app.ts")).toBe("read app.ts");
+        expect(doing("mcp__x__y")).toBe("mcp__x__y");
+        expect(peerDoing({ messages: [] })).toBeNull();
+    });
+});
+
+describe("sentPromptRead", () => {
+    const before = [user("ok", 1), said("done", 2)];
+
+    it("does not take an earlier prompt of the same words for the one just sent", () => {
+        const sent = { text: "ok", after: newestTs(before) };
+        expect(sentPromptRead(before, sent)).toBe(false);
+        expect(sentPromptRead([...before, user("ok", 3)], sent)).toBe(true);
+        // more was said since
+        expect(sentPromptRead([...before, user("ok", 3), said("on it", 4), user("and?", 5)], sent)).toBe(true);
+    });
+
+    it("counts from the newest message with a time: a reply being written has none", () => {
+        expect(newestTs([...before, said("so", 0)])).toBe(2);
+        expect(newestTs([])).toBe(0);
     });
 });
 
