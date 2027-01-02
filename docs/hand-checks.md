@@ -30,8 +30,8 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 ## 2027-01-02
 
 - [ ] (arcterm) **Copy and pins on the page of an agent on another machine** (`peerpane.tsx`, `peermessage.tsx`,
-  `peerparts.ts`, `chatpinjump.ts`; unit tests only: `peer-tree` 5d3 and 5d4, and `chat-pins` since its jump moved to
-  `chatpinjump.ts`, have not run). On a build, with the other machine on: a reply there has Copy, Pin and its time on hover; pin one, scroll far up in a long conversation and pin
+  `peerparts.ts`, `chatpinjump.ts`; unit tests, and `peer-tree` 23/23 and `chat-pins` 8/8 in headless Chrome, where
+  the other machine is a fixture). On a build, with the other machine on: a reply there has Copy, Pin and its time on hover; pin one, scroll far up in a long conversation and pin
   another, go back to the end, and picking it from the count at the top reads back to it.
 - [ ] (arcterm) **Pinned messages and the … under a message in Chat** (`chatconversation.tsx` BubbleCopy, `chatpinlist.tsx`,
   `chatpins.ts`; unit tests, and `chat-pins` 8/8, `chat-fork`, `pair-header` and `chat-pair-worker` passed in headless
