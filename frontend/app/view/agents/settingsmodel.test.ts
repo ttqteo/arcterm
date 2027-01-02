@@ -320,6 +320,7 @@ describe("settings pages", () => {
         expect(cards["appearance/agentheader"]).toEqual([
             "appearance.headersplit", "appearance.headerfloat", "appearance.headerfullscreen",
         ]);
+        expect(cards["appearance/chat"]).toEqual(["chat.spotlight", "chat.fold", "chat.listen"]);
         expect(cards["agents/claudeaccount"]).toEqual([]);
         expect(cards["agents/gitaccounts"]).toEqual([]);
         expect(cards["agents/sleep"]).toEqual([
@@ -375,8 +376,8 @@ describe("settings pages", () => {
         // , the agent row's RAM, the pet's form and hologram size, and About's build commit, less the two Radar rows
         // that went with Radar, plus DUM-E's toggle, the agent header's three buttons, Remote's eight rows
         // , the Agent list row and the nav rail's Show labels, Startup's Get Usage ready, Chat's Listen,
-        // and a Mac's CPU beside the menu bar icon
-        expect(ids).toHaveLength(95 + RUNTIME_FLAGS.claude.length);
+        // , a Mac's CPU beside the menu bar icon, and Chat's Spotlight
+        expect(ids).toHaveLength(96 + RUNTIME_FLAGS.claude.length);
     });
 
     it("finds moved rows by search", () => {

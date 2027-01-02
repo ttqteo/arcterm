@@ -83,6 +83,12 @@ import { focusChatBox, hasChatBox, interruptChat } from "@/app/view/agents/chati
 import { CHAT_JUMP_KEYS, jumpChatToLatest } from "@/app/view/agents/chatjump";
 import { cellView, cellViewOptions, chatCapable, nextCellView } from "@/app/view/agents/chatmode";
 import { getChatMode, selectCellView } from "@/app/view/agents/chatmodestore";
+import {
+    chatInCentreAtom,
+    chatSpotlightOnAtom,
+    setSpotlightOn,
+    SPOTLIGHT_KEYS,
+} from "@/app/view/agents/chatspotlightstore";
 import { liveJudgeAtom, runLiveJudge } from "@/app/view/agents/chatsuggeststore";
 import { altChordFocusOk, chatTypingAgent } from "@/app/view/agents/chattypingtarget";
 import { leavingTabsAtom } from "@/app/view/agents/closingstore";
@@ -740,6 +746,15 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
             label: "Focus read in Chat or a markdown Preview: one block at a time, the rest dimmed",
             when: (ctx) => !ctx.modalOpen,
             run: () => toggleFocusRead(model),
+        },
+        {
+            // Chat spotlight (chatspotlightstore.ts), as the toggle beside Focus read does; beside Focus read's Alt+R
+            id: "chat-spotlight",
+            keys: SPOTLIGHT_KEYS,
+            group: "Global",
+            label: "Spotlight on Chat: its words white, everything around it faded",
+            when: (ctx) => !ctx.modalOpen,
+            run: () => toggleSpotlight(model),
         },
         {
             // Open a tool (lazygit, yazi, btop…) in the focused agent's folder, from a focused terminal too. Not bare
@@ -1624,6 +1639,20 @@ function toggleFocusRead(model: AgentsViewModel): false | void {
     if (next) {
         focusConversation(id);
     }
+}
+
+// Chat spotlight's key, as Focus read's above: on the Agent surface it passes while the centre is no Chat; from any other
+// surface it turns the mode on and opens Agent, so the palette row and What's new's Try it have something to show.
+function toggleSpotlight(model: AgentsViewModel): false | void {
+    if (globalStore.get(model.surfaceAtom) !== "agent") {
+        setSpotlightOn(true);
+        globalStore.set(model.surfaceAtom, "agent");
+        return;
+    }
+    if (!globalStore.get(chatInCentreAtom)) {
+        return false;
+    }
+    setSpotlightOn(!globalStore.get(chatSpotlightOnAtom));
 }
 
 // Focus read's keys act in the Chat conversation that holds the focus, while that agent has focus read on

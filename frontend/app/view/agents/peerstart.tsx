@@ -35,6 +35,7 @@ export function PeerStart({ model, machine }: { model: AgentsViewModel; machine:
     return (
         <form
             data-peer-start={machine}
+            data-spot="tree"
             aria-label={`New agent on ${machine}`}
             onSubmit={(e) => {
                 e.preventDefault();

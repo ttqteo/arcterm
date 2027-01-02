@@ -58,7 +58,7 @@ export function ChatAskCard({ questions }: { questions: AskQuestionDetail[] }) {
                         )}
                     >
                         {several && v.header ? <span className="text-[11.5px] text-muted">{v.header}</span> : null}
-                        <div className="whitespace-pre-wrap text-[13.5px] leading-[1.55] text-primary [overflow-wrap:anywhere]">
+                        <div className="spot-ink whitespace-pre-wrap text-[13.5px] leading-[1.55] text-primary [overflow-wrap:anywhere]">
                             {v.question}
                         </div>
                         {v.answers.length > 0 ? (

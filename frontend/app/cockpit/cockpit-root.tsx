@@ -15,6 +15,7 @@ import { setupMouseHistoryButtons, setupPageChordKeys, setupPageReloadKey } from
 import { AttentionPoller } from "@/app/view/agents/attentionpoller";
 import { BackgroundAgentsPoller } from "@/app/view/agents/backgroundagentspoller";
 import { BrainstormPoller } from "@/app/view/agents/brainstormpoller";
+import { ChatSpotlight } from "@/app/view/agents/chatspotlightview";
 import { SnowLayer } from "@/app/view/agents/christmassnowview";
 import { bootSurface, lastSurfaceAtom, rememberSurface, startupSurfaceAtom } from "@/app/view/agents/cockpitprefsstore";
 import { CockpitShell } from "@/app/view/agents/cockpitshell";
@@ -231,6 +232,7 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
             <BrainstormPoller model={model} />
             <BoardsFeed model={model} />
             <PulseDriver />
+            <ChatSpotlight model={model} />
             {/* the Christmas snow: a fixed canvas over the window, nothing unless the Christmas decor is on */}
             <SnowLayer />
             {/* the lobby tree's feed and its milestone toasts (only while the Christmas decor shows) */}

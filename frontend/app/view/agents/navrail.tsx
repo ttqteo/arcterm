@@ -132,6 +132,7 @@ function RailAppItem({
         <button
             type="button"
             data-nav-app={s.id}
+            data-spot="nav"
             onClick={() => openPinnedApp(model, s.id)}
             onContextMenu={menu}
             aria-label={s.name}
@@ -249,6 +250,7 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
             <button
                 key={key}
                 type="button"
+                data-spot="nav"
                 onClick={() => setActive(key)}
                 // the label carries the item's name, so a 56px rail needs the accessible name here
                 aria-label={label}
@@ -302,6 +304,7 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
     return (
         <nav
             data-nav-rail
+            data-spot-region="nav"
             onContextMenu={railMenu}
             // no border: on the Agent surface the rail and the agent list share bg-surface and read as one panel; beside
             // any other surface the step down to bg-background is the edge
@@ -310,7 +313,7 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
                 narrow ? "w-[56px]" : "w-[78px]"
             )}
         >
-            <PanelWeb />
+            <PanelWeb region="nav" />
             {CORE_ITEMS.map(({ key, label }) => renderItem(key, label, badges[key] ?? 0))}
             {/* a div, not a button: CDP scenarios count the surfaces as `nav button`. A gap, not a line: the groups
                 read apart by the space alone */}
@@ -338,6 +341,7 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
             <button
                 type="button"
                 data-nav-note
+                data-spot="nav"
                 onClick={() => openNewNote(model)}
                 aria-label="New note"
                 aria-pressed={noteOpen}
@@ -358,6 +362,7 @@ export function NavRail({ model }: { model: AgentsViewModel }) {
             <button
                 type="button"
                 data-nav-translate
+                data-spot="nav"
                 onClick={toggleTranslate}
                 aria-label="Translate"
                 aria-pressed={translateOpen}

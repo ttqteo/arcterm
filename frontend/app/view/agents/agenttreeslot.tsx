@@ -29,12 +29,19 @@ export function AgentTreeSlot({ model }: { model: AgentsViewModel }) {
                     <button
                         type="button"
                         data-agent-tree-strip="folded"
+                        data-spot-region="tree"
                         aria-label="Show agents"
                         onClick={() => setFolded(false)}
                         // wide enough for the lit tile behind the open agent's dot (treepeek.tsx)
                         className="flex h-full w-[20px] shrink-0 cursor-pointer flex-col items-center justify-start border-r border-border bg-surface pt-[8px] text-muted hover:bg-surface-raised hover:text-primary"
                     >
-                        <ChevronRight size={11} strokeWidth={2} aria-hidden className="flex shrink-0" />
+                        <ChevronRight
+                            data-spot="tree"
+                            size={11}
+                            strokeWidth={2}
+                            aria-hidden
+                            className="flex shrink-0"
+                        />
                         <PeekStripDots model={model} />
                     </button>
                     <TreePeekCard model={model} folded={folded} hoverOpen={peek.hoverOpen} onPicked={peek.close} />

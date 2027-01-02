@@ -33,7 +33,7 @@ import { setTermCovered } from "@/app/view/term/termcover";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget, stringToBase64 } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
-import { ArrowDown, Highlighter, X } from "lucide-react";
+import { ArrowDown, Highlighter, Spotlight, X } from "lucide-react";
 import {
     AnimatePresence,
     motion,
@@ -137,6 +137,7 @@ import { ChatRefLinks } from "./chatrefbadge";
 import { risesFromBox } from "./chatsentrise";
 import { chatSkimOnAtom, refreshSkimMarks } from "./chatskimstore";
 import { SleepRunRows } from "./chatsleepbashrows";
+import { chatSpotlightOnAtom, SPOTLIGHT_KEYS } from "./chatspotlightstore";
 import {
     chatChips,
     closeChip,
@@ -1017,7 +1018,7 @@ function useKeepPlaceOnWidth(
 // Chat's skim toggle, in the pane's top-right corner over the scroller: whether the sentences the skim mod marked draw
 // highlighted (chatskimstore.ts); a long reply folds to them only when Settings → Appearance → Chat's fold switch is on
 // too. It is Chat's own and global; the terminal's /skim is a separate, per-session fold.
-// A bubble's window draws neither toggle (ChatPaneBody's inBubble): its narrow width holds the conversation plain.
+// A bubble's window draws no toggle (ChatPaneBody's inBubble): its narrow width holds the conversation plain.
 function SkimToggle() {
     const [on, setOn] = useAtom(chatSkimOnAtom);
     return (
@@ -1038,12 +1039,39 @@ function SkimToggle() {
     );
 }
 
-// Chat's focus read toggle, under Skim on a narrow pane and beside it on a wide one: one block at a time, the rest dimmed
-// (chatfocusreadview.ts). Each agent's own, remembered (chatfocusreadstore.ts); the pill itself is focusreadpill.tsx,
-// shared with the markdown Preview. The pane's own width decides (the @container on the scroller's wrapper): from 1032px
-// the centred 880px column (--container-read, 76px a side) leaves room for the two side by side; narrower, they stack
-// in one 26px column on the right edge, the pill's steps growing down from under Skim, and the scroller's right padding
-// keeps only that column clear. A container query takes no var(): the 1032 is read's width + 152, by hand.
+// Chat spotlight's toggle, between Skim and Focus read: Chat's words turn white and what is around Chat fades
+// (chatspotlightview.ts). One switch for every agent, the same one Settings → Appearance → Chat shows.
+function SpotlightToggle() {
+    const [on, setOn] = useAtom(chatSpotlightOnAtom);
+    const keys = formatChordString(SPOTLIGHT_KEYS);
+    return (
+        <button
+            type="button"
+            data-chat-spotlight-toggle
+            aria-pressed={on}
+            aria-label="Spotlight"
+            title={
+                on
+                    ? `Spotlight: on for every agent (${keys} or click to turn off)`
+                    : `Spotlight: brighten Chat and fade everything around it (${keys})`
+            }
+            onClick={() => setOn(!on)}
+            className={cn(
+                "absolute right-3 top-10 z-20 flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-[8px] border border-edge-mid @min-[1092px]:right-[42px] @min-[1092px]:top-2",
+                on ? "bg-accentbg text-accent" : "bg-surface-raised text-muted hover:bg-surface-hover"
+            )}
+        >
+            <Spotlight size={13} strokeWidth={2} aria-hidden />
+        </button>
+    );
+}
+
+// Chat's focus read toggle, the last of the corner's three: one block at a time, the rest dimmed (chatfocusreadview.ts).
+// Each agent's own, remembered (chatfocusreadstore.ts); the pill itself is focusreadpill.tsx, shared with the markdown
+// Preview. The pane's own width decides where the three stand (the @container on the scroller's wrapper): from 1092px the
+// centred 880px column (--container-read, 106px a side) leaves room for them side by side; narrower, they stack in one
+// 26px column on the right edge, the pill last so its steps grow down over nothing, and the scroller's right padding
+// keeps only that column clear. A container query takes no var(): the 1092 is read's width + 212, by hand.
 function FocusReadToggle({ agentId, scrollRef }: { agentId: string; scrollRef: RefObject<HTMLDivElement | null> }) {
     const [on, setOn] = useAtom(chatFocusReadOnAtom(agentId));
     return (
@@ -1054,7 +1082,7 @@ function FocusReadToggle({ agentId, scrollRef }: { agentId: string; scrollRef: R
             scrollRef={scrollRef}
             onTitle={(keys) => `Focus read: on for this agent (${keys} or click to turn off)`}
             offTitle={(keys) => `Focus read: read this agent's Chat one block at a time (${keys})`}
-            className="right-3 top-10 @min-[1032px]:right-[42px] @min-[1032px]:top-2"
+            className="right-3 top-[72px] @min-[1092px]:right-[72px] @min-[1092px]:top-2"
         />
     );
 }
@@ -1743,8 +1771,8 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         everything from there; this box is not scrolled and takes the press where it is. Its min height
                         fills the scroller, so the space under a short conversation is its too.
                         The bottom padding is the dock's (useDockPadding). The right padding keeps the column (and the
-                        pinned prompt card, which spans it) clear of the Skim and Focus read controls floating in the
-                        corner. From a 1032px pane they sit side by side (68px of corner, 76 with a gap), which the centred
+                        pinned prompt card, which spans it) clear of the Skim, Spotlight and Focus read controls floating in
+                        the corner. From a 1092px pane they sit side by side (98px of corner, 106 with a gap), which the centred
                         880px column (--container-read) already leaves free, so 22px is enough; narrower they stack in one
                         column (right-3 + 26px = 38px, 46 with a gap), which the column leaves free down to a 994px pane
                         (read + 114), the padding growing to 46px as the pane narrows (read + 114px less the pane's width,
@@ -1932,6 +1960,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                 {loading || empty || inBubble ? null : (
                     <>
                         <SkimToggle />
+                        <SpotlightToggle />
                         <FocusReadToggle agentId={agent.id} scrollRef={scrollRef} />
                     </>
                 )}

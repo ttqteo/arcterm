@@ -313,7 +313,7 @@ export function settingsSections(flagRuntime: Runtime): SettingSectionDef[] {
         {
             id: "appearance",
             name: "Appearance",
-            blurb: "Theme, colors and fonts, what an agent row in the sidebar shows, and whether Chat folds long replies.",
+            blurb: "Theme, colors and fonts, what an agent row in the sidebar shows, and whether Chat is in the spotlight and folds long replies.",
             cards: [
                 {
                     id: "theme",
@@ -431,6 +431,13 @@ export function settingsSections(flagRuntime: Runtime): SettingSectionDef[] {
                     id: "chat",
                     label: "Chat",
                     rows: [
+                        {
+                            id: "chat.spotlight",
+                            title: "Spotlight",
+                            desc: "Chat's words turn white and everything around Chat fades until you point at it, as the button in Chat's corner does. An agent asking you never fades.",
+                            key: "chat.spotlight",
+                            scope: "local",
+                        },
                         {
                             id: "chat.fold",
                             title: "Fold long replies",

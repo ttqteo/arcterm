@@ -59,7 +59,7 @@ export function PeerMessagesHost({
 
 // memo: a reply being written redraws the page on each tick, and the text of the others has not changed
 export const PeerProse = memo(function PeerProse({ text }: { text: string }) {
-    return <CouncilText text={text} className="text-[14px] text-primary" sections />;
+    return <CouncilText text={text} className="spot-ink text-[14px] text-primary" sections />;
 });
 
 // a message's right-click menu: Copy text and Pin. Over selected text the system's own stands, which copies the selection

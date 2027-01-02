@@ -32,9 +32,12 @@ function FooterBar({ model, children, dim }: { model: AgentsViewModel; children?
         <div
             data-pet-ledge
             data-hints-footer=""
+            data-spot-region="footer"
             className="flex h-7 shrink-0 select-none items-center gap-4 border-t border-edge-strong bg-modalbg px-4"
         >
-            <div className={cn("flex min-w-0 flex-1 items-center gap-4", dim && "opacity-60")}>{children}</div>
+            <div data-spot="footer" className={cn("flex min-w-0 flex-1 items-center gap-4", dim && "opacity-60")}>
+                {children}
+            </div>
             <FooterStatus model={model} />
         </div>
     );

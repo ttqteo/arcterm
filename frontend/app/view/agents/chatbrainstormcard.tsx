@@ -129,7 +129,7 @@ function QuestionBox({ agent, q, onPick }: { agent: AgentVM; q: QuestionCard; on
             extra={{ "data-chat-bscard": true, "data-chat-bscard-n": q.n }}
         >
             <div className="flex flex-col gap-[4px]">
-                <div className="text-[15px] font-semibold leading-[1.45] text-primary">{q.question}</div>
+                <div className="spot-ink text-[15px] font-semibold leading-[1.45] text-primary">{q.question}</div>
                 {q.why ? <div className="text-[12.5px] leading-[1.5] text-muted">{q.why}</div> : null}
             </div>
             {q.state === "weighing" && q.weighing != null ? (
@@ -376,7 +376,7 @@ function AskedQuestion({ h }: { h: HistoryRow }) {
     return (
         <div data-chat-bscard-asked className="flex flex-col gap-[10px]">
             <div className="flex flex-col gap-[4px]">
-                <div className="text-[13.5px] font-semibold leading-[1.45] text-primary">{h.q}</div>
+                <div className="spot-ink text-[13.5px] font-semibold leading-[1.45] text-primary">{h.q}</div>
                 {h.why != null ? <div className="text-[12px] leading-[1.5] text-muted">{h.why}</div> : null}
             </div>
             <DecidedOptions h={h} details />

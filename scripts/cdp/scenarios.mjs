@@ -180,6 +180,7 @@ import agentReadingsScenarios from "./scenarios-agent-readings.mjs";
 import agentCloseSmoothScenarios from "./scenarios-agent-close-smooth.mjs";
 import pendingActionScenarios from "./scenarios-pending-actions.mjs";
 import askingJumpScenarios from "./scenarios-asking-jump.mjs";
+import chatSpotlightScenarios from "./scenarios-chat-spotlight.mjs";
 import codeBlameDraftScenarios from "./scenarios-code-blame-draft.mjs";
 import codeFixesSessionScenarios from "./scenarios-code-fixes-session.mjs";
 import codeDeckScenarios from "./scenarios-code-deck.mjs";
@@ -57893,8 +57894,8 @@ const chatFocusRead = {
 
             // 6e. the corner by the pane's own width (bug 20261120-163948): the window narrowed until the chat pane is about
             // 730px (an agent beside a file Preview), Skim and the open Focus read pill stack in one column on the right
-            // edge, the pill's steps growing down under Skim, and neither the reply nor the pinned prompt runs under them;
-            // at about 1000px they sit side by side again, the pill left of Skim at its height
+            // edge, Spotlight between them and the pill's steps growing down, and neither the reply nor the pinned prompt
+            // runs under them; at about 1130px they sit side by side again, the pill left of Skim at its height
             ctx.viewport ??= await h.ev("({ width: window.innerWidth, height: window.innerHeight })");
             const paneW = () => h.ev(`Math.round(${scroller}?.parentElement?.getBoundingClientRect().width ?? 0)`);
             const sizePane = async (want) => {
@@ -57915,6 +57916,7 @@ const chatFocusRead = {
                     const prose = [...(${scroller}?.querySelectorAll("[data-chat-prose] p") ?? [])].map((el) => el.getBoundingClientRect().right);
                     return {
                         skim: box(p?.querySelector("[data-chat-skim-toggle]")),
+                        spot: box(p?.querySelector("[data-chat-spotlight-toggle]")),
                         pill: box(p?.querySelector("[data-chat-focus-read-group]")),
                         steps: box(p?.querySelector("[data-chat-focus-read-steps]")),
                         proseRight: prose.length ? Math.round(Math.max(...prose)) : null,
@@ -57925,18 +57927,18 @@ const chatFocusRead = {
             const c6n = await corner();
             await h.shot("cdp-shots/chat-focus-read-6e-narrow.png");
             rec(
-                "6e. on a chat pane of about 730px the open Focus read pill stacks under Skim on the same right edge, its steps below, and the reply and the pinned prompt stay left of the column",
-                Math.abs(w6n - 730) <= 20 && c6n.skim != null && c6n.pill != null && c6n.steps != null &&
-                    Math.abs(c6n.pill.r - c6n.skim.r) <= 1 && c6n.pill.t >= c6n.skim.b && c6n.pill.t - c6n.skim.b <= 8 && c6n.steps.t > c6n.skim.b &&
+                "6e. on a chat pane of about 730px the open Focus read pill stacks under Skim and Spotlight on the same right edge, its steps below, and the reply and the pinned prompt stay left of the column",
+                Math.abs(w6n - 730) <= 20 && c6n.skim != null && c6n.spot != null && c6n.pill != null && c6n.steps != null &&
+                    Math.abs(c6n.pill.r - c6n.skim.r) <= 1 && c6n.spot.t >= c6n.skim.b && c6n.pill.t >= c6n.spot.b && c6n.pill.t - c6n.spot.b <= 8 && c6n.steps.t > c6n.spot.b &&
                     c6n.proseRight != null && c6n.proseRight <= c6n.pill.l - 4 && (c6n.pinnedRight == null || c6n.pinnedRight <= c6n.pill.l - 4),
                 { w6n, c6n }
             );
-            const w6w = await sizePane(1000);
+            const w6w = await sizePane(1130);
             const c6w = await corner();
             await h.shot("cdp-shots/chat-focus-read-6e-wide.png");
             rec(
-                "6e. on a chat pane of about 1000px the pill sits beside Skim again: at Skim's height, left of it, and the reply stays left of the pill",
-                Math.abs(w6w - 1000) <= 20 && c6w.skim != null && c6w.pill != null &&
+                "6e. on a chat pane of about 1130px the pill sits in Skim's row again: at Skim's height, left of it, and the reply stays left of the pill",
+                Math.abs(w6w - 1130) <= 20 && c6w.skim != null && c6w.pill != null &&
                     Math.abs(c6w.pill.t - c6w.skim.t) <= 1 && c6w.pill.r <= c6w.skim.l - 4 &&
                     c6w.proseRight != null && c6w.proseRight <= c6w.pill.l - 4 && (c6w.pinnedRight == null || c6w.pinnedRight <= c6w.pill.l - 4),
                 { w6w, c6w }
@@ -87738,6 +87740,7 @@ export const SCENARIOS = [
     ...agentCloseSmoothScenarios({ ...RT_KIT, fstWriteRun }),
     ...pendingActionScenarios({ ...JARVIS_KIT, fstGitInit }),
     ...askingJumpScenarios(CR_KIT),
+    ...chatSpotlightScenarios(CR_KIT),
     ...agentReadingsScenarios(CR_KIT),
     ...boardsModelScenarios(CR_KIT),
     ...boardsGraphScenarios(CR_KIT),

@@ -634,6 +634,15 @@ Theme set, via `element/fileicon.tsx` (`<FileIcon path dir expanded />`).
 - Do respect the contrast floor: text ≥ 4.5:1 (WCAG AA), non-text ≥ 3:1
   against its background; keep the ink ramp stepping `ink-faint < muted <
   secondary < text`.
+  - Two reading modes go under it on purpose, each one the person turns on:
+    Focus read dims the blocks around the lit one to 32%, and Chat's Spotlight
+    fades the regions around Chat to 35%. Both keep what needs the person full
+    (an agent that asks never fades), and a faded region is back at 100% as the
+    pointer or the focus enters it.
+  - The fade sits on the parts inside a region (`data-spot`), never on the
+    region, and a region is full while a menu opened from it is open: an
+    ancestor below opacity 1 would make a frosted panel's blur nominal (see
+    Overlays).
 - Do keep status semantic: pair amber/green/red with an icon, label, or dot.
   Never color alone.
 - Do use the accent sparingly: the single most important action per screen

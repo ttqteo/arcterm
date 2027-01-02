@@ -53,6 +53,7 @@ export function ChristmasLights({ model, header = false }: { model: AgentsViewMo
         <div
             ref={ref}
             data-christmas-lights=""
+            data-spot="bar"
             data-asking={asking ? "" : undefined}
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"

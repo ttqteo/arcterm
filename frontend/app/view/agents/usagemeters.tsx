@@ -193,6 +193,7 @@ export function HeaderFigures({ model, wide, machine }: { model: AgentsViewModel
     return (
         <div
             data-app-figures
+            data-spot="bar"
             role="group"
             aria-label="CPU, RAM and plan use"
             className="flex h-[26px] shrink-0 items-center overflow-hidden whitespace-nowrap rounded border border-edge-mid hover:border-edge-strong"

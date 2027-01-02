@@ -632,7 +632,7 @@ function PeerBody({
                                         ? `Cannot send while ${machine} is offline`
                                         : `Send to ${name} on ${machine}`
                                 }
-                                className="max-h-[160px] min-h-[30px] min-w-0 flex-1 resize-none bg-transparent py-[5px] text-[14px] leading-[20px] text-primary outline-none placeholder:text-ink-faint [field-sizing:content] disabled:cursor-default"
+                                className="spot-ink max-h-[160px] min-h-[30px] min-w-0 flex-1 resize-none bg-transparent py-[5px] text-[14px] leading-[20px] text-primary outline-none placeholder:text-ink-faint [field-sizing:content] disabled:cursor-default"
                             />
                             {showStop ? (
                                 <button

@@ -150,8 +150,14 @@ export function PeekStripDots({ model }: { model: AgentsViewModel }) {
             className="flex min-h-0 w-full flex-col items-center gap-[6px] overflow-hidden pb-[8px] pt-[6px]"
         >
             {peekStripItems(groups).map((item) => {
+                // Chat spotlight never fades the dot of an agent asking, so a split's pill that holds one fades by its dots
+                const pillFades = item.split != null && !item.dots.some((d) => d.dot === "asking");
                 const dots = item.dots.map((d) => (
-                    <span key={d.id} className="relative flex w-full shrink-0 justify-center">
+                    <span
+                        key={d.id}
+                        data-spot={d.dot === "asking" || pillFades ? undefined : "tree"}
+                        className="relative flex w-full shrink-0 justify-center"
+                    >
                         {d.id === selectedId ? (
                             <motion.span
                                 layoutId="tree-strip-selected"
@@ -197,6 +203,7 @@ export function PeekStripDots({ model }: { model: AgentsViewModel }) {
                     <span
                         key={item.key}
                         data-tree-peek-split={item.split.key}
+                        data-spot={pillFades ? "tree" : undefined}
                         className={cn(
                             "flex w-[16px] shrink-0 flex-col items-center gap-[6px] rounded-[7px] border py-[4px]",
                             item.split.shown ? "border-accent/60 bg-accent/20" : "border-border bg-surface-raised",

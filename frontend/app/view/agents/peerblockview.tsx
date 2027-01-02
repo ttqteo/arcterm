@@ -257,6 +257,8 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                 onToggle={() => togglePeerBlock(machine)}
                 note={note}
                 trailing={trailing}
+                // folded, its dots are the one sign of an agent asking there
+                spot={!open && shown.some((a) => a.state === "asking") ? undefined : "tree"}
                 labelTitle={machine}
                 labelTail={labelTail}
             />
@@ -265,18 +267,22 @@ function PeerBlock({ model, machine }: { model: AgentsViewModel; machine: string
                     <motion.div key="body" {...bodyMotion}>
                         <PeerStart model={model} machine={machine} />
                         {list.reading && !read ? (
-                            <div role="status" className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
+                            <div
+                                role="status"
+                                data-spot="tree"
+                                className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted"
+                            >
                                 Reading {machine}…
                             </div>
                         ) : list.err !== "" ? (
                             <Unreachable machine={machine} err={list.err} reading={list.reading} />
                         ) : read && list.agents.length === 0 ? (
-                            <div className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
+                            <div data-spot="tree" className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
                                 No agents on {machine}
                             </div>
                         ) : read && shown.length === 0 ? (
                             <>
-                                <div className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
+                                <div data-spot="tree" className="py-[6px] pl-[30px] pr-[10px] text-[12px] text-muted">
                                     No agents in {project} on {machine}
                                 </div>
                                 <PeerElsewhere machine={machine} count={elsewhere} unread={unreadElsewhere} />
@@ -355,6 +361,7 @@ function PeerElsewhere({ machine, count, unread }: { machine: string; count: num
         <button
             type="button"
             data-peer-elsewhere={machine}
+            data-spot="tree"
             title={`Show every project on ${machine}`}
             onClick={() => setPeerProject(machine, "")}
             className="flex w-full cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[5px] text-left text-[11.5px] tabular-nums text-ink-mid outline-none transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent motion-reduce:transition-none"
@@ -372,7 +379,7 @@ function Unreachable({ machine, err, reading }: { machine: string; err: string; 
     const problem = peerReadProblem(err);
     const Icon = problem == null ? WifiOff : TriangleAlert;
     return (
-        <div data-peer-unreachable={machine} className="flex flex-col gap-[6px] px-[10px] py-[8px]">
+        <div data-peer-unreachable={machine} data-spot="tree" className="flex flex-col gap-[6px] px-[10px] py-[8px]">
             <div className="flex items-center gap-[9px] text-[12px] text-secondary">
                 <Slot>
                     <Icon size={12} strokeWidth={1.8} aria-hidden className="text-muted" />
@@ -446,6 +453,7 @@ function PeerTree({
                         key={`m-${r.project}`}
                         type="button"
                         data-peer-more={prefix + r.project}
+                        data-spot="tree"
                         aria-expanded={r.open}
                         onClick={() => togglePeerShowAll(prefix + r.project)}
                         className="flex w-full cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[5px] text-left text-[12px] text-muted outline-none hover:bg-surface-hover hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
@@ -478,6 +486,7 @@ function PeerFolder({
         <button
             type="button"
             data-peer-folder={project}
+            data-spot="tree"
             aria-expanded={open}
             title={project}
             onClick={onToggle}
@@ -623,6 +632,7 @@ function PeerRow({
     return (
         <div
             data-peer-agent={agent.tabid}
+            data-spot={asking ? undefined : "tree"}
             data-peer-agent-open={selected ? "" : undefined}
             data-peer-depth={depth}
             role="button"
