@@ -1566,6 +1566,8 @@ export function buildStudyReadBindings(handlers: {
 // arrows, d, f, r, c) stand down there. Conversation History, the Canvas gallery and the sessions are on Library, a surface
 // of its own: its keys never meet the agent's.
 const centerAtRest = () => globalStore.get(centerModeAtom) === "terminal";
+// the page of an agent on another machine has the centre (peerpane.tsx)
+const peerPageShown = () => globalStore.get(centerModeAtom) === "peer";
 // A held agent covers the terminal (heldpane.tsx). The terminal's own textarea, hidden under the pane, still counts as a
 // free place for its keys: an Enter there would go to an agent nobody sees. Any other field keeps Enter; a focused button
 // keeps Enter as its own press but lets Mod+Enter through.
@@ -2584,13 +2586,23 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
         {
             // Reading Chat, the focus has left the box (a scroll, a click in the conversation or on a pill): Tab puts it
             // back in the focused agent's chat box, so you type on. Not from a field or the terminal, where Tab is theirs;
-            // it passes when the agent shows no Chat
+            // it passes when the agent shows no Chat. The page of an agent on another machine (peerpane.tsx) takes the
+            // centre in a mode of its own and has a box of its own, off while that machine is offline
             id: "agent:chat-focus-box",
             keys: "Tab",
             group: "Agent",
             label: "Type in the chat box (while reading Chat)",
-            when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen && !ctx.editable && centerAtRest(),
+            when: (ctx) =>
+                ctx.surface === "agent" && !ctx.modalOpen && !ctx.editable && (centerAtRest() || peerPageShown()),
             run: () => {
+                if (peerPageShown()) {
+                    const box = document.querySelector<HTMLTextAreaElement>("[data-peer-pane] [data-peer-send-box]");
+                    if (box == null || box.disabled) {
+                        return false;
+                    }
+                    box.focus();
+                    return;
+                }
                 const agent = claudeAgent();
                 if (agent == null || slotView() !== "terminal" || getChatMode(agent) !== "chat") {
                     return false;

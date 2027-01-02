@@ -27,6 +27,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) ·
 [part 2](hand-checks-2.md) (oldest).
 
+## 2027-01-03
+
+- [ ] (arcterm) **Tab on the page of an agent on another machine** (`bindings.ts` `agent:chat-focus-box`; unit tests only:
+  `peer-tree` 5d5 has not run). On a build, with the other machine on: open an agent there, scroll or click in its
+  conversation, press `Tab`, and the caret is in the box at the bottom. In a local agent's Chat `Tab` still does the same.
+
 ## 2027-01-02
 
 - [ ] (arcterm) **Copy and pins on the page of an agent on another machine** (`peerpane.tsx`, `peermessage.tsx`,

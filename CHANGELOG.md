@@ -33,6 +33,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- `Tab` on the page of an agent on your other machine puts the focus in its message box, as in Chat, after you scrolled or
+  clicked in the conversation.
+
 ## 1.20.19 — 2027-01-02
 
 ### Added

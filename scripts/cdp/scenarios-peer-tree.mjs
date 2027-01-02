@@ -7,7 +7,7 @@
 // later show so, the menu and the ribbon set and clear the marks on that machine, and an asleep row closes from its ×; 3c a folded
 // folder keeps the agent at work and the unread one drawn, until it is read; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
-// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, counted among the prompts read, and a click goes back to it; 5d3 a message has Copy, Pin and its time under it, and one is pinned from there or its right-click menu and unpinned from the list; 5d4 picking a pin the page has not read yet reads back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e4 a prompt sent from the page is drawn at once with one Working line until the turn ends, and one that failed goes back in the box; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
+// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, counted among the prompts read, and a click goes back to it; 5d5 Tab, with the focus off the box, goes to the page's box; 5d3 a message has Copy, Pin and its time under it, and one is pinned from there or its right-click menu and unpinned from the list; 5d4 picking a pin the page has not read yet reads back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e4 a prompt sent from the page is drawn at once with one Working line until the turn ends, and one that failed goes back in the box; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
@@ -430,6 +430,18 @@ export default function (kit) {
                     c5d2.is("it is counted among the prompts read", /7\/20/.test(pinText), pinText.slice(-20));
                     c5d2.is("a click goes back to the prompt", wentBack, wentBack);
                     rec("5d2. The prompt being answered stays pinned", c5d2, {});
+
+                    // reading the page, the focus left the box: Tab puts it back
+                    await h.ev(`document.activeElement?.blur?.(); true`);
+                    const offBox = await h.ev(`document.activeElement?.hasAttribute("data-peer-send-box") !== true`);
+                    for (const type of ["keyDown", "keyUp"]) {
+                        await h.cdp("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+                    }
+                    const inBox = await until(`document.activeElement?.hasAttribute("data-peer-send-box") === true`, 2000);
+                    const c5d5 = checks();
+                    c5d5.is("the focus was off the box", offBox, offBox);
+                    c5d5.is("Tab puts it in the page's box", inBox, inBox);
+                    rec("5d5. Tab goes to the page's box", c5d5, {});
 
                     // the row under a message, and pins: made here, kept here
                     const MSG = (key) => `document.querySelector('[data-peer-msg-key="${key}"]')`;

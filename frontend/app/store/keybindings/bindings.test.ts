@@ -3980,6 +3980,54 @@ describe("agent:done-close", () => {
     });
 });
 
+describe("agent:chat-focus-box on another machine's agent page", () => {
+    const model: any = {
+        focusIdAtom: atom<string | undefined>("a1") as PrimitiveAtom<string | undefined>,
+        agentsAtom: atom([]),
+    };
+    const binding = () => buildAgentBindings(model).find((b) => b.id === "agent:chat-focus-box")!;
+    const page = (box: { focus: () => void; disabled: boolean } | null) =>
+        vi.stubGlobal("document", {
+            activeElement: null,
+            querySelector: (sel: string) => (sel === "[data-peer-pane] [data-peer-send-box]" ? box : null),
+        });
+
+    beforeEach(() => globalStore.set(centerModeAtom, "peer"));
+    afterEach(() => {
+        globalStore.set(centerModeAtom, "terminal");
+        vi.unstubAllGlobals();
+    });
+
+    it("puts the focus in the page's box, from off every field only", () => {
+        const focus = vi.fn();
+        page({ focus, disabled: false });
+        const b = binding();
+        expect(b.keys).toBe("Tab");
+        expect(b.when!(ctx("agent"))).toBe(true);
+        expect(b.when!({ ...ctx("agent"), editable: true })).toBe(false);
+        expect(b.when!({ ...ctx("agent"), modalOpen: true })).toBe(false);
+        expect(b.when!(ctx("cockpit"))).toBe(false);
+        expect(b.run(ctx("agent"))).not.toBe(false);
+        expect(focus).toHaveBeenCalledTimes(1);
+    });
+
+    it("passes the key while the machine is offline, or with no box on screen", () => {
+        const focus = vi.fn();
+        page({ focus, disabled: true });
+        expect(binding().run(ctx("agent"))).toBe(false);
+        expect(focus).not.toHaveBeenCalled();
+        page(null);
+        expect(binding().run(ctx("agent"))).toBe(false);
+    });
+
+    it("stays off the other pages that take the center", () => {
+        for (const mode of ["council", "project", "held", "pair", "review"] as const) {
+            globalStore.set(centerModeAtom, mode);
+            expect(binding().when!(ctx("agent"))).toBe(false);
+        }
+    });
+});
+
 describe("agent:chat-judge", () => {
     // `null`: no agent in focus
     const judgeModel = (focus: string | null = "a1"): any => ({
