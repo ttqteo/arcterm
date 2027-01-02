@@ -257,9 +257,10 @@ const SENT_FOLD_LINES = 3;
 // The agent's prose: 14px on a 1.65 line (1.5 packed Vietnamese's stacked marks against the line above;
 // tailwindsetup.css sets its paragraphs 10px apart), and its headings 15px at weight 600 (the Markdown sheet sets them at 1em; its rules
 // are outside Tailwind's layers, which win over a plain utility, so the size and the line are `!`). The rail's side chat
-// draws its answers with it too (railaskpane.tsx)
+// draws its answers with it too (railaskpane.tsx). `spot-ink` marks the words Chat spotlight turns white
+// (tailwindsetup.css), here and on your bubble, the questions and the message box
 export const CHAT_PROSE = [
-    "text-[14px] leading-[1.65] text-ink-hi",
+    "spot-ink text-[14px] leading-[1.65] text-ink-hi",
     "[&_h1]:text-[15px]! [&_h2]:text-[15px]! [&_h3]:text-[15px]! [&_h4]:text-[15px]!",
     "[&_h1]:font-semibold! [&_h2]:font-semibold! [&_h3]:font-semibold! [&_h4]:font-semibold!",
     "[&_h1]:leading-[1.4]! [&_h2]:leading-[1.4]! [&_h3]:leading-[1.4]! [&_h4]:leading-[1.4]!",
@@ -862,7 +863,7 @@ function BtwLink({
 // transcript's copy taking its place draws nothing new. The copy button hangs in the gap under the bubble; the files ride
 // over it, so nothing sits in that gap
 export function youBubbleBox(): string {
-    return "mb-1 max-w-full rounded-[16px] bg-surface-raised px-[14px] py-[9px] text-[13.5px] leading-[1.55] text-primary";
+    return "spot-ink mb-1 max-w-full rounded-[16px] bg-surface-raised px-[14px] py-[9px] text-[13.5px] leading-[1.55] text-primary";
 }
 
 // your message: a bubble on the right, long ones clamped (PromptText, as userNeedsClamp says), what you pasted under it

@@ -259,6 +259,9 @@ function AppFrame({
             ref={frameRef}
             data-app-frame={frameKey}
             data-app-frame-shown={on ? "true" : undefined}
+            // beside a Chat a page on screen is the right panel's, which Chat spotlight fades and lights with it
+            data-spot-region="panel"
+            data-spot="panel"
             name={name}
             sandbox={sandbox}
             src={url}
@@ -284,6 +287,7 @@ function AppLoadingBar({ rect }: { rect: AppRect }) {
     return (
         <div
             data-app-loading
+            data-spot="panel"
             aria-hidden
             style={{ left: rect.left, top: rect.top, width: rect.width }}
             className="pointer-events-none fixed h-[2px] overflow-hidden bg-accent/25"

@@ -3,14 +3,15 @@
 //
 // Settings > Appearance: the palette every surface derives from, its role colors, the interface and code
 // faces, whether the nav rail shows its labels, what an agent row in the sidebar shows, which buttons the agent
-// header keeps out of More, and whether Chat folds a long reply and draws Listen under a study reply. The terminal's
-// own face is a Terminal setting; Jarvis and the office are Jarvis & Office.
+// header keeps out of More, and whether Chat is in the spotlight, folds a long reply and draws Listen under a study
+// reply. The terminal's own face is a Terminal setting; Jarvis and the office are Jarvis & Office.
 
 import { chatListenOnAtom } from "@/app/view/study/studylistenstore";
 import { cn } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
 import { Check } from "lucide-react";
 import { chatFoldOnAtom } from "../chatskimstore";
+import { chatSpotlightOnAtom } from "../chatspotlightstore";
 import { CHRISTMAS_THEME } from "../christmas";
 import { SantaHatSvg } from "../christmashat";
 import { LightString } from "../christmaslights";
@@ -52,6 +53,7 @@ export function AppearancePage() {
                 <HeaderButtonRows />
             </SettingCard>
             <SettingCard id="chat" label="Chat">
+                <ChatSpotlightRow />
                 <ChatFoldRow />
                 <ChatListenRow />
             </SettingCard>
@@ -65,6 +67,16 @@ function NavRailLabelsRow() {
     return (
         <SettingRow id="navrail.labels">
             <Toggle on={on} onToggle={() => setOn(!on)} label="Show labels" />
+        </SettingRow>
+    );
+}
+
+// the same switch as the button in Chat's corner and its key (chatspotlightstore.ts)
+function ChatSpotlightRow() {
+    const [on, setOn] = useAtom(chatSpotlightOnAtom);
+    return (
+        <SettingRow id="chat.spotlight">
+            <Toggle on={on} onToggle={() => setOn(!on)} label="Spotlight" />
         </SettingRow>
     );
 }

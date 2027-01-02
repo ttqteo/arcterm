@@ -359,6 +359,8 @@ export function AgentHeader({
     cell?: { onRemove: () => void };
 }) {
     const inCell = cell != null;
+    // in the app bar all but the dot and the name fade with the bar (Chat spotlight); a split's cell never does
+    const spot = inCell ? undefined : "bar";
     const railVisible = useAtomValue(railVisibleAtom);
     const fullscreen = useAtomValue(terminalFullscreenAtom);
     const floating = useAtomValue(floatModeAtom);
@@ -916,6 +918,7 @@ export function AgentHeader({
             ref={setMoreEl}
             type="button"
             data-agent-header-more
+            data-spot={spot}
             data-initiative-link={linkable ? agent.id : undefined}
             aria-haspopup="menu"
             aria-expanded={pickerOpen ? true : undefined}
@@ -1033,7 +1036,13 @@ export function AgentHeader({
                     </span>
                 )}
                 {lineage?.kind === "lead" ? (
-                    <span data-header-lead role="img" aria-label="Lead" className="flex flex-none text-muted">
+                    <span
+                        data-header-lead
+                        data-spot={spot}
+                        role="img"
+                        aria-label="Lead"
+                        className="flex flex-none text-muted"
+                    >
                         <Workflow size={13} strokeWidth={2} aria-hidden />
                     </span>
                 ) : null}
@@ -1050,6 +1059,7 @@ export function AgentHeader({
             </div>
             <div
                 data-header-side
+                data-spot={spot}
                 ref={sideRef}
                 className={cn(
                     "ml-auto flex items-center gap-[6px]",

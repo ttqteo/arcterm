@@ -9,6 +9,7 @@ import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { motion, MotionConfig } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
+import type { SpotRegion } from "./chatspotlight";
 import {
     cellsPath,
     cobwebPath,
@@ -88,7 +89,8 @@ export function TreeSpider({ sensing }: { sensing: boolean }) {
     const width = 18 + 2 * SENSE_X;
     return (
         <MotionConfig reducedMotion="user">
-            <div aria-hidden className="pointer-events-none relative h-0">
+            {/* sensing, it is one more sign of an agent asking, which Chat spotlight never fades */}
+            <div aria-hidden data-spot={sensing ? undefined : "tree"} className="pointer-events-none relative h-0">
                 <div
                     className="absolute top-0 z-[1] overflow-hidden"
                     style={{ right: 22 - SENSE_X, width, height: THREAD_PX + SPIDER_PX }}
@@ -152,7 +154,7 @@ const WEB_ORIGIN = { x: 0, y: 38 };
 // content. Measured again on a window resize, which can narrow the rail and move the tree, and when the panel's own box
 // changes: the Agent surface is display:none while another surface shows, so the tree's piece mounted there measures
 // an empty box at 0,0 (a second web corner at the tree's edge) until it shows.
-export function PanelWeb() {
+export function PanelWeb({ region }: { region: SpotRegion }) {
     const on = useSpiderDecor();
     const ref = useRef<HTMLDivElement>(null);
     const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -189,7 +191,12 @@ export function PanelWeb() {
         return null;
     }
     return (
-        <div ref={ref} aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+        <div
+            ref={ref}
+            aria-hidden
+            data-spot={region}
+            className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        >
             <svg
                 width="170"
                 height="150"

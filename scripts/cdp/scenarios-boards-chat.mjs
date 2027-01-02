@@ -917,7 +917,7 @@ export default function (kit) {
                         jarvis: document.querySelector("[data-app-jarvis]")?.getAttribute("data-app-jarvis") ?? null,
                         jarvisInRail: aside?.querySelector("[data-rail-jarvis-slot] [data-app-jarvis]") != null,
                         // an open window draws neither Chat's Skim nor its Focus read toggle, in its bar or its corner
-                        chatToggles: drawn(cell?.querySelector("[data-chat-skim-toggle], [data-chat-focus-read-toggle]")),
+                        chatToggles: drawn(cell?.querySelector("[data-chat-skim-toggle], [data-chat-spotlight-toggle], [data-chat-focus-read-toggle]")),
                     };`
                 );
             const click = (sel) =>

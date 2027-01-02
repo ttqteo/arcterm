@@ -246,7 +246,7 @@ function QuestionGroup({
                     ) : null}
                     <div
                         onMouseUp={selectWholeOnTripleClick}
-                        className="whitespace-pre-line text-[13px] font-semibold text-primary"
+                        className="spot-ink whitespace-pre-line text-[13px] font-semibold text-primary"
                     >
                         {questionLead}
                     </div>
@@ -254,7 +254,7 @@ function QuestionGroup({
                         <div
                             key={i}
                             onMouseUp={selectWholeOnTripleClick}
-                            className="mt-2 whitespace-pre-line text-[12.5px] leading-[1.5] text-secondary"
+                            className="spot-ink mt-2 whitespace-pre-line text-[12.5px] leading-[1.5] text-secondary"
                         >
                             {para}
                         </div>

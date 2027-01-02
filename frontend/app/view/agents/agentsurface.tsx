@@ -110,9 +110,11 @@ import {
 } from "./chatbubblestore";
 import { BubbleStack, BubbleWindowBar } from "./chatbubbleview";
 import { insertIntoChatBox } from "./chatinsert";
-import { chatCapable, shownChatMode } from "./chatmode";
+import { chatCapable, shownChatMode, showsChat } from "./chatmode";
 import { chatModeAtom } from "./chatmodestore";
 import { ChatLayer } from "./chatpane";
+import { chatInCentre } from "./chatspotlight";
+import { chatInCentreAtom } from "./chatspotlightstore";
 import { typedIntoChat } from "./chattypeinto";
 import { chatTypingAgent } from "./chattypingtarget";
 import { hiddenTabsAtom, leavingTabsAtom, withoutTabs } from "./closingstore";
@@ -777,6 +779,21 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
         globalStore.set(barSceneAtom, { header: inBar, fullscreenAtRest });
     }, [inBar, fullscreenAtRest]);
     useLayoutEffect(() => () => globalStore.set(barSceneAtom, NO_BAR_SCENE), []);
+    // Chat spotlight shows only while the centre is a Chat (chatspotlight.ts)
+    const storedChatMode = useAtomValue(chatModeAtom(agent?.id ?? ""));
+    const chatCentred = chatInCentre({
+        centerMode,
+        subagent: showSub,
+        swapped: swapped != null,
+        gridShown,
+        onStage,
+        dockMax,
+        showsChat: showsChat(agent, storedChatMode),
+    });
+    useLayoutEffect(() => {
+        globalStore.set(chatInCentreAtom, chatCentred);
+    }, [chatCentred]);
+    useLayoutEffect(() => () => globalStore.set(chatInCentreAtom, false), []);
     // The held services on screen (serviceseen.ts), reported whole to wavesrv, which puts a service to sleep ten minutes
     // after it leaves the screen and starts it when it comes back. This surface is always mounted, so it reports on
     // mount too (an empty set included, so a reloaded page does not leave the old one's set standing).
@@ -870,7 +887,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // button leaves focus on the button, which the flip would otherwise leave behind. Only on a flip of the same
     // agent's mode (picking another agent is the effects below's), and only while its cell shows the mode (a sleeping
     // agent shows its wake box, and a cell not on screen has nothing to take focus).
-    const shownMode = shownChatMode(agent, useAtomValue(chatModeAtom(agent?.id ?? "")));
+    const shownMode = shownChatMode(agent, storedChatMode);
     const lastMode = useRef<{ id: string; mode: typeof shownMode } | null>(null);
     useEffect(() => {
         const prev = lastMode.current;

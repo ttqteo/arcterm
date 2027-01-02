@@ -58,6 +58,7 @@ export function JobQueueChip({ compact = false }: { compact?: boolean } = {}) {
         <button
             type="button"
             data-job-queue-chip
+            data-spot="bar"
             data-job-queue-paused={paused ? "" : undefined}
             data-job-queue-held={held ? "" : undefined}
             data-job-queue-protected={protecting ? "" : undefined}

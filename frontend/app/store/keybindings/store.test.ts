@@ -25,6 +25,7 @@ import {
     updateCanvas,
 } from "@/app/view/agents/canvasstore";
 import { setFocusReadOn } from "@/app/view/agents/chatfocusreadstore";
+import { chatInCentreAtom, chatSpotlightOnAtom, setSpotlightOn } from "@/app/view/agents/chatspotlightstore";
 import { councilChatNavAtom } from "@/app/view/agents/councilchatnav";
 import { diffScopeAtom } from "@/app/view/agents/diffscopeatom";
 import { docReviewStateAtom, setGeneralNote, syncDocReview } from "@/app/view/agents/docreviewstore";
@@ -243,6 +244,37 @@ describe("keybinding conflict invariant", () => {
         } finally {
             setFocusReadOn("a1", false);
             vi.unstubAllGlobals();
+        }
+    });
+
+    // Chat spotlight's key: with a Chat in the centre it is the switch, with none it passes, and from another surface it
+    // only ever turns on, and opens Agent
+    it("Alt+Shift+R switches Chat spotlight where a Chat shows, and opens Agent with it on from elsewhere", () => {
+        const surfaceAtom = atom("agent") as PrimitiveAtom<string>;
+        const all = buildGlobalBindings({ ...stubModel("a1"), surfaceAtom });
+        const key = all.find((b) => b.id === "chat-spotlight")!;
+        const at: KeyContext = { surface: "agent", editable: true, modalOpen: false, leader: null };
+        const on = () => globalStore.get(chatSpotlightOnAtom);
+        try {
+            expect(key.keys).toBe("Alt:Shift:r");
+            expect(key.when?.(at) ?? true).toBe(true);
+            expect(key.when?.({ ...at, modalOpen: true }) ?? true).toBe(false);
+            expect(key.run(at)).toBe(false);
+            expect(on()).toBe(false);
+            globalStore.set(chatInCentreAtom, true);
+            expect(key.run(at)).not.toBe(false);
+            expect(on()).toBe(true);
+            key.run(at);
+            expect(on()).toBe(false);
+            for (let press = 0; press < 2; press++) {
+                globalStore.set(surfaceAtom, "jarvis");
+                key.run({ ...at, surface: "jarvis" });
+                expect(on()).toBe(true);
+                expect(globalStore.get(surfaceAtom)).toBe("agent");
+            }
+        } finally {
+            globalStore.set(chatInCentreAtom, false);
+            setSpotlightOn(false);
         }
     });
 

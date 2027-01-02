@@ -244,6 +244,8 @@ export function CollapsibleRail({
         <MotionConfig reducedMotion="user">
             <motion.aside
                 aria-label={ariaLabel}
+                // Chat spotlight fades what stands in the rail (chatspotlight.ts), never its ground, its border or its foot
+                data-spot-region="panel"
                 initial={false}
                 animate={{ width: railWidth }}
                 transition={slide ? { duration: MOTION.durMacro, ease: MOTION.easeFluid } : { duration: 0 }}
@@ -260,6 +262,7 @@ export function CollapsibleRail({
                     {forceCollapsed ? null : open ? (
                         <motion.div
                             key="panel"
+                            data-spot="panel"
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             transition={{ duration: MOTION.durMacro, ease: MOTION.easeFluid }}
@@ -334,6 +337,7 @@ export function CollapsibleRail({
                     ) : hideWhenCollapsed ? null : (
                         <motion.div
                             key="strip"
+                            data-spot="panel"
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             transition={{ duration: MOTION.durMacro, ease: MOTION.easeFluid }}

@@ -809,3 +809,11 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
   there and it moves to its project's top here within a second or two; pin and mark one from here and its row over there
   changes too, without a reload; press the ribbon here, then Undo, and the mark keeps its old age; a sixth pin is refused
   with the oldest pin's name; the × on a sleeping row asks, then closes that agent there.
+- [ ] (arcterm) **Spotlight on Chat** (`chatspotlight.ts`, `chatspotlightview.ts`, `tailwindsetup.css` `data-spot-dim`; unit
+  tests only, the new `chat-spotlight` scenario and the changed step 6e of `chat-focus-read` have not run).
+  `task verify:ui -- chat-spotlight chat-focus-read asking-jump peer-tree`, then by hand with the mode on: 35% is faint but still
+  readable on your screen, in your theme and in a light-text one; the frost of a row's menu, the quota panel, the job queue
+  and New's dialog looks as it does with the mode off; moving from the list into its menu never blinks the list; a pinned
+  app in the right panel lights the panel while you click in it; a split keeps every cell and the docked terminal full, and
+  turning the mode on moves or resizes no terminal; another machine's page turns white and fades its surroundings with
+  `Alt+Shift+R`, and its asking row stays full; Focus read on together with it; reduced motion switches at once.

@@ -25,7 +25,7 @@ export function FooterStatus({ model }: { model: AgentsViewModel }) {
     const bugKeys = useAtomValue(bindingsAtom).find((b) => b.id === "global:bug-report")?.keys;
     const bugTitle = bugKeys == null ? "Báo lỗi arcterm" : `Báo lỗi arcterm · ${formatChordString(bugKeys)}`;
     return (
-        <div className="ml-auto flex shrink-0 items-center gap-3">
+        <div data-spot="footer" className="ml-auto flex shrink-0 items-center gap-3">
             <RemoteReadout model={model} />
             <MachineServersChip model={model} />
             <button

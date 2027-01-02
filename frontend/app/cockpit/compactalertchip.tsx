@@ -56,6 +56,7 @@ export function CompactAlertChip({ model }: { model: AgentsViewModel }) {
                     key="alert"
                     data-tauri-drag-region
                     data-app-alert-fold
+                    data-spot="bar"
                     className="-ml-2.5 flex h-[26px] flex-none"
                     {...fold}
                 >

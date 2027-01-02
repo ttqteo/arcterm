@@ -250,6 +250,7 @@ import { focusConversationSoon, focusReadOn } from "./chatfocusreadstore";
 import { requestChatJump } from "./chatjump";
 import { compactingNow } from "./chatmodel";
 import { selectCellView } from "./chatmodestore";
+import { rowStaysLit, type SpotRegion } from "./chatspotlight";
 import { useChristmasDecor } from "./christmasstore";
 import { leavingTabsAtom, withoutTabs } from "./closingstore";
 import { conductorLines, conductorRowView, type ConductorRowView } from "./conductorrowmodel";
@@ -4250,6 +4251,8 @@ function SplitGrid({
     tools: ToolStatus[];
     rows: number;
 }) {
+    // with an agent waiting on you in the split, its row stays lit (chatspotlight.ts rowStaysLit) and the other cells fade
+    const waits = row.cells.some((c) => waitsOnYou(c.vm));
     return (
         <div
             data-split-row={row.project}
@@ -4262,7 +4265,13 @@ function SplitGrid({
         >
             {row.cells.map((c) => (
                 <div key={c.id} style={placementStyle(c.place)} className="min-w-0 bg-surface">
-                    <SplitCell model={model} cell={c} navDigit={digits.get(c.id)} tools={tools} />
+                    <SplitCell
+                        model={model}
+                        cell={c}
+                        navDigit={digits.get(c.id)}
+                        tools={tools}
+                        spot={waits && !waitsOnYou(c.vm) ? "tree" : undefined}
+                    />
                 </div>
             ))}
         </div>
@@ -4274,11 +4283,13 @@ function SplitCell({
     cell,
     navDigit,
     tools,
+    spot,
 }: {
     model: AgentsViewModel;
     cell: TabSplitCell;
     navDigit?: number;
     tools: ToolStatus[];
+    spot?: SpotRegion; // fades on its own (Chat spotlight)
 }) {
     const vm = cell.vm;
     const selected = useSelectedRowId(model) === vm.id;
@@ -4308,6 +4319,7 @@ function SplitCell({
     return (
         <div
             data-split-cell={vm.id}
+            data-spot={spot}
             onClick={() => selectAgentRow(model, vm.id)}
             onContextMenu={onContextMenu}
             {...dragSource(vm, !renaming)}
@@ -5315,13 +5327,15 @@ function ElsewhereRow({ model, agents, asking }: { model: AgentsViewModel; agent
             onClick={() => globalStore.set(model.projectFilterAtom, ALL_PROJECTS)}
             className="flex w-full cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[5px] text-left text-[11.5px] tabular-nums text-ink-mid transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary"
         >
-            <span className="min-w-0 truncate">
+            <span data-spot="tree" className="min-w-0 truncate">
                 {agents} in other {agents === 1 ? "project" : "projects"}
             </span>
             {asking > 0 ? (
-                <span className="whitespace-nowrap font-semibold text-warning">· {asking} asking</span>
+                <span data-elsewhere-asking className="whitespace-nowrap font-semibold text-warning">
+                    · {asking} asking
+                </span>
             ) : null}
-            <ArrowUpRight size={11} aria-hidden className="ml-auto flex-none" />
+            <ArrowUpRight data-spot="tree" size={11} aria-hidden className="ml-auto flex-none" />
         </button>
     );
 }
@@ -5790,6 +5804,7 @@ export function BlockDivider({
     labelTitle,
     labelTail,
     into,
+    spot,
 }: {
     block: DividerBlock;
     renaming: boolean;
@@ -5807,6 +5822,8 @@ export function BlockDivider({
     labelTitle?: string;
     // drawn right after the label, before the count (another machine's project picker, the second step of its path)
     labelTail?: React.ReactNode;
+    // fades on its own (Chat spotlight): another machine's divider, which is in no row of the list
+    spot?: SpotRegion;
 }) {
     const open = block.folded !== true;
     const asleep = block.asleep ?? 0;
@@ -5824,6 +5841,7 @@ export function BlockDivider({
     return (
         <div
             {...identity}
+            data-spot={spot}
             data-block-source={block.source}
             data-block-depth={depth}
             data-block-count={block.count}
@@ -5986,6 +6004,7 @@ function SelectBar({
             role="toolbar"
             aria-label="Selected agents"
             data-agent-select-bar
+            data-spot="tree"
             className="flex h-[38px] items-center gap-[2px] border-b border-border bg-surface-raised pl-[18px] pr-[8px]"
         >
             <span
@@ -6047,9 +6066,16 @@ function PinnedHeader({ count }: { count: number }) {
             data-agent-pinned-header
             className="sticky top-0 z-10 flex items-center gap-[6px] bg-surface-raised px-[10px] pb-[2px] pt-[2px]"
         >
-            <Pin size={10} aria-hidden className="flex-none text-ink-faint" />
-            <span className="text-[11px] font-medium text-secondary">Pinned</span>
-            <span data-agent-pinned-count className="ml-auto flex-none text-[11px] tabular-nums text-ink-faint">
+            {/* its parts fade, not the bar: the rows scroll under its ground */}
+            <Pin data-spot="tree" size={10} aria-hidden className="flex-none text-ink-faint" />
+            <span data-spot="tree" className="text-[11px] font-medium text-secondary">
+                Pinned
+            </span>
+            <span
+                data-agent-pinned-count
+                data-spot="tree"
+                className="ml-auto flex-none text-[11px] tabular-nums text-ink-faint"
+            >
                 {count} / {PIN_CAP}
             </span>
         </div>
@@ -6740,6 +6766,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         // how many blocks deep this row is drawn (nested blocks, By work): its wrapper steps in and draws a guide per step
         const level = levels[i] ?? 0;
         const levelBase = filtered ? 0 : FOLDER_INDENT_PX;
+        // the fade sits on the rows, not on the list: a child is never brighter than a faded parent, and a row that says
+        // an agent waits on you stays full
+        const spot = rowStaysLit(r) ? undefined : "tree";
         const plain = (key: string, body: React.ReactNode) => (
             <motion.div
                 key={key}
@@ -6747,6 +6776,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 className={cn("relative", rowIndent(filtered))}
                 style={blockLevelPad(level, levelBase)}
                 data-block-level={level > 0 ? level : undefined}
+                data-spot={spot}
                 variants={blockShut(foldVariants(foldAt[i]), r)}
                 custom={fold}
                 initial={foldIn(i) ? "foldIn" : false}
@@ -6761,7 +6791,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         switch (r.kind) {
             case "group": {
                 return (
-                    <motion.div key={`g-${r.project}`} layout="position" className="relative mt-[5px]">
+                    <motion.div key={`g-${r.project}`} layout="position" data-spot={spot} className="relative mt-[5px]">
                         {gaps(i)}
                         <FolderRow
                             model={model}
@@ -7052,6 +7082,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 className={cn("relative", rowIndent(filtered))}
                 style={blockLevelPad(level, levelBase)}
                 data-block-level={level > 0 ? level : undefined}
+                data-spot={spot}
                 variants={blockShut(foldVariants(foldAt[i], cardVariants), r)}
                 custom={fold}
                 initial={foldIn(i) ? "foldIn" : entranceIds.has(key) ? "initial" : false}
@@ -7140,6 +7171,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         <div
             ref={treeRef}
             data-agent-tree
+            data-spot-region="tree"
             data-agent-selecting={sel.mode ? "" : undefined}
             // focusable from code, in select mode only: the mode takes the focus here, where the tree owns its keys (Escape
             // leaves it). Not outside it, where a press on a row would move the focus to the tree instead of letting it go
@@ -7166,7 +7198,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             style={{ width: AGENT_TREE_PX }}
             className="relative isolate flex shrink-0 select-none flex-col border-r border-border bg-surface outline-none"
         >
-            <PanelWeb />
+            <PanelWeb region="tree" />
             <TreeSpider sensing={asking > 0} />
             {/* select mode's bar heads the tree, above the pinned block, and opens and folds on the spring */}
             <AnimatePresence initial={false}>
@@ -7261,7 +7293,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         </MotionConfig>
                     </div>
                     {rows.length === 0 ? (
-                        <div className="px-[10px] py-[6px] text-[12px] text-muted">
+                        <div data-spot="tree" className="px-[10px] py-[6px] text-[12px] text-muted">
                             {filtered ? `No agents running in ${filter}` : "No agents running"}
                         </div>
                     ) : null}

@@ -261,6 +261,8 @@ export function ProjectSwitcher({
                 data-project-switcher-joined={joined ? "" : undefined}
                 title={copy.title}
                 aria-label={`${copy.title}: ${projectLabel}`}
+                aria-haspopup="dialog"
+                aria-expanded={open}
                 onClick={() => setOpen((v) => !v)}
                 className={cn(
                     "flex min-w-0 max-w-full cursor-pointer items-center gap-1.5",

@@ -167,7 +167,7 @@ function BuilderQuestion({ agent, q, disabled }: { agent: AgentVM; q: BuilderQue
                         </span>
                     ) : null}
                 </div>
-                <div className="text-[15px] font-semibold leading-[1.45] text-primary">{q.question}</div>
+                <div className="spot-ink text-[15px] font-semibold leading-[1.45] text-primary">{q.question}</div>
                 {q.why ? <div className="text-[12.5px] leading-[1.5] text-muted">{q.why}</div> : null}
             </div>
             {q.options.length > 0 ? (

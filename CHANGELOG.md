@@ -44,6 +44,9 @@ and a picture given to a line that is not big.
   here, and a click opens its page. Nothing is said about the page you are looking at, or a machine you hid in the Sidebar
   panel.
 - The page of an agent on your other machine has Chat's round ↓ (`Ctrl+↓`, `⌘↓` on a Mac) back to the newest message.
+- Spotlight on Chat: its words turn white and everything around it fades, so you read the conversation alone. A part lights
+  up again while the pointer is in it, and an agent that asks you something never fades. Turn it on with the lamp in Chat's
+  top right corner, `Alt+Shift+R`, or Settings → Appearance → Chat. <!-- try: chat-spotlight -->
 
 ### Changed
 

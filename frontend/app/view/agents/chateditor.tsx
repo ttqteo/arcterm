@@ -1251,10 +1251,11 @@ export const ChatEditor = forwardRef<EditorLike, ChatEditorProps>(function ChatE
                                     // select-text: Chat's dock is select-none, and the box keeps its own text selectable
                                     "relative z-[1] block overflow-y-auto leading-[1.9] whitespace-pre-wrap outline-none select-text [overflow-wrap:anywhere] data-[pill-selected]:caret-transparent",
                                     QUOTE_BREAKS,
-                                    skip > 0 &&
-                                        // the system's selection colour, as Chat's replies draw theirs (tailwindsetup.css
-                                        // .md-selection-band), light enough that the coloured text under it shows
-                                        "text-transparent caret-primary selection:bg-[color-mix(in_srgb,Highlight_35%,transparent)] selection:text-transparent"
+                                    skip > 0
+                                        ? // the system's selection colour, as Chat's replies draw theirs (tailwindsetup.css
+                                          // .md-selection-band), light enough that the coloured text under it shows
+                                          "text-transparent caret-primary selection:bg-[color-mix(in_srgb,Highlight_35%,transparent)] selection:text-transparent"
+                                        : "spot-ink"
                                 )}
                                 style={{ minHeight: p.minHeight, maxHeight: p.maxHeight }}
                             />

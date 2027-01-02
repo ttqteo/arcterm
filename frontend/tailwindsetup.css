@@ -34,6 +34,7 @@
     --color-secondary: #bdbdbd;
     --color-muted-foreground: #c9c9c9;
     --color-ink-hi: #e3e3e3; /* high-emphasis body/content text (handoff memory surface content) */
+    --color-spot-ink: #ffffff; /* Chat spotlight's words: pure white in every theme, which --color-white, a theme's text colour, is not */
     --color-ink-mid: #a2a2a2; /* mid grey — handoff tool badges + secondary button text */
     /* The two lowest text tiers were below the contrast they need to be read, and they carry almost all of
        the app's data presentation — ids, status labels, counts, section headings, usually at 9.5-11px.
@@ -1218,6 +1219,28 @@ html[data-md-selection]::selection {
     [data-fr-skip] {
         transition: none;
     }
+}
+/* Chat spotlight (chatspotlightview.ts writes both root attributes while the mode shows). Each part of a region around
+   Chat carries the region's name, and fades to 35% while the root lists the region; the region's own ground and borders
+   carry none, nor does what waits on you. The transition is the faded rule's own, so a region fades on the Fluid ease at
+   durMicro and is lit again at once. !important: motion writes an opacity inline on the parts it fades in */
+[data-spot-dim~="nav"] [data-spot="nav"],
+[data-spot-dim~="tree"] [data-spot="tree"],
+[data-spot-dim~="panel"] [data-spot="panel"],
+[data-spot-dim~="bar"] [data-spot="bar"],
+[data-spot-dim~="footer"] [data-spot="footer"] {
+    opacity: 0.35 !important;
+    transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+    [data-spot-dim] [data-spot] {
+        transition: none;
+    }
+}
+/* the words of the conversation and no others: a reply, your message, a question you are asked, what you type. Only in a
+   Chat or on another machine's agent page: the panel's side chat draws its answers in the same prose and stays as it is */
+[data-spotlight] :is([data-agent-chat], [data-peer-pane]) .spot-ink {
+    color: var(--color-spot-ink);
 }
 /* Study's Listen (study/chatstudyview.tsx ListenRow): the block being read aloud, tinted so the eye can follow the voice.
    Its transition names the opacity too: a block focus read also marks keeps that fade, which this rule would replace */

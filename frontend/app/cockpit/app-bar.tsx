@@ -144,6 +144,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     return (
         <div
             data-app-bar
+            data-spot-region="bar"
             data-bar-scene={onAgent ? (sidebarPx != null ? "sidebar" : "one-piece") : "plain"}
             data-bar-header={header ? "" : undefined}
             // the underside Spider-Man crawls along and hangs from (petledge.ts measureCeiling)
@@ -175,7 +176,12 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                     mac && !fullscreen ? "pl-[92px]" : "pl-4"
                 )}
             >
-                <div data-tauri-drag-region data-xmas-start className="relative flex min-w-0 items-center gap-[9px]">
+                <div
+                    data-tauri-drag-region
+                    data-xmas-start
+                    data-spot="bar"
+                    className="relative flex min-w-0 items-center gap-[9px]"
+                >
                     {/* the mark alone names the app: no "arcterm" wordmark beside it, only for a screen reader */}
                     <span
                         data-tauri-drag-region="deep"
@@ -206,7 +212,12 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
             </div>
             {/* folded or not drawn: a thin rule between the project box and the header */}
             {header && sidebarPx == null ? (
-                <span data-bar-rule="start" aria-hidden className="mx-3 h-4 w-px shrink-0 bg-edge-mid" />
+                <span
+                    data-bar-rule="start"
+                    data-spot="bar"
+                    aria-hidden
+                    className="mx-3 h-4 w-px shrink-0 bg-edge-mid"
+                />
             ) : null}
 
             {/* the header's slot, and otherwise the bar's drag room: the first thing to give way. Ctrl+P opens the
@@ -221,7 +232,9 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 data-bar-header-slot
                 className={clsx("relative flex h-full min-w-0 flex-1 items-center", sidebarPx != null && "ml-5")}
             />
-            {header ? <span data-bar-rule="end" aria-hidden className="mx-3 h-4 w-px shrink-0 bg-edge-mid" /> : null}
+            {header ? (
+                <span data-bar-rule="end" data-spot="bar" aria-hidden className="mx-3 h-4 w-px shrink-0 bg-edge-mid" />
+            ) : null}
 
             {/* the line under the bar, from the sidebar's edge to the window's right, while no agent header is in it
                 (a terminal alone, an Overview, a council): the header's row has no line of its own. Another surface
@@ -259,6 +272,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 <button
                     type="button"
                     data-launcher-open
+                    data-spot="bar"
                     aria-haspopup="dialog"
                     title={withChord("New agent, terminal, run or tool", newAgentKeys)}
                     onClick={() => reopenLauncher(model)}
@@ -271,6 +285,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 <button
                     type="button"
                     data-app-sidecar
+                    data-spot="bar"
                     aria-label="Open Sidecar"
                     title="Open Sidecar: every agent at a glance, on another screen"
                     onClick={openSidecar}
@@ -327,6 +342,7 @@ export function WindowControls() {
         <div
             data-tauri-drag-region
             data-window-controls
+            data-spot="bar"
             className="flex h-full shrink-0 items-center border-l border-border"
         >
             <button
@@ -397,6 +413,7 @@ function VersionMismatchPill() {
     }
     return (
         <span
+            data-spot="bar"
             title={`App ${version.app}, backend ${version.server}. dist/bin is stale — run \`task build:backend\` and restart.`}
             className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-warning/40 bg-warning/10 px-2 py-[5px] text-[11.5px] font-semibold text-warning"
         >
