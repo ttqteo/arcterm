@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.20 — 2027-01-03
+
 ### Added
 
 - Send pictures and files to an agent on your other machine: paste them, drop them on its page, or pick them with `+`. They
