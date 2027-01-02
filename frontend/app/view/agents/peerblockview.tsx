@@ -41,6 +41,7 @@ import {
     BlockDivider,
     CLOSE_OFF_RIBBON,
     CONVERSATION_META,
+    DraftWord,
     Guides,
     justClearedLater,
     LaterMark,
@@ -54,12 +55,14 @@ import {
     type DividerBlock,
 } from "./agenttree";
 import type { ShownState } from "./bgactivity";
+import { draftAgentIdsAtom } from "./draftmarks";
 import { laterTitle } from "./latermodel";
 import { closePeer, laterPeer, pinPeer, renamePeer, sleepPeer, wakePeer } from "./peeracts";
 import {
     machineShort,
     peerAgentMeta,
     peerAgentName,
+    peerBoxId,
     peerCanSleep,
     peerCountsLine,
     peerInProject,
@@ -520,6 +523,8 @@ function PeerRow({
     const sel = useAtomValue(peerSelAtom);
     const unread = useAtomValue(peerUnreadAtom(machine)).get(agent.tabid) ?? 0;
     const selected = center === "peer" && sel?.machine === machine && sel.tab === agent.tabid;
+    const boxId = peerBoxId(machine, agent.tabid);
+    const drafted = useAtomValue(draftAgentIdsAtom).has(boxId);
     const asleep = agent.state === "sleeping";
     const asking = agent.state === "asking";
     const name = peerAgentName(agent);
@@ -686,8 +691,9 @@ function PeerRow({
                 ) : null}
                 <UnreadBadge n={unread} />
             </div>
-            {asking || note !== "" ? (
+            {asking || drafted || note !== "" ? (
                 <div className={cn(CONVERSATION_META, "mt-[3px] pl-[23px]")}>
+                    {drafted ? <DraftWord id={boxId} /> : null}
                     {asking ? <span className="flex-none text-warning">{peerStateWord(agent.state)}</span> : null}
                     <span className="min-w-0 truncate">{note}</span>
                 </div>

@@ -29,6 +29,12 @@ Older parts: [part 18](hand-checks-18.md) · [part 17](hand-checks-17.md) · [pa
 
 ## 2027-01-03
 
+- [ ] (arcterm) **Files, Stop, drafts and notices for an agent on another machine** (`peerpane.tsx`, `peernotify.ts`,
+  `pkg/peer` `Attach`/`Stop`; unit and Go tests only: `peer-tree` 5h and 5i have not run, and nothing crossed a tailnet).
+  With this build on both machines, open an agent there: paste a screenshot and drop a file, send, and it reads both; while
+  it works press Stop, then in another turn `Esc`, and the turn ends there; leave a half-typed message, open another agent
+  and come back, and it is still there with `draft` on the row; scroll up and ↓ and `⌘↓` go to the end. Open a local agent,
+  let the one there ask or finish, and a toast (an OS notice with arcterm in the background) opens its page on a click.
 - [ ] (arcterm) **Tab on the page of an agent on another machine** (`bindings.ts` `agent:chat-focus-box`; unit tests only:
   `peer-tree` 5d5 has not run). On a build, with the other machine on: open an agent there, scroll or click in its
   conversation, press `Tab`, and the caret is in the box at the bottom. In a local agent's Chat `Tab` still does the same.

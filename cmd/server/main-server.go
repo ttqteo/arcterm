@@ -730,6 +730,7 @@ func main() {
 	peer.FilesHook = wshserver.PeerFiles
 	peer.PermitHook = wshserver.PeerPermit
 	peer.ActHook = wshserver.PeerAct
+	peer.AttachHook = wshserver.PeerAttach
 	peer.FollowHook = wshserver.PeerFollow
 	peer.StartOptionsHook = wshserver.PeerStartOptions
 	peer.StartHook = wshserver.PeerStart

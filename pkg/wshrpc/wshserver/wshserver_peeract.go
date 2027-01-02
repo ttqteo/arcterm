@@ -111,5 +111,12 @@ func peerClose(ctx context.Context, facts *agentRosterFacts, target *agentRow) e
 }
 
 func (ws *WshServer) PeerAgentsActCommand(ctx context.Context, data wshrpc.CommandPeerAgentsActData) (*wshrpc.CommandPeerAgentsActRtnData, error) {
+	// a stop has a way of its own: the phone page's, which older builds of that machine take too
+	if data.Act == wshrpc.PeerAct_Stop {
+		if err := peer.StopFn(ctx, data.Machine, data.Tab); err != nil {
+			return nil, err
+		}
+		return &wshrpc.CommandPeerAgentsActRtnData{}, nil
+	}
 	return peer.ActFn(ctx, data.Machine, peer.ActRequest{Tab: data.Tab, Act: data.Act, Name: data.Name, Force: data.Force, Ts: data.Ts})
 }

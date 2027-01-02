@@ -7,14 +7,14 @@
 // later show so, the menu and the ribbon set and clear the marks on that machine, and an asleep row closes from its ×; 3c a folded
 // folder keeps the agent at work and the unread one drawn, until it is read; 4 the page follows a live answer and clears
 // the count, and its rail lists the changes, opens one as hunks, and opens a file from the tree; 5 a question is answered from the page; 5b a permission prompt is allowed from the page; 5c an agent is started from
-// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, counted among the prompts read, and a click goes back to it; 5d5 Tab, with the focus off the box, goes to the page's box; 5d3 a message has Copy, Pin and its time under it, and one is pinned from there or its right-click menu and unpinned from the list; 5d4 picking a pin the page has not read yet reads back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e4 a prompt sent from the page is drawn at once with one Working line until the turn ends, and one that failed goes back in the box; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 6 a machine that goes quiet leaves the page up and says so.
+// the block and its page opens; 5d a page opens where it was left; 5d2 the prompt being answered stays pinned at the top, counted among the prompts read, and a click goes back to it; 5d5 Tab, with the focus off the box, goes to the page's box; 5d3 a message has Copy, Pin and its time under it, and one is pinned from there or its right-click menu and unpinned from the list; 5d4 picking a pin the page has not read yet reads back to it; 5e a working agent's turn shows as it goes; 5e1 a background task's end has its row between the two answers; 5e3 a page reopened after a turn nobody watched reads again; 5e4 a prompt sent from the page is drawn at once with one Working line until the turn ends, and one that failed goes back in the box; 5e2 a reply's diagram, checklist and verdict draw as in Chat, and a picture is named with its machine; 5f an agent being woken keeps its page; 5h what is typed stays with the agent when another page opens, a letter typed off the box goes into it, and a pasted file is copied to that machine; 5i Stop and Esc stop a working agent there, and ↓ goes back to the newest message; 6 a machine that goes quiet leaves the page up and says so.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
 
 const NAME = "peer-tree";
 const MACHINE = "fx-peer-mac";
-const LS_KEYS = ["chat.pins", "agent.peer.folded", "agent.peer.hidden", "agent.peer.project", "agent.peer.rail", "agent.peer.railtab"];
+const LS_KEYS = ["chat.drafts", "chat.pins", "agent.peer.folded", "agent.peer.hidden", "agent.peer.project", "agent.peer.rail", "agent.peer.railtab"];
 const q = JSON.stringify;
 const id = (n) => `fx-peer-${n}`;
 const STORE = `const P = await mod("app/view/agents/peerblockstore.ts");`;
@@ -663,6 +663,85 @@ export default function (kit) {
                     c5g.is("the same roster said again reads the page", readBack, readBack);
                     c5g.is("Read again is gone", await h.ev(`document.querySelector("[data-peer-reread]") == null`), "gone");
                     rec("5g. A read that got no answer says so, and is made again when the machine is heard from", c5g, { lostText: lostText.slice(0, 300) });
+
+                    const NOTES = `document.querySelector('[data-peer-pane="${MACHINE}:${id("notes")}"]')`;
+                    const BOX = `document.querySelector("[data-peer-send-box]")`;
+                    const press = async (key, code, vk, text) => {
+                        for (const type of ["keyDown", "keyUp"]) {
+                            await h.cdp("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, ...(type === "keyDown" && text ? { text } : {}) });
+                        }
+                    };
+                    await agentPage(
+                        h,
+                        `const { RpcApi } = await mod("app/store/wshclientapi.ts");
+                        window.__peerAttached = [];
+                        RpcApi.PeerAgentsAttachCommand = async (_c, d) => { window.__peerAttached.push(d); return { path: "C:\\\\fx\\\\attachments\\\\" + d.filename }; };
+                        return true;`
+                    );
+                    await click(h, `[data-peer-agent="${id("notes")}"]`);
+                    await until(`${NOTES} != null`, 4000);
+                    // 5e4's prompt that failed is still in the box, after the lead's page was open
+                    const keptText = await h.ev(`${BOX}.value`);
+                    const wordOnRow = await h.ev(`document.querySelector('[data-peer-agent="${id("notes")}"] [data-agent-draft]') != null`);
+                    await h.ev(`document.activeElement?.blur?.(); true`);
+                    await press("s", "KeyS", 83, "s");
+                    const typedIn = await until(`${BOX}.value === "one mores" && document.activeElement === ${BOX}`, 2000);
+                    await h.ev(`(() => {
+                        const dt = new DataTransfer();
+                        dt.items.add(new File(["x"], "shot.png", { type: "image/png" }));
+                        ${BOX}.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+                        return true;
+                    })()`);
+                    const copied = await until(`document.querySelector('[data-peer-attachments] [data-attachment-chip="ready"]') != null`, 4000);
+                    const went = await h.ev(`window.__peerAttached.map((d) => [d.machine, d.filename, d.data64])`);
+                    await polishNap(200);
+                    await shot("5h-box");
+                    const c5h = checks();
+                    c5h.eq("what was typed is still there", keptText, "one more");
+                    c5h.is("the agent's row says it holds a draft", wordOnRow, wordOnRow);
+                    c5h.is("a letter typed off the box goes into it", typedIn, await h.ev(`${BOX}.value`));
+                    c5h.is("the pasted file has its copy there", copied, copied);
+                    c5h.eq("it went to that machine", went, [[MACHINE, "shot.png", "eA=="]]);
+                    rec("5h. The box keeps a draft, takes a letter typed off it, and copies a file there", c5h, { went });
+
+                    // emptied, here and for the store the app keeps
+                    await agentPage(
+                        h,
+                        `const W = await mod("app/view/agents/wakingstore.ts");
+                        const A = await mod("app/view/agents/composerattachments.ts");
+                        const box = ${q(`peer:${MACHINE}:${id("notes")}`)};
+                        W.setWakeDraft(box, "");
+                        A.clearDraftAttachments(box);
+                        window.__peerActs = [];
+                        window.__peerSaid = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: "Line " + i + ".\\n\\nMore of it.", ts: 500 + i }));
+                        return true;`
+                    );
+                    await say(h, { agents: roster({ notes: "working", turnts: 8 }) });
+                    const stopShown = await until(`document.querySelector("[data-peer-stop]") != null`, 3000);
+                    await shot("5i-stop");
+                    await click(h, "[data-peer-stop]");
+                    await until(`window.__peerActs.length === 1`, 3000);
+                    await h.ev(`document.activeElement?.blur?.(); true`);
+                    await press("Escape", "Escape", 27);
+                    await until(`window.__peerActs.length === 2`, 3000);
+                    const stops = await h.ev(`window.__peerActs.map((d) => d.act + " " + d.tab)`);
+                    const stayed = await h.ev(`${NOTES} != null`);
+                    await say(h, { agents: roster({ notes: "idle", turnts: 9 }) });
+                    await until(`${NOTES}?.textContent.includes("Line 39.")`, 4000);
+                    await polishNap(300);
+                    await h.ev(`${PANE}.scrollTop = Math.round(${PANE}.scrollHeight / 3); true`);
+                    const jumpShown = await until(`document.querySelector("[data-peer-jump]") != null`, 3000);
+                    await polishNap(300);
+                    await shot("5i-jump");
+                    await click(h, "[data-peer-jump]");
+                    const atEnd = await until(`${PANE}.scrollHeight - ${PANE}.scrollTop - ${PANE}.clientHeight < 4 && document.querySelector("[data-peer-jump]") == null`, 4000);
+                    const c5i = checks();
+                    c5i.is("Stop stands for Send while the agent works and the box is empty", stopShown, stopShown);
+                    c5i.eq("the press and Esc each stop it there", stops, [`stop ${id("notes")}`, `stop ${id("notes")}`]);
+                    c5i.is("Esc left the page open", stayed, stayed);
+                    c5i.is("read from above the end, the page offers ↓", jumpShown, jumpShown);
+                    c5i.is("which goes to the newest message, and goes", atEnd, atEnd);
+                    rec("5i. Stop, Esc and ↓ work as in Chat", c5i, { stops });
 
                     await say(h, { live: false, err: `${MACHINE} could not be reached` });
                     const alert = await until(`document.querySelector("[data-peer-alert]") != null`, 4000);

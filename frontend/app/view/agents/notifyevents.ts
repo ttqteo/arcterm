@@ -10,10 +10,13 @@
 import type { ToastEyebrow, ToastNotification } from "@/app/cockpit/notificationstore";
 import type { PetEvent } from "@/app/view/jarvis/petvoice";
 import type { AgentState, AgentVM } from "./agentsviewmodel";
+import { peerBoxId } from "./peerblock";
 import type { WindowSize } from "./windowsize";
 
 export type NotifyTarget =
     | { kind: "agent"; agentId: string }
+    // an agent on another machine (peernotify.ts)
+    | { kind: "peer"; machine: string; tab: string }
     | { kind: "attention"; key: string }
     | { kind: "cockpit" }
     | { kind: "none" };
@@ -227,10 +230,16 @@ export type NotifyRoute = "os" | "os-later" | "toast" | "avatar" | "none";
 // bubble, short enough that one hidden under a fullscreen app or on another Space still reaches you
 export const FOLDED_OS_DELAY_MS = 30_000;
 
+// the id an event's agent is in view under (RouteCtx.viewing), undefined for an event of no agent
+function viewId(t: NotifyTarget): string | undefined {
+    return t.kind === "agent" ? t.agentId : t.kind === "peer" ? peerBoxId(t.machine, t.tab) : undefined;
+}
+
 /** Pure: where one event goes. While focused, a `wsh notify` and anything that needs you are the avatar's (Sprout's
  *  bubble, petsources.tsx), so the two never say the same thing in the same corner; in Float, where Sprout walks the
  *  ledge, a finished turn is too. Folded, Sprout floats over every app, so it says everything, whichever app is in
- *  front, and the hidden terminal is not in view. */
+ *  front, and the hidden terminal is not in view. An agent on another machine that needs you is a toast in the full window:
+ *  nothing else there says it, since Sprout hears the questions of this machine's agents only. */
 export function routeNotify(e: NotifyEvent, ctx: RouteCtx): NotifyRoute {
     if (e.kind === "reply" && !ctx.settings.reply) {
         return "none";
@@ -243,10 +252,11 @@ export function routeNotify(e: NotifyEvent, ctx: RouteCtx): NotifyRoute {
     if (!ctx.focused) {
         return ctx.settings.os ? "os" : "none";
     }
-    if (e.target.kind === "agent" && ctx.viewing.has(e.target.agentId)) {
+    const seen = viewId(e.target);
+    if (seen != null && ctx.viewing.has(seen)) {
         return "none";
     }
-    const pets = e.kind === "notify" || e.kind === "request" || e.kind === "attention";
+    const pets = e.kind === "notify" || (e.kind === "request" && e.target.kind !== "peer") || e.kind === "attention";
     if (pets || ctx.size === "float") {
         return "avatar";
     }
@@ -282,6 +292,17 @@ export function petEventOf(e: NotifyEvent, nowMs: number, size: WindowSize): Pet
             sources: [{ ref: `agent:${e.target.agentId}`, title: e.title, sourceType: "" }],
         };
     }
+    // another machine's agent: no agent:ask of it reaches the pet, and its page is not one a source opens
+    if (e.target.kind === "peer" && (e.kind === "reply" || e.kind === "request")) {
+        const asks = e.kind === "request";
+        return {
+            id: `${e.kind}:${viewId(e.target)}:${nowMs}`,
+            at: nowMs,
+            kind: asks ? "ask" : "notify",
+            text: asks ? `${e.title}: ${e.body}` : `${e.title} finished`,
+            project: e.meta,
+        };
+    }
     return null;
 }
 
@@ -291,13 +312,17 @@ export function saysOnSprout(route: NotifyRoute, size: WindowSize): boolean {
     return route === "avatar" || (size === "sprout" && route !== "none");
 }
 
-/** Pure: whether a held "os-later" event still waits on you: its agent still asks, its decision is still listed.
- *  Anything else was said once and is not held. */
+/** Pure: whether a held "os-later" event still waits on you: its agent still asks (`peerAsks` for one on another machine),
+ *  its decision is still listed. Anything else was said once and is not held. */
 export function stillWaiting(
     e: NotifyEvent,
     agents: readonly Pick<AgentVM, "id" | "state">[],
-    attention: readonly Pick<AttentionItem, "key">[]
+    attention: readonly Pick<AttentionItem, "key">[],
+    peerAsks: (machine: string, tab: string) => boolean = () => false
 ): boolean {
+    if (e.kind === "request" && e.target.kind === "peer") {
+        return peerAsks(e.target.machine, e.target.tab);
+    }
     if (e.kind === "request" && e.target.kind === "agent") {
         const id = e.target.agentId;
         return agents.some((a) => a.id === id && a.state === "asking");

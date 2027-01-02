@@ -7,34 +7,49 @@
 // machine that sends its changes says the agent moved on or is heard from after a read it did not answer, and on Read
 // again (from a machine that does not send its changes, and after a read that failed). It reads the ones before them
 // when the person scrolls up to the oldest, and sends it the person's prompt as typed there, then waits for its answer
-// while the page stays open (peerblockstore.ts). Messages are pinned as in Chat, on this machine: the other one is not
-// told, and its own Chat keeps its own pins.
+// while the page stays open (peerblockstore.ts). A prompt's files are copied to that machine first, and the prompt names the
+// copies. What is typed and attached stays under the agent until it is sent. Messages are pinned as in Chat, on this
+// machine: the other one is not told, and its own Chat keeps its own pins.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
-import { MOTION, sentRise, springFoldHeight } from "@/app/element/motiontokens";
+import { MOTION, sentRise, springFoldHeight, springPop } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
+import { globalStore } from "@/app/store/jotaiStore";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ArrowUp, ChevronUp, Loader2, Monitor, RotateCw } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronUp, Loader2, Monitor, RotateCw } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { showTerminal } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
 import { formatAgo } from "./agentsviewmodel";
 import { RuntimeGlyph, SleepGlyph } from "./agenttree";
+import { AttachButton, AttachmentTray } from "./attachmenttray";
 import type { ShownState } from "./bgactivity";
 import { useChatPins } from "./chatconversation";
+import { insertAt, registerChatInsert } from "./chatinsert";
+import { CHAT_JUMP_KEYS, registerChatJump } from "./chatjump";
 import { sayPinGone, scrollToPinned } from "./chatpinjump";
 import { ChatPinList } from "./chatpinlist";
 import type { ChatPin } from "./chatpins";
 import { removeChatPin } from "./chatpinsstore";
 import { clearQuoteSource } from "./chatquotejump";
+import {
+    attachmentBlocker,
+    freeAttachments,
+    messageWithAttachments,
+    putBackAttachments,
+    takeDraftAttachments,
+    useComposerAttachments,
+} from "./composerattachments";
 import { TaskNotificationRow } from "./narrationtimeline";
+import { stopPeer } from "./peeracts";
 import { PeerAsk } from "./peerask";
 import {
     PEER_OLDER_EDGE_PX,
     peerAgentName,
+    peerBoxId,
     peerConversation,
     peerGoneAfterMs,
     peerReadFailure,
@@ -46,6 +61,7 @@ import {
 import {
     notePeerPage,
     peerAnswerAtom,
+    peerAttachments,
     peerListAtom,
     peerSelAtom,
     readPeerAnswer,
@@ -64,6 +80,8 @@ import { newestTs, peerDoing, peerWorkingLine, sentPromptRead, withPeerTurn, wit
 import { followPeerTurn, peerTurnAtom } from "./peerturnstore";
 import { pinnedLabel } from "./pinnedlabel";
 import { PinnedPromptBar, usePinnedPrompt } from "./pinnedpromptbar";
+import { pickPaths, useDropArea, useFileDrop } from "./promptbox";
+import { setWakeDraft, useWakeDraft, wakeDraftsAtom } from "./wakingstore";
 import { WorkingGlyph } from "./workingglyph";
 
 export function PeerPane({ model }: { model: AgentsViewModel }) {
@@ -136,7 +154,13 @@ function PeerBody({
     shown: boolean;
 }) {
     const answer = useAtomValue(peerAnswerAtom(`${machine}:${agent.tabid}`));
-    const [draft, setDraft] = useState("");
+    // what is typed and attached is kept under the agent, as Chat keeps it: it is there when the page opens on it again
+    const boxId = peerBoxId(machine, agent.tabid);
+    const draft = useWakeDraft(boxId);
+    const setDraft = (text: string) => setWakeDraft(boxId, text);
+    const elsewhere = useMemo(() => peerAttachments(machine), [machine]);
+    const att = useComposerAttachments({ draftKey: boxId, elsewhere });
+    const blocker = attachmentBlocker(att.attachments);
     const [sending, setSending] = useState(false);
     const [sent, setSent] = useState<Sent | null>(null);
     const [sendErr, setSendErr] = useState("");
@@ -146,8 +170,52 @@ function PeerBody({
     const errMotion = usePartMotion(springFoldHeight);
     const name = peerAgentName(agent);
     const asleep = agent.state === "sleeping";
-    // the page takes the keyboard when it opens: the box is what it is for
-    useEffect(() => boxRef.current?.focus({ preventScroll: true }), []);
+    // the page takes the keyboard when it opens: the box is what it is for, the caret after a draft kept in it
+    useEffect(() => {
+        const el = boxRef.current;
+        el?.focus({ preventScroll: true });
+        el?.setSelectionRange(el.value.length, el.value.length);
+    }, []);
+    // a character typed off the box goes into it (agentsurface.tsx), the caret after it once the text is drawn
+    const caret = useRef<number | null>(null);
+    useEffect(
+        () =>
+            registerChatInsert(boxId, (typed) => {
+                const el = boxRef.current;
+                if (el == null || el.disabled) {
+                    return false;
+                }
+                const next = insertAt(el.value, el.selectionStart, el.selectionEnd, typed);
+                caret.current = next.caret;
+                setWakeDraft(boxId, next.text);
+                el.focus({ preventScroll: true });
+                return true;
+            }),
+        [boxId]
+    );
+    useLayoutEffect(() => {
+        if (caret.current != null) {
+            boxRef.current?.setSelectionRange(caret.current, caret.current);
+            caret.current = null;
+        }
+    }, [draft]);
+    const paneRef = useRef<HTMLDivElement>(null);
+    const { dragging, dropProps } = useFileDrop(att, () => boxRef.current?.focus());
+    useDropArea(() => paneRef.current, dropProps);
+    const attach = async () => {
+        const paths = await pickPaths();
+        if (paths.length > 0) {
+            att.addPaths(paths);
+        }
+        boxRef.current?.focus();
+    };
+    const mounted = useRef(true);
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
     // a wait for an answer ends with the page
     useEffect(() => () => stopPeerWait(machine, agent.tabid), [machine, agent.tabid]);
 
@@ -171,14 +239,20 @@ function PeerBody({
     const bubble = sentRead ? null : sent;
     const working = peerWorkingLine({ state: agent.state, awaited: bubble?.waiting === true, offline });
     const scrollRef = useRef<HTMLDivElement>(null);
-    const canSend = !offline && !sending && draft.trim() !== "";
+    const empty = draft.trim() === "" && att.attachments.length === 0;
+    const canSend = !offline && !sending && !empty && blocker == null;
+    // one button at a time, as Chat has it: Stop while the agent works and the box holds nothing to send
+    const canStop = agent.state === "working" && !offline;
+    const showStop = canStop && empty;
     // drawn as sent at once, as Chat does: the box empties, the bubble and the working line stand until the agent's own turn
-    // takes over. A send that failed puts the prompt back in the box
+    // takes over. A send that failed puts the prompt and its files back in the box, and says so wherever the person is
     const send = async () => {
         if (!canSend) {
             return;
         }
-        const text = draft.trim();
+        const typed = draft.trim();
+        const files = takeDraftAttachments(boxId);
+        const text = messageWithAttachments(typed, files);
         const id = Date.now();
         setSending(true);
         setSendErr("");
@@ -194,12 +268,19 @@ function PeerBody({
             rtn = await sendToPeer(machine, agent.tabid, text);
         } catch (e) {
             setSent(null);
-            setDraft((typed) => (typed.trim() === "" ? text : `${text}\n${typed}`));
-            setSendErr(String(e).replace(/^Error:\s*/, ""));
+            const since = globalStore.get(wakeDraftsAtom).get(boxId) ?? "";
+            setDraft([typed, since].filter((t) => t.trim() !== "").join("\n"));
+            putBackAttachments(boxId, files);
+            const why = String(e).replace(/^Error:\s*/, "");
+            setSendErr(why);
+            if (!mounted.current) {
+                pushToast({ title: `Couldn't send to ${name} on ${machine}`, message: why, level: "error" });
+            }
             return;
         } finally {
             setSending(false);
         }
+        freeAttachments(files);
         setSent((cur) => (cur?.id === id ? { ...cur, midTurn: rtn.midturn } : cur));
         const end = await waitPeerAnswer(machine, agent, rtn);
         if (end == null) {
@@ -215,7 +296,7 @@ function PeerBody({
     };
     const loadOlder = () => void readPeerOlder(machine, agent.tabid);
     const placeId = `${machine}:${agent.tabid}`;
-    usePeerScroll(
+    const { away, noteScroll, toEnd } = usePeerScroll(
         scrollRef,
         placeId,
         shown,
@@ -236,9 +317,26 @@ function PeerBody({
     const { pins, pinCtl } = useChatPins(pinSession);
     const turnFrom = turn?.messages?.[0]?.ts;
     const pinJump = usePeerPinJump({ columnRef, scrollRef, machine, tab: agent.tabid, answer });
+    const jump = () => {
+        pinJump.drop();
+        toEnd();
+    };
+    // false at the end already, and the key keeps its own job
+    const jumpFromKey = useRef<() => boolean>(() => false);
+    jumpFromKey.current = () => {
+        if (away) {
+            jump();
+        }
+        return away;
+    };
+    useEffect(() => registerChatJump(boxId, () => jumpFromKey.current()), [boxId]);
 
     return (
-        <div data-peer-pane={`${machine}:${agent.tabid}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+            ref={paneRef}
+            data-peer-pane={`${machine}:${agent.tabid}`}
+            className="flex min-h-0 min-w-0 flex-1 flex-col"
+        >
             <div className="flex h-[40px] flex-none items-center gap-[10px] border-b border-border px-[18px]">
                 <span className="flex w-[14px] flex-none justify-center">
                     {asleep ? (
@@ -275,6 +373,7 @@ function PeerBody({
                 onWheel={pinJump.drop}
                 onScroll={(e) => {
                     keepPeerPlace(e.currentTarget, placeId);
+                    noteScroll();
                     if (
                         answer?.messages != null &&
                         peerWantsOlder(
@@ -468,7 +567,8 @@ function PeerBody({
             </div>
 
             <div className="flex-none px-[20px] pb-[18px]">
-                <div className="mx-auto w-full max-w-read">
+                <div className="relative mx-auto w-full max-w-read">
+                    <JumpToEnd show={away} onJump={jump} />
                     <AnimatePresence initial={false}>
                         {sendErr !== "" ? (
                             <motion.div key="send-err" {...errMotion}>
@@ -484,51 +584,139 @@ function PeerBody({
                     </AnimatePresence>
                     <div
                         className={cn(
-                            "flex items-end gap-[8px] rounded-[22px] border py-[8px] pl-[16px] pr-[8px] shadow-popover-soft transition-colors duration-[140ms]",
+                            "relative flex flex-col gap-[8px] rounded-[22px] border p-[8px] shadow-popover-soft transition-colors duration-[140ms]",
                             offline ? "border-border bg-surface" : "border-edge-mid bg-surface-raised"
                         )}
                     >
-                        <label htmlFor="peer-send-box" className="sr-only">
-                            Prompt for {name} on {machine}
-                        </label>
-                        <textarea
-                            id="peer-send-box"
-                            ref={boxRef}
-                            data-peer-send-box
-                            rows={1}
-                            value={draft}
-                            disabled={offline}
-                            onChange={(e) => setDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                                    e.preventDefault();
-                                    void send();
+                        {att.attachments.length > 0 ? (
+                            <div data-peer-attachments className="px-[6px] pt-[2px]">
+                                <AttachmentTray items={att.attachments} onRemove={att.remove} onRetry={att.retry} />
+                            </div>
+                        ) : null}
+                        <div className="flex items-end gap-[8px]">
+                            <div className="flex h-[30px] flex-none items-center">
+                                <AttachButton onClick={() => void attach()} disabled={offline} />
+                            </div>
+                            <label htmlFor="peer-send-box" className="sr-only">
+                                Prompt for {name} on {machine}
+                            </label>
+                            <textarea
+                                id="peer-send-box"
+                                ref={boxRef}
+                                data-peer-send-box={boxId}
+                                rows={1}
+                                value={draft}
+                                disabled={offline}
+                                onChange={(e) => setDraft(e.target.value)}
+                                onPaste={att.onPaste}
+                                onKeyDown={(e) => {
+                                    if (e.nativeEvent.isComposing) {
+                                        return;
+                                    }
+                                    if (e.key === "Enter" && !e.shiftKey) {
+                                        e.preventDefault();
+                                        void send();
+                                    } else if (e.key === "Escape") {
+                                        // while the agent works Esc stops its turn, as in Chat's box; else the box lets
+                                        // go of the keys
+                                        e.preventDefault();
+                                        if (canStop) {
+                                            void stopPeer(machine, agent);
+                                        } else {
+                                            e.currentTarget.blur();
+                                        }
+                                    }
+                                }}
+                                placeholder={
+                                    offline
+                                        ? `Cannot send while ${machine} is offline`
+                                        : `Send to ${name} on ${machine}`
                                 }
-                            }}
-                            placeholder={
-                                offline ? `Cannot send while ${machine} is offline` : `Send to ${name} on ${machine}`
-                            }
-                            className="max-h-[160px] min-h-[30px] min-w-0 flex-1 resize-none bg-transparent py-[5px] text-[14px] leading-[20px] text-primary outline-none placeholder:text-ink-faint [field-sizing:content] disabled:cursor-default"
-                        />
-                        <button
-                            type="button"
-                            data-peer-send
-                            disabled={!canSend}
-                            onClick={() => void send()}
-                            aria-label={`Send to ${name} on ${machine}`}
-                            title={`Send (${formatChordString("Enter")})`}
+                                className="max-h-[160px] min-h-[30px] min-w-0 flex-1 resize-none bg-transparent py-[5px] text-[14px] leading-[20px] text-primary outline-none placeholder:text-ink-faint [field-sizing:content] disabled:cursor-default"
+                            />
+                            {showStop ? (
+                                <button
+                                    key="stop"
+                                    type="button"
+                                    data-peer-stop
+                                    onClick={() => void stopPeer(machine, agent)}
+                                    aria-label={`Stop ${name} on ${machine}`}
+                                    title={`Stop the agent (${formatChordString("Escape")})`}
+                                    className="flex h-[30px] w-[30px] flex-none cursor-pointer items-center justify-center rounded-full outline-none hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-accent"
+                                >
+                                    <span aria-hidden className="size-[12px] rounded-[3px] bg-primary" />
+                                </button>
+                            ) : (
+                                <button
+                                    key="send"
+                                    type="button"
+                                    data-peer-send
+                                    disabled={!canSend}
+                                    onClick={() => void send()}
+                                    aria-label={`Send to ${name} on ${machine}`}
+                                    title={blocker ?? `Send (${formatChordString("Enter")})`}
+                                    className={cn(
+                                        "flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-accent",
+                                        canSend
+                                            ? "cursor-pointer bg-accent text-background hover:bg-accenthover"
+                                            : "cursor-default bg-surface-hover text-ink-faint"
+                                    )}
+                                >
+                                    <ArrowUp size={14} strokeWidth={2} aria-hidden />
+                                </button>
+                            )}
+                        </div>
+                        {/* over the box while files are dragged on the page; what the box holds stays as it is */}
+                        <div
+                            data-peer-drop={dragging ? "on" : "off"}
+                            aria-hidden={dragging ? undefined : true}
                             className={cn(
-                                "flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-accent",
-                                canSend
-                                    ? "cursor-pointer bg-accent text-background hover:bg-accenthover"
-                                    : "cursor-default bg-surface-hover text-ink-faint"
+                                "pointer-events-none absolute inset-0 flex items-center justify-center rounded-[21px] border-[1.5px] border-dashed border-edge-strong bg-surface-raised px-4 text-center text-[13px] text-primary opacity-0 transition-opacity motion-reduce:transition-none",
+                                dragging && "opacity-100"
                             )}
                         >
-                            <ArrowUp size={14} strokeWidth={2} aria-hidden />
-                        </button>
+                            Drop files to copy them to {machine}
+                        </div>
                     </div>
                 </div>
             </div>
+        </div>
+    );
+}
+
+/** Chat's jump to latest (chatpane.tsx), where it stands there: a ↓ centred just above the box while the person reads
+ *  above the end, its key beside it unless the key is itself an arrow. */
+function JumpToEnd({ show, onJump }: { show: boolean; onJump: () => void }) {
+    const keys = formatChordString(CHAT_JUMP_KEYS);
+    const arrow = keys.includes("↓");
+    return (
+        <div className="absolute bottom-full left-1/2 z-10 mb-4 -translate-x-1/2">
+            <AnimatePresence initial={false}>
+                {show ? (
+                    <motion.button
+                        key="jump"
+                        type="button"
+                        data-peer-jump
+                        variants={springPop}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                        style={{ transformOrigin: "bottom" }}
+                        onClick={onJump}
+                        title={`Jump to latest (${keys})`}
+                        aria-label="Jump to latest"
+                        className={cn(
+                            "group flex h-[32px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-edge-strong bg-surface-raised text-secondary shadow-popover-sm hover:border-accent hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                            arrow ? "w-[32px]" : "pl-[9px] pr-3"
+                        )}
+                    >
+                        <ArrowDown size={14} strokeWidth={2} aria-hidden />
+                        {arrow ? null : (
+                            <kbd className="font-sans text-[10.5px] text-muted group-hover:text-secondary">{keys}</kbd>
+                        )}
+                    </motion.button>
+                ) : null}
+            </AnimatePresence>
         </div>
     );
 }
@@ -602,6 +790,8 @@ function usePeerPinJump({
 // how far from the end still counts as reading the newest message
 const NEAR_END_PX = 160;
 
+const fromEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
+
 function messageBoxes(el: HTMLElement): MessageBox[] {
     const top = el.getBoundingClientRect().top;
     return [...el.querySelectorAll<HTMLElement>("[data-peer-msg-key]")].map((m) => {
@@ -627,7 +817,8 @@ function toPeerPlace(el: HTMLElement, id: string): void {
 
 /** The page's scroll: it opens where the person left it, else at the end of the conversation, and follows the newest
  *  message while they are at the end; what they are reading stays in place when messages come after it or go in front.
- *  `tail` is what stands under the messages (a prompt just sent, the working line), followed as they are. */
+ *  `tail` is what stands under the messages (a prompt just sent, the working line), followed as they are. `away`: the
+ *  person reads above the end; toEnd takes them back to it, following what is said on the way. */
 function usePeerScroll(
     ref: React.RefObject<HTMLDivElement | null>,
     id: string,
@@ -635,7 +826,34 @@ function usePeerScroll(
     answer: PeerAnswerState | null,
     convo: readonly SessionPeekMessage[],
     tail: string
-) {
+): { away: boolean; noteScroll: () => void; toEnd: () => void } {
+    const reduceMotion = useReducedMotion();
+    const [away, setAway] = useState(false);
+    const arriving = useRef(false); // toEnd's glide reads as far from the end until it lands
+    const lastTop = useRef(0);
+    const noteScroll = () => {
+        const el = ref.current;
+        // a hidden scroller has no height: nothing of it is read
+        if (el == null || el.clientHeight === 0) {
+            return;
+        }
+        const near = fromEnd(el) < NEAR_END_PX;
+        if (near || el.scrollTop < lastTop.current) {
+            arriving.current = false; // it landed, or the person scrolled up out of it
+        }
+        lastTop.current = el.scrollTop;
+        setAway(!near && !arriving.current);
+    };
+    const toEnd = () => {
+        const el = ref.current;
+        if (el == null) {
+            return;
+        }
+        arriving.current = true;
+        lastTop.current = el.scrollTop;
+        setAway(false);
+        el.scrollTo({ top: el.scrollHeight, behavior: reduceMotion ? "auto" : "smooth" });
+    };
     const prev = useRef<{ end: string; first: string; oldest: number; height: number } | null>(null);
     // the newest message and the oldest: a new newest is a fresh read, a new oldest with the same newest is an older page
     // (its length too: a reply being written grows)
@@ -653,7 +871,7 @@ function usePeerScroll(
         if (was == null || was.first === "") {
             toPeerPlace(el, id);
         } else if (was.end !== end) {
-            if (was.height - el.scrollTop - el.clientHeight < NEAR_END_PX) {
+            if (arriving.current || was.height - el.scrollTop - el.clientHeight < NEAR_END_PX) {
                 el.scrollTop = el.scrollHeight;
             } else if (was.oldest !== oldest) {
                 // more was said than one read holds, so the messages were replaced
@@ -663,7 +881,9 @@ function usePeerScroll(
             el.scrollTop += el.scrollHeight - was.height;
         }
         prev.current = { end, first, oldest, height: el.scrollHeight };
+        noteScroll();
     }, [ref, id, shown, end, first, oldest]);
+    return { away, noteScroll, toEnd };
 }
 
 /** The row above the oldest message shown: the way to the messages before it (scrolling up to it reads them too), the

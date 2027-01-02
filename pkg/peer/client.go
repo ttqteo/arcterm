@@ -5,6 +5,7 @@ package peer
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,9 +14,11 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/remotemode"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -26,6 +29,8 @@ var (
 	// a changes read rebuilds the agent's edits from its transcript, then runs git
 	filesTimeout = 40 * time.Second
 	sendTimeout  = 75 * time.Second
+	// a file of MaxAttachBytes through a tailscale relay
+	attachTimeout = 2 * time.Minute
 )
 
 // maxAnswer bounds what a peer may answer with.
@@ -68,6 +73,9 @@ func call(ctx context.Context, p tailPeer, timeout time.Duration, method, path s
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if strings.HasPrefix(path, PathPhone) {
+		req.Header.Set("Origin", remotemode.MachineOrigin)
+	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return &unreachable{machine, transportReason(ctx, err, timeout)}
@@ -79,10 +87,11 @@ func call(ctx context.Context, p tailPeer, timeout time.Duration, method, path s
 	}
 	if resp.StatusCode != http.StatusOK {
 		var e struct {
-			Error string `json:"error"`
+			Error  string `json:"error"`
+			Reason string `json:"reason"` // the phone API's: its Error is a word for the page, this is the sentence
 		}
 		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
-			return errors.New(e.Error)
+			return errors.New(cmp.Or(e.Reason, e.Error))
 		}
 		if resp.StatusCode == http.StatusNotFound {
 			return olderErr(machine)
@@ -292,6 +301,37 @@ func Act(ctx context.Context, machine string, req ActRequest) (*wshrpc.CommandPe
 		return nil, unanswered(err)
 	}
 	return &out, nil
+}
+
+// Stop stops the turn an agent on machine is in, as Esc in its terminal. It is the phone page's stop, which a machine has
+// served its peers since before this call, so one on an older build takes it too.
+func Stop(ctx context.Context, machine, tab string) error {
+	p, err := target(machine)
+	if err != nil {
+		return err
+	}
+	var out struct{}
+	path := PathPhone + "api/agents/" + url.PathEscape(tab) + "/" + remotemode.ActionStop
+	return unanswered(call(ctx, p, readTimeout, http.MethodPost, path, struct{}{}, &out))
+}
+
+// ErrAttachTooBig refuses a file over MaxAttachBytes.
+var ErrAttachTooBig = fmt.Errorf("the file is over %d MB", MaxAttachBytes>>20)
+
+// Attach copies a file to machine and returns the copy's path there.
+func Attach(ctx context.Context, machine string, req AttachRequest) (string, error) {
+	if len(req.Data) > MaxAttachBytes {
+		return "", ErrAttachTooBig
+	}
+	p, err := target(machine)
+	if err != nil {
+		return "", err
+	}
+	var out AttachResponse
+	if err := call(ctx, p, attachTimeout, http.MethodPost, PathAttach, req, &out); err != nil {
+		return "", unanswered(err)
+	}
+	return out.Path, nil
 }
 
 // StartOptions lists the projects and models machine starts an agent with.

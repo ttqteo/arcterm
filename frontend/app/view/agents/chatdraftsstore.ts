@@ -12,6 +12,7 @@ import { fireAndForget } from "@/util/util";
 import { parseDrafts, restoreDrafts, snapshotDrafts, type SavedDrafts } from "./chatdrafts";
 import { attachmentDraftsAtom, type Attachment } from "./composerattachments";
 import { LAUNCHER_DRAFT } from "./launcherstore";
+import { isPeerBoxId } from "./peerblock";
 import { wakeDraftsAtom } from "./wakingstore";
 
 const KEY = "chat.drafts";
@@ -42,6 +43,9 @@ function write(d: SavedDrafts): void {
 // a restored file chip whose file is gone (deleted, or a temp the sweep took) is dropped rather than sent as a dead path
 async function dropMissingFiles(ids: string[]): Promise<void> {
     for (const id of ids) {
+        if (isPeerBoxId(id)) {
+            continue; // its files are on the other machine
+        }
         const atts: readonly Attachment[] = globalStore.get(attachmentDraftsAtom).get(id) ?? [];
         const gone = new Set<string>();
         for (const a of atts) {

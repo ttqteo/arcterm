@@ -21,6 +21,7 @@ import { atom, type PrimitiveAtom } from "jotai";
 import { atomFamily, atomWithStorage } from "jotai/utils";
 import { centerModeAtom } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
+import type { AttachmentsElsewhere } from "./composerattachments";
 import {
     answerKey,
     PEER_PAGE,
@@ -38,6 +39,8 @@ const LIST_TIMEOUT_MS = 15_000;
 const READ_TIMEOUT_MS = 20_000;
 // a send to an asleep agent wakes it first (pkg/peer sendTimeout is 75 s)
 const SEND_TIMEOUT_MS = 90_000;
+// a file's copy (pkg/peer attachTimeout is 2 minutes)
+const ATTACH_TIMEOUT_MS = 130_000;
 
 /** The machines that get a block: the peer port's known machines, [] while it is off or has none, null until read. */
 export const peerMachinesAtom = atom<string[] | null>(null) as PrimitiveAtom<string[] | null>;
@@ -164,6 +167,16 @@ function followPeers(): void {
 // each machine's agents as they last answered, kept while it is out of reach: a turn that ended meanwhile is unread
 const lastHeard = new Map<string, AgentInfo[]>();
 
+type PeerNews = (machine: string, before: readonly AgentInfo[], agents: readonly AgentInfo[]) => void;
+const newsHeard = new Set<PeerNews>();
+
+/** Hears each change a followed machine sends of its agents, with its agents as they were before it. A machine read only
+ *  when its block is opened or refreshed tells nothing: the person is looking at it then. Returns the unsubscribe. */
+export function onPeerNews(hear: PeerNews): () => void {
+    newsHeard.add(hear);
+    return () => newsHeard.delete(hear);
+}
+
 /** Takes in what a machine said of its agents: its list, the unread counts, and its agent's page when that is open. */
 export function notePeerAgents(p: PeerAgents): void {
     const { machine } = p;
@@ -185,9 +198,11 @@ export function notePeerAgents(p: PeerAgents): void {
     const sel = globalStore.get(peerSelAtom);
     const viewing = sel?.machine === machine && pageSeen() ? sel.tab : null;
     const slot = peerUnreadAtom(machine);
-    globalStore.set(slot, peerNextUnread(globalStore.get(slot), lastHeard.get(machine) ?? [], agents, viewing));
+    const before = lastHeard.get(machine) ?? [];
+    globalStore.set(slot, peerNextUnread(globalStore.get(slot), before, agents, viewing));
     lastHeard.set(machine, agents);
     if (p.live) {
+        newsHeard.forEach((hear) => hear(machine, before, agents));
         catchUpPage(machine);
     }
 }
@@ -295,6 +310,16 @@ export function togglePeerShowAll(key: string): void {
 /** The peer agent the `peer` centre mode shows. */
 export type PeerSel = { machine: string; tab: string };
 export const peerSelAtom = atom<PeerSel | null>(null) as PrimitiveAtom<PeerSel | null>;
+
+/** The agent whose page has the centre, while it is in a turn that can be stopped from here; null otherwise. */
+export const peerWorkingAtom = atom<{ machine: string; agent: AgentInfo } | null>((get) => {
+    const sel = get(peerSelAtom);
+    if (sel == null || get(centerModeAtom) !== "peer") {
+        return null;
+    }
+    const agent = get(peerListAtom(sel.machine)).agents.find((a) => a.tabid === sel.tab);
+    return agent?.state === "working" ? { machine: sel.machine, agent } : null;
+});
 
 /** Opens a peer agent's page over the Agent surface's centre, reading its last answer unless one read before stands. */
 export function showPeerAgent(model: Pick<AgentsViewModel, "surfaceAtom">, machine: string, agent: AgentInfo): void {
@@ -414,6 +439,19 @@ export async function readPeerOlder(machine: string, tab: string): Promise<void>
 }
 
 /** Sends the person's own prompt to a peer agent, as typed there (no sender block: the far side adds no envelope). */
+/** Where the message box of an agent's page keeps its files: copied to the agent's machine, which is where it reads them. */
+export function peerAttachments(machine: string): AttachmentsElsewhere {
+    const send = async (file: { path?: string; filename?: string; data64?: string }) => {
+        const rtn = await RpcApi.PeerAgentsAttachCommand(
+            TabRpcClient,
+            { machine, ...file },
+            { timeout: ATTACH_TIMEOUT_MS }
+        );
+        return rtn.path;
+    };
+    return { sendFile: (filename, data64) => send({ filename, data64 }), sendPath: (path) => send({ path }) };
+}
+
 export async function sendToPeer(machine: string, tab: string, text: string): Promise<CommandAgentsSendRtnData> {
     return RpcApi.PeerAgentsSendCommand(
         TabRpcClient,
@@ -422,13 +460,23 @@ export async function sendToPeer(machine: string, tab: string, text: string): Pr
     );
 }
 
-// the wait on its way for each `<machine>:<tab>`: a newer send, or the page closing, takes its number away
-const waits = new Map<string, number>();
-let waitSeq = 0;
+// the wait on its way for each `<machine>:<tab>`: a newer send, or the page closing, takes it away. `wake` ends its pause
+// between two looks, and `stopped` says the person stopped the turn meanwhile
+type Wait = { stopped: boolean; wake: () => void };
+const waits = new Map<string, Wait>();
 
 /** Stops the wait for an answer on a peer agent's page, when the page closes. */
 export function stopPeerWait(machine: string, tab: string): void {
     waits.delete(`${machine}:${tab}`);
+}
+
+/** The person stopped the agent's turn: no answer comes, so the page's wait for one ends at once. */
+export function notePeerStopped(machine: string, tab: string): void {
+    const wait = waits.get(`${machine}:${tab}`);
+    if (wait != null) {
+        wait.stopped = true;
+        wait.wake();
+    }
 }
 
 /** Waits for a peer agent to answer the prompt the page sent it: looks at it every PEER_WAIT_POLL_MS (a read without
@@ -441,7 +489,7 @@ export async function waitPeerAnswer(
     sent: CommandAgentsSendRtnData
 ): Promise<PeerWaitEnd | null> {
     const id = `${machine}:${agent.tabid}`;
-    const mine = ++waitSeq;
+    const mine: Wait = { stopped: false, wake: () => {} };
     waits.set(id, mine);
     const live = () => waits.get(id) === mine;
     const start = Date.now();
@@ -450,9 +498,15 @@ export async function waitPeerAnswer(
     let state = agent.state;
     try {
         while (live()) {
-            await new Promise((r) => setTimeout(r, PEER_WAIT_POLL_MS));
+            await new Promise<void>((r) => {
+                mine.wake = r;
+                setTimeout(r, PEER_WAIT_POLL_MS);
+            });
             if (!live()) {
                 return null;
+            }
+            if (mine.stopped) {
+                return "stopped";
             }
             let rd: CommandAgentsReadRtnData;
             try {

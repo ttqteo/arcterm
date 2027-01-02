@@ -47,6 +47,16 @@ import {
     type NotifyTarget,
     type RouteCtx,
 } from "./notifyevents";
+import { peerBoxId } from "./peerblock";
+import {
+    loadPeerMachines,
+    onPeerNews,
+    peerHiddenAtom,
+    peerListAtom,
+    peerSelAtom,
+    showPeerAgent,
+} from "./peerblockstore";
+import { peerEvents } from "./peernotify";
 import { outwardSnapshot, runWaitAtomsFor } from "./runwaits";
 import { viewingIds } from "./unreadagents";
 import { windowSize } from "./windowsize";
@@ -59,6 +69,15 @@ function openNotifyTarget(model: AgentsViewModel, t: NotifyTarget): void {
             // through the one router, so an agent that has gone says so instead of opening nothing
             fireAndForget(() => openTarget(model, { kind: "agent", tabId: t.agentId }));
             return;
+        case "peer": {
+            const agent = peerAgent(t.machine, t.tab);
+            if (agent == null) {
+                pushToast({ title: `That agent is no longer open on ${t.machine}`, message: "", level: "info" });
+                return;
+            }
+            showPeerAgent(model, t.machine, agent);
+            return;
+        }
         case "attention": {
             const item = globalStore.get(attentionAtom).find((i) => i.key === t.key);
             if (
@@ -77,17 +96,29 @@ function openNotifyTarget(model: AgentsViewModel, t: NotifyTarget): void {
     }
 }
 
+function peerAgent(machine: string, tab: string): AgentInfo | undefined {
+    return globalStore.get(peerListAtom(machine)).agents.find((a) => a.tabid === tab);
+}
+
 // an answer read this long after it was written belongs to an earlier turn, not the one that just finished
 const ANSWER_FRESH_MS = 2 * 60_000;
 
 // the line of a finished agent's last answer its OS toast shows, "" for any other event or when it cannot be read
 // within two seconds: the toast then keeps its own body
 async function osAnswer(e: NotifyEvent): Promise<string> {
-    if (e.kind !== "reply" || e.target.kind !== "agent") {
+    const t = e.target;
+    if (e.kind !== "reply" || (t.kind !== "agent" && t.kind !== "peer")) {
         return "";
     }
     try {
-        const read = await RpcApi.AgentsReadCommand(TabRpcClient, { tab: e.target.agentId }, { timeout: 2000 });
+        const read =
+            t.kind === "agent"
+                ? await RpcApi.AgentsReadCommand(TabRpcClient, { tab: t.agentId }, { timeout: 2000 })
+                : await RpcApi.PeerAgentsReadCommand(
+                      TabRpcClient,
+                      { machine: t.machine, tab: t.tab },
+                      { timeout: 2000 }
+                  );
         return read?.answer && Date.now() - read.answerts < ANSWER_FRESH_MS ? answerLine(read.answer) : "";
     } catch {
         return "";
@@ -113,12 +144,18 @@ export function NotifySync({ model }: { model: AgentsViewModel }): null {
     const toast = (useAtomValue(getSettingsKeyAtom("notify:toast")) as boolean | undefined) ?? true;
     const reply = (useAtomValue(getSettingsKeyAtom("notify:reply")) as boolean | undefined) ?? true;
 
+    const peerSel = useAtomValue(peerSelAtom);
+
     // routing reads the state at the moment of the event, through a ref so the subscriptions below stay put
     const ctx = useRef<RouteCtx>(null);
+    const viewing = viewingIds(focused, surface === "agent", center, focusId, grid);
+    if (focused && surface === "agent" && center === "peer" && peerSel != null) {
+        viewing.add(peerBoxId(peerSel.machine, peerSel.tab));
+    }
     ctx.current = {
         focused,
         size: windowSize(floating, folded),
-        viewing: viewingIds(focused, surface === "agent", center, focusId, grid),
+        viewing,
         settings: { os, toast, reply },
     };
     const buffer = useRef<{ route: NotifyRoute; event: NotifyEvent }[]>([]);
@@ -161,7 +198,12 @@ export function NotifySync({ model }: { model: AgentsViewModel }): null {
         const heldAt = Date.now();
         const t = setTimeout(() => {
             later.current.delete(t);
-            const waiting = stillWaiting(event, globalStore.get(model.agentsAtom), globalStore.get(attentionAtom));
+            const waiting = stillWaiting(
+                event,
+                globalStore.get(model.agentsAtom),
+                globalStore.get(attentionAtom),
+                (machine, tab) => peerAgent(machine, tab)?.state === "asking"
+            );
             if (!waiting || focusedAt.current >= heldAt || !ctx.current!.settings.os) {
                 return;
             }
@@ -202,6 +244,16 @@ export function NotifySync({ model }: { model: AgentsViewModel }): null {
         enqueue(diffEvents(prev.current, next));
         prev.current = next;
     }, [agents, attention, attentionLoaded, rosterReady]);
+
+    // the other machines' agents, those of a block switched off in the Sidebar panel left out
+    useEffect(() => {
+        loadPeerMachines();
+        return onPeerNews((machine, before, now) => {
+            if (!globalStore.get(peerHiddenAtom).includes(machine)) {
+                enqueue(peerEvents(machine, before, now));
+            }
+        });
+    }, []);
 
     useEffect(
         () =>

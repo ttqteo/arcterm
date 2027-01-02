@@ -138,6 +138,9 @@ import {
     type MemVerdict,
 } from "@/app/view/agents/memorystore";
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
+import { stopPeer } from "@/app/view/agents/peeracts";
+import { peerBoxId } from "@/app/view/agents/peerblock";
+import { peerSelAtom, peerWorkingAtom } from "@/app/view/agents/peerblockstore";
 import { canRequest } from "@/app/view/agents/proseanchor";
 import { changesShownAtom, stepChangesHunk } from "@/app/view/agents/railchangesstore";
 import { commentOnRailSelection } from "@/app/view/agents/railcommentlayer";
@@ -1568,6 +1571,12 @@ export function buildStudyReadBindings(handlers: {
 const centerAtRest = () => globalStore.get(centerModeAtom) === "terminal";
 // the page of an agent on another machine has the centre (peerpane.tsx)
 const peerPageShown = () => globalStore.get(centerModeAtom) === "peer";
+// Escape stops that agent's turn, off every field: its page is up and it works (peerWorkingAtom)
+const peerStoppable = (ctx: KeyContext) =>
+    navigateStrict(ctx) &&
+    ctx.surface === "agent" &&
+    globalStore.get(peerWorkingAtom) != null &&
+    globalStore.get(focusSubagentAtom) == null;
 // A held agent covers the terminal (heldpane.tsx). The terminal's own textarea, hidden under the pane, still counts as a
 // free place for its keys: an Enter there would go to an agent nobody sees. Any other field keeps Enter; a focused button
 // keeps Enter as its own press but lets Mod+Enter through.
@@ -2013,6 +2022,22 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             },
         },
         {
+            // The same on the page of an agent on another machine, whose turn is stopped there; agent:leave-center takes the
+            // key again once it is idle. In the page's box the box handles Escape
+            id: "agent:peer-interrupt",
+            keys: "Escape",
+            group: "Agent",
+            label: "Stop the turn of an agent on your other machine (on its page, while it works)",
+            when: peerStoppable,
+            run: () => {
+                const on = globalStore.get(peerWorkingAtom);
+                if (on == null) {
+                    return false;
+                }
+                fireAndForget(() => stopPeer(on.machine, on.agent));
+            },
+        },
+        {
             // agent:back stands down in brainstorm mode, so this is the pane's Escape: its back control, one level per
             // press. Guarded as agent:back is, so a focused field keeps its own Esc (the answer box, a row's edit or
             // rename, the builder-check answer, the mark note), as do an open modal and the subagent's interior
@@ -2051,7 +2076,8 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
                 ctx.surface === "agent" &&
                 !centerAtRest() &&
                 globalStore.get(focusSubagentAtom) == null &&
-                !councilHoldsEscape(),
+                !councilHoldsEscape() &&
+                !peerStoppable(ctx),
             run: () => (globalStore.get(centerModeAtom) === "review" ? cancelReview() : leaveCenter()),
         },
         // A held agent's Start now, wherever the focus sits on the surface: closing the New dialog hands the focus back
@@ -2618,8 +2644,15 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             keys: CHAT_JUMP_KEYS,
             group: "Agent",
             label: "Jump to the latest message (in Chat)",
-            when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen && centerAtRest(),
+            when: (ctx) => ctx.surface === "agent" && !ctx.modalOpen && (centerAtRest() || peerPageShown()),
             run: (ctx) => {
+                if (peerPageShown()) {
+                    const on = globalStore.get(peerSelAtom);
+                    if (on == null || !jumpChatToLatest(peerBoxId(on.machine, on.tab))) {
+                        return false;
+                    }
+                    return ctx.editable ? false : undefined;
+                }
                 const agent = claudeAgent();
                 if (agent == null || slotView() !== "terminal" || getChatMode(agent) !== "chat") {
                     return false;

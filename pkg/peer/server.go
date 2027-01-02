@@ -14,8 +14,13 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/remotemode"
 )
 
-// maxBody bounds a request body: a prompt, a tab id and a sender are far smaller.
-const maxBody = 1 << 20
+const (
+	// maxBody bounds a request body: a prompt, a tab id and a sender are far smaller.
+	maxBody = 1 << 20
+	// MaxAttachBytes bounds a file sent for a prompt. maxAttachBody is that file as base64 (4/3 as big) in its JSON.
+	MaxAttachBytes = 20 << 20
+	maxAttachBody  = MaxAttachBytes/3*4 + 64<<10
+)
 
 // Handler serves the peer paths for machine, the name peers know this machine by. Every request must carry the
 // owner's Tailscale-User-Login, which `tailscale serve` adds and a device logged in as someone else cannot forge.
@@ -33,6 +38,7 @@ func Handler(owner, machine string) http.Handler {
 	mux.HandleFunc(PathPermit, servePermit)
 	mux.HandleFunc(PathAct, serveAct)
 	mux.HandleFunc(PathStart, serveStart)
+	mux.HandleFunc(PathAttach, serveAttach)
 	mux.HandleFunc(PathFollow, serveFollow)
 	mux.Handle(PathPhone, http.StripPrefix(strings.TrimSuffix(PathPhone, "/"), remotemode.MachineAPI()))
 	mux.HandleFunc(PathLive, func(w http.ResponseWriter, r *http.Request) { serveLive(w, r, machine) })
@@ -74,13 +80,18 @@ func wrongMethod(w http.ResponseWriter, allow string) {
 
 // decodeBody reads a JSON request body into v; false means the answer is written.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(v)
+	return decodeBodyUpTo(w, r, maxBody, "request body is over 1 MiB", v)
+}
+
+// decodeBodyUpTo is decodeBody with its own limit, and the words for a body over it.
+func decodeBodyUpTo(w http.ResponseWriter, r *http.Request, limit int64, over string, v any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v)
 	if err == nil {
 		return true
 	}
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
-		writeJSON(w, http.StatusRequestEntityTooLarge, errBody("request body is over 1 MiB"))
+		writeJSON(w, http.StatusRequestEntityTooLarge, errBody(over))
 	} else {
 		writeJSON(w, http.StatusBadRequest, errBody("request body is not valid json: "+err.Error()))
 	}
@@ -251,6 +262,31 @@ func serveAct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func serveAttach(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		wrongMethod(w, http.MethodPost)
+		return
+	}
+	var req AttachRequest
+	if !decodeBodyUpTo(w, r, maxAttachBody, ErrAttachTooBig.Error(), &req) {
+		return
+	}
+	if req.Name == "" {
+		writeJSON(w, http.StatusBadRequest, errBody("no file named"))
+		return
+	}
+	if AttachHook == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errBody("this machine cannot take a file yet"))
+		return
+	}
+	path, err := AttachHook(r.Context(), req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errBody(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, AttachResponse{Path: path})
 }
 
 func serveStart(w http.ResponseWriter, r *http.Request) {

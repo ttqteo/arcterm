@@ -9,6 +9,7 @@ import type { ChatItem } from "./chatmodel";
 import type { PinSource } from "./chatpins";
 import { agentNow, placeStepLists, type PlacedSteps } from "./chatsteplist";
 import { splitReviewBlocks } from "./chatverdict";
+import { peerBoxId } from "./peerblock";
 
 export type PeerPiece = ReturnType<typeof splitReviewBlocks>[number];
 
@@ -52,7 +53,7 @@ export function peerMsgKey(m: SessionPeekMessage): string {
 
 /** What the pins of an agent's page are kept under (chatpinsstore.ts), beside the sessions of this machine. */
 export function peerPinSession(machine: string, tab: string): string {
-    return `peer:${machine}:${tab}`;
+    return peerBoxId(machine, tab);
 }
 
 /** Pure: what a message is pinned by, null for one that has no row of buttons: a background task's end, and what the agent

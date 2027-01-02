@@ -90,10 +90,19 @@ func (ws *WshServer) WriteTempFileCommand(ctx context.Context, data wshrpc.Comma
 	if name == "" || name == "." || name == ".." {
 		return "", fmt.Errorf("invalid filename")
 	}
+	decoded, err := base64.StdEncoding.DecodeString(data.Data64)
+	if err != nil {
+		return "", fmt.Errorf("error decoding base64 data: %w", err)
+	}
+	return writeAttachment(name, decoded, data.Keep)
+}
+
+// writeAttachment writes a file a prompt names and returns its path. `name` is a bare file name.
+func writeAttachment(name string, data []byte, keep bool) (string, error) {
 	// one dir per file either way, so two files with the same name never collide; a kept one's dir starts with the
 	// day it was sent, which is how a person browsing the folder tells them apart
 	parent, prefix := "", tempAttachPrefix
-	if data.Keep {
+	if keep {
 		parent, prefix = keptAttachmentsDir(), time.Now().Format("2006-01-02")+"-"
 		if err := os.MkdirAll(parent, 0700); err != nil {
 			return "", fmt.Errorf("error creating attachments directory: %w", err)
@@ -103,12 +112,8 @@ func (ws *WshServer) WriteTempFileCommand(ctx context.Context, data wshrpc.Comma
 	if err != nil {
 		return "", fmt.Errorf("error creating temp directory: %w", err)
 	}
-	decoded, err := base64.StdEncoding.DecodeString(data.Data64)
-	if err != nil {
-		return "", fmt.Errorf("error decoding base64 data: %w", err)
-	}
 	tempPath := filepath.Join(tempDir, name)
-	err = os.WriteFile(tempPath, decoded, 0600)
+	err = os.WriteFile(tempPath, data, 0600)
 	if err != nil {
 		return "", fmt.Errorf("error writing temp file: %w", err)
 	}

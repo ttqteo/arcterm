@@ -3737,7 +3737,7 @@ export function LaterMark({ title, name, onClear }: { title: string; name: strin
 // The word "draft" for an agent whose chat box holds a message you have not sent (draftmarks.ts): first on the row's
 // meta line, or after the name on a split cell, which has none. A word reads as a state; the accent pen it replaced sat
 // at the row's right edge and read as a rename button.
-function DraftWord({ id }: { id: string }) {
+export function DraftWord({ id }: { id: string }) {
     return (
         <span title={DRAFT_TITLE} data-agent-draft={id} className="flex-none text-[10.5px] italic text-accent/85">
             draft

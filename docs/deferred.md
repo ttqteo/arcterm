@@ -19,7 +19,10 @@ Copy, Pin, the time sent and the list of prompts shipped there. Left out:
 - **Mark unread from here:** the count is this machine's (`peerblockstore.ts` `peerUnreadAtom`), so it needs nothing from
   the other. It waits for Fork, so the row's … menu opens with two items.
 - **Judge this reply:** not looked into; a pair's two agents are on one machine today.
-- **Attachments, `/` commands and `@` in the box:** the page's box is a plain textarea, not Chat's composer.
+- **`/` commands, `@`, `↑` recall and suggested replies in the box:** the page's box is a plain textarea, not Chat's
+  composer. Attachments shipped 2027-01-03: each file is copied to the other machine (`PeerAgentsAttachCommand`).
+- **A stopped prompt back in the box:** Chat takes back a message stopped before its answer; here it stays in Claude
+  Code's own box on the other machine, which a prompt sent next leaves alone.
 - **Pins on both machines:** they are in each machine's own localStorage (`chatpinsstore.ts`).
 
 ## (arcterm) Research hub part 3: quoting a PDF passage (deferred 2026-12-30)

@@ -33,6 +33,23 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- Send pictures and files to an agent on your other machine: paste them, drop them on its page, or pick them with `+`. They
+  are copied to that machine first, up to 20 MB for a file you pick or drop from a folder and 3.5 MB for one you paste.
+  Both machines need this version.
+- Stop an agent on your other machine from its page: the Stop button or `Esc` while it works. Once it is idle, `Esc` leaves
+  the page as before.
+- When an agent on your other machine asks you something or finishes a turn, arcterm tells you as it does for the agents
+  here, and a click opens its page. Nothing is said about the page you are looking at, or a machine you hid in the Sidebar
+  panel.
+- The page of an agent on your other machine has Chat's round ↓ (`Ctrl+↓`, `⌘↓` on a Mac) back to the newest message.
+
+### Changed
+
+- What you type to an agent on your other machine stays in its box when you open another agent or restart arcterm, and its
+  row in the Agent list says `draft`. Typing with the focus out of the box goes into it, as in Chat.
+
 ### Fixed
 
 - `Tab` on the page of an agent on your other machine puts the focus in its message box, as in Chat, after you scrolled or

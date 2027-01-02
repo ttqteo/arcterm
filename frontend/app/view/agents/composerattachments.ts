@@ -32,6 +32,7 @@ export interface Attachment {
     status: AttachmentStatus;
     size?: number; // unknown for a picked file, which is never read
     path?: string; // absolute path: the temp copy once uploaded, or the picked file itself
+    source?: string; // the picked file here, when `path` is its copy on another machine
     previewUrl?: string; // object URL for image thumbnails
     error?: string; // why it failed, shown on the chip
 }
@@ -107,7 +108,7 @@ export function messageWithAttachments(text: string, atts: Attachment[]): string
 // Picked files are referenced in place, so they are ready at once and carry no size cap. A path already
 // attached is skipped, and so is a repeat within the same pick.
 export function attachmentsFromPaths(paths: string[], existing: Attachment[]): Attachment[] {
-    const seen = new Set(existing.map((a) => a.path).filter((p) => p != null));
+    const seen = new Set(existing.map((a) => a.source ?? a.path).filter((p) => p != null));
     const out: Attachment[] = [];
     for (const path of paths) {
         if (!path || seen.has(path)) {
@@ -122,6 +123,17 @@ export function attachmentsFromPaths(paths: string[], existing: Attachment[]): A
         out.push({ id: crypto.randomUUID(), name, kind: classifyKind({ name, type: "" }), status: "ready", path });
     }
     return out;
+}
+
+// The same paths for a box whose agent is on another machine: each is copied there first, so its chip is an upload until
+// the copy's path is known, and `source` is the file here.
+export function attachmentsToSend(paths: string[], existing: Attachment[]): (Attachment & { source: string })[] {
+    return attachmentsFromPaths(paths, existing).map((a) => ({
+        ...a,
+        status: "uploading",
+        path: undefined,
+        source: a.path!,
+    }));
 }
 
 // Why a launch must wait on its attachments, or null. appendAttachments lists only ready ones, so starting past
@@ -209,36 +221,72 @@ export function patchDraftAttachment(draftKey: string, id: string, patch: Partia
     globalStore.set(attachmentDraftsAtom, m);
 }
 
+/** Takes a box's chips off it for a message on its way, their previews kept: freeAttachments once it went, or
+ *  putBackAttachments when it did not. */
+export function takeDraftAttachments(draftKey: string): Attachment[] {
+    const cur = draftAttachments(draftKey);
+    const m = new Map(globalStore.get(attachmentDraftsAtom));
+    m.delete(draftKey);
+    globalStore.set(attachmentDraftsAtom, m);
+    return cur;
+}
+
+/** The chips of a message that failed, back on the box ahead of the ones added since. */
+export function putBackAttachments(draftKey: string, atts: Attachment[]): void {
+    if (atts.length === 0) {
+        return;
+    }
+    const m = new Map(globalStore.get(attachmentDraftsAtom));
+    m.set(draftKey, [...atts, ...(m.get(draftKey) ?? [])]);
+    globalStore.set(attachmentDraftsAtom, m);
+}
+
+/** Frees the previews and the Files kept for retry of chips that are off every box. */
+export function freeAttachments(atts: Attachment[]): void {
+    for (const a of atts) {
+        if (a.previewUrl) {
+            URL.revokeObjectURL(a.previewUrl);
+        }
+        draftFiles.delete(a.id);
+    }
+}
+
 /** Empties a box's draft (a Clear, a launch): its previews are freed, and the Files kept for retry go. */
 export function clearDraftAttachments(draftKey: string): void {
     const cur = globalStore.get(attachmentDraftsAtom).get(draftKey);
     if (cur == null) {
         return;
     }
-    for (const a of cur) {
-        if (a.previewUrl) {
-            URL.revokeObjectURL(a.previewUrl);
-        }
-        draftFiles.delete(a.id);
-    }
+    freeAttachments(cur);
     const m = new Map(globalStore.get(attachmentDraftsAtom));
     m.delete(draftKey);
     globalStore.set(attachmentDraftsAtom, m);
 }
 
+/** Where a box keeps its files when its agent is on another machine: each call copies one there and resolves with the
+ *  copy's path on that machine. */
+export interface AttachmentsElsewhere {
+    sendFile(filename: string, data64: string): Promise<string>;
+    sendPath(path: string): Promise<string>;
+}
+
 // Owns attachment state and its two sources: paste (a temp copy) and picked paths (referenced in place). `keep` writes
 // the copies under ~/.arc/attachments, which no temp sweep removes: a chat message names the file, and its bubble shows
 // the picture from there long after a sweep would have taken it. `draftKey` keeps the chips across an unmount
-// (attachmentDraftsAtom); their image previews are then revoked only on remove, not on unmount.
+// (attachmentDraftsAtom); their image previews are then revoked only on remove, not on unmount. `elsewhere` copies both
+// kinds to another machine instead (it must be the same object between renders).
 export function useComposerAttachments({
     keep,
     draftKey,
-}: { keep?: boolean; draftKey?: string } = {}): UseComposerAttachments {
+    elsewhere,
+}: { keep?: boolean; draftKey?: string; elsewhere?: AttachmentsElsewhere } = {}): UseComposerAttachments {
     const [attachments, setAttachments] = useAttachmentList(draftKey);
     const localFiles = useRef<Map<string, File>>(new Map()); // retained for retry(); not part of the serializable chip
     const filesRef = draftKey == null ? localFiles : { current: draftFiles };
     const previewsRef = useRef<Set<string>>(new Set()); // outstanding object URLs to revoke
     const keepPreviews = draftKey != null;
+    const latest = useRef(attachments);
+    latest.current = attachments;
 
     const update = useCallback(
         (id: string, patch: Partial<Attachment>) => {
@@ -252,17 +300,31 @@ export function useComposerAttachments({
             try {
                 const buf = await file.arrayBuffer();
                 const data64 = base64.fromByteArray(new Uint8Array(buf));
-                const path = await RpcApi.WriteTempFileCommand(TabRpcClient, {
-                    filename: file.name,
-                    data64,
-                    keep: keep || undefined,
-                });
+                const path =
+                    elsewhere != null
+                        ? await elsewhere.sendFile(file.name, data64)
+                        : await RpcApi.WriteTempFileCommand(TabRpcClient, {
+                              filename: file.name,
+                              data64,
+                              keep: keep || undefined,
+                          });
                 update(id, { status: "ready", path });
             } catch (e) {
-                update(id, { status: "error", error: `Could not save ${file.name}: ${String(e)}` });
+                update(id, { status: "error", error: failedText(file.name, e, elsewhere != null) });
             }
         },
-        [update, keep]
+        [update, keep, elsewhere]
+    );
+
+    const sendPath = useCallback(
+        async (id: string, name: string, source: string) => {
+            try {
+                update(id, { status: "ready", path: await elsewhere!.sendPath(source) });
+            } catch (e) {
+                update(id, { status: "error", error: failedText(name, e, true) });
+            }
+        },
+        [update, elsewhere]
     );
 
     const add = useCallback(
@@ -295,9 +357,17 @@ export function useComposerAttachments({
 
     const addPaths = useCallback(
         (paths: string[]) => {
-            setAttachments((cur) => [...cur, ...attachmentsFromPaths(paths, cur)]);
+            if (elsewhere == null) {
+                setAttachments((cur) => [...cur, ...attachmentsFromPaths(paths, cur)]);
+                return;
+            }
+            const added = attachmentsToSend(paths, latest.current);
+            setAttachments((cur) => [...cur, ...added]);
+            for (const a of added) {
+                fireAndForget(() => sendPath(a.id, a.name, a.source));
+            }
         },
-        [setAttachments]
+        [setAttachments, elsewhere, sendPath]
     );
 
     const remove = useCallback(
@@ -318,13 +388,14 @@ export function useComposerAttachments({
     const retry = useCallback(
         (id: string) => {
             const file = filesRef.current.get(id);
-            if (!file) {
+            const picked = latest.current.find((a) => a.id === id);
+            if (!file && picked?.source == null) {
                 return;
             }
             update(id, { status: "uploading", error: undefined });
-            fireAndForget(() => persist(id, file));
+            fireAndForget(() => (file ? persist(id, file) : sendPath(id, picked!.name, picked!.source!)));
         },
-        [persist, update, filesRef]
+        [persist, sendPath, update, filesRef]
     );
 
     // revoke any outstanding object URLs on unmount, unless the chips outlive the box (a draftKey)
@@ -367,6 +438,12 @@ export function useComposerAttachments({
     );
 
     return { attachments, addFiles: add, addPaths, remove, retry, onPaste };
+}
+
+// what a chip whose file was not kept says; the far side's refusal is a sentence of its own
+function failedText(name: string, e: unknown, sent: boolean): string {
+    const why = String(e);
+    return sent ? `Could not send ${name}: ${why.replace(/^(Error:\s*)+/, "")}` : `Could not save ${name}: ${why}`;
 }
 
 function filesFromClipboard(e: ClipboardEvent): File[] {

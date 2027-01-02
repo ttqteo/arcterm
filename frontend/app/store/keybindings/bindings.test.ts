@@ -52,6 +52,7 @@ import {
     updateCanvas,
 } from "@/app/view/agents/canvasstore";
 import { activeChannelRunsAtom } from "@/app/view/agents/channelsstore";
+import { registerChatJump } from "@/app/view/agents/chatjump";
 import { getChatMode, setChatMode } from "@/app/view/agents/chatmodestore";
 import { liveJudgeAtom, runLiveJudge } from "@/app/view/agents/chatsuggeststore";
 import { registerCommentSend } from "@/app/view/agents/commentsend";
@@ -78,6 +79,8 @@ import type { LauncherKind } from "@/app/view/agents/launcher";
 import type { LineComment } from "@/app/view/agents/linecomments";
 import { activeReviewKeyAtom, lineReviewsAtom, type LineReviewState } from "@/app/view/agents/linecommentstore";
 import { openNewCouncil } from "@/app/view/agents/newcouncil";
+import { stopPeer } from "@/app/view/agents/peeracts";
+import { peerListAtom, peerSelAtom } from "@/app/view/agents/peerblockstore";
 import {
     dockedTerminalAtom,
     railCwdsAtom,
@@ -239,6 +242,10 @@ vi.mock("@/app/cockpit/cockpit-actions", async (orig) => ({
 
 // Setup reads the registered projects and the focused agent; the binding is only asked to open it
 vi.mock("@/app/view/agents/newcouncil", () => ({ openNewCouncil: vi.fn() }));
+vi.mock("@/app/view/agents/peeracts", async (orig) => ({
+    ...(await orig<typeof import("@/app/view/agents/peeracts")>()),
+    stopPeer: vi.fn(async () => {}),
+}));
 
 // Open Sidecar asks the Tauri host for a window; the tests only ask which command went out, and what a refusal shows
 vi.mock("@tauri-apps/api/core", async (orig) => ({
@@ -4025,6 +4032,74 @@ describe("agent:chat-focus-box on another machine's agent page", () => {
             globalStore.set(centerModeAtom, mode);
             expect(binding().when!(ctx("agent"))).toBe(false);
         }
+    });
+});
+
+describe("Escape and the jump on another machine's agent page", () => {
+    const nav: KeyContext = { surface: "agent", editable: false, modalOpen: false, leader: null };
+    const model: any = {
+        focusIdAtom: atom<string | undefined>("a1") as PrimitiveAtom<string | undefined>,
+        agentsAtom: atom([]),
+    };
+    const find = (id: string) => buildAgentBindings(model).find((b) => b.id === id)!;
+    const claims = () => buildAgentBindings(model).filter((b) => b.keys === "Escape" && (b.when?.(nav) ?? true));
+    const is = (state: string, err = "") =>
+        globalStore.set(peerListAtom("pc"), {
+            ...globalStore.get(peerListAtom("pc")),
+            agents: err !== "" ? [] : [{ tabid: "t1", name: "scout", state } as AgentInfo],
+            err,
+        });
+
+    beforeEach(() => {
+        vi.stubGlobal("document", { activeElement: null, querySelector: () => null });
+        vi.mocked(stopPeer).mockClear();
+        globalStore.set(centerModeAtom, "peer");
+        globalStore.set(peerSelAtom, { machine: "pc", tab: "t1" });
+    });
+    afterEach(() => {
+        globalStore.set(centerModeAtom, "terminal");
+        globalStore.set(peerSelAtom, null);
+        vi.unstubAllGlobals();
+    });
+
+    it("stops the turn while the agent works, and leaves the page once it does not", () => {
+        is("working");
+        expect(claims().map((b) => b.id)).toEqual(["agent:peer-interrupt"]);
+        claims()[0].run(nav);
+        expect(stopPeer).toHaveBeenCalledWith("pc", expect.objectContaining({ tabid: "t1" }));
+        for (const state of ["idle", "asking", "sleeping"]) {
+            is(state);
+            expect(
+                claims().map((b) => b.id),
+                state
+            ).toEqual(["agent:leave-center"]);
+        }
+        is("working", "pc could not be reached");
+        expect(claims().map((b) => b.id)).toEqual(["agent:leave-center"]);
+    });
+
+    it("leaves Escape to the page's box, to a dialog, and to the other pages of the centre", () => {
+        is("working");
+        const stop = find("agent:peer-interrupt");
+        expect(stop.when!({ ...nav, editable: true })).toBe(false);
+        expect(stop.when!({ ...nav, modalOpen: true })).toBe(false);
+        expect(stop.when!({ ...nav, surface: "cockpit" })).toBe(false);
+        globalStore.set(centerModeAtom, "council");
+        expect(claims().map((b) => b.id)).toEqual(["agent:leave-center"]);
+    });
+
+    it("jumps the page to its newest message, from its box too, and passes at the end", () => {
+        is("idle");
+        const jump = find("agent:chat-jump-latest");
+        expect(jump.when!(nav)).toBe(true);
+        expect(jump.run(nav)).toBe(false);
+        let away = true;
+        const off = registerChatJump("peer:pc:t1", () => away);
+        expect(jump.run(nav)).not.toBe(false);
+        expect(jump.run({ ...nav, editable: true })).toBe(false); // the caret moves too
+        away = false;
+        expect(jump.run(nav)).toBe(false);
+        off();
     });
 });
 

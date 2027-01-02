@@ -114,7 +114,7 @@ export function AttachmentTray({
 }
 
 // A `+`, as the chat box's board draws it: the same 28px height as the chips beside it, no border of its own
-export function AttachButton({ onClick }: { onClick: () => void }) {
+export function AttachButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
     return (
         <button
             type="button"
@@ -122,8 +122,9 @@ export function AttachButton({ onClick }: { onClick: () => void }) {
             aria-label="Attach files"
             data-attach-files
             data-chat-attach
+            disabled={disabled}
             onClick={onClick}
-            className="flex h-[28px] w-[28px] flex-none cursor-pointer items-center justify-center rounded-[8px] text-muted hover:bg-surface-hover hover:text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="flex h-[28px] w-[28px] flex-none cursor-pointer items-center justify-center rounded-[8px] text-muted hover:bg-surface-hover hover:text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-40"
         >
             <Plus size={16} strokeWidth={1.8} aria-hidden />
         </button>

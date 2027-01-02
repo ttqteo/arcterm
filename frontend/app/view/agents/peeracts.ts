@@ -1,9 +1,9 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// What the menu of another machine's agent does there (peerblockview.tsx): wake, sleep, rename, close, pin, mark for later. The other machine
-// decides as it does for its own menu, and its refusal is the toast. Close asks first, whatever the agent is doing: that
-// machine's reopen key is not in reach from here.
+// What the menu of another machine's agent does there (peerblockview.tsx): wake, sleep, rename, close, pin, mark for later;
+// and its page's Stop. The other machine decides as it does for its own menu, and its refusal is the toast. Close asks
+// first, whatever the agent is doing: that machine's reopen key is not in reach from here.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -13,13 +13,13 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { fireAndForget } from "@/util/util";
 import { backgroundConfirmText, compactingToastText, sleepToastText } from "./agentsleep";
 import { peerAgentName } from "./peerblock";
-import { peerListAtom, readPeerList } from "./peerblockstore";
+import { notePeerStopped, peerListAtom, readPeerAnswer, readPeerList } from "./peerblockstore";
 
 // a wake answers once the agent reports in there
 const ACT_TIMEOUT_MS = 90_000;
 
 type Act = {
-    act: "wake" | "sleep" | "rename" | "close" | "pin" | "unpin" | "later" | "done";
+    act: "wake" | "sleep" | "rename" | "close" | "pin" | "unpin" | "later" | "done" | "stop";
     name?: string;
     force?: boolean;
     ts?: number;
@@ -50,6 +50,29 @@ async function actOnPeer(
 
 export async function wakePeer(machine: string, agent: AgentInfo): Promise<void> {
     await actOnPeer(machine, agent, { act: "wake" }, `Couldn't wake ${peerAgentName(agent)}`);
+}
+
+// the agents whose stop is on its way: a second Esc meanwhile would be typed into the terminal after the turn ended
+const stopping = new Set<string>();
+
+/** Stops the turn a peer agent is in, as Esc does in its terminal. */
+export async function stopPeer(machine: string, agent: AgentInfo): Promise<void> {
+    const id = `${machine}:${agent.tabid}`;
+    if (stopping.has(id)) {
+        return;
+    }
+    stopping.add(id);
+    try {
+        if ((await actOnPeer(machine, agent, { act: "stop" }, `Couldn't stop ${peerAgentName(agent)}`)) == null) {
+            return;
+        }
+        notePeerStopped(machine, agent.tabid);
+        if (!globalStore.get(peerListAtom(machine)).live) {
+            void readPeerAnswer(machine, agent, true);
+        }
+    } finally {
+        stopping.delete(id);
+    }
 }
 
 export async function renamePeer(machine: string, agent: AgentInfo, name: string): Promise<void> {

@@ -88,6 +88,18 @@ export function peerReadView(o: { err: string; reading: boolean; live: boolean; 
     return { failed, canReread: !o.live || failed, knowsAnswer: !failed && !o.offline };
 }
 
+const PEER_BOX = "peer:";
+
+/** What an agent's page keeps under: its pins, and its message box's draft and way in from outside (chatinsert.ts), beside
+ *  the tab ids of this machine's agents. */
+export function peerBoxId(machine: string, tab: string): string {
+    return `${PEER_BOX}${machine}:${tab}`;
+}
+
+export function isPeerBoxId(id: string): boolean {
+    return id.startsWith(PEER_BOX);
+}
+
 /** A peer agent's name in its row: the name the person gave it, else its task title, else its tab's name, else its id. */
 export function peerAgentName(a: AgentInfo): string {
     return (a.label ?? "").trim() || (a.title ?? "").trim() || a.name.trim() || a.tabid.slice(0, 8);
@@ -188,8 +200,8 @@ export function peerStillWaking(stateAtSend: string, waitedMs: number): boolean 
 }
 
 /** How a wait after a send ended: the agent answered it, it is asking the person something, it never started a turn,
- *  it was still at it when the wait gave up, or its machine stopped answering. */
-export type PeerWaitEnd = "answered" | "asking" | "no-start" | "timeout" | "unreachable";
+ *  it was still at it when the wait gave up, its machine stopped answering, or the person stopped the turn. */
+export type PeerWaitEnd = "answered" | "asking" | "no-start" | "timeout" | "unreachable" | "stopped";
 
 /** One look at the agent while the page waits for its answer to a send (sentTs, midTurn: the send's answer), as
  *  `wsh agents wait` decides it: done once it is no longer working and its last answer is newer than the send, or
@@ -226,6 +238,8 @@ export function sentEndNote(end: Exclude<PeerWaitEnd, "answered">, machine: stri
             return `Sent, but it did not start a turn in ${PEER_WAKE_CONFIRM_MS / 1000} s · look at its terminal on ${machine}`;
         case "timeout":
             return `Sent · still working after ${PEER_WAIT_MAX_MS / 60_000} min`;
+        case "stopped":
+            return "Stopped";
         case "unreachable":
             return `Sent · ${machine} stopped answering while the page waited · Read again later`;
     }

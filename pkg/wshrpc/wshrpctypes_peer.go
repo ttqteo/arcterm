@@ -23,6 +23,7 @@ type PeerCommands interface {
 	PeerAgentsDownloadCommand(ctx context.Context, data CommandPeerAgentsDownloadData) (*CommandPeerAgentsDownloadRtnData, error) // save a file of an agent's folder on another machine in this machine's Downloads
 	PeerAgentsPermitCommand(ctx context.Context, data CommandPeerAgentsPermitData) error                                          // allow once or deny what an agent on another machine asks permission for
 	PeerAgentsActCommand(ctx context.Context, data CommandPeerAgentsActData) (*CommandPeerAgentsActRtnData, error)                // wake, put to sleep, rename, close, pin or mark an agent on another machine
+	PeerAgentsAttachCommand(ctx context.Context, data CommandPeerAgentsAttachData) (*CommandPeerAgentsAttachRtnData, error)       // copy a file of this machine to another one, for a prompt to an agent there
 	PeerStartOptionsCommand(ctx context.Context, machine string) (*PeerStartOptions, error)                                       // the projects and models another machine starts an agent with
 	PeerAgentsStartCommand(ctx context.Context, data CommandPeerAgentsStartData) (*CommandPeerAgentsStartRtnData, error)          // start a Claude agent on another machine
 	PeerAgentsFollowCommand(ctx context.Context, data CommandPeerAgentsReadData) chan RespOrErrorUnion[PeerTurn]                  // the turn an agent on another machine is in, again after each change
@@ -81,6 +82,7 @@ const (
 	PeerAct_Unpin  = "unpin"
 	PeerAct_Later  = "later" // mark it for later; Ts dates the mark
 	PeerAct_Done   = "done"  // clear its later mark
+	PeerAct_Stop   = "stop"  // stop the turn it is in, as Esc in its terminal
 )
 
 // CommandPeerAgentsActData does one thing to the agent in Tab; Act is a PeerAct_ value. Force is a sleep's: stop its
@@ -93,6 +95,20 @@ type CommandPeerAgentsActData struct {
 	Name    string `json:"name,omitempty"`
 	Force   bool   `json:"force,omitempty"`
 	Ts      int64  `json:"ts,omitempty"`
+}
+
+// CommandPeerAgentsAttachData is a file for a prompt to an agent on Machine: the one at Path on this machine, or FileName
+// with its bytes in Data64 (a pasted one, which has no path).
+type CommandPeerAgentsAttachData struct {
+	Machine  string `json:"machine"`
+	Path     string `json:"path,omitempty"`
+	FileName string `json:"filename,omitempty"`
+	Data64   string `json:"data64,omitempty"`
+}
+
+// CommandPeerAgentsAttachRtnData: Path is the copy's absolute path on that machine, for the prompt to name.
+type CommandPeerAgentsAttachRtnData struct {
+	Path string `json:"path"`
 }
 
 // CommandPeerAgentsActRtnData is what a sleep answers (CommandAgentsSleepRtnData), empty for the others.

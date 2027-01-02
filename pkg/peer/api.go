@@ -29,6 +29,7 @@ const (
 	PathStart  = "/peer/v1/start"  // GET: wshrpc.PeerStartOptions; POST StartRequest: wshrpc.CommandPeerAgentsStartRtnData
 	PathAct    = "/peer/v1/act"    // POST ActRequest: wshrpc.CommandPeerAgentsActRtnData
 	PathFollow = "/peer/v1/follow" // GET ?tab=[&tasks=1]: a line of wshrpc.PeerTurn after each change, held open; tasks keeps its "task" messages
+	PathAttach = "/peer/v1/attach" // POST AttachRequest: AttachResponse
 	PathPhone  = "/peer/v1/phone/" // the phone page's own API below it (phone.go): remotemode.MachineAPI
 )
 
@@ -76,6 +77,17 @@ type ActRequest struct {
 	Ts    int64  `json:"ts,omitempty"`
 }
 
+// AttachRequest keeps a copy of a file here, for a prompt to an agent here to name.
+type AttachRequest struct {
+	Name string `json:"name"`
+	Data []byte `json:"data"`
+}
+
+// AttachResponse: Path is the copy's absolute path on the machine that keeps it.
+type AttachResponse struct {
+	Path string `json:"path"`
+}
+
 // StartRequest starts an agent in one of the projects PathStart's GET listed, with Goal as its first prompt. Model is a
 // listed model's id, "" for the project's default.
 type StartRequest struct {
@@ -117,6 +129,8 @@ var (
 	PermitHook func(ctx context.Context, req PermitRequest) error
 	// ActHook wakes, puts to sleep, renames, closes, pins or marks a live agent.
 	ActHook func(ctx context.Context, req ActRequest) (*wshrpc.CommandPeerAgentsActRtnData, error)
+	// AttachHook keeps a copy of a file a prompt from another machine names, and returns its path.
+	AttachHook func(ctx context.Context, req AttachRequest) (string, error)
 	// StartOptionsHook lists what a new agent here can be started with, and StartHook starts one.
 	StartOptionsHook func(ctx context.Context) (*wshrpc.PeerStartOptions, error)
 	StartHook        func(ctx context.Context, req StartRequest) (*wshrpc.CommandPeerAgentsStartRtnData, error)
@@ -138,6 +152,8 @@ var (
 	FilesFn       = Files
 	PermitFn      = Permit
 	ActFn         = Act
+	StopFn        = Stop
+	AttachFn      = Attach
 	StartFn       = Start
 	StartListFn   = StartOptions
 	FollowFn      = Follow

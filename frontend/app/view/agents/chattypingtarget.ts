@@ -26,11 +26,12 @@ function inBarHeader(el: Element): boolean {
 
 // The agent whose chat box a character typed now goes into: the focused agent, when its cell shows Chat and the focus
 // is on the Agent surface off every field (a row of the tree, the conversation, a button of the bar's header) or on
-// nothing. Null otherwise, and then a bare letter is a shortcut again (an agent in Terminal, a canvas or review in its
-// place).
+// nothing. The page of an agent on another machine covers the cells, so its box takes the character then, under the id the
+// box names (peerBoxId); none does while that machine is offline. Null otherwise, and then a bare letter is a shortcut
+// again (an agent in Terminal, a canvas or review in its place).
 export function chatTypingAgent(focusId: string | null | undefined): string | null {
     const wrap = surfaceWrap();
-    if (focusId == null || wrap == null) {
+    if (wrap == null) {
         return null;
     }
     const active = document.activeElement;
@@ -40,7 +41,13 @@ export function chatTypingAgent(focusId: string | null | undefined): string | nu
     if (isEditableTarget(active) || ownsKeys(active)) {
         return null;
     }
-    return chatInputOf(wrap, focusId) != null ? focusId : null;
+    if (focusId != null && chatInputOf(wrap, focusId) != null) {
+        return focusId;
+    }
+    const peerBox = wrap.querySelector<HTMLTextAreaElement>("[data-peer-send-box]");
+    return peerBox != null && !peerBox.disabled && peerBox.checkVisibility()
+        ? (peerBox.dataset.peerSendBox ?? null)
+        : null;
 }
 
 // Whether an ⌥ chord standing in for a bare letter is live where the focus is: off every field, or in a chat box

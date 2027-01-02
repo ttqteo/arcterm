@@ -40,6 +40,7 @@ import { docReviewStateAtom } from "@/app/view/agents/docreviewstore";
 import { historyFiltersAtom } from "@/app/view/agents/githistorystore";
 import { agentGridAtom } from "@/app/view/agents/gridstore";
 import { activeReviewKeyAtom, lineReviewsAtom } from "@/app/view/agents/linecommentstore";
+import { peerWorkingAtom } from "@/app/view/agents/peerblockstore";
 import { changesShownAtom } from "@/app/view/agents/railchangesstore";
 import { dockedTerminalAtom, terminalFullscreenAtom } from "@/app/view/agents/railstore";
 import { renamingRowAtom } from "@/app/view/agents/rowrenameatom";
@@ -99,6 +100,7 @@ export const PREDICATE_ATOMS: Atom<unknown>[] = [
     changesShownAtom, // buildAgentBindings: agent:changes-next / -prev / -whitespace
     reviewModeAtom, // buildJarvisBindings: jarvis:review and the review keys; buildListNavBindings: active; surface:back-home
     runReviewOpenAtom, // buildJarvisBindings: the To review sheet's t, l, Delete and Escape
+    peerWorkingAtom, // buildAgentBindings: agent:peer-interrupt, which agent:leave-center stands down to
     councilChatNavAtom, // buildCouncilBindings: every council:* key; buildAgentBindings: agent:leave-center; library:back
     escapeMenusOpenAtom, // surface:back-home and usage:back: a hand-rolled dropdown (Code's project picker) owns Escape
     usageLensAtom, // usage:back, and surface:back-home stands down to it

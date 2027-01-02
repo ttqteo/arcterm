@@ -6,17 +6,21 @@ import {
     appendAttachments,
     attachmentBlocker,
     attachmentsFromPaths,
+    attachmentsToSend,
     classifyKind,
     clearDraftAttachments,
     composeLaunchTask,
     draftAttachments,
     FILES_HEADER,
+    freeAttachments,
     isOversize,
     MAX_ATTACHMENT_BYTES,
     messageWithAttachments,
     patchDraftAttachment,
+    putBackAttachments,
     readyPaths,
     setDraftAttachments,
+    takeDraftAttachments,
     type Attachment,
 } from "./composerattachments";
 import { splitAttachedImages } from "./launcherimages";
@@ -203,5 +207,30 @@ describe("a box's draft read from outside it", () => {
         expect(revoke.mock.calls.map((c) => c[0])).toEqual(["blob:a"]);
         clearDraftAttachments("k");
         expect(revoke.mock.calls.map((c) => c[0])).toEqual(["blob:a", "blob:b"]);
+    });
+    it("gives its chips to a message on its way, previews kept, and takes them back when it failed", () => {
+        setDraftAttachments("k", [att({ id: "a", previewUrl: "blob:a" })]);
+        const taken = takeDraftAttachments("k");
+        expect(taken.map((a) => a.id)).toEqual(["a"]);
+        expect(draftAttachments("k")).toEqual([]);
+        expect(revoke).not.toHaveBeenCalled();
+        setDraftAttachments("k", [att({ id: "b" })]);
+        putBackAttachments("k", taken);
+        expect(draftAttachments("k").map((a) => a.id)).toEqual(["a", "b"]);
+        freeAttachments(taken);
+        expect(revoke.mock.calls.map((c) => c[0])).toEqual(["blob:a"]);
+    });
+});
+
+describe("attachmentsToSend", () => {
+    it("waits for each copy's path, and knows the file here by its source", () => {
+        const [a, b] = attachmentsToSend(["/u/shot.png", "/u/notes.md", "/u/shot.png"], []);
+        expect(a).toMatchObject({ name: "shot.png", kind: "image", status: "uploading", source: "/u/shot.png" });
+        expect(a.path).toBeUndefined();
+        expect(b).toMatchObject({ name: "notes.md", kind: "file", source: "/u/notes.md" });
+    });
+    it("skips a file already attached once its copy has a path of its own", () => {
+        const sent = att({ path: "C:\\Users\\me\\shot.png", source: "/u/shot.png" });
+        expect(attachmentsToSend(["/u/shot.png"], [sent])).toEqual([]);
     });
 });

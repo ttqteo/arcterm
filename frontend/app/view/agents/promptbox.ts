@@ -111,77 +111,11 @@ export interface PromptBox {
     onPasteFiles: (e: ClipboardEvent) => boolean;
 }
 
-export function usePromptBox(o: PromptBoxOptions): PromptBox {
-    const { text, setText, att } = o;
-    const ownRef = useRef<EditorLike>(null);
-    const editorRef = o.editorRef ?? ownRef;
-    const told = useRef(text);
-    told.current = text;
-    const outsideCaret = useRef<{ text: string; caret: number } | null>(null);
-    const setTextAt = (t: string, caret?: number) => {
-        outsideCaret.current = caret == null ? null : { text: t, caret };
-        told.current = t;
-        setText(t);
-    };
-    const slash = useSlashMenu({
-        text,
-        setText: setTextAt,
-        cwd: o.cwd ?? "",
-        blockId: o.slash.blockId,
-        inputRef: editorRef,
-        off: o.slash.off,
-        look: o.look,
-        frame: o.frame,
-        inChat: o.slash.inChat,
-        onRun: o.slash.onRun,
-    });
-    // read while the text holds an `@`
-    const refItems = useRefItems(
-        o.filesRoot,
-        o.projectName,
-        o.projectPath,
-        o.selfId,
-        !o.mentionOff && text.includes("@")
-    );
-    // the other machines' agents are read ahead of the `@`, when the box opens and when typing starts, so `@m` lists
-    // them at once instead of after a read across the tailnet (loadRefPeers reads at most once per PEER_FRESH_MS)
-    const typing = text !== "";
-    useEffect(() => {
-        if (!o.mentionOff) {
-            void loadRefPeers();
-        }
-    }, [o.mentionOff, typing]);
-    const mention = useFileMention({
-        text: o.mentionOff ? "" : text,
-        setText: setTextAt,
-        filesRoot: o.filesRoot,
-        cwd: o.cwd,
-        inputRef: editorRef,
-        name: o.name,
-        recent: o.recent,
-        look: o.look,
-        frame: o.frame,
-        refs: refItems,
-    });
-    const onCaret = (box: EditorLike) => {
-        slash.onCaret(box);
-        mention.onCaret(box);
-    };
-    const menuKeys = (e: KeyLike) => {
-        slash.onKeyDown(e);
-        if (!e.defaultPrevented) {
-            mention.onKeyDown(e);
-        }
-    };
-    const attach = () => {
-        void (async () => {
-            const paths = await pickPaths();
-            if (paths.length > 0) {
-                att.addPaths(paths);
-            }
-            editorRef.current?.focus();
-        })();
-    };
+/** The files dragged onto a box: they become its attachments (`att`), and `focus` gives the box the keyboard back. */
+export function useFileDrop(
+    att: Pick<UseComposerAttachments, "addFiles" | "addPaths">,
+    focus: () => void
+): Pick<PromptBox, "dragging" | "dropProps"> {
     // A drag of files over the box turns it into the drop zone. dragenter and dragleave fire for every child the drag
     // crosses, so `dragDepth` counts the enters not yet left: the zone goes when the count is back to zero (the drag left
     // the box), and a drop or a dragend ends it at once. A dragover alone starts it too, so a box that missed the enter
@@ -259,7 +193,7 @@ export function usePromptBox(o: PromptBoxOptions): PromptBox {
                             return;
                         }
                         att.addPaths(paths);
-                        editorRef.current?.focus();
+                        focus();
                     },
                     (err: unknown) => {
                         console.error("composer: reading the dropped files' paths failed", err);
@@ -279,9 +213,84 @@ export function usePromptBox(o: PromptBoxOptions): PromptBox {
             e.preventDefault();
             e.stopPropagation();
             att.addPaths(paths);
-            editorRef.current?.focus();
+            focus();
         },
     };
+    return { dragging, dropProps };
+}
+
+export function usePromptBox(o: PromptBoxOptions): PromptBox {
+    const { text, setText, att } = o;
+    const ownRef = useRef<EditorLike>(null);
+    const editorRef = o.editorRef ?? ownRef;
+    const told = useRef(text);
+    told.current = text;
+    const outsideCaret = useRef<{ text: string; caret: number } | null>(null);
+    const setTextAt = (t: string, caret?: number) => {
+        outsideCaret.current = caret == null ? null : { text: t, caret };
+        told.current = t;
+        setText(t);
+    };
+    const slash = useSlashMenu({
+        text,
+        setText: setTextAt,
+        cwd: o.cwd ?? "",
+        blockId: o.slash.blockId,
+        inputRef: editorRef,
+        off: o.slash.off,
+        look: o.look,
+        frame: o.frame,
+        inChat: o.slash.inChat,
+        onRun: o.slash.onRun,
+    });
+    // read while the text holds an `@`
+    const refItems = useRefItems(
+        o.filesRoot,
+        o.projectName,
+        o.projectPath,
+        o.selfId,
+        !o.mentionOff && text.includes("@")
+    );
+    // the other machines' agents are read ahead of the `@`, when the box opens and when typing starts, so `@m` lists
+    // them at once instead of after a read across the tailnet (loadRefPeers reads at most once per PEER_FRESH_MS)
+    const typing = text !== "";
+    useEffect(() => {
+        if (!o.mentionOff) {
+            void loadRefPeers();
+        }
+    }, [o.mentionOff, typing]);
+    const mention = useFileMention({
+        text: o.mentionOff ? "" : text,
+        setText: setTextAt,
+        filesRoot: o.filesRoot,
+        cwd: o.cwd,
+        inputRef: editorRef,
+        name: o.name,
+        recent: o.recent,
+        look: o.look,
+        frame: o.frame,
+        refs: refItems,
+    });
+    const onCaret = (box: EditorLike) => {
+        slash.onCaret(box);
+        mention.onCaret(box);
+    };
+    const menuKeys = (e: KeyLike) => {
+        slash.onKeyDown(e);
+        if (!e.defaultPrevented) {
+            mention.onKeyDown(e);
+        }
+    };
+    const attach = () => {
+        void (async () => {
+            const paths = await pickPaths();
+            if (paths.length > 0) {
+                att.addPaths(paths);
+            }
+            editorRef.current?.focus();
+        })();
+    };
+    const { dragging, dropProps } = useFileDrop(att, () => editorRef.current?.focus());
     // att.onPaste takes the files and calls preventDefault, or leaves the paste to the editor
     const onPasteFiles = (e: ClipboardEvent) => {
         att.onPaste(e as never);

@@ -1932,6 +1932,12 @@ export class RpcApiType {
         return client.wshRpcCall("peeragentsanswer", data, opts);
     }
 
+    // command "peeragentsattach" [call]
+    PeerAgentsAttachCommand(client: WshClient, data: CommandPeerAgentsAttachData, opts?: RpcOpts): Promise<CommandPeerAgentsAttachRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentsattach", data, opts);
+        return client.wshRpcCall("peeragentsattach", data, opts);
+    }
+
     // command "peeragentsdownload" [call]
     PeerAgentsDownloadCommand(client: WshClient, data: CommandPeerAgentsDownloadData, opts?: RpcOpts): Promise<CommandPeerAgentsDownloadRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentsdownload", data, opts);

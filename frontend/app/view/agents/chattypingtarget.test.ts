@@ -21,10 +21,12 @@ function stubPage({
     active,
     inSurface,
     chatBox = true,
+    peerBox = null,
 }: {
     active: FakeEl | null;
     inSurface: boolean;
     chatBox?: boolean;
+    peerBox?: { disabled: boolean } | null;
 }) {
     const box = {
         checkVisibility: () => true,
@@ -32,7 +34,12 @@ function stubPage({
     };
     const wrap = {
         contains: (x: unknown) => inSurface && x === active,
-        querySelector: (sel: string) => (chatBox && sel.includes("[data-chat-input]") ? box : null),
+        querySelector: (sel: string) => {
+            if (sel === "[data-peer-send-box]") {
+                return peerBox && { ...peerBox, checkVisibility: () => true, dataset: { peerSendBox: "peer:pc:t1" } };
+            }
+            return chatBox && sel.includes("[data-chat-input]") ? box : null;
+        },
     };
     vi.stubGlobal("document", {
         activeElement: active,
@@ -80,5 +87,17 @@ describe("chatTypingAgent", () => {
     it("gives null with no focused agent", () => {
         stubPage({ active: el("DIV"), inSurface: true });
         expect(chatTypingAgent(null)).toBeNull();
+    });
+
+    it("takes the box of another machine's agent page, which covers the cells", () => {
+        const page = { active: el("DIV"), inSurface: true, chatBox: false };
+        stubPage({ ...page, peerBox: { disabled: false } });
+        expect(chatTypingAgent("a1")).toBe("peer:pc:t1");
+        expect(chatTypingAgent(null)).toBe("peer:pc:t1");
+        // its machine is offline
+        stubPage({ ...page, peerBox: { disabled: true } });
+        expect(chatTypingAgent("a1")).toBeNull();
+        stubPage({ ...page, active: el("INPUT"), peerBox: { disabled: false } });
+        expect(chatTypingAgent("a1")).toBeNull();
     });
 });
