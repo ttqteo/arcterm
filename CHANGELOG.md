@@ -33,6 +33,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.20.19 — 2027-01-02
+
 ### Added
 
 - Pin a message in Chat, yours or Claude's, with the pin under it or from its right-click menu. The bar at the top of
